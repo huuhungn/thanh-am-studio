@@ -14,7 +14,7 @@ const mock=(o:{found:any;fail?:string;badPackage?:boolean;seen?:string;theme?:bo
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
    case 'save_project':project={...args.project,revision:args.project.revision+1};return project;
    case 'update_last_install':return o.installing??null;
-   case 'update_check':if(o.fail)throw o.fail;return o.found;
+   case 'update_check':if(w.__holdCheck)await w.__holdCheck;if(o.fail)throw o.fail;return o.found;
    case 'update_download':if(w.__hold)await w.__hold;if(o.badPackage)throw 'the signature verification failed: InvalidSignature';return o.found;default:return null;}}};
 };
 const commands=(page:any,cmd:string)=>page.evaluate((c:string)=>(window as any).__calls.filter((x:any)=>x.cmd===c).map((x:any)=>x.args),cmd);
@@ -152,4 +152,30 @@ test('closing a failed update alert with Enter leaves focus on the page, not on 
  const alert=page.getByRole('alert').filter({hasText:'Không kiểm tra được bản mới'});await expect(alert).toBeVisible();
  await alert.getByRole('button',{name:'Đóng lỗi cập nhật'}).focus();await page.keyboard.press('Enter');
  await expect(alert).toHaveCount(0);await expect(page.locator('main')).toBeFocused();
+});
+
+// Round 1.0.29: the check button stays focusable (aria-disabled, with its reason) instead of being natively disabled, and says what is really running.
+const manualOnly=()=>{localStorage.setItem('thanh-am-auto-update','0');};
+test('"Kiểm tra ngay" pressed with Enter keeps the focus and reads as blocked while the check runs',async({page})=>{
+ await page.addInitScript(manualOnly);await page.addInitScript(()=>{const w=window as any;w.__holdCheck=new Promise(r=>w.__releaseCheck=r);});
+ await page.addInitScript(mock,{found:null});await page.goto('/');
+ await page.getByRole('button',{name:'Model & cài đặt'}).click();
+ await page.getByRole('button',{name:'Kiểm tra ngay'}).focus();await page.keyboard.press('Enter');
+ const busy=page.getByRole('button',{name:'Đang kiểm tra…',exact:true});
+ await expect(busy).toBeFocused();await expect(busy).toHaveAttribute('aria-disabled','true');await expect(busy).toHaveAccessibleDescription('Đang kiểm tra bản mới');
+ await page.keyboard.press('Enter');expect(await commands(page,'update_check')).toHaveLength(1);
+ await page.evaluate(()=>(window as any).__releaseCheck());
+ const again=page.getByRole('button',{name:'Kiểm tra ngay',exact:true});await expect(again).toBeFocused();await expect(again).not.toHaveAttribute('aria-disabled','true');
+});
+
+test('during the download "Kiểm tra ngay" reads "Đang tải bản mới…", and once it is ready it is blocked with its own reason',async({page})=>{
+ await page.addInitScript(manualOnly);await page.addInitScript(()=>{const w=window as any;w.__hold=new Promise(r=>w.__release=r);});
+ await page.addInitScript(mock,{found:{version:next,notes:null,date:null}});await page.goto('/');
+ await page.getByRole('button',{name:'Model & cài đặt'}).click();await page.getByRole('button',{name:'Kiểm tra ngay'}).click();
+ const downloading=page.getByRole('button',{name:'Đang tải bản mới…',exact:true});
+ await expect(downloading).toHaveAttribute('aria-disabled','true');await expect(downloading).toHaveAccessibleDescription('Đang tải bản mới');
+ await expect(page.getByRole('button',{name:'Đang kiểm tra…'})).toHaveCount(0);
+ await page.evaluate(()=>(window as any).__release());
+ const ready=page.getByRole('button',{name:'Kiểm tra ngay',exact:true});
+ await expect(ready).toHaveAttribute('aria-disabled','true');await expect(ready).toHaveAccessibleDescription('Bản mới đã tải xong và sẽ được cài khi bạn đóng cửa sổ');
 });

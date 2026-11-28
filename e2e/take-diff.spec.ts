@@ -214,3 +214,8 @@ test('focus returns to the chip after an add, with Escape and with Đóng',async
  await page.keyboard.press('Escape');await expect(dialog(page)).toHaveCount(0);await expect(chip(page)).toBeFocused();
  await chip(page).click();await dialog(page).getByRole('button',{name:'Đóng'}).click();await expect(dialog(page)).toHaveCount(0);await expect(chip(page)).toBeFocused();
 });
+
+test('the dictionary form of the dialog caps a word and its reading at 170 characters',async({page})=>{
+ await open(page);await chip(page).click();
+ await expect(keyBox(page)).toHaveAttribute('maxlength','170');await expect(valueBox(page)).toHaveAttribute('maxlength','170');
+});

@@ -27,7 +27,7 @@ const mock=(d:Setup)=>{
    // the path carries the extension that was asked for, as the real backend requires
    case 'plugin:dialog|save':return w.__cancelSave?null:'C:/x/ban.'+String(args?.options?.defaultPath??'x.txt').split('.').pop();case 'export_text':w.__exports.push(args.path);return null;
    case 'export_asset':if(w.__exportFail)throw 'DISK_FULL';w.__assets.push(args.path);return null;
-   case 'enqueue_job':{w.__sent.push(args.kind);const j=mk('q'+jobs.length,args.kind,'running',args.payload);jobs.push(j);return j;}
+   case 'enqueue_job':{if(w.__holdEnqueue)await w.__holdEnqueue;w.__sent.push(args.kind);const j=mk('q'+jobs.length,args.kind,'running',args.payload);jobs.push(j);return j;}
    default:return null;}}};
 };
 // Records every node the app adds that is the checklist or says a step is done, and every text changed into one, from the first paint on.
@@ -410,4 +410,25 @@ test('a TTS segment and a model download that finish in one poll are both said t
  const region=page.locator('.sr-only[aria-live="polite"]');
  await expect(region).toContainText('Đã tạo xong đoạn 1',{timeout:10000});await expect(region).toContainText('Đã tải xong Whisper Small.');
  await expect(region).toHaveText('Đã tạo xong đoạn 1. Đã tải xong Whisper Small.');
+});
+
+// Round 1.0.29: step 2 is busy with its own action, so it says so, keeps the focus and ignores a second press (which used to queue a duplicate), with no "busy with something else" reason.
+const sent=(page:Page)=>page.evaluate(()=>(window as any).__sent as string[]);
+test('step 2 keeps the focus and reads "Đang tạo giọng…" while its own click is handled and while the voice is made',async({page})=>{
+ await open(page,{installed:true,projects:true,ttsDone:false,text:'Xin chào làng chài.'});await openProject(page);
+ await page.evaluate(()=>{const w=window as any;w.__holdEnqueue=new Promise(r=>w.__releaseEnqueue=r);});
+ const button=guide(page).getByRole('button',{name:'Tạo giọng ngay',exact:true});await button.focus();await page.keyboard.press('Enter');
+ const working=guide(page).getByRole('button',{name:'Đang tạo giọng…',exact:true});
+ await expect(working).toBeFocused();await expect(working).toHaveAttribute('aria-disabled','true');await expect(guide(page)).not.toContainText('Đang xử lý một việc khác');
+ await page.evaluate(()=>(window as any).__releaseEnqueue());await expect.poll(()=>sent(page)).toEqual(['tts']);
+ await expect(working).toBeFocused();await expect(working).toHaveAttribute('aria-disabled','true');await expect(guide(page)).not.toContainText('Đang xử lý một việc khác');
+ await page.keyboard.press('Enter');await page.waitForTimeout(500);expect(await sent(page)).toEqual(['tts']);
+});
+test('step 2 reads "Đang tạo giọng…" while a voice job of the open project runs, whoever started it',async({page})=>{
+ await open(page,{installed:true,projects:true,ttsDone:false,text:'Xin chào làng chài.'});await openProject(page);
+ await expect(guide(page).getByRole('button',{name:'Tạo giọng ngay',exact:true})).toBeEnabled();
+ await page.evaluate(()=>(window as any).__startJob('tts',{}));
+ const working=guide(page).getByRole('button',{name:'Đang tạo giọng…',exact:true});
+ await expect(working).toHaveAttribute('aria-disabled','true',{timeout:10000});await expect(guide(page)).not.toContainText('Đang xử lý một việc khác');
+ await working.focus();await page.keyboard.press('Enter');await page.waitForTimeout(300);expect(await sent(page)).toEqual([]);
 });
