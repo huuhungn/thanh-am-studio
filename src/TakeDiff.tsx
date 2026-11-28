@@ -26,8 +26,8 @@ function MismatchForm({index,expected,segment,dictionary,projectDictionary,codeS
  // Adding over a project entry with the same key and another reading replaces it; the form says so before, and the status after.
  const replaced=k&&v&&Object.hasOwn(projectDictionary,k)&&projectDictionary[k]!==v?projectDictionary[k]:null,notes=[hint&&`diff-hint-${index}`,why&&`diff-why-${index}`,replaced!==null&&`diff-replace-${index}`].filter(Boolean).join(' ')||undefined;
  return <form className="diff-form" data-form={index} onSubmit={e=>{e.preventDefault();if(!why)onAdd(k,v,index,replaced);}}>
-  <label>Từ trong kịch bản<input aria-label="Từ trong kịch bản" aria-describedby={notes} value={key} autoFocus={autoFocus} onChange={e=>setKey(e.target.value)}/></label>
-  <label>Cách đọc mới<input aria-label="Cách đọc mới" placeholder="ví dụ: kí" value={value} onChange={e=>setValue(e.target.value)}/></label>
+  <label>Từ trong kịch bản<input maxLength={170} aria-label="Từ trong kịch bản" aria-describedby={notes} value={key} autoFocus={autoFocus} onChange={e=>setKey(e.target.value)}/></label>
+  <label>Cách đọc mới<input maxLength={170} aria-label="Cách đọc mới" placeholder="ví dụ: kí" value={value} onChange={e=>setValue(e.target.value)}/></label>
   {hint&&<small id={`diff-hint-${index}`}>{hint}</small>}
   <p className="diff-preview">Xem trước: {preview.parts.length?preview.parts.map((p,i)=>p.changed?<mark key={i}>{p.text}<span className="sr-only"> (đã đổi)</span></mark>:p.text):'…'}</p>
   <button type="submit" className="quiet accent" disabled={!!why} aria-describedby={notes}>Thêm vào từ điển</button>

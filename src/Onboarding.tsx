@@ -15,14 +15,14 @@ const AUDIO_KEY='thanh-am-onboarding-saved';
 /** Whether an audio file was ever saved on this profile (the TTS step 3). A finished checklist counts: an upgrader who already completed it keeps the step done if the palette brings it back. */
 export const readAudioSaved=():boolean=>{try{return localStorage.getItem(AUDIO_KEY)==='1'||localStorage.getItem(KEYS.tts)==='done';}catch{return false;}};
 export const writeAudioSaved=()=>{try{localStorage.setItem(AUDIO_KEY,'1');}catch{/* storage is blocked: the step stays done for this session only */}};
-export interface OnboardingStep {id:'model'|'voice'|'export'|'pick'|'save';title:string;done:boolean;ready:boolean;/** The model a download step fetches, and its running download. */model?:string;job?:Job}
+export interface OnboardingStep {id:'model'|'voice'|'export'|'pick'|'save';title:string;done:boolean;ready:boolean;/** The model a download step fetches, and its running download. */model?:string;job?:Job;/** The step's own action is running (the voice is being made): its button stays focusable and says so. */working?:boolean}
 const sized=(title:string,id:string)=>{const size=modelSize(id);return size==null?title:`${title} (${formatBytes(size)})`;};
 /** The three first-run steps of a job. `audioSaved` and `transcriptSaved`: a file was really saved (the render alone is not). `ready` is whether the step can be started: the first sentence needs a segment with text, the transcript export needs rows. */
-export function onboardingSteps(flow:Flow,{models,jobs,hasText,hasTranscript,transcriptSaved,audioSaved,totalMb}:{models:ModelInfo[];jobs:Job[];hasText:boolean;hasTranscript:boolean;transcriptSaved:boolean;audioSaved:boolean;totalMb:number|null|undefined}):OnboardingStep[]{
+export function onboardingSteps(flow:Flow,{models,jobs,hasText,hasTranscript,transcriptSaved,audioSaved,totalMb,generating}:{models:ModelInfo[];jobs:Job[];hasText:boolean;hasTranscript:boolean;transcriptSaved:boolean;audioSaved:boolean;totalMb:number|null|undefined;generating?:boolean}):OnboardingStep[]{
  const ok=(kind:string)=>jobs.some(j=>j.kind===kind&&j.status==='succeeded');
  if(flow==='tts')return [
   {id:'model',title:sized('Tải VieNeu v3 Turbo','vieneu-v3'),done:models.some(m=>m.id==='vieneu-v3'&&m.installed),ready:true,model:'vieneu-v3',job:activeDownload(jobs,'vieneu-v3')},
-  {id:'voice',title:'Tạo giọng cho đoạn đầu tiên',done:ok('tts'),ready:hasText},
+  {id:'voice',title:'Tạo giọng cho đoạn đầu tiên',done:ok('tts'),ready:hasText,working:generating},
   {id:'export',title:'Lưu file audio',done:audioSaved,ready:true},
  ];
  const installed=models.filter(m=>m.installed).map(m=>m.id),id=sttDefault(installed,totalMb); // the model the STT page selects: an installed one, else the recommended one
@@ -54,11 +54,11 @@ export function FirstRunChecklist({flow,steps,guide,visible,offPage,busy,blocks,
  if(!visible||guide==='hidden'||guide==='done'||(all&&!guide))return null;
  return <section ref={root} className="first-run panel" aria-labelledby="first-run-title" onFocus={()=>{inside.current=true;}} onBlur={e=>{const to=e.relatedTarget as Node|null,from=e.target as HTMLElement;if(to){if(!root.current!.contains(to))inside.current=false;}else setTimeout(()=>{if(from.isConnected)inside.current=false;});}}>
   <div className="first-run-head"><h2 id="first-run-title" ref={heading} tabIndex={-1}><ListChecks size={18}/>{flow==='stt'?'Chép lời đầu tiên với Thanh Âm':'Bắt đầu với Thanh Âm'}</h2><button className="quiet" onClick={()=>{writeGuide(flow,'hidden');onGuide('hidden');focusToolbar(flow);}}>Ẩn hướng dẫn</button></div>
-  <ol>{steps.map(s=>{const reason=s.done?null:blocks[s.id]??null,busyDownload=!!s.job; // a running download keeps the button focusable (aria-disabled), so the focus stays on it
+  <ol>{steps.map(s=>{const working=!!s.job||!!s.working,reason=s.done||working?null:blocks[s.id]??null; // a running download or voice keeps the button focusable (aria-disabled), so the focus stays on it
    return <li key={s.id} className={s.done?'is-done':''}>
     <span className="first-run-state">{s.done?<Check size={14}/>:<Circle size={14}/>}{s.done?'Đã xong':'Chưa làm'}</span>
     <span className="first-run-title">{s.title}{s.job&&!s.done&&<JobProgress job={s.job}/>}</span>
-    {!s.done&&<button className="outlined" disabled={!busyDownload&&(busy||!!reason||!s.ready)} aria-disabled={busyDownload||undefined} aria-describedby={reason?`first-run-why-${s.id}`:undefined} onClick={()=>{if(!busyDownload)onAction(s);}}>{busyDownload?'Đang tải…':ACTIONS[s.id]}</button>}
+    {!s.done&&<button className="outlined" disabled={!working&&(busy||!!reason||!s.ready)} aria-disabled={working||undefined} aria-describedby={reason?`first-run-why-${s.id}`:undefined} onClick={()=>{if(!working)onAction(s);}}>{s.working?'Đang tạo giọng…':s.job?'Đang tải…':ACTIONS[s.id]}</button>}
     {reason&&<small id={`first-run-why-${s.id}`}>{reason}</small>}
    </li>;})}</ol>
  </section>;
