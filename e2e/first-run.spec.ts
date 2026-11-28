@@ -304,7 +304,7 @@ test('B: when the transcription of "Chọn tệp ngay" finishes and no later ste
 test('C: when the voice of "Tạo giọng ngay" is made, the focus goes to the next step that can start',async({page})=>{
  await open(page,{installed:true,projects:true,ttsDone:false,text:'Xin chào làng chài.',takes:true});await openProject(page);
  const button=guide(page).getByRole('button',{name:'Tạo giọng ngay',exact:true});await button.focus();await page.keyboard.press('Enter');
- await expect.poll(()=>page.evaluate(()=>(window as any).__sent)).toContain('tts');await expect(button).toBeFocused();
+ await expect.poll(()=>page.evaluate(()=>(window as any).__sent)).toContain('tts');await expect(guide(page).getByRole('button',{name:'Đang tạo giọng…',exact:true})).toBeFocused(); // the same button, now named for what it is doing
  await page.evaluate(()=>(window as any).__finishJob('tts'));
  await expect(notices(page)).toContainText('Đã xong bước 2',{timeout:10000});
  await expect(guide(page).getByRole('button',{name:'Xuất ngay',exact:true})).toBeFocused();
