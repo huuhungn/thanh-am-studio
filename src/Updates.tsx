@@ -5,6 +5,7 @@ import {listen} from '@tauri-apps/api/event';
 import {call,desktop} from './bridge';
 import {CHANGELOG,changesSince,compareVersions} from './changelog';
 import type {ChangelogEntry} from './changelog';
+import {ReasonButton} from './ui';
 
 interface UpdateState {phase:'idle'|'checking'|'downloading'|'ready'|'failed';version?:string;notes?:string|null;progress?:number;title?:string;error?:string}
 const AUTO_KEY='thanh-am-auto-update',SEEN_KEY='thanh-am-seen-version',CHECK_EVERY_MS=12*3600e3;
@@ -99,9 +100,10 @@ export function InstallOnClose({version,onInstall,onLater,onCancel}:{version:str
 }
 
 export function UpdateSettings({current,auto,state,onAuto,onCheck,onShowChanges}:{current:string;auto:boolean;state:UpdateState;onAuto:(on:boolean)=>void;onCheck:()=>void;onShowChanges:()=>void}){
- const busy=state.phase==='checking'||state.phase==='downloading';
+ // The button stays focusable while it is blocked (ReasonButton), so a keyboard user who pressed it does not lose the focus.
+ const why=state.phase==='checking'?'Đang kiểm tra bản mới':state.phase==='downloading'?'Đang tải bản mới':state.phase==='ready'?'Bản mới đã tải xong và sẽ được cài khi bạn đóng cửa sổ':null;
  return <section className="panel update-settings"><div className="inspector-heading"><RefreshCw size={17}/><h3>Cập nhật</h3><span className="badge">Bản {current}</span></div>
   <label className="check"><input type="checkbox" checked={auto} disabled={!desktop} onChange={e=>onAuto(e.target.checked)}/>Tự kiểm tra và tải bản mới</label>
   <p>App chỉ hỏi GitHub xem có bản mới không và tải bộ cài có chữ ký; không gửi nội dung hay tệp của bạn. Bản mới được cài khi bạn đóng cửa sổ.</p>
-  <div className="update-actions"><button className="outlined" disabled={busy||state.phase==='ready'} onClick={onCheck}>{busy?<><RefreshCw className="spin" size={15}/>Đang kiểm tra…</>:<><RefreshCw size={15}/>Kiểm tra ngay</>}</button><button className="quiet" onClick={onShowChanges}><Sparkles size={15}/>Có gì mới</button></div></section>;
+  <div className="update-actions"><ReasonButton className="outlined" blocked={why} onClick={onCheck}>{state.phase==='checking'||state.phase==='downloading'?<><RefreshCw className="spin" size={15}/>{state.phase==='checking'?'Đang kiểm tra…':'Đang tải bản mới…'}</>:<><RefreshCw size={15}/>Kiểm tra ngay</>}</ReasonButton><button className="quiet" onClick={onShowChanges}><Sparkles size={15}/>Có gì mới</button></div></section>;
 }
