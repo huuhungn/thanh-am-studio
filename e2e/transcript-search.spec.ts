@@ -79,6 +79,22 @@ test('after Replace the counter starts again at the first hit of the new text',a
  await page.getByLabel('Thay bằng').fill('cá basa');await page.getByRole('button',{name:'Thay 3 chỗ',exact:true}).click();
  await expect(box(page)).toHaveValue('cá basa');await expect(count(page)).toHaveText('1/3 kết quả');
 });
+// While searching, the row you are typing in stays listed even after its text stops matching, so the caret and the focus stay where they are.
+test('fixing the matched word in a row while searching keeps that row and its focus',async({page})=>{
+ await seed(page,[row(0,'mua cá thu'),row(1,'cá thu tươi')]);
+ await box(page).fill('thu');await expect(count(page)).toHaveText('1/2 kết quả');
+ const field=page.locator('[data-row="r0"] textarea');await field.focus();await field.fill('mua cá basa');
+ await expect(field).toBeFocused();await expect(field).toHaveValue('mua cá basa');
+ await page.keyboard.type(' ngon');await expect(field).toHaveValue('mua cá basa ngon');await expect(field).toBeFocused();
+ await expect(page.locator('.transcript-row')).toHaveCount(2);
+});
+// "Thay N chỗ" with an empty replacement clears the search and unmounts the replace block, so focus goes back to the search box.
+test('Replace with an empty replacement hands the focus to the search box',async({page})=>{
+ await seed(page,[row(0,'cá thu một'),row(1,'hai cá thu')]);
+ await box(page).fill('cá thu');await page.getByRole('button',{name:'Thay 2 chỗ',exact:true}).click();
+ await expect(box(page)).toHaveValue('');await expect(box(page)).toBeFocused();
+ await expect(page.locator('[data-row="r0"] textarea')).toHaveValue(' một');
+});
 for(const [width,height] of [[1440,900],[800,700],[640,700]])test(`the toolbar keeps every button inside the panel at ${width} px with the filter on and hidden matches`,async({page})=>{
  await page.setViewportSize({width,height});
  // 13 exact matches, 11 of them in rows the filter hides: the longest label, "Thay 13 chỗ (11 chỗ ở dòng đang ẩn)".

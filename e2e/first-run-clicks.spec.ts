@@ -192,6 +192,11 @@ const viaModelsPage=async(page:Page)=>{
  await expect.poll(()=>calls(page,'download_model')).toEqual([{id:'whisper-small'}]);
 };
 const gotoStt=(page:Page)=>page.getByRole('navigation',{name:'Điều hướng chính'}).getByRole('button',{name:/^Chép lời/}).click();
+test('"See all models" leaves the focus on the page content, not on the body',async({page})=>{
+ await open(page);await sttCard(page).click();await panel(page).getByRole('button',{name:'Xem tất cả model',exact:true}).click();
+ await expect(page.locator('main h1')).toContainText('Model & cài đặt');
+ await expect(page.locator('main')).toBeFocused();
+});
 test('a starter model downloaded from the Models page after "See all models" still moves the panel to step 3',async({page})=>{
  await viaModelsPage(page);
  await finish(page,'model_download');await nextPoll(page);

@@ -88,6 +88,16 @@ test('speaker panel summarizes diarized rows and merges one speaker into another
  const chips=page.getByRole('combobox',{name:/^Người nói tại/});await expect(chips.nth(2)).toHaveValue('0');await expect(chips.nth(4)).toHaveValue('0');
  await page.keyboard.press('Control+z');await expect(chips.nth(2)).toHaveValue('2');await expect(page.getByRole('combobox',{name:'Gộp Người 3 vào'})).toBeVisible();
 });
+test('a half-made "Gộp vào…" choice does not follow you into another project',async({page})=>{
+ const row=(i:number,speaker:number)=>({id:`r${i}`,start_ms:i*2000,end_ms:i*2000+1000,text:`Câu ${i}`,speaker});
+ const mk=(id:string,name:string)=>({id,name,updated_at:new Date().toISOString(),revision:1,segments:[],transcript:[row(1,0),row(2,1),row(3,2)],dictionary:{},source_asset_id:null});
+ await page.goto('/');await page.evaluate(p=>localStorage.setItem('thanh-am-preview-projects-v1',JSON.stringify(p)),[mk('p1','Dự án một'),mk('p2','Dự án hai')]);await page.reload();
+ const open=async(name:string)=>{await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.locator('.project-card',{hasText:name}).getByRole('button',{name:'Mở dự án',exact:true}).click();await page.getByRole('button',{name:'Chép lời',exact:true}).click();};
+ await open('Dự án một');await page.getByRole('combobox',{name:'Gộp Người 1 vào'}).selectOption('Người 2');
+ await expect(page.getByRole('button',{name:'Gộp Người 1 vào Người 2',exact:true})).toBeEnabled();
+ await open('Dự án hai');
+ await expect(page.getByRole('combobox',{name:'Gộp Người 1 vào'})).toHaveValue('');await expect(page.getByRole('button',{name:'Gộp Người 1',exact:true})).toBeDisabled();
+});
 test('pasting a script with "Tên:" labels creates one role per speaker and drops the prefix',async({page})=>{
  await page.goto('/');await page.getByRole('button',{name:'Thêm nội dung',exact:true}).click();
  await page.getByRole('textbox',{name:'Nội dung cần thêm'}).fill('Mai: Chào anh.\nAnh vẫn khỏe chứ?\n[Nam]: Khỏe, cảm ơn.\nLúc 8:30 gặp lại.');await page.getByRole('button',{name:/^Thêm \d+ đoạn vào kịch bản$/}).click();
