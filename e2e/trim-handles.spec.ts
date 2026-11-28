@@ -204,12 +204,18 @@ test('a stored end past the take end keeps the handle inside the waveform and of
  await expect(f).toHaveValue('4600'); // stored as typed
 });
 
-test('arrow keys on a stored trim past the take step from the edge the handle shows, not from the stored value',async({page})=>{
+test('arrow keys on a stored start past the take step from the edge the handle shows, not from the stored value',async({page})=>{
  await open(page);
- const startField=field(page,'Cắt đầu (ms)'),start=slider(page,'Cắt đầu');await startField.fill('4600');await startField.press('Enter');
- await expect(start).toHaveAttribute('aria-valuenow','3450'); // the end is 3500, so the start stops 50 ms before it
+ // The start field rejects a value at or above the end, so the end goes past the take first and the start lands between the take's end and the stored end.
+ const endField=field(page,'Cắt cuối (ms)');await endField.fill('4600');await endField.press('Enter');
+ const startField=field(page,'Cắt đầu (ms)'),start=slider(page,'Cắt đầu');await startField.fill('4580');await startField.press('Enter');
+ await expect(start).toHaveAttribute('aria-valuenow','4550'); // the end is 4600, so the start stops 50 ms before it
  await start.focus();await page.keyboard.press('ArrowLeft');
- await expect(start).toHaveAttribute('aria-valuenow','3440');await expect(startField).toHaveValue('3440');
+ await expect(start).toHaveAttribute('aria-valuenow','4540');await expect(startField).toHaveValue('4540');
+});
+
+test('arrow keys on a stored end past the take step from the edge the handle shows, not from the stored value',async({page})=>{
+ await open(page);
  const endField=field(page,'Cắt cuối (ms)'),end=slider(page,'Cắt cuối');await endField.fill('4600');await endField.press('Enter');
  await expect(end).toHaveAttribute('aria-valuenow','4000');
  await end.focus();await page.keyboard.press('ArrowLeft');
