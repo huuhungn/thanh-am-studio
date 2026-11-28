@@ -111,6 +111,12 @@ test('Enter on a row delete button keeps focus in the list: the next row text, o
  await del(4).focus();await page.keyboard.press('Enter');
  await expect(rows).toHaveCount(4);await expect(rows.nth(3).getByRole('textbox')).toBeFocused();
 });
+test('Enter on the delete button of the only row leaves focus on the first control of the empty transcript, not on the page body',async({page})=>{
+ await open(page,{rows:[ROWS[0]]});const rows=page.locator('.transcript-row');
+ await rows.nth(0).getByRole('button',{name:'Xóa dòng'}).focus();await page.keyboard.press('Enter');
+ await expect(rows).toHaveCount(0);await expect(page.getByRole('button',{name:'Thêm dòng'})).toBeFocused();
+ expect(await page.evaluate(()=>document.activeElement===document.body)).toBe(false);
+});
 test('Enter on "Gộp sau" of the second-last row keeps focus there while the button turns aria-disabled, and a further Enter merges nothing',async({page})=>{
  await open(page);const rows=page.locator('.transcript-row'),merge=rows.nth(4).getByRole('button',{name:'Gộp sau',exact:true});
  await merge.focus();await page.keyboard.press('Enter');
