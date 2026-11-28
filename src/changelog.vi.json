@@ -1,4 +1,13 @@
 [
+ {"version": "1.0.29", "date": "2026-11-29", "changes": [
+  "“Áp dụng transcript” trong Hàng đợi giờ mở đúng dự án của bản chép lời rồi mới áp dụng, không còn ghi đè bản chép lời của dự án đang mở.",
+  "Các ô Chỉnh âm (âm lượng, cắt đầu, cắt cuối, nghỉ sau, to dần, nhỏ dần) giờ báo ngay khi giá trị vượt giới hạn, thay vì nhận giá trị đó rồi khiến mọi lần lưu sau đều lỗi.",
+  "Tên dự án, tên mẫu giọng và cách đọc giờ dừng ở 170 ký tự; nếu một tên vẫn quá dài, app báo “Tên quá dài…” hoặc “Cách đọc quá dài…” thay vì mã lỗi. Lỗi tải model, xuất audio hay làm sạch mẫu giọng không còn hiện mã như “NETWORK:” trước câu báo.",
+  "Nút xóa của một dự án đang có việc chạy hoặc chờ giờ nói lý do thay vì hiện mã lỗi. Bấm “Hủy” đúng lúc một việc vừa xong giờ báo việc đã xong và làm mới Hàng đợi.",
+  "Bước 2 của danh sách bắt đầu giờ hiện “Đang tạo giọng…” trong lúc tạo câu đầu, không còn báo “Đang xử lý một việc khác” và không tạo trùng khi bấm lại.",
+  "Khi tìm trong bản chép lời, sửa chữ vừa tìm thấy không còn làm dòng đang gõ biến mất. Lựa chọn “Gộp vào…” chưa xác nhận không còn mang sang dự án khác.",
+  "Dùng bàn phím không còn bị mất con trỏ sau khi bấm “Kiểm tra ngay”, “Viết đoạn đầu tiên”, “Xem tất cả model”, “Thay N chỗ” khi ô thay bằng để trống, hay xóa dòng chép lời duy nhất. Nút “Kiểm tra ngay” hiện “Đang tải bản mới…” trong lúc tải bản cập nhật."
+ ]},
  {"version": "1.0.28", "date": "2026-11-28", "changes": [
   "Bấm “Thử lại” trên một việc đã được chạy lại hoặc đã xong giờ báo “Việc này đã được chạy lại hoặc đã xong nên không cần thử lại. Danh sách đã được làm mới.” và làm mới Hàng đợi, thay vì hiện mã lỗi.",
   "Nhập tệp TXT hay SRT không lưu bằng mã hóa UTF-8 giờ báo cách lưu lại bằng UTF-8 trong Notepad; “Mở thư mục” cho một tệp đã bị chuyển hoặc xóa giờ báo “Không tìm thấy tệp đã lưu”. Trước đây cả hai chỉ hiện mã lỗi.",

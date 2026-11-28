@@ -4319,7 +4319,7 @@ dependencies = [
 
 [[package]]
 name = "thanh-am-studio"
-version = "1.0.28"
+version = "1.0.29"
 dependencies = [
  "chrono",
  "miniz_oxide 0.8.9",
