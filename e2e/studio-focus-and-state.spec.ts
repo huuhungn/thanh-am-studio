@@ -112,7 +112,7 @@ test('opening another project clears the search, the replacement text, the hit c
  await page.goto('/');await page.evaluate(([k,p])=>localStorage.setItem(k,JSON.stringify(p)),[KEY,[proj('a','Dự án A','2026-11-22T10:00:00Z'),proj('b','Dự án B','2026-11-21T10:00:00Z')]] as const);await page.reload();
  const card=(name:string)=>page.locator('article.project-card').filter({hasText:name}),search=page.getByLabel('Tìm trong bản chép lời'),toggle=page.getByRole('button',{name:/dòng đáng ngờ/});
  await page.getByRole('button',{name:'Dự án',exact:true}).click();await card('Dự án A').getByRole('button',{name:'Mở dự án',exact:true}).click();await page.getByRole('button',{name:'Chép lời',exact:true}).click();
- await search.fill('cá');await expect(page.locator('.search-count')).toHaveText('1/1 kết quả');await page.getByLabel('Thay bằng').fill('tôm');await toggle.click();await expect(toggle).toHaveAttribute('aria-pressed','true');
+ await search.fill('thu');await expect(page.locator('.search-count')).toHaveText('1/1 kết quả');await page.getByLabel('Thay bằng').fill('tôm');await toggle.click();await expect(toggle).toHaveAttribute('aria-pressed','true');
  await page.getByRole('button',{name:'Dự án',exact:true}).click();await card('Dự án B').getByRole('button',{name:'Mở dự án',exact:true}).click();await page.getByRole('button',{name:'Chép lời',exact:true}).click();
  await expect(page.locator('.transcript-row')).toHaveCount(3);
  await expect(search).toHaveValue('');await expect(page.getByLabel('Thay bằng')).toHaveCount(0);await expect(page.locator('.search-count')).toHaveText('');await expect(page.getByText(/\d kết quả/)).toHaveCount(0);
