@@ -99,6 +99,12 @@ test('a save that fails is reported',async({page})=>{
  await expect(page.getByRole('status').filter({hasText:'Đã lưu'})).toHaveCount(0);
 });
 
+test('a save that fails after the render says the export is done and where to save it again',async({page})=>{
+ await open(page,{exportError:'Access is denied. (os error 5)'});await exportAudio(page).click();
+ await expect.poll(async()=>(await of(page,'enqueue_job')).length).toBe(1);await finish(page);
+ await expect(page.getByRole('alert').locator('p')).toHaveText('Đã xuất xong nhưng chưa lưu được tệp (Access is denied. (os error 5)). Dùng “Lưu audio” trong Hàng đợi để lưu lại.',{timeout:15000});
+});
+
 test('a render from an earlier session is not saved by itself, and the queue still saves it',async({page})=>{
  await open(page,{seeded:true});await page.waitForTimeout(3000);
  expect(await of(page,'export_asset')).toEqual([]);expect(await of(page,'plugin:dialog|save')).toEqual([]);
