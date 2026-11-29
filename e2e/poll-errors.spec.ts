@@ -24,13 +24,28 @@ test('a backend that keeps failing is reported after the third failed poll, and 
  await expect(alert).toHaveCount(0,{timeout:8000});
 });
 
-test('a failure notice the user dismissed does not come back while the backend keeps failing',async({page})=>{
+test('a failure alert the user closed comes back within three more failed polls, and stays the same element while it is open',async({page})=>{
  test.setTimeout(60000);
  await breakBackend(page);
- await expect(page.getByRole('alert')).toContainText('database is locked',{timeout:12000});
- await page.getByRole('button',{name:'Đóng lỗi'}).click();
- const seen=await failed(page);await expect.poll(()=>failed(page),{timeout:10000}).toBeGreaterThanOrEqual(seen+2);
- await expect(page.getByRole('alert')).toHaveCount(0);
+ const alert=page.getByRole('alert');
+ await expect(alert).toContainText('database is locked',{timeout:12000});
+ await page.getByRole('button',{name:'Đóng lỗi'}).click();await expect(alert).toHaveCount(0);
+ // Three more failed polls take at most 3 x 2.5 s.
+ await expect(alert).toContainText('database is locked',{timeout:12000});
+ // While it is open the failing polls do not announce it again: the same element stays.
+ await alert.evaluate(el=>el.setAttribute('data-first','1'));
+ const seen=await failed(page);await expect.poll(()=>failed(page),{timeout:20000}).toBeGreaterThanOrEqual(seen+4);
+ await expect(alert).toHaveAttribute('data-first','1');
+});
+
+test('a failure alert that another error replaced comes back within three more failed polls',async({page})=>{
+ test.setTimeout(60000);
+ await breakBackend(page);
+ const alert=page.getByRole('alert');
+ await expect(alert).toContainText('database is locked',{timeout:12000});
+ await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Tạo dự án'}).click();
+ await expect(alert).toContainText('cannot create project');
+ await expect(alert).toContainText('database is locked',{timeout:12000});
 });
 
 test('a successful poll clears only its own failure notice, and the third failure replaces another visible error',async({page})=>{
