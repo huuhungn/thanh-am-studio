@@ -49,15 +49,15 @@ const sampleButton=(page:Page,name:string)=>page.getByRole('button',{name:new Re
 test('the default voice plays its take here from the speech start, pauses after 3 s and enqueues nothing',async({page})=>{
  await open(page);
  const button=sampleButton(page,'Người dẫn');
- await expect(button).toHaveAccessibleName('Nghe mẫu giọng của Người dẫn');await expect(button).toHaveAttribute('aria-pressed','false');
+ await expect(button).toHaveAccessibleName('Nghe mẫu giọng của Người dẫn');await expect(button).not.toHaveAttribute('aria-pressed');
  await expect(button).toHaveAttribute('title','Phát 3 giây từ take 1 của đoạn 1');
  await button.click();
- await expect(button).toHaveAccessibleName('Dừng mẫu giọng của Người dẫn');await expect(button).toHaveAttribute('aria-pressed','true');
+ await expect(button).toHaveAccessibleName('Dừng mẫu giọng của Người dẫn');await expect(button).not.toHaveAttribute('aria-pressed');
  const v=await voice(page);expect(v.played).toHaveLength(1);expect(v.played[0]).toMatch(/\/takes\/a1\.wav$/);expect(v.seeks).toEqual([1.2]);
  await expect.poll(async()=>(await voice(page)).paused.length,{timeout:6000}).toBe(1);
  const at=(await voice(page)).paused[0]-1.2;
  expect(at,'seconds played before the pause').toBeGreaterThanOrEqual(2.9);expect(at,'seconds played before the pause').toBeLessThanOrEqual(3.3);
- await expect(button).toHaveAccessibleName('Nghe mẫu giọng của Người dẫn');await expect(button).toHaveAttribute('aria-pressed','false');
+ await expect(button).toHaveAccessibleName('Nghe mẫu giọng của Người dẫn');await expect(button).not.toHaveAttribute('aria-pressed');
  expect(await calls(page,'enqueue_job')).toEqual([]);expect(await calls(page,'get_asset')).toEqual([]);
 });
 
@@ -132,7 +132,7 @@ test('selecting another segment keeps the sample, switching page stops it',async
  await page.getByRole('navigation',{name:'Điều hướng chính'}).getByRole('button',{name:'Model & cài đặt',exact:true}).click();
  await expect.poll(async()=>(await voice(page)).paused.length).toBe(1);expect((await voice(page)).paused[0]-1.2,'stopped by the page switch, not after 3 s').toBeLessThan(2.5);
  await page.getByRole('navigation',{name:'Điều hướng chính'}).getByRole('button',{name:'Tạo giọng đọc'}).click();
- await expect(button).toHaveAccessibleName('Nghe mẫu giọng của Người dẫn');await expect(button).toHaveAttribute('aria-pressed','false');
+ await expect(button).toHaveAccessibleName('Nghe mẫu giọng của Người dẫn');await expect(button).not.toHaveAttribute('aria-pressed');
 });
 
 test('when no asset of the sample can be found, the error says so in Vietnamese, not with the backend code',async({page})=>{
