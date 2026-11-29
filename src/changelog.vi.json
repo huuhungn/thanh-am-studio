@@ -1,4 +1,13 @@
 [
+ {"version": "1.0.30", "date": "2026-11-29", "changes": [
+  "“Tạo dự án TTS từ transcript” giờ lưu những chỉnh sửa vừa gõ trong bản chép lời trước khi tạo dự án mới, không còn làm mất chúng.",
+  "Trong lúc đang tải VieNeu v3 Turbo, trang Đọc văn bản báo “Đang tải VieNeu v3 Turbo…” thay vì bảo bạn vào Model & cài đặt để tải.",
+  "Hàng đợi và các thông báo lỗi không còn hiện mã như “INVALID_TEXT:”, “DISK_FULL:” hay “FORMAT_MISMATCH:” trước câu báo tiếng Việt. Lỗi phân biệt người nói giờ được báo bằng tiếng Việt kèm cách xử lý.",
+  "Xuất audio thất bại vì một take hoặc nhạc nền đã tách bị hỏng giờ có câu báo riêng, hướng dẫn tạo lại take hoặc tách lại nhạc nền. Nếu đã xuất xong nhưng chưa lưu được tệp, app nhắc dùng “Lưu audio” trong Hàng đợi.",
+  "Thông báo giống hệt lần trước, như “Đã thêm vào hàng đợi…” hay “Đã lưu …”, giờ được trình đọc màn hình đọc lại. Báo lỗi “Không cập nhật được hàng đợi…” hiện lại nếu bạn đã đóng mà lỗi vẫn còn.",
+  "Nút “Tải lại để nhận take mới” chỉ hiện khi còn take chưa được tải. Nút “Từ điển phát âm” cho trình đọc màn hình biết đang mở hay đóng.",
+  "Khi tìm trong bản chép lời, dòng vừa sửa không còn hiện ra lúc tìm một từ không có kết quả. Lựa chọn “Gộp vào…” tự bỏ khi người nói đó không còn trong bản chép lời."
+ ]},
  {"version": "1.0.29", "date": "2026-11-29", "changes": [
   "“Áp dụng transcript” trong Hàng đợi giờ mở đúng dự án của bản chép lời rồi mới áp dụng, không còn ghi đè bản chép lời của dự án đang mở.",
   "Các ô Chỉnh âm (âm lượng, cắt đầu, cắt cuối, nghỉ sau, to dần, nhỏ dần) giờ báo ngay khi giá trị vượt giới hạn, thay vì nhận giá trị đó rồi khiến mọi lần lưu sau đều lỗi.",
