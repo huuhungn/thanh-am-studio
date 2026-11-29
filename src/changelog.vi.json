@@ -1,4 +1,12 @@
 [
+ {"version": "1.0.31", "date": "2026-11-30", "changes": [
+  "Sau “Thành kịch bản” trên dự án đã có đoạn, con trỏ nhảy tới đoạn đầu tiên vừa thêm thay vì quay về đoạn 1.",
+  "Xuất audio thất bại rồi bấm “Thử lại” trong Hàng đợi giờ vẫn lưu vào tệp bạn đã chọn. Nếu app đã mở lại và không còn nhớ chỗ lưu, app nhắc dùng “Lưu audio”.",
+  "Các lỗi tiếng Anh từ engine, như audio rỗng, không còn tệp mẫu của giọng nhân bản hay đoạn trống, giờ được báo bằng tiếng Việt kèm cách xử lý.",
+  "Nghe thử bằng phím cách, phím 1–9 hay nút chọn take không còn làm mất thông báo lỗi đang hiện.",
+  "Ô tìm, ô “Thay bằng” và bộ lọc dòng đáng ngờ được xóa khi bạn mở dự án khác.",
+  "Bấm thanh trạng thái lần nữa để đóng Hàng đợi. Nút nghe mẫu giọng ở Phân vai không còn bị trình đọc màn hình đọc trạng thái hai lần."
+ ]},
  {"version": "1.0.30", "date": "2026-11-29", "changes": [
   "“Tạo dự án TTS từ transcript” giờ lưu những chỉnh sửa vừa gõ trong bản chép lời trước khi tạo dự án mới, không còn làm mất chúng.",
   "Trong lúc đang tải VieNeu v3 Turbo, trang Đọc văn bản báo “Đang tải VieNeu v3 Turbo…” thay vì bảo bạn vào Model & cài đặt để tải.",
