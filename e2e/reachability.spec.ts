@@ -156,7 +156,6 @@ const ROWS:[string,WK,At,Step[],L,Step[]?][]=[
  ['inspector: Văn bản sau chuẩn hóa','studio','tts',[],['text','Văn bản sau chuẩn hóa',INSP]],
  ['inspector: Phân vai, giọng','studio','tts',[],['combobox','Giọng của Người dẫn',INSP]],
  ['inspector: Phân vai, nghe mẫu','studio','tts',[],['button','Nghe mẫu giọng của Người dẫn',INSP]],
- ['inspector: Tải lại để nhận take mới','studio','tts',[],['button','Tải lại để nhận take mới',INSP]],
  ['dock: Theo mốc phụ đề','studio','tts',[['text','Tùy chọn xuất',DOCK]],['checkbox','Theo mốc phụ đề',DOCK]],
  ['dock: Giữ nhạc nền','studio','tts',[['text','Tùy chọn xuất',DOCK]],['checkbox','Giữ nhạc nền',DOCK],[['text','Tùy chọn xuất',DOCK],['checkbox','Theo mốc phụ đề',DOCK],['text','Tùy chọn xuất',DOCK]]], // state: subtitle timing is on and the group is closed again
  ['dock: Mỗi chương một file','studio','tts',[['text','Tùy chọn xuất',DOCK]],['checkbox','Mỗi chương một file',DOCK]],
@@ -233,6 +232,14 @@ for(const [id,world,page,path,target,state] of ROWS)test(`reach ${page} | ${id}`
  const n=await read(p,()=>(window as any).__clicks as number);
  expect(n,'trusted clicks on the path').toBe(clicks(path));
  expect(clicks(path)+1,'the opening clicks plus the click that uses the control: at most 2 (PLAN §2, criterion 5)').toBeLessThanOrEqual(2);
+});
+// The button is for takes that are not loaded yet, so it needs a job that finished while an unsaved edit (its save fails) holds the automatic reload back: no click to reach it.
+test('reach tts | inspector: Tải lại để nhận take mới',async({page:p})=>{
+ await open(p,'busy');
+ await p.evaluate(()=>{const w=window as any,orig=w.__TAURI_INTERNALS__.invoke;w.__TAURI_INTERNALS__.invoke=async(c:string,a:any)=>{if(c!=='save_project')return orig(c,a);w.__calls.push({cmd:c,args:a});throw 'WORKER_ERROR: disk full';};});
+ await act(p,[['textbox','Nội dung đoạn 1'],'Xin chào lại.']);await p.evaluate(()=>(window as any).__finish());
+ await expect(at(p,['button','Tải lại để nhận take mới',INSP])).toBeVisible();
+ expect(await read(p,()=>(window as any).__clicks as number),'trusted clicks on the path').toBe(0);
 });
 test('only the "Giữ nhạc nền" row sets a state up before its counted clicks',()=>{expect(ROWS.filter(r=>r[5]).map(r=>r[0])).toEqual(['dock: Giữ nhạc nền']);});
 // Each page at most 2 clicks from anywhere (criterion 5): Projects is the top-bar button (1), Voices is Models then its section (2), the queue is its sidebar button (1).
