@@ -99,10 +99,10 @@ test('a load issued before the restore that resolves after it does not overwrite
  await page.evaluate(()=>new Promise<void>(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))));
  await expect(first(page)).toHaveValue('Bản cũ một.');await expect(page.getByRole('button',{name:'Đã lưu'})).toBeVisible();
 });
-for(const [name,message] of [['PROJECT_BUSY',PROJECT_BUSY],['REVISION_CONFLICT',CONFLICT]] as const)test(`a ${name} rejection shows its message in the alert, leaves the project as it was, and a later edit is still saved`,async({page})=>{
+for(const [name,message] of [['PROJECT_BUSY',PROJECT_BUSY],['REVISION_CONFLICT',CONFLICT]] as const)test(`a ${name} rejection shows its message without the code in the alert, leaves the project as it was, and a later edit is still saved`,async({page})=>{
  await install(page,versions());await openProject(page);
  await setSt(page,{restoreError:message});await topbar(page).click();await restoreButtons(page).first().click();
- await expect(dialog(page)).toHaveCount(0);await expect(page.getByRole('alert')).toContainText(message);await expect(first(page)).toHaveValue('Bản hiện tại.');
+ await expect(dialog(page)).toHaveCount(0);await expect(page.getByRole('alert')).toContainText(message.slice(name.length+2));await expect(page.getByRole('alert')).not.toContainText(name);await expect(first(page)).toHaveValue('Bản hiện tại.');
  await edit(page);
  await expect.poll(()=>calls(page)).toEqual(['restore:5','save','saved']);
  await expect(page.getByRole('button',{name:'Đã lưu'})).toBeVisible();await expect(first(page)).toHaveValue('Bản hiện tại.!');
@@ -110,7 +110,7 @@ for(const [name,message] of [['PROJECT_BUSY',PROJECT_BUSY],['REVISION_CONFLICT',
 test('a version the store no longer has is reported in the alert',async({page})=>{
  await install(page,versions());await openProject(page);await topbar(page).click();await expect(restoreButtons(page)).toHaveCount(4);
  await setSt(page,{versions:[]});await restoreButtons(page).first().click();
- await expect(page.getByRole('alert')).toContainText('VERSION_NOT_FOUND: Phiên bản này không còn. Mở lại lịch sử phiên bản.');
+ await expect(page.getByRole('alert')).toContainText('Phiên bản này không còn. Mở lại lịch sử phiên bản.');await expect(page.getByRole('alert')).not.toContainText('VERSION_NOT_FOUND');
 });
 test('with a queued or running job of the project every Khôi phục says why it is blocked and does nothing; another project\'s job does not block',async({page})=>{
  await install(page,versions(),[tts('running')]);await openProject(page);await topbar(page).click();
