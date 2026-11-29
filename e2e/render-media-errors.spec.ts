@@ -18,7 +18,7 @@ const mock=()=>{
    case 'list_jobs':return JSON.parse(JSON.stringify([...jobs].reverse()));
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
    case 'enqueue_job':{w.__enq++;const j=job('r1','render','queued',null);jobs.push(j);return j;}
-   case 'plugin:dialog|save':return 'C:\Xuất\bản-xuất.wav';
+   case 'plugin:dialog|save':return 'C:/Xuất/bản-xuất.wav';
    default:return null;}}};
 };
 const MEDIA='Không đọc được một tệp audio của dự án (take hoặc nhạc nền đã tách) nên chưa xuất được. Hãy tạo lại take bị lỗi hoặc tách lại nhạc nền rồi xuất lại.';
