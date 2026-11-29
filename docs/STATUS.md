@@ -1186,6 +1186,48 @@ A fix release for the five gaps left after 1.0.28 and nine small bugs from a rea
 
 Evidence: the host logs `r29-*.txt` in the coordinator's `%TEMP%\thanham-host` and the execution log in `work\round-1.0.29\PLAN.md`.
 
+### v1.0.30 release (built by `.github/workflows/release.yml` from tag `v1.0.30` at `baeb906`)
+
+A fix release for the seven gaps left after 1.0.29 and seven small bugs from a read-only audit of 1.0.29, published on 2026-11-29.
+- **#374:**
+  - A repeated identical notice or saved-file banner mounts a fresh status node.
+  - A closed or replaced poll-failure alert comes back while polls keep failing, without being re-set while it is shown.
+  - A render failing with `INVALID_MEDIA` or `NO_AUDIO` gets its own sentence.
+  - Queue rows of non-transcription jobs drop a `CODE:` prefix before a Vietnamese message.
+  - An export whose copy to the chosen file fails points to "Lưu audio" in the queue.
+  - All four sibling alert keys are prefixed, so equal counters no longer make React reuse a stale alert.
+- **#375:**
+  - The reload-takes button shows only while takes are not loaded.
+  - The dictionary toggle has `aria-expanded`.
+  - A speaker sample that was playing no longer shows as playing in the next project.
+  - A row without a hit stays listed only while focus is inside it.
+- **#377:**
+  - "Create TTS project from transcript" saves pending transcript edits first.
+  - Command errors drop a `CODE:` prefix before a Vietnamese message.
+  - The TTS page says VieNeu is downloading while it is.
+  - The diarization-failure notice is in Vietnamese.
+  - A merge-speaker target that is no longer present is dropped.
+
+Deferred to 1.0.31 are the audit's open questions in `work\round-1.0.30\audit.md`:
+- "Thành kịch bản" focus on a project with segments, and the status bar's `aria-expanded` with an open-only click. Both need an owner decision.
+- `run()` clearing an alert on any action.
+- Search state carrying over to another project.
+- A failed export retried from the queue.
+- English TTS worker messages without a mapping.
+- The cast-row sample button announcing its state twice.
+
+| Check | Result |
+|---|---|
+| Tests | CI-first on every lane: a tests-only commit with its red CI run cited per test in each PR (#374: 46242373829; #375: 46240791539; #377: 46242194016). Then CI green on the exact head of every PR (#374: 46249690102, 1126 Playwright passed; #375: 46245564484; #377: 46245185615), on the release PR head `fb69333` (46247693271) and on main at the tag commit (46252031083). The tag run 46252055855 built the draft. No dry run: nothing under `.github`, `worker`, `worker-rs` or `src-tauri/src` changed since v1.0.29. Existing tests changed with the intended behaviour, each explained in its PR: the dismissed poll alert returns (#374, replacing a health-audit F18 expectation, by owner decision); the studio search zero-hit step lists no row, and two restore tests plus the reachability row stage the reload button the way a user gets it (#375); three version-history alerts no longer carry the code (#377) |
+| Reviews | coordinator review of every PR diff against `work\round-1.0.30\PLAN.md` and the audit (`work\round-1.0.30\audit.md`) |
+| Installer SHA-256 | `5a79fc176fbc795827771436d82d1b64808ccc10c4a288dd6e72f19880b66834` (220,158,401 bytes). `sha256sum -c` OK on the draft assets |
+| Update feed | the anonymous `/releases/latest/download/latest.json` is identical to the draft asset (SHA-256 `3a6f9463…22d4`) and names 1.0.30; the anonymous installer URL answers (HTTP 206 to a one-byte range request) |
+| Maintainer's PC, update from the published 1.0.29 | the draft installer with `/P /UPDATE /R` over 1.0.29 in `%LOCALAPPDATA%\Thanh Am Studio`: exit 0 in 55 s. One uninstall entry (DisplayVersion 1.0.30), the same `HKCU\Software\thanham` key and the same Start-menu and desktop shortcuts with the AUMID `studio.thanham.desktop`. The app reopened with the title "Thanh Âm Studio"; worker `health` `ready:true`, `ffmpeg -version` exit 0, no `startup-errors.log`, no Application error events; the data folder was kept (backed up first to `data-backup-before-r30`) |
+| Maintainer's PC, uninstall and fresh install | `uninstall.exe /S`: the install folder, the uninstall entry and the shortcuts are gone and the data folder is kept (the `HKCU\Software\thanham` install-folder key stays, as after the 1.0.27-1.0.29 uninstalls). A fresh `/S` install exits 0 in 32 s with the same entry and shortcuts; started by hand, the app opens with the same title, worker, FFmpeg and error-log results. The app is left installed (1.0.30) and closed |
+| Not run | Windows Sandbox, the packaged desktop harness, NVDA (whether a repeated notice is read again; the new keys and `aria-expanded` are checked only by Playwright), an update of an install in a folder the user chose, pinning to the taskbar, and local Playwright runs (CI is the e2e evidence) |
+
+Evidence: the host logs `r30-*.txt` in the coordinator's `%TEMP%\thanham-host` and the execution log in `work\round-1.0.30\PLAN.md`.
+
 ## Not verified / known gaps
 
 - Self-update through GitHub was observed twice, in clean Sandboxes (1.0.11 to 1.0.12 and 1.0.13 to 1.0.15, above); the per-release gate
