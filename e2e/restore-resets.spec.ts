@@ -3,7 +3,7 @@ import {test,expect,type Page} from '@playwright/test';
 // and, only when the source file changed, the "Giữ nhạc nền" choice (keepBg): the separated stem belongs to the source, so it stays valid for the same one.
 // Tauri is mocked as in keep-background.spec.ts; window.__disk is the stored project, window.__calls records every command.
 const mock=()=>{
- const w=window as any,calls:any[]=[],jobs:any[]=[];w.isTauri=true;w.__calls=calls;
+ const w=window as any,calls:any[]=[],jobs:any[]=[];w.isTauri=true;w.__calls=calls;w.__jobs=jobs;w.__failSave=false;
  const take=(id:string)=>({id,asset_id:'a'+id,path:id+'.wav',duration_ms:3000,sample_rate:48000,created_at:new Date().toISOString()});
  const seg=(id:string,cue:number)=>({id,text:'Câu '+id+'.',normalized_text:'Câu '+id+'.',voice_id:null,speaker:'Người dẫn',gap_ms:300,takes:[take('t'+id)],selected_take_id:'t'+id,trim_start_ms:0,trim_end_ms:null,fade_in_ms:0,fade_out_ms:0,gain_db:0,cue_start_ms:cue,cue_end_ms:cue+2000});
  w.__disk={id:'p1',name:'Lồng tiếng',updated_at:new Date().toISOString(),revision:1,segments:[seg('1',0),seg('2',2000)],transcript:[{id:'r1',start_ms:0,end_ms:2000,text:'Dòng một.'},{id:'r2',start_ms:2000,end_ms:4000,text:'Dòng hai.'}],dictionary:{},source_asset_id:'src'};
@@ -16,7 +16,7 @@ const mock=()=>{
    case 'list_jobs':return [...jobs].reverse();
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
    case 'get_asset':return {id:args.id,path:`C:\\media\\${args.id}.mp4`,name:'nguồn.mp4',duration_ms:null,sample_rate:null};
-   case 'save_project':w.__disk={...args.project,revision:args.project.revision+1};return disk();
+   case 'save_project':if(w.__failSave)throw 'WORKER_ERROR: disk full';w.__disk={...args.project,revision:args.project.revision+1};return disk();
    case 'list_project_versions':return [{id:'v1',state_at:at(2),reason:'auto',segments:2,transcript:2,content:[['1','Câu 1.'],['2','Câu 2.']]}];
    case 'restore_project_version':w.__disk={...w.__disk,source_asset_id:'src2',revision:w.__disk.revision+1};return disk();
    case 'enqueue_job':return {id:'j'+(jobs.length+1),kind:args.kind,project_id:args.projectId,payload:args.payload,status:'queued',progress:0,error:null,result:null,created_at:new Date().toISOString(),updated_at:new Date().toISOString()};
@@ -30,6 +30,13 @@ const prepare=async(page:Page)=>{
  await page.getByText('Tùy chọn xuất',{exact:true}).click();await page.getByRole('checkbox',{name:'Theo mốc phụ đề'}).check();await keep(page).click();await expect(keep(page)).toBeChecked();
  await page.getByRole('button',{name:'Chép lời',exact:true}).click();await page.locator('.transcript-row').first().locator('.tr-time').focus();await expect(activeRows(page)).toHaveCount(1);
  await page.getByRole('button',{name:'Tạo giọng đọc',exact:true}).click();
+};
+// The button offers takes that are not loaded yet: a TTS job finishes while an unsaved edit (its save fails) holds the automatic reload back.
+const unloadedTake=async(page:Page)=>{
+ page.on('dialog',d=>void d.accept());
+ await page.evaluate(()=>{const w=window as any,now=new Date().toISOString();w.__failSave=true;w.__jobs.push({id:'tts2',kind:'tts',project_id:'p1',payload:{segment_id:'2'},status:'succeeded',progress:1,error:null,result:null,created_at:now,updated_at:now});});
+ await page.getByRole('textbox',{name:'Nội dung đoạn 1'}).fill('Câu một đã sửa.');
+ await expect(page.getByRole('button',{name:'Tải lại để nhận take mới'})).toBeVisible();
 };
 const replaced=async(page:Page)=>{
  await expect(keep(page)).not.toBeChecked();
@@ -51,6 +58,7 @@ test('restoring a version with a different source clears the background choice a
 
 test('reloading from disk with a different source clears the background choice and the highlighted transcript row',async({page})=>{
  await prepare(page);
+ await unloadedTake(page);
  await page.evaluate(()=>{(window as any).__disk.source_asset_id='src2';});
  await page.getByRole('button',{name:'Tải lại để nhận take mới'}).click();
  await replaced(page);
@@ -69,6 +77,7 @@ const kept=async(page:Page)=>{
 
 test('reloading from disk with the same source keeps the background choice and clears the highlighted row',async({page})=>{
  await prepare(page);
+ await unloadedTake(page);
  await page.getByRole('button',{name:'Tải lại để nhận take mới'}).click();
  await expect(page.getByText('Đã tải lại')).toBeVisible();
  await kept(page);

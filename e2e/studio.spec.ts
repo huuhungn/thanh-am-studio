@@ -196,10 +196,10 @@ test('transcript search ignores tone marks, counts matches and marks them in the
  await page.goto('/');await page.getByRole('button',{name:'Chép lời',exact:true}).click();for(let i=0;i<3;i++)await page.getByRole('button',{name:'Thêm dòng'}).click();
  const texts=page.getByLabel(/^Lời nói tại/);await texts.nth(0).fill('Mua cá thu tươi');await texts.nth(1).fill('Cá Thu và cá thu nữa');await texts.nth(2).fill('Không liên quan');
  const box=page.getByLabel('Tìm trong bản chép lời'),count=page.locator('.search-count'),marks=page.locator('.match-preview mark');
- await texts.nth(0).focus(); // the row you last touched stays listed while you search, so it is a matching one here
+ await texts.nth(0).focus(); // a row without a hit stays listed only while focus is inside it; this one matches anyway
  await box.fill('ca thu');await expect(texts).toHaveCount(2);await expect(count).toHaveText('1/3 kết quả');await expect(marks).toHaveText(['cá thu','Cá Thu','cá thu']);
  await box.fill('CÁ THU');await expect(texts).toHaveCount(2);
- await box.fill('xyz');await expect(texts).toHaveCount(1);await expect(texts).toHaveValue('Mua cá thu tươi');await expect(count).toHaveText('0 kết quả'); // only the row being edited is left, the other two are hidden
+ await box.fill('xyz');await expect(texts).toHaveCount(0);await expect(count).toHaveText('0 kết quả'); // focus is in the search field now, so no row without a hit is kept
  // Replace stays exact: the toneless query matches rows, but nothing is rewritten.
  await box.fill('ca thu');await page.getByLabel('Thay bằng').fill('cá basa');const replace=page.getByRole('button',{name:'Thay 0 chỗ',exact:true});
  await expect(replace).toBeDisabled();await expect(replace).toHaveAttribute('title',/chỉ khớp đúng dấu/);await expect(texts.nth(0)).toHaveValue('Mua cá thu tươi');
