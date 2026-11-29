@@ -5,7 +5,7 @@
   "Hàng đợi và các thông báo lỗi không còn hiện mã như “INVALID_TEXT:”, “DISK_FULL:” hay “FORMAT_MISMATCH:” trước câu báo tiếng Việt. Lỗi phân biệt người nói giờ được báo bằng tiếng Việt kèm cách xử lý.",
   "Xuất audio thất bại vì một take hoặc nhạc nền đã tách bị hỏng giờ có câu báo riêng, hướng dẫn tạo lại take hoặc tách lại nhạc nền. Nếu đã xuất xong nhưng chưa lưu được tệp, app nhắc dùng “Lưu audio” trong Hàng đợi.",
   "Thông báo giống hệt lần trước, như “Đã thêm vào hàng đợi…” hay “Đã lưu …”, giờ được trình đọc màn hình đọc lại. Báo lỗi “Không cập nhật được hàng đợi…” hiện lại nếu bạn đã đóng mà lỗi vẫn còn.",
-  "Nút “Tải lại để nhận take mới” chỉ hiện khi còn take chưa được tải. Nút “Từ điển phát âm” cho trình đọc màn hình biết đang mở hay đóng.",
+  "Nút “Tải lại để nhận take mới” chỉ hiện khi còn take chưa được tải. Nút “Từ điển phát âm” cho trình đọc màn hình biết đang mở hay đóng. Nút nghe mẫu người nói không còn kẹt ở “Dừng mẫu” sau khi đổi dự án.",
   "Khi tìm trong bản chép lời, dòng vừa sửa không còn hiện ra lúc tìm một từ không có kết quả. Lựa chọn “Gộp vào…” tự bỏ khi người nói đó không còn trong bản chép lời."
  ]},
  {"version": "1.0.29", "date": "2026-11-29", "changes": [
