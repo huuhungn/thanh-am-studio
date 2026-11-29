@@ -16,9 +16,13 @@ const known=(e:unknown)=>Object.keys(ERRORS).find(k=>String(e).startsWith(k));
 const friendly=(e:unknown)=>{const m=jobError(String(e));return m===String(e)?e:Error(m);};
 /** True when the text has Vietnamese letters, so the worker wrote it for the user. */
 export const vietnamese=(s:string)=>/[đĐ\u0300-\u036f]/.test(s.normalize('NFD'));
+const stripCode=(error:string)=>{const m=/^[A-Z][A-Z0-9_]+: ([\s\S]*)$/.exec(error)?.[1];return m&&vietnamese(m)?m:error;};
+const RENDER_MEDIA='Không đọc được một tệp audio của dự án (take hoặc nhạc nền đã tách) nên chưa xuất được. Hãy tạo lại take bị lỗi hoặc tách lại nhạc nền rồi xuất lại.';
 /** A failed job's `CODE: message` as the short Vietnamese message for its code, else the message alone when it is Vietnamese (the worker wrote it for the user), else as it is (the INVALID_MEDIA text
- * describes the STT decode; render and separate get the code from probe for other reasons). */
-export const jobError=(error:string)=>{const code=known(error);if(code)return ERRORS[code];const m=/^[A-Z][A-Z0-9_]+: ([\s\S]*)$/.exec(error)?.[1];return m&&/[đĐ\u0300-\u036f]/.test(m.normalize('NFD'))?m:error;};
+ * describes the STT decode; separate gets the code from probe for other reasons, and a render job gets RENDER_MEDIA for INVALID_MEDIA and NO_AUDIO). */
+export const jobError=(error:string,kind?:string)=>{if(kind==='render'&&/^(INVALID_MEDIA|NO_AUDIO)(:|$)/.test(error))return RENDER_MEDIA;const code=known(error);if(code)return ERRORS[code];return stripCode(error);};
+/** The queue row's text for a failed job: transcription and render go through jobError, any other job loses its `CODE: ` prefix when the rest is Vietnamese. */
+export const rowError=(error:string,kind:string)=>kind==='stt'||kind==='render'?jobError(error,kind):stripCode(error);
 /** A rejected `play()` as the Vietnamese message to show, or null for an AbortError: a pause or a new source interrupted it, nothing failed. */
 export const playError=(e:unknown):string|null=>{const name=(e as Error|null)?.name??String(e);return name==='AbortError'?null:name==='NotSupportedError'?'Không phát được audio này: tệp không còn hoặc định dạng không được hỗ trợ.':name==='NotAllowedError'?'Ứng dụng chưa được phép phát âm thanh. Bấm phát lại một lần nữa.':name==='EncodingError'?'Không đọc được audio của take này: tệp có thể bị hỏng hoặc chưa ghi xong. Hãy tạo take mới.':`Không phát được audio (${name}).`;};
 export async function call<T>(command:string,args:Record<string,unknown>={}):Promise<T>{
