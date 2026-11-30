@@ -50,10 +50,10 @@ test('closing the saved-file notice with Enter leaves focus on the page, not on 
  await expect(notice).toHaveCount(0);await expect(page.locator('main')).toBeFocused();
 });
 
-test('"Thành kịch bản" puts focus on the first segment text, and its notice closes with Enter onto the page',async({page})=>{
+test('"Thành kịch bản" puts focus on the first added segment text, and its notice closes with Enter onto the page',async({page})=>{
  await open(page);await page.getByRole('button',{name:'Chép lời'}).click();
  await page.getByRole('button',{name:'Thành kịch bản'}).focus();await page.keyboard.press('Enter');
- await expect(page.getByRole('textbox',{name:'Nội dung đoạn 1'})).toBeFocused();
+ await expect(page.getByRole('textbox',{name:'Nội dung đoạn 2'})).toBeFocused(); // the project already has segment 1, so the first added segment is 2
  const notice=page.locator('.alert.notice').filter({hasText:/Đã thêm \d+ đoạn vào kịch bản/});await expect(notice).toBeVisible();
  await notice.getByRole('button',{name:'Đóng thông báo',exact:true}).focus();await page.keyboard.press('Enter');
  await expect(notice).toHaveCount(0);await expect(page.locator('main')).toBeFocused();
