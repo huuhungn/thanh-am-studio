@@ -1228,6 +1228,31 @@ Deferred to 1.0.31 are the audit's open questions in `work\round-1.0.30\audit.md
 
 Evidence: the host logs `r30-*.txt` in the coordinator's `%TEMP%\thanham-host` and the execution log in `work\round-1.0.30\PLAN.md`.
 
+### v1.0.31 release (built by `.github/workflows/release.yml` from tag `v1.0.31` at `26bf440`)
+
+A fix release for the seven open questions of the 1.0.30 audit (`work\round-1.0.30\audit.md`), published on 2026-11-30.
+- **#380:**
+  - The English worker messages for empty or silent audio (`INVALID_AUDIO`), a missing reference voice or media file (`INPUT_MISSING`) and an empty or too long segment (`INVALID_TEXT: Supply non-empty text…`) are shown in Vietnamese, with what to do. This applies to alerts and queue rows, for every job kind.
+- **#382:**
+  - "Thành kịch bản" on a project that already has segments focuses and selects the first added segment, by owner decision.
+  - The status bar toggles the queue drawer, by owner decision, and keeps focus when it closes it.
+  - Space, the 1-9 audition keys, the take picks and the play buttons no longer clear the current alert.
+  - The search, "Thay bằng", the hit index and the suspicious-rows filter reset when another project opens.
+  - A failed export retried from the queue is saved to the path chosen the first time; its failure alert shows once per failure. A retry with no remembered path says to use "Lưu audio" when it succeeds.
+  - The cast-row sample button no longer carries `aria-pressed`, so its state is announced once.
+
+| Check | Result |
+|---|---|
+| Tests | CI-first on both lanes: a tests-only commit with its red CI run cited in each PR (#380: 46286717352; #382: 46289151902). Then CI green on the exact head of each PR (#380: 46288781063; #382: 46340659592, 1137 Playwright passed), on the release PR head `01a58ec` with both fixes merged (46343471423) and on main at the tag commit (46346429344). The tag run 46346505791 built the draft. No dry run: nothing under `.github`, `worker`, `worker-rs` or `src-tauri/src` changed since v1.0.30. Existing tests changed with the intended behaviour, each explained in #382: `polish.spec.ts:53` expects the first added segment (2), and four `voice-sample.spec.ts` assertions expect no `aria-pressed` |
+| Reviews | coordinator review of every PR diff against `work\round-1.0.31\PLAN.md` |
+| Installer SHA-256 | `2d04bc905193079d01ba489744759a1f23ede4a7c0b6a828bc847d4c9360347f` (220,101,883 bytes). `sha256sum -c` OK on the draft assets |
+| Update feed | the anonymous `/releases/latest/download/latest.json` is identical to the draft asset (SHA-256 `1850c319…0b7c`) and names 1.0.31; the anonymous installer URL answers (HTTP 206 to a one-byte range request) |
+| Maintainer's PC, update from the published 1.0.30 | the draft installer with `/P /UPDATE /R` over 1.0.30 in `%LOCALAPPDATA%\Thanh Am Studio`: exit 0 in 46 s. One uninstall entry (DisplayVersion 1.0.31), the same `HKCU\Software\thanham` key and the same Start-menu and desktop shortcuts with the AUMID `studio.thanham.desktop`. The app reopened with the title "Thanh Âm Studio"; worker `health` `ready:true`, `ffmpeg -version` exit 0, no `startup-errors.log`, no Application error events; the data folder was kept (backed up first to `data-backup-before-r31`) |
+| Maintainer's PC, uninstall and fresh install | `uninstall.exe /S`: the install folder, the uninstall entry and the shortcuts are gone and the data folder is kept (the `HKCU\Software\thanham` install-folder key stays, as after the 1.0.27-1.0.30 uninstalls). A fresh `/S` install exits 0 in 71 s with the same entry and shortcuts; started by hand, the app opens a visible "Thanh Âm Studio" window with the same worker, FFmpeg and error-log results. The host helper first read the hidden single-instance window (`studio.thanham.desktop-siw`) as the main window and could not close the app; the app was then closed with `WM_CLOSE` to its visible window. The app is left installed (1.0.31) and closed |
+| Not run | Windows Sandbox, the packaged desktop harness, NVDA (the sample button and the status bar are checked only by Playwright), an update of an install in a folder the user chose, pinning to the taskbar, and local Playwright runs (CI is the e2e evidence) |
+
+Evidence: the host logs `r31-*.txt` in the coordinator's `%TEMP%\thanham-host` and the execution log in `work\round-1.0.31\PLAN.md`.
+
 ## Not verified / known gaps
 
 - Self-update through GitHub was observed twice, in clean Sandboxes (1.0.11 to 1.0.12 and 1.0.13 to 1.0.15, above); the per-release gate
