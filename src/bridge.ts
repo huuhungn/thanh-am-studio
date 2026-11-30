@@ -18,11 +18,14 @@ const friendly=(e:unknown)=>{const m=jobError(String(e));return m===String(e)?e:
 export const vietnamese=(s:string)=>/[đĐ\u0300-\u036f]/.test(s.normalize('NFD'));
 const stripCode=(error:string)=>{const m=/^[A-Z][A-Z0-9_]+: ([\s\S]*)$/.exec(error)?.[1];return m&&vietnamese(m)?m:error;};
 const RENDER_MEDIA='Không đọc được một tệp audio của dự án (take hoặc nhạc nền đã tách) nên chưa xuất được. Hãy tạo lại take bị lỗi hoặc tách lại nhạc nền rồi xuất lại.';
+const WORKER_AUDIO='Model trả về audio rỗng hoặc toàn im lặng cho đoạn này. Hãy sửa chữ của đoạn (bỏ ký hiệu lạ) rồi tạo lại.',WORKER_VOICE='Không tìm thấy tệp âm thanh mẫu của giọng nhân bản này: tệp đã bị chuyển hoặc xóa. Hãy tạo lại giọng từ một tệp audio mẫu.',WORKER_MEDIA='Không tìm thấy tệp audio/video đã chọn: tệp đã bị chuyển hoặc xóa. Hãy chọn lại tệp rồi thử lại.',WORKER_TEXT='Đoạn này trống hoặc dài quá 100.000 ký tự. Hãy nhập nội dung hoặc chia đoạn ngắn hơn rồi tạo lại.';
+/** The Vietnamese text for the English `CODE: message` the native and Python workers fail with, for any job kind; undefined for every other error. */
+const workerError=(error:string)=>/^INVALID_AUDIO(:|$)/.test(error)?WORKER_AUDIO:error.startsWith('INPUT_MISSING: Reference voice file is missing.')?WORKER_VOICE:/^INPUT_MISSING(:|$)/.test(error)?WORKER_MEDIA:error.startsWith('INVALID_TEXT: Supply non-empty text')?WORKER_TEXT:undefined;
 /** A failed job's `CODE: message` as the short Vietnamese message for its code, else the message alone when it is Vietnamese (the worker wrote it for the user), else as it is (the INVALID_MEDIA text
  * describes the STT decode; separate gets the code from probe for other reasons, and a render job gets RENDER_MEDIA for INVALID_MEDIA and NO_AUDIO). */
-export const jobError=(error:string,kind?:string)=>{if(kind==='render'&&/^(INVALID_MEDIA|NO_AUDIO)(:|$)/.test(error))return RENDER_MEDIA;const code=known(error);if(code)return ERRORS[code];return stripCode(error);};
-/** The queue row's text for a failed job: transcription and render go through jobError, any other job loses its `CODE: ` prefix when the rest is Vietnamese. */
-export const rowError=(error:string,kind:string)=>kind==='stt'||kind==='render'?jobError(error,kind):stripCode(error);
+export const jobError=(error:string,kind?:string)=>{if(kind==='render'&&/^(INVALID_MEDIA|NO_AUDIO)(:|$)/.test(error))return RENDER_MEDIA;const mapped=workerError(error);if(mapped)return mapped;const code=known(error);if(code)return ERRORS[code];return stripCode(error);};
+/** The queue row's text for a failed job: transcription and render go through jobError, any other job gets the worker mapping, else loses its `CODE: ` prefix when the rest is Vietnamese. */
+export const rowError=(error:string,kind:string)=>kind==='stt'||kind==='render'?jobError(error,kind):workerError(error)??stripCode(error);
 /** A rejected `play()` as the Vietnamese message to show, or null for an AbortError: a pause or a new source interrupted it, nothing failed. */
 export const playError=(e:unknown):string|null=>{const name=(e as Error|null)?.name??String(e);return name==='AbortError'?null:name==='NotSupportedError'?'Không phát được audio này: tệp không còn hoặc định dạng không được hỗ trợ.':name==='NotAllowedError'?'Ứng dụng chưa được phép phát âm thanh. Bấm phát lại một lần nữa.':name==='EncodingError'?'Không đọc được audio của take này: tệp có thể bị hỏng hoặc chưa ghi xong. Hãy tạo take mới.':`Không phát được audio (${name}).`;};
 export async function call<T>(command:string,args:Record<string,unknown>={}):Promise<T>{
