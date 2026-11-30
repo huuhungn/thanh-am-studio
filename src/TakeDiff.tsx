@@ -8,7 +8,7 @@ import type {Segment,Take} from './types';
 // What the dialog needs from the app. `onAdd` writes one entry into the project dictionary and resolves with the project version right after it
 // (the same history rule as the toast: Undo is offered only while that is still the latest change); `onUndo` takes that version and says whether it undid.
 export type TakeDiffProps={segment:Segment;take:Take;source:string|null;dictionary:Record<string,string>;projectDictionary:Record<string,string>;codeSwitch:boolean;blocked:string|null;busy:boolean;
- run:(task:()=>Promise<unknown>)=>Promise<void>;onAdd:(key:string,value:string)=>Promise<number>;onUndo:(version:number)=>boolean;onPlay:()=>Promise<void>;onGenerate:()=>Promise<void>;onClose:()=>void};
+ run:(task:()=>Promise<unknown>,keepAlert?:boolean)=>Promise<void>;onAdd:(key:string,value:string)=>Promise<number>;onUndo:(version:number)=>boolean;onPlay:()=>Promise<void>;onGenerate:()=>Promise<void>;onClose:()=>void};
 
 // One missed word: the script spelling to teach the engine a reading for, with a live preview of the segment's normalized text.
 // It is a real <form>, so Enter submits natively (never while an IME composes) and a disabled button blocks it.
@@ -43,7 +43,7 @@ export function TakeDiff({segment,take,source,dictionary,projectDictionary,codeS
  const sent=source??normalizeText(segment.text,dictionary,{codeSwitch}),diff=useMemo(()=>takeDiff(sent,check),[sent,check]);
  const focusForm=(i:number)=>requestAnimationFrame(()=>box.current?.querySelector<HTMLElement>(`[data-form="${i}"] input`)?.focus());
  const forms=diff.mismatches.filter(m=>m.expected);
- const guarded=(task:()=>Promise<unknown>)=>void run(async()=>{setProblem('');try{await task();}catch(e){setProblem(String(e instanceof Error?e.message:e));throw e;}});
+ const guarded=(task:()=>Promise<unknown>,keepAlert=false)=>void run(async()=>{setProblem('');try{await task();}catch(e){setProblem(String(e instanceof Error?e.message:e));throw e;}},keepAlert);
  const add=(key:string,value:string,form:number,replaced:string|null)=>guarded(async()=>{const version=await onAdd(key,value);setAdded({key,value,version,form,replaced:replaced!==null,undone:null});focusForm(form);});
  const undo=()=>{if(!added)return;setAdded({...added,undone:onUndo(added.version)});focusForm(added.form);};
  let formAt=-1;
@@ -61,7 +61,7 @@ export function TakeDiff({segment,take,source,dictionary,projectDictionary,codeS
   {forms.length>0&&<p className="hint">Từ điển chỉ áp dụng cho lần tạo sau. Bấm Tạo take mới rồi nghe lại để kiểm tra cách đọc.</p>}
   {problem&&<p role="alert" className="alert error">{problem}</p>}
   <div className="modal-actions">
-   <button type="button" className="quiet" onClick={()=>guarded(onPlay)}><Headphones size={14}/>Nghe take này</button>
+   <button type="button" className="quiet" onClick={()=>guarded(onPlay,true)}><Headphones size={14}/>Nghe take này</button>
    <ReasonButton className="quiet accent" blocked={blocked} disabled={busy} onClick={()=>guarded(async()=>{await onGenerate();onClose();})}><WandSparkles size={14}/>Tạo take mới</ReasonButton>
    <button type="button" className="primary" autoFocus={forms.length===0} onClick={onClose}>Đóng</button>
   </div>
