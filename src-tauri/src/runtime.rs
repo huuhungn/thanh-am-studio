@@ -36,7 +36,8 @@ pub struct Runtime {pub resource:PathBuf,pub source:PathBuf,pub shutdown:AtomicB
 fn required(v:&Value,k:&str)->Result<String>{v[k].as_str().filter(|x|!x.is_empty()).map(str::to_string).ok_or_else(||format!("INVALID_PAYLOAD: {k}"))}
 fn model_path(s:&Store,id:&str)->Result<PathBuf>{if !MODELS.iter().any(|m|m.0==id){return Err("INVALID_MODEL".into())}Ok(s.root.join("models").join(id))}
 /// Imports a TTS or render output (and a take's reading before its speed change) as assets.
-fn import_output(s:&Store,out:&Path,result:&mut Value)->Result<()>{let path=validate_output(out,Path::new(&required(result,"path")?))?;let a=s.import_asset(&path)?;result["asset_id"]=a["id"].clone();result["path"]=a["path"].clone();if let Some(raw)=result.as_object_mut().and_then(|o|o.remove("raw_path")){/* the take works without it (fitted with a second stretch) */if let Some(a)=raw.as_str().and_then(|r|validate_output(out,Path::new(r)).ok()).and_then(|r|s.import_asset(&r).ok()){result["raw_asset_id"]=a["id"].clone();}}Ok(())}
+/// The worker's own files go once they are assets: nothing reads them again, and they took the space a second time.
+fn import_output(s:&Store,out:&Path,result:&mut Value)->Result<()>{let path=validate_output(out,Path::new(&required(result,"path")?))?;let a=s.import_asset(&path)?;let _=fs::remove_file(&path);result["asset_id"]=a["id"].clone();result["path"]=a["path"].clone();if let Some(raw)=result.as_object_mut().and_then(|o|o.remove("raw_path")){/* the take works without it (fitted with a second stretch) */if let Some(a)=raw.as_str().and_then(|r|validate_output(out,Path::new(r)).ok()).and_then(|r|{let a=s.import_asset(&r).ok()?;let _=fs::remove_file(&r);Some(a)}){result["raw_asset_id"]=a["id"].clone();}}Ok(())}
 pub fn prepare_request(s:&Store,j:&Value,ffmpeg:Option<&Path>)->Result<Value>{
  let kind=required(j,"kind")?;let p=&j["payload"];let id=required(j,"id")?;
  let (op,payload)=match kind.as_str(){

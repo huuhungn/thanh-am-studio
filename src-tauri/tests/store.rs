@@ -163,6 +163,21 @@ fn import_is_content_addressed_and_rejects_non_media() {
     assert!(s.import_asset(&bad).unwrap_err().starts_with("UNSUPPORTED_MEDIA"));
 }
 
+#[cfg(windows)]
+#[test]
+fn an_import_that_fails_midway_leaves_no_partial_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let s = Store::open(tmp.path()).unwrap();
+    let source = tmp.path().join("locked.wav");
+    std::fs::write(&source, b"RIFF1234WAVE").unwrap();
+    let held = std::fs::File::open(&source).unwrap();
+    held.lock().unwrap(); // the file opens, but reading it fails
+    assert!(s.import_asset(&source).is_err());
+    assert_eq!(std::fs::read_dir(tmp.path().join("assets")).unwrap().count(), 0);
+    held.unlock().unwrap();
+    s.import_asset(&source).unwrap();
+}
+
 #[test]
 fn project_validation_rejects_negative_gaps_before_database_write() {
     let tmp = tempfile::tempdir().unwrap();

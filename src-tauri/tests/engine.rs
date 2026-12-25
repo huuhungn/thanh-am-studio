@@ -22,7 +22,8 @@ fn fake_worker(exe:&Path){
    "progress"=>emit(&id,json!({"event":"progress","progress":a["value"],"message":"working"})),
    "item"=>{let i=a["index"].as_u64().unwrap() as usize;
     if a["error"].is_object(){emit(&id,json!({"event":"item","index":i,"error":a["error"]}))}
-    else{let f=out.join(items[i]["output_name"].as_str().unwrap());fs::write(&f,role).unwrap();emit(&id,json!({"event":"item","index":i,"result":{"path":f,"duration_ms":10,"sample_rate":48000}}))}},
+    else{let f=out.join(items[i]["output_name"].as_str().unwrap());fs::write(&f,role).unwrap();let mut r=json!({"path":f,"duration_ms":10,"sample_rate":48000});
+     if a["raw"]==true{let raw=f.with_extension("raw.wav");fs::write(&raw,"raw").unwrap();r["raw_path"]=json!(raw);}emit(&id,json!({"event":"item","index":i,"result":r}))}},
    "result"=>emit(&id,json!({"event":"result","result":a["result"]})),
    "error"=>{let mut e=json!({"event":"error","code":a["code"],"message":a["message"]});if a["index"].is_number(){e["index"]=a["index"].clone();}emit(&id,e)},
    "exit"=>{let _=std::io::stdout().flush();std::process::exit(a["code"].as_i64().unwrap() as i32)},
@@ -240,6 +241,14 @@ fn a_job_cancelled_and_retried_while_its_batch_runs_stays_queued(){
  assert_eq!((a["status"].as_str(),b["status"].as_str(),b["error"].as_str()),(Some("succeeded"),Some("queued"),None));
  assert_eq!(e.store.claim_next().unwrap().unwrap()["id"],ids[1].as_str()); // and it is the next to run
 }
+fn finished_takes_leave_only_the_log_in_the_job_folder(){
+ let e=setup(json!([{"do":"item","index":0,"raw":true},{"do":"item","index":1},ok(json!({"count":2}))]),json!([]));
+ let (jobs,r)=e.tts(2);r.unwrap();
+ for j in &jobs{assert_eq!(j["status"],"succeeded");assert!(Path::new(j["result"]["path"].as_str().unwrap()).is_file());}
+ let raw=e.store.asset(jobs[0]["result"]["raw_asset_id"].as_str().unwrap()).unwrap();assert_eq!(fs::read(raw["path"].as_str().unwrap()).unwrap(),b"raw");
+ let left:Vec<String>=fs::read_dir(e.store.root.join("jobs").join(jobs[0]["id"].as_str().unwrap())).unwrap().map(|f|f.unwrap().file_name().into_string().unwrap()).filter(|f|f!="worker.log").collect();
+ assert!(left.is_empty(),"{left:?}");
+}
 fn a_failed_item_keeps_its_reason_when_its_worker_is_stopped_after_the_last_item(){
  let e=setup(json!([{"do":"item","index":0,"error":{"code":"INVALID_TEXT","message":"Văn bản trống."}},{"do":"sleep","ms":1500},ok(json!({"count":1}))]),json!([]));
  let (jobs,r)=e.tts(1);let id=jobs[0]["id"].as_str().unwrap();if let Err(m)=r{e.store.fail(id,&m).unwrap()} // as the queue loop
@@ -283,6 +292,7 @@ fn main(){
   ("status_reports_the_native_worker",status_reports_the_native_worker),
   ("diagnostics_hold_the_settings_and_both_logs",diagnostics_hold_the_settings_and_both_logs),
   ("a_job_cancelled_and_retried_while_its_batch_runs_stays_queued",a_job_cancelled_and_retried_while_its_batch_runs_stays_queued),
+  ("finished_takes_leave_only_the_log_in_the_job_folder",finished_takes_leave_only_the_log_in_the_job_folder),
   ("a_failed_item_keeps_its_reason_when_its_worker_is_stopped_after_the_last_item",a_failed_item_keeps_its_reason_when_its_worker_is_stopped_after_the_last_item),
   ("cancelling_a_job_kills_what_its_worker_started",cancelling_a_job_kills_what_its_worker_started)];
  let filter=std::env::args().skip(1).find(|a|!a.starts_with('-'));let mut failed=0;
