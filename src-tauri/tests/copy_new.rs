@@ -61,9 +61,9 @@ fn saving_over_a_file_another_program_holds_keeps_it() {
     let dir = tempfile::tempdir().unwrap();
     let to = dir.path().join("001-P1.wav");
     std::fs::write(&to, "old").unwrap();
-    for share in [0, 1] { // nothing shared; FILE_SHARE_READ
+    for share in [0, 1, 3] { // nothing shared; read; read and write, as a plain fopen shares it
         let held = std::fs::OpenOptions::new().read(true).share_mode(share).open(&to).unwrap();
-        assert!(save_over(&to, |f| std::fs::write(f, "new")).is_err(), "share mode {share}");
+        assert_eq!(save_over(&to, |f| std::fs::write(f, "new")).unwrap_err().to_string(), "FILE_IN_USE", "share mode {share}");
         drop(held);
         assert_eq!(std::fs::read(&to).unwrap(), b"old");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);

@@ -224,7 +224,9 @@ fn a_job_cancelled_and_retried_while_its_batch_runs_stays_queued(){
  let mut jobs=vec![e.store.claim_next().unwrap().unwrap()];jobs.extend(e.store.claim_queued("tts",31).unwrap());
  thread::scope(|t|{let run=t.spawn(||e.rt.execute(&e.store,&jobs));
   while e.store.job(&ids[0]).unwrap()["status"]!="succeeded"&&!run.is_finished(){thread::sleep(Duration::from_millis(20))}
-  e.store.cancel(&ids[1]).unwrap();e.store.retry(&ids[1]).unwrap();run.join().unwrap().unwrap()});
+  e.store.cancel(&ids[1]).unwrap();e.store.retry(&ids[1]).unwrap();
+  // As the queue does: the run ends CANCELLED when its poll falls between the two calls or before the worker has left.
+  if let Err(m)=run.join().unwrap(){for id in &ids{e.store.fail(id,&m).unwrap()}}});
  let (a,b)=(e.store.job(&ids[0]).unwrap(),e.store.job(&ids[1]).unwrap());
  assert_eq!((a["status"].as_str(),b["status"].as_str(),b["error"].as_str()),(Some("succeeded"),Some("queued"),None));
  assert_eq!(e.store.claim_next().unwrap().unwrap()["id"],ids[1].as_str()); // and it is the next to run
