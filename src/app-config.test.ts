@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import {describe,it,expect} from 'vitest';
 import app from './App.tsx?raw';
 import conf from '../src-tauri/tauri.conf.json';
