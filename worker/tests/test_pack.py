@@ -159,6 +159,18 @@ class PackTests(unittest.TestCase):
         self.assertEqual(handler.ranges, ['bytes=50-'])
         self.assertEqual(build_pack.verify_tree(models / 'separation-runtime', pin['manifest_sha256']), [])
 
+    def test_a_connection_that_ends_early_is_a_network_error_and_keeps_the_part(self):
+        pin, asset, url, handler = self.packed()
+        models = self.tmp / 'models'
+        whole, handler.body = handler.body, handler.body[:50]
+        with self.assertRaises(worker.WorkerError) as ctx:
+            self.install(self.spec(pin, url), models)
+        self.assertEqual(ctx.exception.code, 'NETWORK')
+        self.assertEqual((models / '.download' / 'separation-runtime' / (asset.name + '.part')).read_bytes(), whole[:50])
+        handler.body = whole
+        self.install(self.spec(pin, url), models)
+        self.assertEqual(handler.ranges[-1], 'bytes=50-')
+
     def test_a_pack_that_differs_from_its_pin_is_refused_and_left_uninstalled(self):
         pin, asset, url, handler = self.packed()
         models = self.tmp / 'models'

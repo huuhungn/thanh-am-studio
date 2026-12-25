@@ -510,8 +510,12 @@ def download(payload, models_dir: Path, progress):
             verify_file(contained_path(destination, item['path']), item)
         except WorkerError:
             missing.append(item)
-    # Downloads land in a per-model staging folder (resumable), then move into place: no second copy.
+    # Downloads land in a per-model staging folder, then move into place: no second copy.
     staging = contained_path(models_dir, f".download/{spec['id']}")
+    # What a killed download left: its name is unique to that download, so nothing would ever use or delete it.
+    for orphan in staging.rglob('*.incomplete'):
+        with contextlib.suppress(OSError):
+            orphan.unlink()
     need = sum(item['size'] for item in missing)
     free = shutil.disk_usage(models_dir).free
     if missing and free < need + 256 * 1024 * 1024:
@@ -528,7 +532,7 @@ def download(payload, models_dir: Path, progress):
     watcher.start()
     # Keep HF/Xet caches inside the app's model folder, never the user's global cache.
     os.environ['HF_HOME'] = str(models_dir / '.hf')
-    # Plain HTTP streams into a resumable .incomplete file, so byte progress and resume are observable.
+    # Plain HTTP streams into an .incomplete file, so byte progress is observable.
     os.environ['HF_HUB_DISABLE_XET'] = '1'
     try:
         from huggingface_hub import hf_hub_download
@@ -538,7 +542,7 @@ def download(payload, models_dir: Path, progress):
                 fetched = Path(hf_hub_download(repo_id=item['repo'], filename=item['filename'], revision=item['revision'],
                     local_dir=str(staging)))
             except Exception as error:
-                raise WorkerError('NETWORK', f'Không tải được {item["filename"]} ({type(error).__name__}). Kiểm tra mạng rồi bấm thử lại; phần đã tải được giữ lại.') from error
+                raise WorkerError('NETWORK', f'Không tải được {item["filename"]} ({type(error).__name__}). Kiểm tra mạng rồi bấm thử lại; các tệp đã tải xong được giữ lại.') from error
             try:
                 verify_file(fetched, item)
             except WorkerError:
@@ -634,6 +638,8 @@ def fetch_pack(url, part: Path, size, progress):
                     out.write(chunk)
                     have += len(chunk)
                     progress(min(0.85, 0.85 * have / size), 'Đang tải gói tách nhạc nền')
+        if have < size:  # read() ends quietly when the connection drops
+            raise OSError('short body')
     except (urllib.error.URLError, OSError) as error:
         raise WorkerError('NETWORK', f'Không tải được gói tách nhạc nền ({type(error).__name__}). Kiểm tra mạng rồi bấm thử lại; phần đã tải được giữ lại.') from error
 

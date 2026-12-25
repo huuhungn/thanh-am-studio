@@ -136,6 +136,18 @@ fn total_size(root: &Path) -> u64 {
     walk(root)
 }
 
+/// What a killed download left: its name is unique to that download, so nothing would ever use or delete it.
+fn remove_partials(dir: &Path) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            remove_partials(&path);
+        } else if path.extension().is_some_and(|x| x == "incomplete") {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
 fn artifact_str<'a>(item: &'a Value, key: &str) -> Result<&'a str> {
     item.get(key).and_then(Value::as_str).ok_or_else(|| WorkerError::py("KeyError", format!("'{key}'")))
 }
@@ -166,6 +178,7 @@ pub fn download(payload: &Map<String, Value>, models_dir: &Path, progress: Progr
     }
     // Downloads land in a per-model staging folder, then move into place: no second copy.
     let staging = contained_path(models_dir, &format!(".download/{id}"))?;
+    remove_partials(&staging);
     let need: u64 = missing.iter().map(|f| f["size"].as_u64().unwrap_or(0)).sum();
     let free = free_space(models_dir).map_err(|e| WorkerError::py("OSError", e))?;
     if !missing.is_empty() && free < need + 256 * MIB {
@@ -232,7 +245,7 @@ fn fetch_missing(
                 WorkerError::new(
                     "NETWORK",
                     format!(
-                        "Không tải được {filename} ({}). Kiểm tra mạng rồi bấm thử lại; phần đã tải được giữ lại.",
+                        "Không tải được {filename} ({}). Kiểm tra mạng rồi bấm thử lại; các tệp đã tải xong được giữ lại.",
                         e.class
                     ),
                 )

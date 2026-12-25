@@ -50,8 +50,8 @@ Check that this fits your use before you download it.
 - **Smart App Control blocks the installer.** Smart App Control has no per-app exception for unsigned
   programs, so the app cannot be installed while it is on, and no signed installer is planned
   (see [Code signing policy](#code-signing-policy)).
-- **A model download stops.** Start it again on the models page; it resumes where it stopped and
-  checks every file against its pinned digest. A `NETWORK` error means the download host was not
+- **A model download stops.** Start it again on the models page. Finished files are kept, a file that was cut off starts from
+  zero (only the music separation pack goes on where it stopped), and every file is checked against its pinned digest. A `NETWORK` error means the download host was not
   reachable (a proxy or firewall); `DISK_FULL` means the drive that holds the app's data is out of space.
 - **A job fails with `WORKER_EXIT`.** The job folder holds `worker.log`; attach it when you report
   the problem. The message names the likely cause for common crash codes (for example a CPU without

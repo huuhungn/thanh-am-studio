@@ -105,6 +105,20 @@ class WorkerTests(unittest.TestCase):
             self.assertEqual(ctx.exception.code, 'DISK_FULL')
             self.assertFalse((Path(td) / 'whisper-small' / 'installed.json').exists())
 
+    def test_a_new_download_deletes_what_a_killed_one_left_but_keeps_finished_files(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.object(worker.shutil, 'disk_usage', return_value=shutil._ntuple_diskusage(10, 9, 1)):
+            staging = Path(td) / '.download' / 'whisper-small'
+            orphan = staging / '.cache' / 'huggingface' / 'download' / 'a.etag.0a1b2c3d.incomplete'
+            orphan.parent.mkdir(parents=True)
+            orphan.write_bytes(b'part')
+            (staging / 'model.bin').write_bytes(b'finished')
+            with self.assertRaises(worker.WorkerError):
+                worker.download({'model_id': 'whisper-small'}, Path(td), lambda *a: None)
+            self.assertFalse(orphan.exists())
+            self.assertTrue((staging / 'model.bin').exists())
+
     def test_take_peak_is_limited_below_full_scale(self):
         import numpy as np
         loud = np.array([0.2, 1.003, -1.2, 0.5], dtype=np.float32)

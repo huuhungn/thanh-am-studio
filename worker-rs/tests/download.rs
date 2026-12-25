@@ -277,6 +277,24 @@ fn a_401_is_reported_at_once_as_an_http_error() {
 }
 
 #[test]
+fn a_new_download_deletes_what_a_killed_one_left_but_keeps_finished_files() {
+    let data = bytes(100, 5);
+    let (stub, port) = Stub::start(&[("a.bin", data.clone())]);
+    stub.rule("a.bin", Fault::HeadStatus(401), 100);
+    let s = setup(&[("a.bin", &data)], None);
+    let staging = s.models.join(".download/t1");
+    let cache = staging.join(".cache/huggingface/download");
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(cache.join("a.bin.etag.0a1b2c3d.incomplete"), "part").unwrap();
+    std::fs::write(staging.join("b.bin"), "finished").unwrap();
+    let (code, events) = run(&s, port, "t1");
+    assert_eq!(code, 1);
+    assert!(last(&events)["message"].as_str().unwrap().contains("các tệp đã tải xong được giữ lại"));
+    let left = files_under(&staging);
+    assert!(left.contains(&"b.bin".to_string()) && !left.iter().any(|f| f.ends_with(".incomplete")), "{left:?}");
+}
+
+#[test]
 fn a_short_body_fails_the_size_check_and_leaves_no_partial_file() {
     let data = bytes(1000, 6);
     let (stub, port) = Stub::start(&[("a.bin", data.clone())]);
