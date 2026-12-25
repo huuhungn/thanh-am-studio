@@ -30,6 +30,39 @@ describe('subtitle and text contracts',()=>{
  it('applies dictionary keys to whole words only',()=>{expect(normalizeText('OpenAI và AI, AIDS, 60kmh và 5 km, TP.HCM',{AI:'ây ai',km:'ki lô mét','TP.':'thành phố '})).toBe('OpenAI và ây ai, AIDS, 60kmh và 5 ki lô mét, thành phố HCM');});
  it('does not read Markdown, HTML or subtitle markup aloud but keeps our English tags',()=>{const out=normalizeText('**Chú ý:** xem [trang này](https://x.com).\n# Tiêu đề\n> Trích dẫn\n<i>Xin chào</i> {\\an8}các bạn ♪ hạng #1, 5 * 3, <font color="red">đỏ</font>',{});expect(out).not.toMatch(/\*\*|^#|^>|<\/?i>|<\/?font|\{\\|♪|https/m);for(const kept of ['Chú ý:','trang này','Tiêu đề','Trích dẫn','Xin chào','hạng #1','5 * 3','đỏ'])expect(out).toContain(kept);expect(normalizeText('Cứ do <en>it</en> đi',{})).toBe('Cứ do <en>it</en> đi');});
  it('normalizes dates and currency without deleting original punctuation',()=>{expect(normalizeText('Ngày 10/11/2026, giá 20.000đ.',{})).toContain('tháng');});
+ it('sends amounts with their dots and compound units as typed',()=>{
+  // Pinned sea-g2p 0.10.0: "1500000 đồng" is read digit by digit, "20.000-30.000đ" and "-20.000đ" are garbled without "đồng", "60 ki lô mét/h" is read "trên hát", "25.000₫/kg" as noise.
+  expect(normalizeText('Giá 1.500.000đ, 1.5đ, 20.000-30.000₫, -20.000 đ.',{})).toBe('Giá 1.500.000 đồng, 1.5 đồng, 20.000 đến 30.000 đồng, -20.000 đồng.');
+  expect(normalizeText('Giá 1500000 đ.',{})).toBe('Giá 1500000đ.');
+  expect(normalizeText('Từ 100.000-200.000đ một suất',{})).toBe('Từ 100.000 đến 200.000 đồng một suất');
+  expect(normalizeText('Số dư là -50.000đ hôm nay',{})).toBe('Số dư là -50.000 đồng hôm nay');
+  // The dash the engine drops or reads "trừ", and a minus it drops before "đ".
+  for(const [t,to] of [['Giá 500.000-1.000.000đ','Giá 500.000 đến 1.000.000 đồng'],['chạy 60 - 80km/h','chạy 60 đến 80km/h'],['chạy 60–80 km/h','chạy 60 đến 80 km/h'],['bón 200-300kg/ha','bón 200 đến 300kg/ha'],['rộng 5-10km²','rộng 5 đến 10km²'],['nặng 5-10kg','nặng 5-10 ki lô gam'],['mua 2 -3 suất','mua 2 -3 suất'],
+   ['Tổng: -1500000đ.','Tổng: âm 1500000đ.'],['Giá (-20.000 ₫) rẻ','Giá (âm 20.000 đ) rẻ'],['Thuê -20.000 ₫/tháng','Thuê âm 20.000 đ/tháng']] as const)expect(normalizeText(t,{})).toBe(to);
+  // A label or code before a price is no range.
+  for(const [t,to] of [['Combo 2 - 50.000đ','Combo 2 - 50.000 đồng'],['Gói 6 - 1.200.000đ/tháng','Gói 6 - 1.200.000đ/tháng'],['Số dư tháng 5 -20.000đ','Số dư tháng 5 -20.000 đồng'],['Chi tháng 5\n- 500.000đ','Chi tháng 5\n- 500.000 đồng'],['Giá 20.000\n- 500.000đ','Giá 20.000\n- 500.000 đồng'],['Gọi 0901 234 567 - 20.000đ','Gọi 0901 234 567 - 20.000 đồng'],
+   ['Mã SP01-250.000đ','Mã SP01 - 250.000 đồng'],['size L-35.000đ','size L - 35.000 đồng'],['Combo A.50.000đ','Combo A - 50.000 đồng'],['Ngày 10/11-50.000đ','Ngày 10/11-50.000 đồng'],['Gọi 0901234567-20.000đ','Gọi 0901234567-20.000 đồng'],['Giá 20-30.000đ','Giá 20 đến 30.000 đồng'],['Giá 20.000 – 30.000₫/suất','Giá 20.000 đến 30.000đ/suất']] as const)expect(normalizeText(t,{})).toBe(to);
+  for(const t of ['5 kg/hộp','5 kg/người','5 kg/lần'])expect(normalizeText(t,{})).toBe(t.replace('kg','ki lô gam'));
+  expect(normalizeText('Lan<lan@x.vn> gửi thư<https://x.vn> nhé',{}).replace(/\s+/g,' ')).toBe('Lan gửi thư nhé');
+  for(const t of ['chạy 60 km/h','bón 5 kg/ha','nặng 5 kg/m³','bay 7,9 km/s','rộng 5 km² đất','nén 5 kg/cm²'])expect(normalizeText(t,{})).toBe(t);
+  expect(normalizeText('Giá 1.500.000₫, 25.000 ₫/kg, 25.000₫/cp',{})).toBe('Giá 1.500.000 đồng, 25.000 đ/kg, 25.000 đồng trên cổ phiếu');
+  expect(normalizeText('bay 7,9 km, nặng 12 KG, 2,5 kg/con, 30 km/ngày.',{})).toBe('bay 7,9 ki lô mét, nặng 12 ki lô gam, 2,5 ki lô gam/con, 30 ki lô mét/ngày.');
+ });
+ it('removes tags but never a comparison',()=>{
+  for(const t of ['nếu x<y và y>z thì','nếu a<b và b>c thì','nếu u<v và v>t thì','nếu p<q=r và s>t','a<p q=3 và r>2'])expect(normalizeText(t,{})).toBe(t);
+  expect(normalizeText('<b>Đậm</b><br/><font color="red">đỏ</font> <a href="https://x.vn">đây</a> <c.vang>vàng</c> <v Lan>Chào</v>',{}).replace(/\s+/g,' ').trim()).toBe('Đậm đỏ đây vàng Chào');
+  expect(normalizeText('<section>Mua<br>ngay</section> <td nowrap>nhé <https://x.com> xem<img src="a b.png" alt=x/> <break time="1s"/>thôi',{}).replace(/\s+/g,' ').trim()).toBe('Mua ngay nhé xem thôi');
+  const t0=performance.now();normalizeText('x<b a='+' '.repeat(100_000),{});normalizeText('x<b '.repeat(25_000),{});expect(performance.now()-t0).toBeLessThan(2000);
+ });
+ it('matches a decomposed dictionary key, and names it in the highlight',()=>{
+  const dict={['Đặng'.normalize('NFD')]:'đặng đọc'};expect(normalizeText('Anh Đặng đến.',dict)).toBe('Anh đặng đọc đến.');
+  for(const both of [{['Đặng'.normalize('NFD')]:'sai','Đặng':'đúng'},{'Đặng':'đúng',['Đặng'.normalize('NFD')]:'sai'}])expect(normalizeText('Đặng',both)).toBe('đúng');
+  expect(normalizedParts('Anh Đặng đến.',dict).parts.find(p=>p.changed)).toEqual({text:'đặng đọc',changed:true,rule:'“Đặng” → “đặng đọc”'});
+ });
+ it('a blank line inside a row does not cut the exported cue',()=>{
+  const rows=[{id:'a',start_ms:0,end_ms:1000,text:'\nMột\n\nhai\r\n \r\nba\n'},{id:'b',start_ms:1000,end_ms:2000,text:'Bốn'}];
+  for(const ext of ['srt','vtt'] as const)expect(parseSubtitles(exportSubtitles(rows,ext)).map(r=>r.text)).toEqual(['Một\nhai\nba','Bốn']);
+ });
  it('reads đ/c… units as đồng trên but leaves the ambiguous bare đ/c',()=>{expect(normalizeText('giá 25.000đ/cp, vàng 7.500.000 đ/cây',{})).toBe('giá 25.000 đồng trên cổ phiếu, vàng 7.500.000 đồng trên cây');expect(normalizeText('đ/c Lan, 25.000 đ/kg',{})).toBe('đ/c Lan, 25.000 đ/kg');});
  it('keeps the minus sign of comma decimals but not of ranges',()=>{expect(normalizeText('-2,5°C, nhiệt độ −0,5 độ',{})).toBe('âm 2,5°C, nhiệt độ âm 0,5 độ');expect(normalizeText('từ 1,5-2,5 độ, -2.5, -3',{})).toBe('từ 1,5-2,5 độ, -2.5, -3');});
  it('reads a lowercase k after a number as nghìn',()=>{expect(normalizeText('Cà phê 50k, trà 1,5k, 100k/tháng',{})).toBe('Cà phê 50 nghìn, trà 1,5 nghìn, 100 nghìn/tháng');expect(normalizeText('màn hình 4K, 5kg, 3km, mã ak47k',{})).toBe('màn hình 4K, 5 ki lô gam, 3 ki lô mét, mã ak47k');});
@@ -70,6 +103,21 @@ describe('sentence-aware text import',()=>{
 });
 const take=(id:string):Take=>({id,asset_id:'a'+id,path:id+'.wav',duration_ms:1000,sample_rate:48000,created_at:'t'});
 describe('segment split and merge',()=>{
+ it('never cuts a pause mark or cue in half',()=>{
+  const halves=(t:string,cursor?:number)=>splitSegment(makeSegment(t),cursor).map(s=>s.text);
+  expect(halves('một [nghỉ 0.5s] hai',9)).toEqual(['một [nghỉ 0.5s]','hai']);
+  expect(halves('Một. Hai ba bốn [thở dài]',20)).toEqual(['Một. Hai ba bốn','[thở dài]']); // nothing follows the mark: split before it
+  expect(halves('một hai [nghỉ 0.5s] ba',9)).toEqual(['một hai [nghỉ 0.5s]','ba']); // the space inside the mark is the closest to the middle
+  expect(halves('một [nghỉ 0.5s] ba')).toEqual(['một','[nghỉ 0.5s] ba']);
+  // Never a half of nothing but a pause mark: the worker rejects it.
+  for(const [t,c] of [['chào [nghỉ 0.5s]',8],['chào [nghỉ 0.5s]',5],['[nghỉ 0.5s] hai',4],['[nghỉ 0.5s] hai',undefined],['[thở dài]',3],['[nghỉ 1s] [thở dài]',12]] as const)expect(()=>splitSegment(makeSegment(t),c)).toThrow('Đoạn');
+  expect(halves('[nghỉ 0.5s] hai ba',4)).toEqual(['[nghỉ 0.5s] hai','ba']);
+  // A run without spaces is cut at the limit, still around its marks.
+  const run='ba,[nghỉ 0.5s]'.repeat(60),pieces=splitText(run);expect(pieces.join('')).toBe(run);expect(pieces.length).toBeGreaterThan(1);expect(pieces.every(p=>p.length<=500&&!/^[^[]*\]/.test(p)&&p.split('[').length===p.split(']').length)).toBe(true);
+  const t0=performance.now();splitText('[nghỉ '.repeat(17_000));halves('một [nghỉ 0.5s] hai. '.repeat(1000));expect(performance.now()-t0).toBeLessThan(2000);
+  const parts=splitText(Array(20).fill('xin [nghỉ 0.5s] chào').join(' '),30);
+  expect(parts.join(' ')).toBe(Array(20).fill('xin [nghỉ 0.5s] chào').join(' '));expect(parts.every(p=>p.length<=30&&p.split('[').length===p.split(']').length&&!/\[nghỉ$|^0\.5s/.test(p))).toBe(true);
+ });
  const seg={...makeSegment('Xin chào bạn. Tôi là Lan. Rất vui.'),takes:[take('t1')],selected_take_id:'t1',trim_end_ms:500};
  it('splits at the cursor: first keeps id and takes, second is fresh',()=>{const [a,b]=splitSegment(seg,'Xin chào bạn. Tôi là'.length);expect(a).toMatchObject({id:seg.id,text:'Xin chào bạn. Tôi là',takes:[take('t1')],selected_take_id:'t1'});expect(b.text).toBe('Lan. Rất vui.');expect(b.id).not.toBe(seg.id);expect(b).toMatchObject({takes:[],selected_take_id:null,trim_end_ms:null,speaker:seg.speaker});});
  it('splits at the sentence boundary closest to the middle without a usable cursor',()=>{for(const c of [undefined,0,seg.text.length]){const [a,b]=splitSegment(seg,c);expect(a.text).toBe('Xin chào bạn.');expect(b.text).toBe('Tôi là Lan. Rất vui.');}});
