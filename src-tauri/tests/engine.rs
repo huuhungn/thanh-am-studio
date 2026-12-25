@@ -218,6 +218,24 @@ fn diagnostics_hold_the_settings_and_both_logs(){
  assert!(t.contains("== settings ==")&&t.contains("\"render\": \"python\"")&&t.contains("worker-fallbacks.jsonl")&&t.contains("\"action\":\"rerun\"")&&t.contains("worker-engine-changes.jsonl")&&t.contains("\"to\":\"python\""),"{t}");
  assert!(t.ends_with("\n== startup-errors.log ==\n2026-11-21T08:00:00+07:00 1.0.20 panicked at src\\lib.rs:1:1: Failed to setup app\n"),"{t}");
 }
+fn a_job_cancelled_and_retried_while_its_batch_runs_stays_queued(){
+ let e=setup(json!([{"do":"item","index":0},{"do":"sleep","ms":1500},{"do":"item","index":1},ok(json!({"count":2}))]),json!([]));
+ let ids:Vec<String>=(0..2).map(|i|e.store.enqueue("tts",None,json!({"text":format!("câu {i}")})).unwrap()["id"].as_str().unwrap().to_string()).collect();
+ let mut jobs=vec![e.store.claim_next().unwrap().unwrap()];jobs.extend(e.store.claim_queued("tts",31).unwrap());
+ thread::scope(|t|{let run=t.spawn(||e.rt.execute(&e.store,&jobs));
+  while e.store.job(&ids[0]).unwrap()["status"]!="succeeded"&&!run.is_finished(){thread::sleep(Duration::from_millis(20))}
+  e.store.cancel(&ids[1]).unwrap();e.store.retry(&ids[1]).unwrap();
+  // As the queue does: the run ends CANCELLED when its poll falls between the two calls or before the worker has left.
+  if let Err(m)=run.join().unwrap(){for id in &ids{e.store.fail(id,&m).unwrap()}}});
+ let (a,b)=(e.store.job(&ids[0]).unwrap(),e.store.job(&ids[1]).unwrap());
+ assert_eq!((a["status"].as_str(),b["status"].as_str(),b["error"].as_str()),(Some("succeeded"),Some("queued"),None));
+ assert_eq!(e.store.claim_next().unwrap().unwrap()["id"],ids[1].as_str()); // and it is the next to run
+}
+fn a_failed_item_keeps_its_reason_when_its_worker_is_stopped_after_the_last_item(){
+ let e=setup(json!([{"do":"item","index":0,"error":{"code":"INVALID_TEXT","message":"Văn bản trống."}},{"do":"sleep","ms":1500},ok(json!({"count":1}))]),json!([]));
+ let (jobs,r)=e.tts(1);let id=jobs[0]["id"].as_str().unwrap();if let Err(m)=r{e.store.fail(id,&m).unwrap()} // as the queue loop
+ assert_eq!(e.store.job(id).unwrap()["error"],"INVALID_TEXT: Văn bản trống.");
+}
 fn cancelling_a_job_kills_what_its_worker_started(){
  let dir=tempfile::tempdir().unwrap();let pidfile=dir.path().join("grandchild.pid");
  let e=Arc::new(setup(json!([{"do":"grandchild","pidfile":pidfile},{"do":"sleep","ms":60000}]),json!([ok(json!({"done":1}))])));
@@ -254,6 +272,8 @@ fn main(){
   ("the_release_routes_stt_with_speakers_to_the_native_worker",the_release_routes_stt_with_speakers_to_the_native_worker),
   ("status_reports_the_native_worker",status_reports_the_native_worker),
   ("diagnostics_hold_the_settings_and_both_logs",diagnostics_hold_the_settings_and_both_logs),
+  ("a_job_cancelled_and_retried_while_its_batch_runs_stays_queued",a_job_cancelled_and_retried_while_its_batch_runs_stays_queued),
+  ("a_failed_item_keeps_its_reason_when_its_worker_is_stopped_after_the_last_item",a_failed_item_keeps_its_reason_when_its_worker_is_stopped_after_the_last_item),
   ("cancelling_a_job_kills_what_its_worker_started",cancelling_a_job_kills_what_its_worker_started)];
  let filter=std::env::args().skip(1).find(|a|!a.starts_with('-'));let mut failed=0;
  for (name,case) in cases.iter().filter(|(n,_)|filter.as_ref().is_none_or(|f|n.contains(f.as_str()))){

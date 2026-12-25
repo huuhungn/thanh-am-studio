@@ -14,7 +14,7 @@ All JSON fields are snake_case. Times are milliseconds except worker STT segment
 - `save_settings({settings})` -> AppSettings (validated: `dictionary` is an object of non-empty string keys to string values, at most 5000 entries, each at most 512 bytes; `worker_engines`, optional, is an object of operation (`tts|stt|render|download|clone_preview|separate`) to `auto|python`, kept as stored when absent; other fields are dropped)
 - `list_jobs` -> Job[]
 - `enqueue_job({kind,projectId,payload})` -> Job
-- `cancel_job({id})`, `retry_job({id})` -> Job
+- `cancel_job({id})`, `retry_job({id})` -> Job (`INVALID_JOB_STATE` for a job that has already succeeded or, for a retry, is queued or running). A job cancelled and retried while its batch still runs stays queued for its own run: what the old run reports for it is dropped, and only a running job can fail
 - `runtime_status` -> RuntimeStatus
 - `export_diagnostics({path})` -> void (an absolute `.txt` path; one UTF-8 file with the app version, CPU, the current settings, both worker logs, `startup-errors.log`, where a failed start is appended, and the version-write error log `version-errors.jsonl`)
 - `read_text_file({path})` -> string (TXT/SRT/VTT/CSV/DOCX only; text files are UTF-8 with BOM removed; a DOCX returns the plain text of `word/document.xml`: one line per paragraph, a table row on one line with non-empty cells joined by ", ", inserted text kept, deleted text, field codes, text boxes and `mc:Fallback` skipped; errors `INVALID_DOCX`, `DOCX_TOO_LARGE`, and `TEXT_FILE_TOO_LARGE` when the text passes 10 MB; DOCX files up to 100 MB, other files up to 10 MB; the command runs on a blocking thread; the bridge maps these codes to short Vietnamese messages)
@@ -23,7 +23,7 @@ All JSON fields are snake_case. Times are milliseconds except worker STT segment
 - `list_models` -> ModelInfo[]
 - `download_model({id, licenseAccepted?})` -> Job (`LICENSE_NOT_ACCEPTED` when the model is the separation runtime pack, it is not installed at the pinned revision and `licenseAccepted` is not `true`: the pack contains Intel oneMKL, whose licence the UI shows before it asks; re-checking an installed pack needs no consent)
 - `export_text({path,content})` -> void (TXT/SRT/VTT/CSV only)
-- `export_asset({assetId,path})` -> void (explicit native save dialog output)
+- `export_asset({assetId,path})` -> void (explicit native save dialog output). Like `export_text` and `export_diagnostics` it writes a new `<uuid>.thanh-am.part` file in the same folder and then puts it in the place of `path`, so a failed save (a full disk) leaves an existing file as it was. A file that is read-only or open in another program is not replaced: `FILE_IN_USE`
 - `export_asset_new({assetId,path})` -> boolean (copies like `export_asset` but never overwrites: `false` when `path` already exists; a failed copy removes the partial file; used by "save all chapters", which reports saved, skipped and failed files)
 - `list_voices` -> Voice[]
 - `save_voice({voice})` -> Voice (reference asset + consent boolean)

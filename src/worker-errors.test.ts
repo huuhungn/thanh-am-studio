@@ -14,6 +14,7 @@ describe('worker error messages',()=>{
  for(const kind of ['tts','stt','render','separate','clone_preview','model_download'])for(const [error,text] of CASES)
   it(`maps ${error} for a ${kind} job`,()=>{expect(jobError(error,kind)).toBe(text);expect(rowError(error,kind)).toBe(text);});
  it('keeps a Vietnamese INVALID_TEXT message without its code',()=>{
+  expect(jobError('FILE_IN_USE')).toBe('Không ghi đè được tệp này: tệp đang mở trong chương trình khác hoặc chỉ cho đọc. Hãy đóng chương trình đó rồi lưu lại, hoặc chọn tên khác.');
   expect(jobError('INVALID_TEXT: Khoảng nghỉ phải từ 0,05 đến 10 giây.')).toBe('Khoảng nghỉ phải từ 0,05 đến 10 giây.');
   expect(rowError('INVALID_TEXT: Khoảng nghỉ phải từ 0,05 đến 10 giây.','tts')).toBe('Khoảng nghỉ phải từ 0,05 đến 10 giây.');
  });
