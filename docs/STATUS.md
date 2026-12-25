@@ -1260,6 +1260,16 @@ Evidence: the host logs `r31-*.txt` in the coordinator's `%TEMP%\thanham-host` a
 - A first job the desktop could not turn into an item (missing text, voice or consent) failed the batch too; it now fails alone.
 - Two such items are in `worker-rs/parity/tts/items.json`, so the parity run compares both workers on them.
 
+### After v1.0.31, not released: files nobody uses any more (2026-12-25)
+
+- A take, an export or a separated track was kept twice, in `jobs/` and in `assets/`; the copy in `jobs/` is deleted once the asset exists. Copies made
+  by earlier versions stay.
+- The partial file of an import that fails is deleted at once, that of an import the app did not live to finish at the next start.
+- A model download that was killed left an `.incomplete` file no later download could use; the next download of that model deletes it. The message and
+  the README no longer say that a cut-off model file resumes: finished files are kept, the cut-off one starts again.
+- The separation pack does resume. A connection that ends early is reported as `NETWORK` and keeps the part (it was a checksum error that deleted it),
+  and a page a proxy sends instead of the pack is refused before it touches the part.
+
 ### After v1.0.31, not released: a retried job, and saving over a file (2026-12-25)
 
 - A segment cancelled and retried while its batch still ran ended as failed with `INVALID_JOB_STATE`; it now stays queued and runs next. A failed
