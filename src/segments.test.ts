@@ -1,8 +1,33 @@
 import {describe,expect,it} from 'vitest';
-import {latestSegmentJobs,segmentJobs} from './domain';
+import {latestSegmentJobs,makeSegment,mergeSegments,normalizeText,segmentJobs,sentTexts,splitSegment,staleTake} from './domain';
 import type {Job} from './types';
 // What a segment row shows about its newest tts job.
 const job=(id:string,segment:string,status:Job['status'],progress=0,created_at='2026-11-22T00:00:00Z',extra:Partial<Job>={}):Job=>({id,kind:'tts',project_id:'p1',payload:{segment_id:segment},status,progress,error:null,result:null,created_at,updated_at:created_at,...extra});
+describe('staleTake',()=>{
+ const seg=(text:string)=>({...makeSegment(text),takes:[{id:'t1',asset_id:'x1',path:'x1.wav',duration_ms:1000,sample_rate:48000,created_at:''}],selected_take_id:'t1'});
+ const sent=(text:string,extra:Partial<Job>={})=>sentTexts([job('1','a','succeeded',1,undefined,{payload:{segment_id:'a',text},result:{asset_id:'x1'},...extra})]);
+ it('is off while the take reads the words the segment would send now',()=>{
+  const dict={AI:'ây ai'},text='Dùng AI, giá 50k. [nghỉ 1s] Gửi file.';
+  expect(staleTake(seg(text),sent(normalizeText(text,dict,{codeSwitch:true})),dict)).toBe(false);
+  expect(staleTake(seg('Dùng AI giá 50k! Gửi file'),sent(normalizeText(text,dict)),dict)).toBe(false); // punctuation and pauses
+ });
+ it('is on after an edit, a split, a merge or a new reading',()=>{
+  const s=seg('Xin chào bạn. Tôi là Lan.'),was=sent(s.text);
+  expect(staleTake(s,was,{})).toBe(false);expect(staleTake({...s,text:'Xin chào anh. Tôi là Lan.'},was,{})).toBe(true);
+  expect(staleTake(splitSegment(s)[0],was,{})).toBe(true);expect(staleTake(mergeSegments(s,makeSegment('Rất vui.')),was,{})).toBe(true);
+  expect(staleTake(s,was,{Lan:'Loan'})).toBe(true);
+ });
+ it('counts symbols, a minus and the marks inside a number, but not the thousands dot v1.0.31 left out',()=>{
+  for(const [was,now] of [['Giảm 50 hôm nay','Giảm 50% hôm nay'],['Lạnh 5 độ','Lạnh -5 độ'],['Giá €50','Giá $50'],['Học C++','Học C'],['Dài 1.500 mét','Dài 1,500 mét'],['Lúc 8:30','Lúc 8 30'],['Từ 5% đến 10','Từ 5 đến 10%'],['a@b','a b']])expect(staleTake(seg(now),sent(normalizeText(was,{})),{}),now).toBe(true);
+  expect(staleTake(seg('Giá 25.000đ, giảm - còn 9.000đ.'),sent('Giá 25000 đồng, giảm - còn 9000 đồng.'),{})).toBe(false);
+  expect(staleTake(seg('Đi 60 km/h'),sent('Đi 60km/h'),{})).toBe(false);
+  expect(staleTake(seg('Giá 1.500.000đ.'),sent('Giá 1500000 đồng.'),{})).toBe(true); // read digit by digit then
+ });
+ it('says nothing without a take or without the job that made it',()=>{
+  const s=seg('Đã sửa.');expect(staleTake({...s,selected_take_id:null},sent('Cũ.'),{})).toBe(false);expect(staleTake(s,new Map(),{})).toBe(false);
+  expect(staleTake(s,sent('Cũ.',{kind:'clone_preview'}),{})).toBe(false);expect(staleTake(s,sent('Cũ.',{payload:{}}),{})).toBe(false);
+ });
+});
 describe('segmentJobs',()=>{
  it('is empty without jobs',()=>expect(segmentJobs([],'p1').size).toBe(0));
  it('names each state: queued, batch, running with a percentage, failed, cancelled, interrupted',()=>{

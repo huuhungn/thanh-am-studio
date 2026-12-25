@@ -165,7 +165,7 @@ const UNIT_TAIL='(?:[²³]|\\/(?:h|s|l|ha|[cdkm]?m[23²³]?)(?![\\p{L}\\p{N}]))'
 // The dash of a range before an amount or such a unit: the engine drops it or reads "trừ" ("60 - 80km/h", "500.000-1.000.000đ").
 // A loose dash after a plain number is no range ("Combo 2 - 50.000đ"), and one glued to a code or size needs spaces ("SP01-250.000đ", "L-35.000đ").
 const PRICE='\\d{1,3}(?:[.,]\\d{3})+',DASH='[ \\t]*[-–][ \\t]*',MONEY='[ \\t]*[₫đ](?!\\p{L})';
-const RANGE=new RegExp(`((?<![\\d.,])${PRICE}(?=${DASH}${PRICE}${MONEY})|(?<![\\p{L}\\d.,/])\\d{1,3}(?=[-–]${PRICE}${MONEY})|\\d(?=${DASH}\\d[\\d.,]*[ \\t]*k[gm]${UNIT_TAIL}))${DASH}`,'giu'),CODE_DASH=new RegExp(`(\\p{L}\\d*)[-–._](?=${PRICE}${MONEY})`,'gu');
+const RANGE=new RegExp(`((?<![\\d.,])${PRICE}(?=${DASH}${PRICE}${MONEY})|(?<![\\p{L}\\d.,/])\\d{1,3}(?=[-–]${PRICE}${MONEY})|\\d(?=${DASH}\\d[\\d.,]*[ \\t]*k[gm]${UNIT_TAIL}))${DASH}`,'giu'),CODE_DASH=new RegExp(`(\\p{L}\\d*)(?:[-–_]|(?<!\\d)\\.)(?=${PRICE}${MONEY})`,'gu');
 function normalizeSpoken(text:string,dictionary:Record<string,string>,codeSwitch=false):string {
  const {re,readings}=compileDictionary(dictionary);
  let out=stripMarkup(text.normalize('NFC'));
@@ -357,6 +357,15 @@ const WORD_RE=/[\p{L}\p{N}]+/gu;
 /** The words the self-check compares for a sent TTS text: pause marks, cues and <en> tags are not words. Mirrors worker/main.py `words()`, except that its `\w` also matches "_". */
 const checkText=(text:string)=>spokenText(text).replace(/<\/?en>/g,' ');
 export const checkWords=(text:string)=>wordTokens(checkText(text));
+/** The words of a text plus what is spoken without letters: symbols, a minus, the marks inside a number. The dot of an amount below a million does not count: up to v1.0.31 "25.000đ" was sent as "25000 đồng" and read the same. */
+const spokenKey=(text:string)=>(checkText(text).normalize('NFC').toLowerCase().replace(/(?<![\d.,])(\d{1,3})\.(\d{3})/g,'$1$2').match(/\p{N}+|\p{L}+|[%$€£+&°=/@×]|(?<![\p{L}\d])[-\u2212](?=\d)|(?<=\d)[.,:](?=\d)/gu)??[]).join(' ');
+/** The text every finished tts job sent, by the asset it made (a take keeps only the asset). */
+export const sentTexts=(jobs:Job[]):Map<string,string>=>new Map(jobs.flatMap(j=>j.kind==='tts'&&j.status==='succeeded'&&typeof j.payload.text==='string'&&typeof j.result?.asset_id==='string'?[[j.result.asset_id,j.payload.text] as const]:[]));
+/** Whether the selected take reads other words than the segment would send now (edited, split, merged, or read by another rule since). Punctuation, pauses and English tags do not count; a take with no known job is never stale. */
+export function staleTake(segment:Segment,sent:Map<string,string>,dictionary:Record<string,string>):boolean{
+ const take=segment.takes.find(t=>t.id===segment.selected_take_id),text=take&&sent.get(take.asset_id);
+ return text!==undefined&&spokenKey(text)!==spokenKey(normalizeText(segment.text,dictionary));
+}
 /** A take's script set against what Whisper heard. `script` keeps each sent word's own case; a word is marked only when the worker's own comparison
  *  has it in a hard mismatch (`different`: something else was heard there, `missing`: nothing was) and it found no place in this alignment, so a soft
  *  mismatch is never marked. `mismatches` are the hard ones, which are the authority; the alignment is only for display.
