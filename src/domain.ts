@@ -163,12 +163,14 @@ function compileDictionary(dictionary:Record<string,string>){
 // kg and km before these the engine reads right by itself, and spelled out it does not ("60 ki lô mét/h" → "trên hát").
 const UNIT_TAIL='(?:[²³]|\\/(?:h|s|l|ha|[cdkm]?m[23²³]?)(?![\\p{L}\\p{N}]))',KG=new RegExp(`\\b(\\d+(?:[.,]\\d+)?)\\s*kg\\b(?!${UNIT_TAIL})`,'giu'),KM=new RegExp(`\\b(\\d+(?:[.,]\\d+)?)\\s*km\\b(?!${UNIT_TAIL})`,'giu');
 // The dash of a range before an amount or such a unit: the engine drops it or reads "trừ" ("60 - 80km/h", "500.000-1.000.000đ").
-const RANGE=new RegExp(`(\\d)\\s*[-–]\\s*(?=\\d[\\d.,]*\\s*(?:[₫đ](?!\\p{L})|k[gm]${UNIT_TAIL}))`,'giu');
+// A loose dash after a plain number is no range ("Combo 2 - 50.000đ"), and one glued to a code needs spaces ("SP01-250.000đ").
+const PRICE='\\d{1,3}(?:[.,]\\d{3})+',DASH='[ \\t]*[-–][ \\t]*',MONEY='[ \\t]*[₫đ](?!\\p{L})';
+const RANGE=new RegExp(`((?<![\\d.,])${PRICE}(?=${DASH}${PRICE}${MONEY})|(?<![\\p{L}\\d.,])\\d{1,3}(?=[-–]${PRICE}${MONEY})|\\d(?=${DASH}\\d[\\d.,]*[ \\t]*k[gm]${UNIT_TAIL}))${DASH}`,'giu'),CODE_DASH=new RegExp(`(\\p{L}\\d+)[-–](?=${PRICE}${MONEY})`,'gu');
 function normalizeSpoken(text:string,dictionary:Record<string,string>,codeSwitch=false):string {
  const {re,readings}=compileDictionary(dictionary);
  let out=stripMarkup(text.normalize('NFC'));
  if(re)out=out.replace(re,m=>readings.get(m)!);
- out=out.replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g,(_,d,m,y)=>`${Number(d)} tháng ${Number(m)} năm ${y}`).replace(RANGE,'$1 đến ').replace(/(\d[\d.,]*)\s*[₫đ](?=\s|[.,;!?]|$)/g,(_,n)=>/\d{7}/.test(n)?`${n}đ`:`${n} đồng`).replace(/(\d\s*)₫/g,'$1đ').replace(KG,'$1 ki lô gam').replace(KM,'$1 ki lô mét')
+ out=out.replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g,(_,d,m,y)=>`${Number(d)} tháng ${Number(m)} năm ${y}`).replace(RANGE,'$1 đến ').replace(CODE_DASH,'$1 - ').replace(/(\d[\d.,]*)\s*[₫đ](?=\s|[.,;!?]|$)/g,(_,n)=>/\d{7}/.test(n)?`${n}đ`:`${n} đồng`).replace(/(\d\s*)₫/g,'$1đ').replace(KG,'$1 ki lô gam').replace(KM,'$1 ki lô mét')
   // An amount keeps its dots: the engine reads "1500000 đồng" digit by digit (but "1500000đ" right), and a negative amount only with "đồng" or "âm".
   // Readings pinned sea-g2p 0.10.0 gets wrong (its issues #20, #21, #22, #25): đ/cp → "địa chỉp", -2,5 loses the sign, 50k → "năm mươi ca", 1.2B → "bê", rate 1.1200 → a date, ₿₹₽¢ dropped.
   .replace(/(?<!\p{L})(\d?)\s*đ\/(c\p{L}+)/gu,(_,d,u)=>`${d&&d+' '}đồng trên ${u==='cp'?'cổ phiếu':u}`).replace(/(?<![\p{L}\d])[-\u2212](?=\d+,\d|\d[\d.,]*\s*đ(?!\p{L}))/gu,'âm ').replace(/(?<![\p{L}\d.,])(\d[\d.,]*)k(?![\p{L}\d])/gu,'$1 nghìn').replace(/(?<![\p{L}\d.,])(\d+)[.,](\d+)B(?![\p{L}\d])/gu,'$1,$2 tỷ')

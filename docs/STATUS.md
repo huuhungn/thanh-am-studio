@@ -1261,7 +1261,8 @@ Evidence: the host logs `r31-*.txt` in the coordinator's `%TEMP%\thanham-host` a
   - `kg` and `km` before `²`, `³` or a unit abbreviation (`/h`, `/s`, `/m³`, `/ha`) are left alone: `60 km/h` was sent as `60 ki lô mét/h` and read
     "trên hát". The engine still guesses English for a text of two or three words such as `bay 7,9 km/s` or `2,5 kg/ha`; in a sentence they are right.
     `đ/m²` is still read "trên mờ hai".
-  - A range before an amount or such a unit is sent with "đến" (`500.000-1.000.000đ`, `60 - 80km/h`), and a minus the engine drops before `đ` as "âm".
+  - A range before an amount or such a unit is sent with "đến" (`500.000-1.000.000đ`, `60 - 80km/h`), and a minus the engine drops before `đ` as "âm". A loose dash
+    between a label and a price (`Combo 2 - 50.000đ`) is not a range: that takes a grouped number on both sides, or a glued dash (`20-30.000đ`).
   - `x<y và y>z` keeps its words: right after a letter or digit, `<` opens a tag only when a bare name, name=value attributes or a link in brackets follow.
   - A split, by hand or on import, never cuts a pause mark or cue in half; a cursor inside one splits after it, and neither half of a split by hand is
     a pause mark alone.
