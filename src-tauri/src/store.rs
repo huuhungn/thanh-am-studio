@@ -82,6 +82,7 @@ fn prune(c:&Connection,pid:&str,keep:&str)->Result<()>{
 impl Store {
  pub fn open(root: &Path) -> Result<Self> {
   fs::create_dir_all(root.join("assets")).map_err(err)?;
+  for e in fs::read_dir(root.join("assets")).into_iter().flatten().flatten(){if e.path().extension().is_some_and(|x|x=="part"){let _=fs::remove_file(e.path());}} // an import the app did not live to finish
   fs::create_dir_all(root.join("models")).map_err(err)?;
   fs::create_dir_all(root.join("jobs")).map_err(err)?;
   let db = Connection::open(root.join("studio.sqlite3")).map_err(err)?;

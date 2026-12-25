@@ -42,12 +42,14 @@ class RangeHandler(http.server.BaseHTTPRequestHandler):
     """Serves one file with Range support and records every Range header it saw."""
     body = b''
     ranges = []
+    ignore_range = False
+    cut = 0  # sends only this many bytes, then closes
 
     def do_GET(self):
         start = 0
         header = self.headers.get('Range')
         type(self).ranges.append(header)
-        if header:
+        if header and not self.ignore_range:
             start = int(header.split('=')[1].split('-')[0])
             self.send_response(206)
             self.send_header('Content-Range', f'bytes {start}-{len(self.body) - 1}/{len(self.body)}')
@@ -55,7 +57,7 @@ class RangeHandler(http.server.BaseHTTPRequestHandler):
             self.send_response(200)
         self.send_header('Content-Length', str(len(self.body) - start))
         self.end_headers()
-        self.wfile.write(self.body[start:])
+        self.wfile.write(self.body[start:start + self.cut] if self.cut else self.body[start:])
 
     def log_message(self, *args):
         pass
@@ -162,14 +164,27 @@ class PackTests(unittest.TestCase):
     def test_a_connection_that_ends_early_is_a_network_error_and_keeps_the_part(self):
         pin, asset, url, handler = self.packed()
         models = self.tmp / 'models'
-        whole, handler.body = handler.body, handler.body[:50]
+        handler.cut = 50
         with self.assertRaises(worker.WorkerError) as ctx:
             self.install(self.spec(pin, url), models)
         self.assertEqual(ctx.exception.code, 'NETWORK')
-        self.assertEqual((models / '.download' / 'separation-runtime' / (asset.name + '.part')).read_bytes(), whole[:50])
-        handler.body = whole
+        self.assertEqual((models / '.download' / 'separation-runtime' / (asset.name + '.part')).read_bytes(), handler.body[:50])
+        handler.cut = 0
         self.install(self.spec(pin, url), models)
         self.assertEqual(handler.ranges[-1], 'bytes=50-')
+
+    def test_a_page_a_proxy_sends_instead_leaves_the_part_alone(self):
+        pin, asset, url, handler = self.packed()
+        models = self.tmp / 'models'
+        part = models / '.download' / 'separation-runtime' / (asset.name + '.part')
+        part.parent.mkdir(parents=True)
+        whole, handler.body, handler.ignore_range = handler.body, b'<html>blocked</html>', True
+        for start in (b'', whole[:50]):
+            part.write_bytes(start)
+            with self.assertRaises(worker.WorkerError) as ctx:
+                self.install(self.spec(pin, url), models)
+            self.assertEqual(ctx.exception.code, 'NETWORK')
+            self.assertEqual(part.read_bytes(), start)
 
     def test_a_pack_that_differs_from_its_pin_is_refused_and_left_uninstalled(self):
         pin, asset, url, handler = self.packed()

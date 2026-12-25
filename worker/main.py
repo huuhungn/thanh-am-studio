@@ -630,6 +630,9 @@ def fetch_pack(url, part: Path, size, progress):
         with urllib.request.urlopen(request, timeout=60) as response:
             if have and response.status != 206:
                 have = 0  # the server ignored the range: start over
+            length = response.headers.get('Content-Length')
+            if length and int(length) != size - have:
+                raise OSError('not the pack')  # a proxy's page: it must not become the start of the part
             with part.open('ab' if have else 'wb') as out:
                 while True:
                     chunk = response.read(1024 * 1024)

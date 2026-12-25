@@ -179,6 +179,18 @@ fn an_import_that_fails_midway_leaves_no_partial_file() {
 }
 
 #[test]
+fn opening_deletes_an_import_the_app_did_not_live_to_finish() {
+    let tmp = tempfile::tempdir().unwrap();
+    let source = tmp.path().join("a.wav");
+    std::fs::write(&source, b"RIFF1234WAVE").unwrap();
+    let a = Store::open(tmp.path()).unwrap().import_asset(&source).unwrap();
+    let part = tmp.path().join("assets/0a1b.part");
+    std::fs::write(&part, "half").unwrap();
+    Store::open(tmp.path()).unwrap();
+    assert!(!part.exists() && std::path::Path::new(a["path"].as_str().unwrap()).is_file());
+}
+
+#[test]
 fn project_validation_rejects_negative_gaps_before_database_write() {
     let tmp = tempfile::tempdir().unwrap();
     let s = Store::open(tmp.path()).unwrap();

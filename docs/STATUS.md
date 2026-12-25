@@ -7,7 +7,7 @@ Last updated 2026-11-27. Evidence below was observed, not inferred; anything not
 - Self-contained NSIS installer (~210 MiB, per-user, no admin): app + worker + private CPython 3.11.18
   runtime with the locked CPU closure + app-local MSVC CRT + pinned BtbN LGPL FFmpeg 9.0.2 + third-party notices.
   Release builds never use the source checkout, PATH or developer env vars.
-- Models downloaded in the app: pinned revisions and per-file digests, plain-HTTP resumable download
+- Models downloaded in the app: pinned revisions and per-file digests, plain-HTTP download that keeps finished files
   with byte progress, disk-space check, `NETWORK`/`DISK_FULL` errors, no duplicate cache copy.
 - TTS: script import (sentence-aware), app + project pronunciation dictionaries, speaker-to-voice
   roles, preset or consented reference voices, split/merge, undo/redo, takes are append-only (new take
