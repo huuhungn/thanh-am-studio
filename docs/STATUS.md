@@ -1253,6 +1253,13 @@ A fix release for the seven open questions of the 1.0.30 audit (`work\round-1.0.
 
 Evidence: the host logs `r31-*.txt` in the coordinator's `%TEMP%\thanham-host` and the execution log in `work\round-1.0.31\PLAN.md`.
 
+### After v1.0.31, not released: one bad segment no longer fails its batch (2026-12-25)
+
+- Up to v1.0.31 a segment with no readable text (a lone "♪"), or with more than 600 characters without a space, ended the whole request, so all of up to
+  32 queued segments failed, and failed again when retried together. Both workers now report such an item alone and read the others.
+- A first job the desktop could not turn into an item (missing text, voice or consent) failed the batch too; it now fails alone.
+- Two such items are in `worker-rs/parity/tts/items.json`, so the parity run compares both workers on them.
+
 ## Not verified / known gaps
 
 - Self-update through GitHub was observed twice, in clean Sandboxes (1.0.11 to 1.0.12 and 1.0.13 to 1.0.15, above); the per-release gate

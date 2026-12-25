@@ -140,13 +140,42 @@ class WorkerTests(unittest.TestCase):
                 with self.subTest(text=text[:12]), self.assertRaises(worker.WorkerError) as ctx:
                     worker.tts({'text': text}, Path(td), lambda *a: None)
                 self.assertEqual(ctx.exception.code, 'INVALID_TEXT')
-            # one bad segment refuses the whole batch, as the length check does
-            with self.assertRaises(worker.WorkerError):
-                worker.tts({'items': [{'text': 'Xin chào'}, {'text': 'b' * (cap + 1)}]}, Path(td), lambda *a: None, lambda *a, **k: None)
+            # in a batch the bad segments are reported one by one and the good one goes on (it reaches the engine setup)
+            seen = []
+            with self.assertRaisesRegex(RuntimeError, 'validated'):
+                worker.tts({'items': [{'text': ' '}, {'text': 'Xin chào'}, {'text': 'b' * (cap + 1)}, 7]}, Path(td), lambda *a: None,
+                           lambda i, **k: seen.append((i, k['error']['code'])))
+            self.assertEqual(seen, [(0, 'INVALID_TEXT'), (2, 'INVALID_TEXT'), (3, 'INVALID_TEXT')])
+            # with nothing left to read the engine is not loaded
+            seen.clear()
+            self.assertEqual(worker.tts({'items': [{'text': ' '}, {}]}, Path(td), lambda *a: None, lambda i, **k: seen.append(i)), {'count': 2})
+            self.assertEqual(seen, [0, 1])
             # a token of exactly the cap, and long text of short words, pass the check (and reach the engine setup)
             for text in ['Việt' * (cap // 4), 'Xin chào ' * 2000, f'a　{"b" * cap}']:
                 with self.subTest(n=len(text)), self.assertRaisesRegex(RuntimeError, 'validated'):
                     worker.tts({'text': text}, Path(td), lambda *a: None)
+
+    def test_tts_batch_reads_the_good_segments_around_a_refused_one(self):
+        import sys, types
+        from unittest import mock
+        import numpy as np
+        read, events = [], []
+        class Engine:
+            engine = None
+            def __init__(self, **kwargs): pass
+            def infer(self, text, **kwargs): read.append(text); return np.full(4800, 0.5, dtype=np.float32)
+        lite = types.SimpleNamespace(OnnxV3LiteEngine=type('Lite', (), {'_fetch': staticmethod(lambda *a: None)}))
+        turbo = types.SimpleNamespace(phonemize_text_with_emotions=lambda *a, **k: None)
+        fakes = {'vieneu': types.SimpleNamespace(Vieneu=Engine), 'vieneu._v3_turbo_engine': types.SimpleNamespace(onnx_runtime_lite=lite),
+                 'vieneu._v3_turbo_engine.onnx_runtime_lite': lite, 'vieneu.v3turbo': turbo,
+                 'soundfile': types.SimpleNamespace(write=lambda path, *a, **k: Path(path).write_bytes(b'wav'))}
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(sys.modules, fakes), mock.patch.object(worker, 'verify_model'), \
+                mock.patch.object(worker, 'offline_mode'):
+            out = worker.tts({'items': [{'text': 'Một.', 'output_name': 'a.wav'}, {'text': ' ', 'output_name': 'b.wav'}, {'text': 'Hai.', 'output_name': 'c.wav'}]},
+                             Path(td), lambda *a: None, lambda i, **k: events.append((i, *k)))
+            self.assertEqual((out, read), ({'count': 3}, ['Một.', 'Hai.']))
+            self.assertEqual(sorted(events), [(0, 'result'), (1, 'error'), (2, 'result')])
+            self.assertEqual(sorted(p.name for p in Path(td).iterdir()), ['a.wav', 'c.wav'])
 
     def test_pause_marks_split_text_and_carry_silence(self):
         parts, trailing = worker.split_pauses('Xin chào. [nghỉ 0,5s] Tạm biệt [NGHỈ 250ms][nghỉ 1 giây]')
