@@ -1253,6 +1253,18 @@ A fix release for the seven open questions of the 1.0.30 audit (`work\round-1.0.
 
 Evidence: the host logs `r31-*.txt` in the coordinator's `%TEMP%\thanham-host` and the execution log in `work\round-1.0.31\PLAN.md`.
 
+### After v1.0.31, not released: fixes from a read-only review (2026-12-25)
+
+- Text rules (`src/domain.ts`). The readings were checked with the text normalizer of the pinned sea-g2p 0.10.0 (text only, no audio, no listening):
+  - Amounts go to the engine as typed; only `₫` becomes `đ`. The app used to send `1.500.000đ` as `1500000 đồng`, which is read digit by digit, and
+    `1.5đ` as `15 đồng`. `25.000₫/kg`, read as noise before, is now `25.000đ/kg`.
+  - `kg` and `km` before `/`, `²` or `³` are left alone: `60 km/h` was sent as `60 ki lô mét/h` and read "trên hát". The engine itself still
+    misreads some units in a text of two or three words, where it guesses the language (`bay 7,9 km/s`); in a sentence they are right.
+  - Only known HTML and subtitle tags are removed, so `x<y và y>z` keeps its words.
+  - A split, by hand or on import, never cuts a pause mark or cue in half; a cursor inside one splits after it.
+  - SRT and VTT exports leave out blank lines inside a row, which ended the cue early.
+  - A dictionary key in decomposed Unicode matches.
+
 ## Not verified / known gaps
 
 - Self-update through GitHub was observed twice, in clean Sandboxes (1.0.11 to 1.0.12 and 1.0.13 to 1.0.15, above); the per-release gate
