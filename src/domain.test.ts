@@ -41,7 +41,7 @@ describe('subtitle and text contracts',()=>{
    ['Tổng: -1500000đ.','Tổng: âm 1500000đ.'],['Giá (-20.000 ₫) rẻ','Giá (âm 20.000 đ) rẻ'],['Thuê -20.000 ₫/tháng','Thuê âm 20.000 đ/tháng']] as const)expect(normalizeText(t,{})).toBe(to);
   // A label or code before a price is no range.
   for(const [t,to] of [['Combo 2 - 50.000đ','Combo 2 - 50.000 đồng'],['Gói 6 - 1.200.000đ/tháng','Gói 6 - 1.200.000đ/tháng'],['Số dư tháng 5 -20.000đ','Số dư tháng 5 -20.000 đồng'],['Chi tháng 5\n- 500.000đ','Chi tháng 5\n- 500.000 đồng'],['Giá 20.000\n- 500.000đ','Giá 20.000\n- 500.000 đồng'],['Gọi 0901 234 567 - 20.000đ','Gọi 0901 234 567 - 20.000 đồng'],
-   ['Mã SP01-250.000đ','Mã SP01 - 250.000 đồng'],['Gọi 0901234567-20.000đ','Gọi 0901234567-20.000 đồng'],['Giá 20-30.000đ','Giá 20 đến 30.000 đồng'],['Giá 20.000 – 30.000₫/suất','Giá 20.000 đến 30.000đ/suất']] as const)expect(normalizeText(t,{})).toBe(to);
+   ['Mã SP01-250.000đ','Mã SP01 - 250.000 đồng'],['size L-35.000đ','size L - 35.000 đồng'],['Combo A.50.000đ','Combo A - 50.000 đồng'],['Ngày 10/11-50.000đ','Ngày 10/11-50.000 đồng'],['Gọi 0901234567-20.000đ','Gọi 0901234567-20.000 đồng'],['Giá 20-30.000đ','Giá 20 đến 30.000 đồng'],['Giá 20.000 – 30.000₫/suất','Giá 20.000 đến 30.000đ/suất']] as const)expect(normalizeText(t,{})).toBe(to);
   for(const t of ['5 kg/hộp','5 kg/người','5 kg/lần'])expect(normalizeText(t,{})).toBe(t.replace('kg','ki lô gam'));
   expect(normalizeText('Lan<lan@x.vn> gửi thư<https://x.vn> nhé',{}).replace(/\s+/g,' ')).toBe('Lan gửi thư nhé');
   for(const t of ['chạy 60 km/h','bón 5 kg/ha','nặng 5 kg/m³','bay 7,9 km/s','rộng 5 km² đất','nén 5 kg/cm²'])expect(normalizeText(t,{})).toBe(t);
