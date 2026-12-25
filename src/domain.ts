@@ -358,7 +358,7 @@ const WORD_RE=/[\p{L}\p{N}]+/gu;
 const checkText=(text:string)=>spokenText(text).replace(/<\/?en>/g,' ');
 export const checkWords=(text:string)=>wordTokens(checkText(text));
 /** The words of a text plus what is spoken without letters: symbols, a minus, the marks inside a number. The dot of an amount below a million does not count: up to v1.0.31 "25.000đ" was sent as "25000 đồng" and read the same. */
-const spokenKey=(text:string)=>{const t=checkText(text).replace(/(?<![\d.,])(\d{1,3})\.(\d{3})/g,'$1$2');return `${wordTokens(t).join(' ')} ${(t.match(/[%$€£+&°=]|(?<![\p{L}\d])[-\u2212](?=\d)|(?<=\d)[.,:](?=\d)/gu)??[]).join('')}`;};
+const spokenKey=(text:string)=>(checkText(text).normalize('NFC').toLowerCase().replace(/(?<![\d.,])(\d{1,3})\.(\d{3})/g,'$1$2').match(/[\p{L}\p{N}]+|[%$€£+&°=/@×]|(?<![\p{L}\d])[-\u2212](?=\d)|(?<=\d)[.,:](?=\d)/gu)??[]).join(' ');
 /** The text every finished tts job sent, by the asset it made (a take keeps only the asset). */
 export const sentTexts=(jobs:Job[]):Map<string,string>=>new Map(jobs.flatMap(j=>j.kind==='tts'&&j.status==='succeeded'&&typeof j.payload.text==='string'&&typeof j.result?.asset_id==='string'?[[j.result.asset_id,j.payload.text] as const]:[]));
 /** Whether the selected take reads other words than the segment would send now (edited, split, merged, or read by another rule since). Punctuation, pauses and English tags do not count; a take with no known job is never stale. */
