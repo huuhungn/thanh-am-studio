@@ -227,6 +227,7 @@ fn a_job_cancelled_and_retried_while_its_batch_runs_stays_queued(){
   e.store.cancel(&ids[1]).unwrap();e.store.retry(&ids[1]).unwrap();run.join().unwrap().unwrap()});
  let (a,b)=(e.store.job(&ids[0]).unwrap(),e.store.job(&ids[1]).unwrap());
  assert_eq!((a["status"].as_str(),b["status"].as_str(),b["error"].as_str()),(Some("succeeded"),Some("queued"),None));
+ assert_eq!(e.store.claim_next().unwrap().unwrap()["id"],ids[1].as_str()); // and it is the next to run
 }
 fn a_failed_item_keeps_its_reason_when_its_worker_is_stopped_after_the_last_item(){
  let e=setup(json!([{"do":"item","index":0,"error":{"code":"INVALID_TEXT","message":"Văn bản trống."}},{"do":"sleep","ms":1500},ok(json!({"count":1}))]),json!([]));

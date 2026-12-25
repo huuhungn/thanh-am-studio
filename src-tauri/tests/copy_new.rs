@@ -53,6 +53,23 @@ fn saving_over_a_file_replaces_it_only_when_the_new_one_is_complete() {
     assert_eq!(names().len(), 2);
 }
 
+/// A player or editor that holds the target open: it cannot be replaced, so it stays, and no partial file is left.
+#[cfg(windows)]
+#[test]
+fn saving_over_a_file_another_program_holds_keeps_it() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let to = dir.path().join("001-P1.wav");
+    std::fs::write(&to, "old").unwrap();
+    for share in [0, 1] { // nothing shared; FILE_SHARE_READ
+        let held = std::fs::OpenOptions::new().read(true).share_mode(share).open(&to).unwrap();
+        assert!(save_over(&to, |f| std::fs::write(f, "new")).is_err(), "share mode {share}");
+        drop(held);
+        assert_eq!(std::fs::read(&to).unwrap(), b"old");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+}
+
 /// Yields some bytes, then fails, like a source that dies midway through the copy.
 struct Dies(bool);
 impl Read for Dies {
