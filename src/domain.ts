@@ -357,6 +357,13 @@ const WORD_RE=/[\p{L}\p{N}]+/gu;
 /** The words the self-check compares for a sent TTS text: pause marks, cues and <en> tags are not words. Mirrors worker/main.py `words()`, except that its `\w` also matches "_". */
 const checkText=(text:string)=>spokenText(text).replace(/<\/?en>/g,' ');
 export const checkWords=(text:string)=>wordTokens(checkText(text));
+/** The text every finished tts job sent, by the asset it made (a take keeps only the asset). */
+export const sentTexts=(jobs:Job[]):Map<string,string>=>new Map(jobs.flatMap(j=>j.kind==='tts'&&j.status==='succeeded'&&typeof j.payload.text==='string'&&typeof j.result?.asset_id==='string'?[[j.result.asset_id,j.payload.text] as const]:[]));
+/** Whether the selected take reads other words than the segment would send now (edited, split, merged, or read by another rule since). Punctuation, pauses and English tags do not count; a take with no known job is never stale. */
+export function staleTake(segment:Segment,sent:Map<string,string>,dictionary:Record<string,string>):boolean{
+ const take=segment.takes.find(t=>t.id===segment.selected_take_id),text=take&&sent.get(take.asset_id);
+ return text!==undefined&&checkWords(text).join(' ')!==checkWords(normalizeText(segment.text,dictionary)).join(' ');
+}
 /** A take's script set against what Whisper heard. `script` keeps each sent word's own case; a word is marked only when the worker's own comparison
  *  has it in a hard mismatch (`different`: something else was heard there, `missing`: nothing was) and it found no place in this alignment, so a soft
  *  mismatch is never marked. `mismatches` are the hard ones, which are the authority; the alignment is only for display.

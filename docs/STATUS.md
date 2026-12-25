@@ -1274,6 +1274,14 @@ Evidence: the host logs `r31-*.txt` in the coordinator's `%TEMP%\thanham-host` a
   - SRT and VTT exports leave out blank lines inside a row, which ended the cue early.
   - A dictionary key in decomposed Unicode matches.
 
+### After v1.0.31, not released: takes that read older words (2026-12-25)
+
+- After an edit, a split or a merge the old take stays selected, by design. Its row now shows "Take đọc lời cũ", and the audio export and the TTS
+  subtitle export ask before they use such a take. Nothing is deselected or removed.
+- The words are compared with the text of the job that made the take (`staleTake` in `src/domain.ts`), so takes made before this change are covered
+  too, unless their job is gone. Punctuation and pause marks do not count. A new dictionary entry or a changed text rule does: a take of `1.500.000đ`
+  made by v1.0.31, which read it digit by digit, is marked.
+
 ## Not verified / known gaps
 
 - Self-update through GitHub was observed twice, in clean Sandboxes (1.0.11 to 1.0.12 and 1.0.13 to 1.0.15, above); the per-release gate
