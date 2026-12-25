@@ -17,6 +17,11 @@ describe('staleTake',()=>{
   expect(staleTake(splitSegment(s)[0],was,{})).toBe(true);expect(staleTake(mergeSegments(s,makeSegment('Rất vui.')),was,{})).toBe(true);
   expect(staleTake(s,was,{Lan:'Loan'})).toBe(true);
  });
+ it('counts symbols, a minus and the marks inside a number, but not the thousands dot v1.0.31 left out',()=>{
+  for(const [was,now] of [['Giảm 50 hôm nay','Giảm 50% hôm nay'],['Lạnh 5 độ','Lạnh -5 độ'],['Giá €50','Giá $50'],['Học C++','Học C'],['Dài 1.500 mét','Dài 1,500 mét'],['Lúc 8:30','Lúc 8 30']])expect(staleTake(seg(now),sent(normalizeText(was,{})),{}),now).toBe(true);
+  expect(staleTake(seg('Giá 25.000đ, giảm - còn 9.000đ.'),sent('Giá 25000 đồng, giảm - còn 9000 đồng.'),{})).toBe(false);
+  expect(staleTake(seg('Giá 1.500.000đ.'),sent('Giá 1500000 đồng.'),{})).toBe(true); // read digit by digit then
+ });
  it('says nothing without a take or without the job that made it',()=>{
   const s=seg('Đã sửa.');expect(staleTake({...s,selected_take_id:null},sent('Cũ.'),{})).toBe(false);expect(staleTake(s,new Map(),{})).toBe(false);
   expect(staleTake(s,sent('Cũ.',{kind:'clone_preview'}),{})).toBe(false);expect(staleTake(s,sent('Cũ.',{payload:{}}),{})).toBe(false);

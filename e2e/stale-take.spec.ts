@@ -3,7 +3,8 @@ import type {Page} from '@playwright/test';
 // A take keeps the words it was made from: after an edit the row says so and both exports ask first. Tauri is mocked; the job that made each take is in the queue.
 const open=async(page:Page)=>{
  await page.addInitScript(()=>{
-  const w=window as any,calls:any[]=[];w.isTauri=true;w.__calls=calls;
+  const w=window as any,calls:any[]=[];w.isTauri=true;w.__calls=calls;w.__asked=[];w.__accept=false;w.confirm=async(m:string)=>{w.__asked.push(m);return w.__accept;}; // async, as the dialog plugin makes it
+
   const seg=(n:number)=>({id:'s'+n,text:`Câu số ${n}.`,normalized_text:`Câu số ${n}.`,voice_id:null,speaker:'Người dẫn',gap_ms:300,takes:[{id:'t'+n,asset_id:'a'+n,path:n+'.wav',duration_ms:3000,sample_rate:48000,created_at:''}],selected_take_id:'t'+n,trim_start_ms:0,trim_end_ms:null,fade_in_ms:0,fade_out_ms:0,gain_db:0});
   let project:any={id:'p1',name:'Lời cũ',updated_at:'2026-12-01T00:00:00Z',revision:1,segments:[seg(1),seg(2)],transcript:[],dictionary:{},source_asset_id:null};
   const jobs:any[]=[1,2].map(n=>({id:'j'+n,kind:'tts',project_id:'p1',payload:{segment_id:'s'+n,text:`Câu số ${n}.`},status:'succeeded',progress:1,error:null,result:{asset_id:'a'+n},created_at:'2026-12-01T00:00:00Z',updated_at:'2026-12-01T00:00:00Z'}));
@@ -19,6 +20,7 @@ const open=async(page:Page)=>{
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 2'})).toHaveValue('Câu số 2.');
 };
 const count=(page:Page,cmd:string)=>page.evaluate(c=>(window as any).__calls.filter((x:any)=>x.cmd===c).length,cmd);
+const asked=(page:Page):Promise<string[]>=>page.evaluate(()=>(window as any).__asked),accept=(page:Page)=>page.evaluate(()=>{(window as any).__accept=true;});
 const badge=(page:Page)=>page.getByText('Take đọc lời cũ',{exact:true});
 test('an edited segment shows the badge until its words are back',async({page})=>{
  await open(page);const text=page.getByRole('textbox',{name:'Nội dung đoạn 2'});await expect(badge(page)).toHaveCount(0);
@@ -27,19 +29,17 @@ test('an edited segment shows the badge until its words are back',async({page})=
 });
 test('the audio export asks before it uses a take of older words, and goes on only when accepted',async({page})=>{
  await open(page);await page.getByRole('textbox',{name:'Nội dung đoạn 2'}).fill('Câu số hai đã sửa.');await expect(badge(page)).toHaveCount(1);
- const asked:string[]=[];let accept=false;page.on('dialog',d=>{asked.push(d.message());void(accept?d.accept():d.dismiss());});
- const button=page.getByRole('button',{name:'Xuất audio',exact:true});await button.click();await expect.poll(()=>asked.length).toBe(1);expect(asked[0]).toContain('Đoạn 2: take đang chọn đọc lời cũ');
+ const button=page.getByRole('button',{name:'Xuất audio',exact:true});await button.click();await expect.poll(async()=>(await asked(page)).length).toBe(1);expect((await asked(page))[0]).toContain('Đoạn 2: take đang chọn đọc lời cũ');
  await expect(button).toBeEnabled();expect(await count(page,'enqueue_job')).toBe(0);
- accept=true;await button.click();await expect.poll(()=>count(page,'enqueue_job')).toBe(1);expect(asked).toHaveLength(2);
+ await accept(page);await button.click();await expect.poll(()=>count(page,'enqueue_job')).toBe(1);expect(await asked(page)).toHaveLength(2);
 });
 test('the subtitle export asks too',async({page})=>{
  await open(page);await page.getByRole('textbox',{name:'Nội dung đoạn 2'}).fill('Câu số hai đã sửa.');await expect(badge(page)).toHaveCount(1);
- let asked=0,accept=false;page.on('dialog',d=>{asked++;void(accept?d.accept():d.dismiss());});
- await page.locator('.export-options > summary').click();const button=page.getByRole('button',{name:'SRT',exact:true});await button.click();await expect.poll(()=>asked).toBe(1);
+ await page.locator('.export-options > summary').click();const button=page.getByRole('button',{name:'SRT',exact:true});await button.click();await expect.poll(async()=>(await asked(page)).length).toBe(1);
  await expect(button).toBeEnabled();expect(await count(page,'export_text')).toBe(0);
- accept=true;await button.click();await expect.poll(()=>count(page,'export_text')).toBe(1);expect(asked).toBe(2);
+ await accept(page);await button.click();await expect.poll(()=>count(page,'export_text')).toBe(1);expect(await asked(page)).toHaveLength(2);
 });
 test('an export of takes that match asks nothing',async({page})=>{
- await open(page);const asked:string[]=[];page.on('dialog',d=>{asked.push(d.message());void d.dismiss();});
- await page.getByRole('button',{name:'Xuất audio',exact:true}).click();await expect.poll(()=>count(page,'enqueue_job')).toBe(1);expect(asked).toEqual([]);
+ await open(page);
+ await page.getByRole('button',{name:'Xuất audio',exact:true}).click();await expect.poll(()=>count(page,'enqueue_job')).toBe(1);expect(await asked(page)).toEqual([]);
 });
