@@ -23,6 +23,8 @@ const WORKER_AUDIO='Model trả về audio rỗng hoặc toàn im lặng cho đo
 const workerError=(error:string)=>/^INVALID_AUDIO(:|$)/.test(error)?WORKER_AUDIO:error.startsWith('INPUT_MISSING: Reference voice file is missing.')?WORKER_VOICE:/^INPUT_MISSING(:|$)/.test(error)?WORKER_MEDIA:error.startsWith('INVALID_TEXT: Supply non-empty text')?WORKER_TEXT:undefined;
 /** A failed job's `CODE: message` as the short Vietnamese message for its code, else the message alone when it is Vietnamese (the worker wrote it for the user), else as it is (the INVALID_MEDIA text
  * describes the STT decode; separate gets the code from probe for other reasons, and a render job gets RENDER_MEDIA for INVALID_MEDIA and NO_AUDIO). */
+/** Asks yes or no. In the desktop app the dialog plugin replaces window.confirm with an async one that can also fail, so nothing else may call it: only a real "yes" is true. */
+export const askUser=async(text:string):Promise<boolean>=>await window.confirm(text)===true;
 export const jobError=(error:string,kind?:string)=>{if(kind==='render'&&/^(INVALID_MEDIA|NO_AUDIO)(:|$)/.test(error))return RENDER_MEDIA;const mapped=workerError(error);if(mapped)return mapped;const code=known(error);if(code)return ERRORS[code];return stripCode(error);};
 /** The queue row's text for a failed job: transcription and render go through jobError, any other job gets the worker mapping, else loses its `CODE: ` prefix when the rest is Vietnamese. */
 export const rowError=(error:string,kind:string)=>kind==='stt'||kind==='render'?jobError(error,kind):workerError(error)??stripCode(error);

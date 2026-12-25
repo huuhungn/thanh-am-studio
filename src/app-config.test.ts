@@ -1,6 +1,5 @@
 /// <reference types="vite/client" />
 import {describe,it,expect} from 'vitest';
-import app from './App.tsx?raw';
 import conf from '../src-tauri/tauri.conf.json';
 import capability from '../src-tauri/capabilities/default.json';
 // productName names the install folder, its registry keys, the Start Menu shortcut and the updater's temp copies, where a
@@ -11,9 +10,10 @@ describe('app config',()=>{
   expect(conf.app.windows[0].title).toBe('Thanh Âm Studio');
  });
  // The dialog plugin replaces window.confirm with an async one that calls its message command: a prompt that is not awaited, or not allowed, never asks.
- it('awaits every prompt and allows the command behind it',()=>{
-  const uses=app.match(/.{6}window\.confirm\(/g)??[];
-  expect(uses.length).toBeGreaterThan(0);expect(uses.filter(u=>!u.startsWith('await '))).toEqual([]);
+ it('asks only through askUser, awaits every answer and allows the command behind it',()=>{
+  const files=import.meta.glob<string>(['./*.ts','./*.tsx','!./*.test.ts'],{query:'?raw',import:'default',eager:true}),code=Object.values(files).join('\n');
+  expect(code.match(/\b(?:confirm|alert|prompt)\(/g)).toEqual(['confirm(']);
+  const asks=code.match(/.*?\bask(?:User)?\(/g)!;expect(asks.length).toBeGreaterThan(4);expect(asks.filter(a=>!/await ask(?:User)?\($/.test(a))).toEqual([]);
   expect(capability.permissions).toContain('dialog:allow-message');
  });
 });
