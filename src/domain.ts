@@ -165,7 +165,7 @@ const UNIT_TAIL='(?:[²³]|\\/(?:h|s|l|ha|[cdkm]?m[23²³]?)(?![\\p{L}\\p{N}]))'
 // The dash of a range before an amount or such a unit: the engine drops it or reads "trừ" ("60 - 80km/h", "500.000-1.000.000đ").
 // A loose dash after a plain number is no range ("Combo 2 - 50.000đ"), and one glued to a code or size needs spaces ("SP01-250.000đ", "L-35.000đ").
 const PRICE='\\d{1,3}(?:[.,]\\d{3})+',DASH='[ \\t]*[-–][ \\t]*',MONEY='[ \\t]*[₫đ](?!\\p{L})';
-const RANGE=new RegExp(`((?<![\\d.,])${PRICE}(?=${DASH}${PRICE}${MONEY})|(?<![\\p{L}\\d.,/])\\d{1,3}(?=[-–]${PRICE}${MONEY})|\\d(?=${DASH}\\d[\\d.,]*[ \\t]*k[gm]${UNIT_TAIL}))${DASH}`,'giu'),CODE_DASH=new RegExp(`(\\p{L}\\d*)[-–._](?=${PRICE}${MONEY})`,'gu');
+const RANGE=new RegExp(`((?<![\\d.,])${PRICE}(?=${DASH}${PRICE}${MONEY})|(?<![\\p{L}\\d.,/])\\d{1,3}(?=[-–]${PRICE}${MONEY})|\\d(?=${DASH}\\d[\\d.,]*[ \\t]*k[gm]${UNIT_TAIL}))${DASH}`,'giu'),CODE_DASH=new RegExp(`(\\p{L}\\d*)(?:[-–_]|(?<!\\d)\\.)(?=${PRICE}${MONEY})`,'gu');
 function normalizeSpoken(text:string,dictionary:Record<string,string>,codeSwitch=false):string {
  const {re,readings}=compileDictionary(dictionary);
  let out=stripMarkup(text.normalize('NFC'));
