@@ -1283,7 +1283,6 @@ Evidence: the host logs `r31-*.txt` in the coordinator's `%TEMP%\thanham-host` a
     a pause mark alone.
   - SRT and VTT exports leave out blank lines inside a row, which ended the cue early.
   - A dictionary key in decomposed Unicode matches.
-||||||| parent of 834df2e (Report a refused segment alone instead of failing its whole batch.)
 
 ## Not verified / known gaps
 
