@@ -12,7 +12,7 @@ const open=async(page:Page,answer:Answer,saveFails=false)=>{
    invoke:async(cmd:string,args:any)=>{calls.push({cmd,args});switch(cmd){
     case 'plugin:dialog|message':if(answer==='fails')throw 'dialog.message not allowed';return answer;case 'plugin:event|listen':listening.set(args.handler,args.event);return args.handler;
     case 'list_projects':return [project];case 'load_project':return project;case 'save_project':if(saveFails)throw 'Đĩa đầy';return {...args.project,revision:args.project.revision+1};
-    case 'list_voices':case 'list_models':case 'list_jobs':return JSON.parse(JSON.stringify(w.__jobs));case 'get_settings':return {dictionary:{}};
+    case 'list_voices':case 'list_models':return [];case 'list_jobs':return JSON.parse(JSON.stringify(w.__jobs));case 'get_settings':return {dictionary:{}};
     case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};default:return null;}}};
   w.confirm=async(message:string)=>'Ok'===await w.__TAURI_INTERNALS__.invoke('plugin:dialog|message',{message:message.toString(),buttons:'OkCancel'});
  },{answer,saveFails});
@@ -30,7 +30,7 @@ for(const answer of ['Cancel','Ok','fails'] as const){
  });
  test(`closing with edits that cannot be saved waits for the answer: ${answer}`,async({page})=>{
   await open(page,answer,true);await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
-  await page.getByRole('textbox',{name:'Nội dung đoạn 1'}).fill('Câu một, đã sửa.');
+  await page.getByRole('textbox',{name:'Nội dung đoạn 1'}).fill('Câu một, đã sửa.');await expect(page.getByRole('alert')).toContainText('Đĩa đầy');
   await page.evaluate(()=>(window as any).__fire('tauri://close-requested'));
   await answered(page,answer);
   expect(await count(page,'plugin:window|destroy')).toBe(answer==='Ok'?1:0);
@@ -41,9 +41,9 @@ for(const answer of ['Cancel','Ok','fails'] as const){
   expect(await count(page,'plugin:window|destroy')).toBe(answer==='Ok'?1:0);
  });
  test(`a reload over edits that are not saved waits for the answer: ${answer}`,async({page})=>{
-  await open(page,answer,true);await page.getByRole('button',{name:'Mở dự án',exact:true}).click();await job(page,'succeeded');
-  const reload=page.getByRole('button',{name:'Tải lại để nhận take mới',exact:true});await expect(reload).toBeVisible();
-  const box=page.getByRole('textbox',{name:'Nội dung đoạn 1'});await box.fill('Câu một, đã sửa.');await reload.click();await answered(page,answer);
+  await open(page,answer,true);await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+  const box=page.getByRole('textbox',{name:'Nội dung đoạn 1'});await box.fill('Câu một, đã sửa.');await job(page,'succeeded'); // edited first: a project without edits reloads by itself
+  await expect(page.getByRole('alert')).toContainText('Đĩa đầy');const reload=page.getByRole('button',{name:'Tải lại để nhận take mới',exact:true});await reload.click();await answered(page,answer);
   await expect(box).toHaveValue(answer==='Ok'?'Câu một.':'Câu một, đã sửa.');
  });
 }
