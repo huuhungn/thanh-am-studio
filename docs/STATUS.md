@@ -1253,6 +1253,20 @@ A fix release for the seven open questions of the 1.0.30 audit (`work\round-1.0.
 
 Evidence: the host logs `r31-*.txt` in the coordinator's `%TEMP%\thanham-host` and the execution log in `work\round-1.0.31\PLAN.md`.
 
+### After v1.0.31, not released: one bad segment no longer fails its batch (2026-12-25)
+
+- Up to v1.0.31 a segment with no readable text (a lone "♪"), or with more than 600 characters without a space, ended the whole request, so all of up to
+  32 queued segments failed, and failed again when retried together. Both workers now report such an item alone and read the others.
+- A first job the desktop could not turn into an item (missing text, voice or consent) failed the batch too; it now fails alone.
+- Two such items are in `worker-rs/parity/tts/items.json`, so the parity run compares both workers on them.
+
+### After v1.0.31, not released: a retried job, and saving over a file (2026-12-25)
+
+- A segment cancelled and retried while its batch still ran ended as failed with `INVALID_JOB_STATE`; it now stays queued and runs next. A failed
+  segment keeps its own reason when the batch is stopped afterwards, where `CANCELLED` replaced it.
+- Saving over an existing file (audio, text, diagnostics) writes a new file beside it first, so a full disk no longer destroys the old one. A file
+  another program has open is refused with a plain message (`FILE_IN_USE`); one opened for shared writing used to be overwritten.
+
 ### After v1.0.31, not released: fixes from a read-only review (2026-12-25)
 
 - Text rules (`src/domain.ts`). The readings were checked with the text normalizer of the pinned sea-g2p 0.10.0 (text only, no audio, no listening):
@@ -1269,6 +1283,7 @@ Evidence: the host logs `r31-*.txt` in the coordinator's `%TEMP%\thanham-host` a
     a pause mark alone.
   - SRT and VTT exports leave out blank lines inside a row, which ended the cue early.
   - A dictionary key in decomposed Unicode matches.
+||||||| parent of 834df2e (Report a refused segment alone instead of failing its whole batch.)
 
 ## Not verified / known gaps
 
