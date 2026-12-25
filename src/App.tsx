@@ -200,7 +200,7 @@ export default function App(){
  useEffect(()=>{if(!undoToast)setHoldToast(false);},[undoToast]);
  useEffect(()=>{if(!undoToast||holdToast)return;const t=setTimeout(()=>setUndoToast(null),8000);return ()=>clearTimeout(t);},[undoToast,holdToast]);
  const saveProject=useCallback(async():Promise<Project>=>{
-  if(savingRef.current)await savingRef.current;
+  while(savingRef.current)await savingRef.current; // two saves that waited must not both send this revision
   const current=projectRef.current;if(!current)throw Error('Hãy tạo hoặc mở dự án trước');if(!dirtyRef.current)return current;
   const version=versionRef.current;setSaveState('Đang lưu…');
   const promise=call<Project>('save_project',{project:current});savingRef.current=promise;
