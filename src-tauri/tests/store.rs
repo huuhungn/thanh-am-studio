@@ -99,6 +99,28 @@ fn claim_queued_batches_only_queued_jobs_of_one_kind() {
 }
 
 #[test]
+fn only_a_running_job_fails_so_a_retried_or_finished_one_keeps_its_state() {
+    let tmp = tempfile::tempdir().unwrap();
+    let s = Store::open(tmp.path()).unwrap();
+    let id = s.enqueue("render", None, json!({})).unwrap()["id"].as_str().unwrap().to_owned();
+    let state = || { let j = s.job(&id).unwrap(); (j["status"].as_str().unwrap().to_owned(), j["error"].clone()) };
+    s.claim_next().unwrap();
+    s.cancel(&id).unwrap();
+    s.fail(&id, "late").unwrap();
+    assert_eq!(state(), ("cancelled".into(), json!(null)));
+    s.retry(&id).unwrap();
+    s.fail(&id, "INVALID_JOB_STATE").unwrap();
+    assert_eq!(state(), ("queued".into(), json!(null)), "a retried job waits for its own run");
+    assert_eq!(s.retry(&id).unwrap_err(), "INVALID_JOB_STATE");
+    s.claim_next().unwrap();
+    s.fail(&id, "INVALID_TEXT: empty").unwrap();
+    s.fail(&id, "CANCELLED").unwrap();
+    assert_eq!(state(), ("failed".into(), json!("INVALID_TEXT: empty")), "the first reason stays");
+    assert_eq!(s.fail("missing", "x").unwrap_err(), "JOB_NOT_FOUND");
+    assert_eq!(s.retry("missing").unwrap_err(), "JOB_NOT_FOUND");
+}
+
+#[test]
 fn reopened_store_marks_running_jobs_interrupted_not_successful() {
     let tmp = tempfile::tempdir().unwrap();
     let id;

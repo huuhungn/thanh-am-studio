@@ -1,5 +1,5 @@
-use std::io::{Cursor, Read};
-use thanh_am_studio::{copy_new, write_new};
+use std::{io::{Cursor, Read}, path::Path};
+use thanh_am_studio::{copy_new, save_over, write_new};
 
 #[test]
 fn copies_to_a_new_path_and_never_overwrites() {
@@ -32,6 +32,25 @@ fn a_failed_copy_leaves_no_file_so_a_retry_is_not_skipped() {
     let good = dir.path().join("a.wav");
     std::fs::write(&good, b"audio").unwrap();
     assert!(copy_new(&good, &to).unwrap());
+}
+
+#[test]
+fn saving_over_a_file_replaces_it_only_when_the_new_one_is_complete() {
+    let dir = tempfile::tempdir().unwrap();
+    let to = dir.path().join("Phụ đề.srt");
+    let names = || std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect::<Vec<_>>();
+    save_over(&to, |f| std::fs::write(f, "old")).unwrap();
+    assert_eq!((std::fs::read(&to).unwrap(), names().len()), (b"old".to_vec(), 1));
+    let full = |f: &Path| std::fs::write(f, "ne").and_then(|()| Err(std::io::Error::other("disk full")));
+    assert!(save_over(&to, full).is_err());
+    assert_eq!((std::fs::read(&to).unwrap(), names().len()), (b"old".to_vec(), 1), "the old file stays and no partial one is left");
+    save_over(&to, |f| std::fs::write(f, "new")).unwrap();
+    assert_eq!((std::fs::read(&to).unwrap(), names().len()), (b"new".to_vec(), 1));
+    // A target that cannot be replaced (here a folder) is an error, and the partial file goes.
+    let folder = dir.path().join("folder.srt");
+    std::fs::create_dir(&folder).unwrap();
+    assert!(save_over(&folder, |f| std::fs::write(f, "new")).is_err());
+    assert_eq!(names().len(), 2);
 }
 
 /// Yields some bytes, then fails, like a source that dies midway through the copy.
