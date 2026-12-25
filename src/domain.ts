@@ -147,8 +147,8 @@ const tagEnglish=(text:string)=>text.split(/(?<=[.!?…])(\s+)/u).map((s,i)=>i%2
 const SCENE_BREAK=/^[ \t]*(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,}|⁂)[ \t\r]*$/u;
 const stripBook=(s:string)=>s.replace(new RegExp(SCENE_BREAK.source,'gmu'),'').replace(/(?<=[\p{L}\p{N}.,;:!?"'”’…)])\[\d{1,3}\]/gu,'').replace(/[¹⁰⁴-⁹]|(?<!(?<![\p{L}\p{M}])[kcdm]?m)[²³]/gu,'');
 // Markup the engine reads aloud ("sao sao", "thăng", "nhỏ hơn font"): Markdown bold, headings and quotes at a line start, links (the text stays), HTML/subtitle tags other than our <en>, ASS overrides such as {\an8}, and ♪.
-// Right after a letter or digit a "<" may be a comparison ("x<y và y>z"), so there only a bare name or real name=value attributes make a tag.
-const TAG=/<\/(?!en>)[a-z][^<>]*>|(?<![\p{L}\p{M}\p{N}])<(?!en>)[a-z][^<>]*>|<(?!en>)[a-z][\w:.-]*(?:\s+[a-z][\w:-]*\s*=\s*(?:"[^"<>]*"|'[^'<>]*'|[^\s<>"']+))*\s*\/?>/giu;
+// Right after a letter or digit a "<" may be a comparison ("x<y và y>z"), so there only a bare name, real name=value attributes or a link in brackets make a tag.
+const TAG=/<[^\s<>:@]*(?::\/\/|@)[^\s<>]*>|<\/(?!en>)[a-z][^<>]*>|(?<![\p{L}\p{M}\p{N}])<(?!en>)[a-z][^<>]*>|<(?!en>)[a-z][\w:.-]*(?:\s+[a-z][\w:-]*\s*=\s*(?:"[^"<>]*"|'[^'<>]*'|[^\s<>"']+))*\s*\/?>/giu;
 const stripMarkup=(s:string)=>stripBook(s).replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/gu,'$1').replace(/^[ \t]*(?:#{1,6}|>)[ \t]+/gmu,'').replace(/\[([^\]\n]+)\]\((?:https?:|www\.)[^)\s]*\)/gu,'$1').replace(TAG,' ').replace(/\{\\[^}]*\}|♪/gu,' ');
 // Whole words only, so "AI" leaves "OpenAI" alone; a key that starts or ends with punctuation ("TP.", "đ/cp") is bounded on its letter side only.
 const WORD='[\\p{L}\\p{M}\\p{N}]',bounded=(k:string)=>`${/^[\p{L}\p{M}\p{N}]/u.test(k)?`(?<!${WORD})`:''}${escapeRegExp(k)}${/[\p{L}\p{M}\p{N}]$/u.test(k)?`(?!${WORD})`:''}`;
@@ -160,14 +160,18 @@ function compileDictionary(dictionary:Record<string,string>){
  const readings=new Map(Object.entries(dictionary).filter(([k])=>k).sort(([a],[b])=>+(a===a.normalize('NFC'))-+(b===b.normalize('NFC'))).map(([k,v])=>[k.normalize('NFC'),v])),keys=[...readings.keys()].sort((a,b)=>b.length-a.length);
  c={re:keys.length?new RegExp(keys.map(bounded).join('|'),'gu'):null,readings};compiledDictionaries.set(dictionary,c);return c;
 }
+// kg and km before these the engine reads right by itself, and spelled out it does not ("60 ki lô mét/h" → "trên hát").
+const UNIT_TAIL='(?:[²³]|\\/(?:h|s|l|ha|[cdkm]?m[23²³]?)(?![\\p{L}\\p{N}]))',KG=new RegExp(`\\b(\\d+(?:[.,]\\d+)?)\\s*kg\\b(?!${UNIT_TAIL})`,'giu'),KM=new RegExp(`\\b(\\d+(?:[.,]\\d+)?)\\s*km\\b(?!${UNIT_TAIL})`,'giu');
+// The dash of a range before an amount or such a unit: the engine drops it or reads "trừ" ("60 - 80km/h", "500.000-1.000.000đ").
+const RANGE=new RegExp(`(\\d)\\s*[-–]\\s*(?=\\d[\\d.,]*\\s*(?:[₫đ](?!\\p{L})|k[gm]${UNIT_TAIL}))`,'giu');
 function normalizeSpoken(text:string,dictionary:Record<string,string>,codeSwitch=false):string {
  const {re,readings}=compileDictionary(dictionary);
  let out=stripMarkup(text.normalize('NFC'));
  if(re)out=out.replace(re,m=>readings.get(m)!);
- out=out.replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g,(_,d,m,y)=>`${Number(d)} tháng ${Number(m)} năm ${y}`).replace(/(\d[\d.,]*)\s*[₫đ](?=\s|[.,;!?]|$)/g,(_,n)=>/\d{7}/.test(n)?`${n}đ`:`${n} đồng`).replace(/(\d\s*)₫/g,'$1đ').replace(/\b(\d+(?:[.,]\d+)?)\s*kg\b(?![²³]|\/(?:h|s|l|ha|[cdkm]?m[23²³]?)(?![\p{L}\p{N}]))/giu,'$1 ki lô gam').replace(/\b(\d+(?:[.,]\d+)?)\s*km\b(?![²³]|\/(?:h|s|l|ha|[cdkm]?m[23²³]?)(?![\p{L}\p{N}]))/giu,'$1 ki lô mét')
-  // An amount keeps its dots: the engine reads "1500000 đồng" digit by digit (but "1500000đ" right), and a range or a negative amount only with "đồng". Compound units (km/h, kg/m³, km²) it reads right by itself.
+ out=out.replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g,(_,d,m,y)=>`${Number(d)} tháng ${Number(m)} năm ${y}`).replace(RANGE,'$1 đến ').replace(/(\d[\d.,]*)\s*[₫đ](?=\s|[.,;!?]|$)/g,(_,n)=>/\d{7}/.test(n)?`${n}đ`:`${n} đồng`).replace(/(\d\s*)₫/g,'$1đ').replace(KG,'$1 ki lô gam').replace(KM,'$1 ki lô mét')
+  // An amount keeps its dots: the engine reads "1500000 đồng" digit by digit (but "1500000đ" right), and a negative amount only with "đồng" or "âm".
   // Readings pinned sea-g2p 0.10.0 gets wrong (its issues #20, #21, #22, #25): đ/cp → "địa chỉp", -2,5 loses the sign, 50k → "năm mươi ca", 1.2B → "bê", rate 1.1200 → a date, ₿₹₽¢ dropped.
-  .replace(/(?<!\p{L})(\d?)\s*đ\/(c\p{L}+)/gu,(_,d,u)=>`${d&&d+' '}đồng trên ${u==='cp'?'cổ phiếu':u}`).replace(/(?<![\p{L}\d])[-\u2212](?=\d+,\d)/gu,'âm ').replace(/(?<![\p{L}\d.,])(\d[\d.,]*)k(?![\p{L}\d])/gu,'$1 nghìn').replace(/(?<![\p{L}\d.,])(\d+)[.,](\d+)B(?![\p{L}\d])/gu,'$1,$2 tỷ')
+  .replace(/(?<!\p{L})(\d?)\s*đ\/(c\p{L}+)/gu,(_,d,u)=>`${d&&d+' '}đồng trên ${u==='cp'?'cổ phiếu':u}`).replace(/(?<![\p{L}\d])[-\u2212](?=\d+,\d|\d[\d.,]*\s*đ(?!\p{L}))/gu,'âm ').replace(/(?<![\p{L}\d.,])(\d[\d.,]*)k(?![\p{L}\d])/gu,'$1 nghìn').replace(/(?<![\p{L}\d.,])(\d+)[.,](\d+)B(?![\p{L}\d])/gu,'$1,$2 tỷ')
   .replace(/(?<![\d.,])(\d{1,2})\.(\d{4})(?!\d|[.,]\d)/g,(m,a,b)=>+a>=1&&+a<=12&&(+b<1900||+b>2100)?`${a} chấm ${[...b].join(' ')}`:m).replace(/([₿₹₽¢])\s*(\d(?:[\d.,]*\d)?)|(\d(?:[\d.,]*\d)?)\s*([₿₹₽¢])/gu,(_,s,a,b,t)=>`${a??b} ${CURRENCY[s??t]}`);
  return codeSwitch?tagEnglish(out):out;
 }
@@ -236,7 +240,7 @@ function cuts(t:string){
 // Split at the cursor when it is inside the text (a cursor inside a pause mark or cue moves behind it, or before it when no words follow), else at the sentence (then word) boundary closest to the middle. The first half keeps id, takes and recipe.
 export function splitSegment(s:Segment,cursor?:number,dictionary:Record<string,string>={}):[Segment,Segment]{
  const t=s.text,mid=t.length/2,closest=(m:number[])=>m.sort((a,b)=>Math.abs(a-mid)-Math.abs(b-mid))[0];
- const c=cuts(t),wanted=(cursor===undefined?[]:c.markAt(cursor)?.reverse()??[cursor]).find(c.ok);
+ const c=cuts(t),wanted=(cursor===undefined?[]:[...c.markAt(cursor)??[cursor]].reverse()).find(c.ok);
  const at=wanted??closest(c.at(SENTENCE_END))??closest(c.at(/\s+/g));
  if(at===undefined)throw Error('Đoạn cần ít nhất hai từ để chia');
  const a=t.slice(0,at).trim(),b=t.slice(at).trim(),cut=s.cue_start_ms!=null&&s.cue_end_ms!=null?Math.round(s.cue_start_ms+(s.cue_end_ms-s.cue_start_ms)*a.length/(a.length+b.length)):undefined;

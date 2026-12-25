@@ -32,10 +32,15 @@ describe('subtitle and text contracts',()=>{
  it('normalizes dates and currency without deleting original punctuation',()=>{expect(normalizeText('Ngày 10/11/2026, giá 20.000đ.',{})).toContain('tháng');});
  it('sends amounts with their dots and compound units as typed',()=>{
   // Pinned sea-g2p 0.10.0: "1500000 đồng" is read digit by digit, "20.000-30.000đ" and "-20.000đ" are garbled without "đồng", "60 ki lô mét/h" is read "trên hát", "25.000₫/kg" as noise.
-  expect(normalizeText('Giá 1.500.000đ, 1.5đ, 20.000-30.000₫, -20.000 đ.',{})).toBe('Giá 1.500.000 đồng, 1.5 đồng, 20.000-30.000 đồng, -20.000 đồng.');
+  expect(normalizeText('Giá 1.500.000đ, 1.5đ, 20.000-30.000₫, -20.000 đ.',{})).toBe('Giá 1.500.000 đồng, 1.5 đồng, 20.000 đến 30.000 đồng, -20.000 đồng.');
   expect(normalizeText('Giá 1500000 đ.',{})).toBe('Giá 1500000đ.');
-  expect(normalizeText('Từ 100.000-200.000đ một suất',{})).toBe('Từ 100.000-200.000 đồng một suất');
+  expect(normalizeText('Từ 100.000-200.000đ một suất',{})).toBe('Từ 100.000 đến 200.000 đồng một suất');
   expect(normalizeText('Số dư là -50.000đ hôm nay',{})).toBe('Số dư là -50.000 đồng hôm nay');
+  // The dash the engine drops or reads "trừ", and a minus it drops before "đ".
+  for(const [t,to] of [['Giá 500.000-1.000.000đ','Giá 500.000 đến 1.000.000 đồng'],['chạy 60 - 80km/h','chạy 60 đến 80km/h'],['chạy 60–80 km/h','chạy 60 đến 80 km/h'],['bón 200-300kg/ha','bón 200 đến 300kg/ha'],['rộng 5-10km²','rộng 5 đến 10km²'],['nặng 5-10kg','nặng 5-10 ki lô gam'],['mua 2 -3 suất','mua 2 -3 suất'],
+   ['Tổng: -1500000đ.','Tổng: âm 1500000đ.'],['Giá (-20.000 ₫) rẻ','Giá (âm 20.000 đ) rẻ'],['Thuê -20.000 ₫/tháng','Thuê âm 20.000 đ/tháng']] as const)expect(normalizeText(t,{})).toBe(to);
+  for(const t of ['5 kg/hộp','5 kg/người','5 kg/lần'])expect(normalizeText(t,{})).toBe(t.replace('kg','ki lô gam'));
+  expect(normalizeText('Lan<lan@x.vn> gửi thư<https://x.vn> nhé',{}).replace(/\s+/g,' ')).toBe('Lan gửi thư nhé');
   for(const t of ['chạy 60 km/h','bón 5 kg/ha','nặng 5 kg/m³','bay 7,9 km/s','rộng 5 km² đất','nén 5 kg/cm²'])expect(normalizeText(t,{})).toBe(t);
   expect(normalizeText('Giá 1.500.000₫, 25.000 ₫/kg, 25.000₫/cp',{})).toBe('Giá 1.500.000 đồng, 25.000 đ/kg, 25.000 đồng trên cổ phiếu');
   expect(normalizeText('bay 7,9 km, nặng 12 KG, 2,5 kg/con, 30 km/ngày.',{})).toBe('bay 7,9 ki lô mét, nặng 12 ki lô gam, 2,5 ki lô gam/con, 30 ki lô mét/ngày.');
@@ -102,7 +107,7 @@ describe('segment split and merge',()=>{
   expect(halves('một hai [nghỉ 0.5s] ba',9)).toEqual(['một hai [nghỉ 0.5s]','ba']); // the space inside the mark is the closest to the middle
   expect(halves('một [nghỉ 0.5s] ba')).toEqual(['một','[nghỉ 0.5s] ba']);
   // Never a half of nothing but a pause mark: the worker rejects it.
-  for(const [t,c] of [['chào [nghỉ 0.5s]',8],['chào [nghỉ 0.5s]',5],['[nghỉ 0.5s] hai',4],['[nghỉ 0.5s] hai',undefined]] as const)expect(()=>splitSegment(makeSegment(t),c)).toThrow('Đoạn');
+  for(const [t,c] of [['chào [nghỉ 0.5s]',8],['chào [nghỉ 0.5s]',5],['[nghỉ 0.5s] hai',4],['[nghỉ 0.5s] hai',undefined],['[thở dài]',3],['[nghỉ 1s] [thở dài]',12]] as const)expect(()=>splitSegment(makeSegment(t),c)).toThrow('Đoạn');
   expect(halves('[nghỉ 0.5s] hai ba',4)).toEqual(['[nghỉ 0.5s] hai','ba']);
   // A run without spaces is cut at the limit, still around its marks.
   const run='ba,[nghỉ 0.5s]'.repeat(60),pieces=splitText(run);expect(pieces.join('')).toBe(run);expect(pieces.length).toBeGreaterThan(1);expect(pieces.every(p=>p.length<=500&&!/^[^[]*\]/.test(p)&&p.split('[').length===p.split(']').length)).toBe(true);
