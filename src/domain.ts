@@ -146,34 +146,35 @@ const tagEnglish=(text:string)=>text.split(/(?<=[.!?…])(\s+)/u).map((s,i)=>i%2
 // A scene break is dropped, not turned into [nghỉ]: the worker rejects a segment of nothing but a pause, and the 300 ms gap between segments already separates the scenes.
 const SCENE_BREAK=/^[ \t]*(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,}|⁂)[ \t\r]*$/u;
 const stripBook=(s:string)=>s.replace(new RegExp(SCENE_BREAK.source,'gmu'),'').replace(/(?<=[\p{L}\p{N}.,;:!?"'”’…)])\[\d{1,3}\]/gu,'').replace(/[¹⁰⁴-⁹]|(?<!(?<![\p{L}\p{M}])[kcdm]?m)[²³]/gu,'');
-// Markup the engine reads aloud ("sao sao", "thăng", "nhỏ hơn font"): Markdown bold, headings and quotes at a line start, links (the text stays), known HTML/subtitle tags (a bare name or one with attributes, so "x<y và y>z" and "a<b và b>c" stay; <v Tên> not right after a letter), ASS overrides such as {\an8}, and ♪.
-const TAG=/<\/(?!en>)[a-z][^<>]*>|<(?:a|abbr|b|big|blockquote|br|center|cite|code|del|div|em|font|h[1-6]|hr|i|img|ins|kbd|li|mark|ol|p|pre|q|rt|ruby|s|small|span|strike|strong|sub|sup|table|tbody|td|th|thead|tr|tt|u|ul|c|v|lang)(?:\.[^\s<>]+)?(?:\s+[a-z][\w:-]*\s*=[^<>]*)?\s*\/?>|(?<![\p{L}\p{M}\p{N}])<(?:v(?:\.[^\s<>]+)?|lang)\s[^<>]+>/giu;
+// Markup the engine reads aloud ("sao sao", "thăng", "nhỏ hơn font"): Markdown bold, headings and quotes at a line start, links (the text stays), HTML/subtitle tags other than our <en>, ASS overrides such as {\an8}, and ♪.
+// Right after a letter or digit a "<" may be a comparison ("x<y và y>z"), so there only a bare name or real name=value attributes make a tag.
+const TAG=/<\/(?!en>)[a-z][^<>]*>|(?<![\p{L}\p{M}\p{N}])<(?!en>)[a-z][^<>]*>|<(?!en>)[a-z][\w:.-]*(?:\s+[a-z][\w:-]*\s*=\s*(?:"[^"<>]*"|'[^'<>]*'|[^\s<>"']+))*\s*\/?>/giu;
 const stripMarkup=(s:string)=>stripBook(s).replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/gu,'$1').replace(/^[ \t]*(?:#{1,6}|>)[ \t]+/gmu,'').replace(/\[([^\]\n]+)\]\((?:https?:|www\.)[^)\s]*\)/gu,'$1').replace(TAG,' ').replace(/\{\\[^}]*\}|♪/gu,' ');
 // Whole words only, so "AI" leaves "OpenAI" alone; a key that starts or ends with punctuation ("TP.", "đ/cp") is bounded on its letter side only.
 const WORD='[\\p{L}\\p{M}\\p{N}]',bounded=(k:string)=>`${/^[\p{L}\p{M}\p{N}]/u.test(k)?`(?<!${WORD})`:''}${escapeRegExp(k)}${/[\p{L}\p{M}\p{N}]$/u.test(k)?`(?!${WORD})`:''}`;
 // Compiled once per dictionary object (5,000 keys take ~3 ms); dictionaries are replaced on every change, never edited in place.
-// Keys are matched in NFC like the text: an imported or pasted key may be decomposed.
+// Keys are matched in NFC like the text: an imported or pasted key may be decomposed. Of two spellings of one key the NFC one, sorted last, wins.
 const compiledDictionaries=new WeakMap<Record<string,string>,{re:RegExp|null;readings:Map<string,string>}>();
 function compileDictionary(dictionary:Record<string,string>){
  let c=compiledDictionaries.get(dictionary);if(c)return c;
- const readings=new Map(Object.entries(dictionary).filter(([k])=>k).map(([k,v])=>[k.normalize('NFC'),v])),keys=[...readings.keys()].sort((a,b)=>b.length-a.length);
+ const readings=new Map(Object.entries(dictionary).filter(([k])=>k).sort(([a],[b])=>+(a===a.normalize('NFC'))-+(b===b.normalize('NFC'))).map(([k,v])=>[k.normalize('NFC'),v])),keys=[...readings.keys()].sort((a,b)=>b.length-a.length);
  c={re:keys.length?new RegExp(keys.map(bounded).join('|'),'gu'):null,readings};compiledDictionaries.set(dictionary,c);return c;
 }
 function normalizeSpoken(text:string,dictionary:Record<string,string>,codeSwitch=false):string {
  const {re,readings}=compileDictionary(dictionary);
  let out=stripMarkup(text.normalize('NFC'));
  if(re)out=out.replace(re,m=>readings.get(m)!);
- out=out.replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g,(_,d,m,y)=>`${Number(d)} tháng ${Number(m)} năm ${y}`).replace(/(\d\s*)₫/g,'$1đ').replace(/\b(\d+(?:[.,]\d+)?)\s*kg\b(?![/²³])/gi,'$1 ki lô gam').replace(/\b(\d+(?:[.,]\d+)?)\s*km\b(?![/²³])/gi,'$1 ki lô mét')
-  // The engine reads amounts ("1.500.000đ", "1.5đ") and compound units (km/h, kg/m³, km²) right by itself; it reads seven or more digits without dots one by one.
+ out=out.replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g,(_,d,m,y)=>`${Number(d)} tháng ${Number(m)} năm ${y}`).replace(/(\d[\d.,]*)\s*[₫đ](?=\s|[.,;!?]|$)/g,(_,n)=>/\d{7}/.test(n)?`${n}đ`:`${n} đồng`).replace(/(\d\s*)₫/g,'$1đ').replace(/\b(\d+(?:[.,]\d+)?)\s*kg\b(?![²³]|\/(?:h|s|l|ha|[cdkm]?m[23²³]?)(?![\p{L}\p{N}]))/giu,'$1 ki lô gam').replace(/\b(\d+(?:[.,]\d+)?)\s*km\b(?![²³]|\/(?:h|s|l|ha|[cdkm]?m[23²³]?)(?![\p{L}\p{N}]))/giu,'$1 ki lô mét')
+  // An amount keeps its dots: the engine reads "1500000 đồng" digit by digit (but "1500000đ" right), and a range or a negative amount only with "đồng". Compound units (km/h, kg/m³, km²) it reads right by itself.
   // Readings pinned sea-g2p 0.10.0 gets wrong (its issues #20, #21, #22, #25): đ/cp → "địa chỉp", -2,5 loses the sign, 50k → "năm mươi ca", 1.2B → "bê", rate 1.1200 → a date, ₿₹₽¢ dropped.
   .replace(/(?<!\p{L})(\d?)\s*đ\/(c\p{L}+)/gu,(_,d,u)=>`${d&&d+' '}đồng trên ${u==='cp'?'cổ phiếu':u}`).replace(/(?<![\p{L}\d])[-\u2212](?=\d+,\d)/gu,'âm ').replace(/(?<![\p{L}\d.,])(\d[\d.,]*)k(?![\p{L}\d])/gu,'$1 nghìn').replace(/(?<![\p{L}\d.,])(\d+)[.,](\d+)B(?![\p{L}\d])/gu,'$1,$2 tỷ')
   .replace(/(?<![\d.,])(\d{1,2})\.(\d{4})(?!\d|[.,]\d)/g,(m,a,b)=>+a>=1&&+a<=12&&(+b<1900||+b>2100)?`${a} chấm ${[...b].join(' ')}`:m).replace(/([₿₹₽¢])\s*(\d(?:[\d.,]*\d)?)|(\d(?:[\d.,]*\d)?)\s*([₿₹₽¢])/gu,(_,s,a,b,t)=>`${a??b} ${CURRENCY[s??t]}`);
  return codeSwitch?tagEnglish(out):out;
 }
 const SENTENCE_END=/(?<=[.!?…]["'”’)\]]*)\s+/gu;
-// A mark such as "[nghỉ 0.5s]" or "[thở dài]" is never cut, although it holds a space.
-const MARK=new RegExp(`${PAUSE_MARK.source}|${CUE_MARK.source}`,'giu'),WORD_OR_MARK=new RegExp(`(?:${MARK.source}|\\S)+`,'giu');
-function splitWords(text:string,max:number):string[]{const out:string[]=[];let current='';for(const word of text.match(WORD_OR_MARK)??[]){if(current.length+word.length+1>max&&current){out.push(current);current='';}if(word.length>max){if(current)out.push(current);for(let i=0;i<word.length;i+=max)out.push(word.slice(i,i+max));current='';}else current+=(current?' ':'')+word;}if(current)out.push(current);return out;}
+// A mark such as "[nghỉ 0.5s]" or "[thở dài]" is never cut, although it holds a space. Longer than 60 characters it is an unclosed bracket, not a mark.
+const MARK=new RegExp(`(?=\\[[^\\]]{0,60}\\])(?:${PAUSE_MARK.source}|${CUE_MARK.source})`,'giu'),WORD_OR_MARK=new RegExp(`(?:${MARK.source}|\\S)+`,'giu'),CHAR_OR_MARK=new RegExp(`${MARK.source}|\\S`,'giu');
+function splitWords(text:string,max:number):string[]{const out:string[]=[];let current='';for(const word of text.match(WORD_OR_MARK)??[]){if(current.length+word.length+1>max&&current){out.push(current);current='';}if(word.length>max){if(current)out.push(current);current='';for(const c of word.match(CHAR_OR_MARK)!){if(current&&current.length+c.length>max){out.push(current);current='';}current+=c;}out.push(current);current='';}else current+=(current?' ':'')+word;}if(current)out.push(current);return out;}
 // Each line is its own paragraph; sentences are packed up to max chars and only a single over-long sentence is cut (at word boundaries).
 export function splitText(input:string,max=500):string[]{const out:string[]=[];for(const para of input.trim().split(/\n+/)){let current='';for(const sentence of para.trim().replace(/\s+/g,' ').split(SENTENCE_END)){if(!sentence)continue;if(current&&current.length+1+sentence.length<=max){current+=' '+sentence;continue;}if(current)out.push(current);if(sentence.length<=max)current=sentence;else{const parts=splitWords(sentence,max);current=parts.pop()!;out.push(...parts);}}if(current)out.push(current);}return out;}
 /** Where to resume when the listener switches take while one plays: the same distance from the start of speech, kept inside the trim window of the take being left and of the one entered (`from` and `to` are their recipes). */
@@ -226,14 +227,17 @@ export function mergeTranscript(a:TranscriptSegment,b:TranscriptSegment):Transcr
 export interface Recipe {duration_ms:number;trim_start_ms:number;trim_end_ms:number|null;gap_ms:number;fade_in_ms:number;fade_out_ms:number;gain_db:number}
 export function validateRecipe(c:Recipe):void {const end=c.trim_end_ms??c.duration_ms;if(![c.duration_ms,c.trim_start_ms,end,c.gap_ms,c.fade_in_ms,c.fade_out_ms,c.gain_db].every(Number.isFinite)||c.trim_start_ms<0||end>c.duration_ms||end<=c.trim_start_ms||c.gap_ms<0)throw Error('Trim và khoảng nghỉ phải nằm trong thời lượng audio');if(c.fade_in_ms<0||c.fade_out_ms<0||c.fade_in_ms+c.fade_out_ms>end-c.trim_start_ms)throw Error('Fade vượt thời lượng đoạn');}
 export function clipDuration(c:Recipe):number {validateRecipe(c);return (c.trim_end_ms??c.duration_ms)-c.trim_start_ms+c.gap_ms;}
-const canSplit=(t:string,i:number)=>!!t.slice(0,i).trim()&&!!t.slice(i).trim();
-const markAt=(t:string,i:number)=>[...t.matchAll(MARK)].find(m=>m.index<i&&i<m.index+m[0].length);
-const splitMarks=(t:string,re:RegExp)=>[...t.matchAll(re)].map(m=>m.index!).filter(i=>canSplit(t,i)&&!markAt(t,i));
-// Split at the cursor when it is inside the text (a cursor inside a pause mark or cue moves behind it, or before it at the end of the text), else at the sentence (then word) boundary closest to the middle. The first half keeps id, takes and recipe.
+/** Where a segment can be cut: outside marks, with words on both sides (the worker rejects a segment of nothing but pause marks). */
+function cuts(t:string){
+ const spoken=t.replace(PAUSE_MARK,m=>' '.repeat(m.length)),first=spoken.search(/\S/),end=spoken.trimEnd().length,marks=[...t.matchAll(MARK)].map(m=>[m.index,m.index+m[0].length]);
+ const markAt=(i:number)=>marks.find(([a,b])=>a<i&&i<b),ok=(i:number)=>first>=0&&first<i&&i<end&&!markAt(i);
+ return {markAt,ok,at:(re:RegExp)=>[...t.matchAll(re)].map(m=>m.index!).filter(ok)};
+}
+// Split at the cursor when it is inside the text (a cursor inside a pause mark or cue moves behind it, or before it when no words follow), else at the sentence (then word) boundary closest to the middle. The first half keeps id, takes and recipe.
 export function splitSegment(s:Segment,cursor?:number,dictionary:Record<string,string>={}):[Segment,Segment]{
  const t=s.text,mid=t.length/2,closest=(m:number[])=>m.sort((a,b)=>Math.abs(a-mid)-Math.abs(b-mid))[0];
- const mark=cursor===undefined?undefined:markAt(t,cursor),wanted=(mark?[mark.index+mark[0].length,mark.index]:[cursor??0]).find(i=>canSplit(t,i));
- const at=wanted??closest(splitMarks(t,SENTENCE_END))??closest(splitMarks(t,/\s+/g));
+ const c=cuts(t),wanted=(cursor===undefined?[]:c.markAt(cursor)?.reverse()??[cursor]).find(c.ok);
+ const at=wanted??closest(c.at(SENTENCE_END))??closest(c.at(/\s+/g));
  if(at===undefined)throw Error('Đoạn cần ít nhất hai từ để chia');
  const a=t.slice(0,at).trim(),b=t.slice(at).trim(),cut=s.cue_start_ms!=null&&s.cue_end_ms!=null?Math.round(s.cue_start_ms+(s.cue_end_ms-s.cue_start_ms)*a.length/(a.length+b.length)):undefined;
  return [{...s,text:a,normalized_text:normalizeText(a,dictionary),...(cut!==undefined&&{cue_end_ms:cut})},{...s,id:uid(),chapter:undefined,text:b,...(cut!==undefined&&{cue_start_ms:cut}),normalized_text:normalizeText(b,dictionary),takes:[],selected_take_id:null,trim_start_ms:0,trim_end_ms:null,fade_in_ms:0,fade_out_ms:0}];
