@@ -73,9 +73,10 @@ impl Runtime{
  /// Runs claimed jobs (one job, or a batch of TTS jobs) on the worker their operation routes to, and reruns what a failing native worker
  /// could not finish on Python, once.
  pub fn execute(&self,s:&Store,jobs:&[Value])->Result<()> {
-  let _awake=Awake::hold();let j=&jobs[0];let id=required(j,"id")?;let mut request=prepare_request(s,j,self.ffmpeg().as_deref())?;
+  let _awake=Awake::hold();let j=&jobs[0];let id=required(j,"id")?;
   let is_tts=j["kind"]=="tts";let mut ids:Vec<String>=Vec::new();
-  if is_tts{let mut items=Vec::new();for job in jobs{let jid=required(job,"id")?;match prepare_request(s,job,self.ffmpeg().as_deref()){Ok(r)=>{let mut item=r["payload"].clone();item["output_name"]=json!(format!("{jid}.wav"));items.push(item);ids.push(jid);},Err(e)=>{let _=s.fail(&jid,&e);}}}if items.is_empty(){return Ok(())}request["payload"]=json!({"model_path":items[0]["model_path"].clone(),"items":items});}
+  // A batch runs under the request of its first usable job: one that cannot be prepared, the first included, fails alone.
+  let request=if is_tts{let (mut items,mut first)=(Vec::new(),None);for job in jobs{let jid=required(job,"id")?;match prepare_request(s,job,self.ffmpeg().as_deref()){Ok(r)=>{let mut item=r["payload"].clone();item["output_name"]=json!(format!("{jid}.wav"));items.push(item);ids.push(jid);first.get_or_insert(r);},Err(e)=>{let _=s.fail(&jid,&e);}}}let Some(mut r)=first else{return Ok(())};r["payload"]=json!({"model_path":items[0]["model_path"].clone(),"items":items});r}else{prepare_request(s,j,self.ffmpeg().as_deref())?};
   let out=PathBuf::from(request["output_dir"].as_str().ok_or("INVALID_OUTPUT")?);let _=fs::remove_dir_all(&out);fs::create_dir_all(&out).map_err(|e|e.to_string())?;
   let op=request["operation"].as_str().unwrap_or("").to_string();let engine=self.engine_for(s,&request);
   let mut run=self.attempt(s,engine,false,&request,&out,&ids)?;

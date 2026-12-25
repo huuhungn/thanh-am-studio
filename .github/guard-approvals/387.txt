@@ -1,0 +1,7 @@
+reviewed 4ad7326aa313c53e53c9da37ef09cff6505f3185
+worker-rs/parity/README.md 63014af871e3798c9ae941abd81966b234eeb0b4
+worker-rs/parity/tts/items.json 8128219bbfa27163f656b242026e4dae30483f31
+worker-rs/parity/tts_op.py 83e84e2e6be968c480bbb6b6d6c98ef7bd4b83c5
+worker-rs/src/tts/mod.rs f11f04d4279d46f8a8a6e65986ab3c6c9ede1e34
+worker/main.py 1053e0d031dbddcd46916d1beb8c58ef5f4e87d3
+worker/tests/test_worker.py bb89ccb8ea17d1124c7921b27b26947c508bfa3c
