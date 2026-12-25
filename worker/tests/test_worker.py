@@ -174,7 +174,7 @@ class WorkerTests(unittest.TestCase):
             out = worker.tts({'items': [{'text': 'Một.', 'output_name': 'a.wav'}, {'text': ' ', 'output_name': 'b.wav'}, {'text': 'Hai.', 'output_name': 'c.wav'}]},
                              Path(td), lambda *a: None, lambda i, **k: events.append((i, *k)))
             self.assertEqual((out, read), ({'count': 3}, ['Một.', 'Hai.']))
-            self.assertEqual(sorted(events), [(0, 'result'), (1, 'error'), (2, 'result')])
+            self.assertEqual(events, [(1, 'error'), (0, 'result'), (2, 'result')])
             self.assertEqual(sorted(p.name for p in Path(td).iterdir()), ['a.wav', 'c.wav'])
 
     def test_pause_marks_split_text_and_carry_silence(self):
