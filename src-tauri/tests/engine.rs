@@ -122,21 +122,6 @@ fn an_invalid_text_item_does_not_rerun(){
  assert_eq!((jobs[0]["status"].as_str(),jobs[1]["status"].as_str()),(Some("succeeded"),Some("failed")));assert!(jobs[1]["error"].as_str().unwrap().starts_with("INVALID_TEXT"));
  assert!(e.log().is_empty()&&e.calls("python").is_empty());
 }
-fn a_job_cancelled_and_retried_while_its_batch_runs_stays_queued(){
- let e=setup(json!([{"do":"item","index":0},{"do":"sleep","ms":1500},{"do":"item","index":1},ok(json!({"count":2}))]),json!([]));
- let ids:Vec<String>=(0..2).map(|i|e.store.enqueue("tts",None,json!({"text":format!("câu {i}")})).unwrap()["id"].as_str().unwrap().to_string()).collect();
- let mut jobs=vec![e.store.claim_next().unwrap().unwrap()];jobs.extend(e.store.claim_queued("tts",31).unwrap());
- thread::scope(|t|{let run=t.spawn(||e.rt.execute(&e.store,&jobs));
-  while e.store.job(&ids[0]).unwrap()["status"]!="succeeded"&&!run.is_finished(){thread::sleep(Duration::from_millis(20))}
-  e.store.cancel(&ids[1]).unwrap();e.store.retry(&ids[1]).unwrap();run.join().unwrap().unwrap()});
- let (a,b)=(e.store.job(&ids[0]).unwrap(),e.store.job(&ids[1]).unwrap());
- assert_eq!((a["status"].as_str(),b["status"].as_str(),b["error"].as_str()),(Some("succeeded"),Some("queued"),None));
-}
-fn a_failed_item_keeps_its_reason_when_its_worker_is_stopped_after_the_last_item(){
- let e=setup(json!([{"do":"item","index":0,"error":{"code":"INVALID_TEXT","message":"Văn bản trống."}},{"do":"sleep","ms":1500},ok(json!({"count":1}))]),json!([]));
- let (jobs,r)=e.tts(1);let id=jobs[0]["id"].as_str().unwrap();if let Err(m)=r{e.store.fail(id,&m).unwrap()} // as the queue loop
- assert_eq!(e.store.job(id).unwrap()["error"],"INVALID_TEXT: Văn bản trống.");
-}
 fn a_failed_diarization_process_reruns_the_whole_transcription_on_python(){
  let seg=json!([{"start":0.0,"end":1.0,"text":"xin chào"}]);
  let e=setup(json!([ok(json!({"segments":seg,"diarize_error_code":"DIARIZE_PROCESS","diarize_error":"spawn failed"}))]),json!([ok(json!({"segments":seg}))]));
@@ -233,6 +218,21 @@ fn diagnostics_hold_the_settings_and_both_logs(){
  assert!(t.contains("== settings ==")&&t.contains("\"render\": \"python\"")&&t.contains("worker-fallbacks.jsonl")&&t.contains("\"action\":\"rerun\"")&&t.contains("worker-engine-changes.jsonl")&&t.contains("\"to\":\"python\""),"{t}");
  assert!(t.ends_with("\n== startup-errors.log ==\n2026-11-21T08:00:00+07:00 1.0.20 panicked at src\\lib.rs:1:1: Failed to setup app\n"),"{t}");
 }
+fn a_job_cancelled_and_retried_while_its_batch_runs_stays_queued(){
+ let e=setup(json!([{"do":"item","index":0},{"do":"sleep","ms":1500},{"do":"item","index":1},ok(json!({"count":2}))]),json!([]));
+ let ids:Vec<String>=(0..2).map(|i|e.store.enqueue("tts",None,json!({"text":format!("câu {i}")})).unwrap()["id"].as_str().unwrap().to_string()).collect();
+ let mut jobs=vec![e.store.claim_next().unwrap().unwrap()];jobs.extend(e.store.claim_queued("tts",31).unwrap());
+ thread::scope(|t|{let run=t.spawn(||e.rt.execute(&e.store,&jobs));
+  while e.store.job(&ids[0]).unwrap()["status"]!="succeeded"&&!run.is_finished(){thread::sleep(Duration::from_millis(20))}
+  e.store.cancel(&ids[1]).unwrap();e.store.retry(&ids[1]).unwrap();run.join().unwrap().unwrap()});
+ let (a,b)=(e.store.job(&ids[0]).unwrap(),e.store.job(&ids[1]).unwrap());
+ assert_eq!((a["status"].as_str(),b["status"].as_str(),b["error"].as_str()),(Some("succeeded"),Some("queued"),None));
+}
+fn a_failed_item_keeps_its_reason_when_its_worker_is_stopped_after_the_last_item(){
+ let e=setup(json!([{"do":"item","index":0,"error":{"code":"INVALID_TEXT","message":"Văn bản trống."}},{"do":"sleep","ms":1500},ok(json!({"count":1}))]),json!([]));
+ let (jobs,r)=e.tts(1);let id=jobs[0]["id"].as_str().unwrap();if let Err(m)=r{e.store.fail(id,&m).unwrap()} // as the queue loop
+ assert_eq!(e.store.job(id).unwrap()["error"],"INVALID_TEXT: Văn bản trống.");
+}
 fn cancelling_a_job_kills_what_its_worker_started(){
  let dir=tempfile::tempdir().unwrap();let pidfile=dir.path().join("grandchild.pid");
  let e=Arc::new(setup(json!([{"do":"grandchild","pidfile":pidfile},{"do":"sleep","ms":60000}]),json!([ok(json!({"done":1}))])));
@@ -259,8 +259,6 @@ fn main(){
   ("an_error_about_the_input_is_final_and_never_reruns",an_error_about_the_input_is_final_and_never_reruns),
   ("an_item_error_on_item_two_of_three_reruns_only_that_item_through_the_index_path",an_item_error_on_item_two_of_three_reruns_only_that_item_through_the_index_path),
   ("an_invalid_text_item_does_not_rerun",an_invalid_text_item_does_not_rerun),
-  ("a_job_cancelled_and_retried_while_its_batch_runs_stays_queued",a_job_cancelled_and_retried_while_its_batch_runs_stays_queued),
-  ("a_failed_item_keeps_its_reason_when_its_worker_is_stopped_after_the_last_item",a_failed_item_keeps_its_reason_when_its_worker_is_stopped_after_the_last_item),
   ("a_failed_diarization_process_reruns_the_whole_transcription_on_python",a_failed_diarization_process_reruns_the_whole_transcription_on_python),
   ("a_model_check_failure_keeps_the_transcript_without_speakers",a_model_check_failure_keeps_the_transcript_without_speakers),
   ("an_undecodable_transcription_input_is_final_while_a_worker_error_reruns_on_python",an_undecodable_transcription_input_is_final_while_a_worker_error_reruns_on_python),
@@ -271,6 +269,8 @@ fn main(){
   ("the_release_routes_stt_with_speakers_to_the_native_worker",the_release_routes_stt_with_speakers_to_the_native_worker),
   ("status_reports_the_native_worker",status_reports_the_native_worker),
   ("diagnostics_hold_the_settings_and_both_logs",diagnostics_hold_the_settings_and_both_logs),
+  ("a_job_cancelled_and_retried_while_its_batch_runs_stays_queued",a_job_cancelled_and_retried_while_its_batch_runs_stays_queued),
+  ("a_failed_item_keeps_its_reason_when_its_worker_is_stopped_after_the_last_item",a_failed_item_keeps_its_reason_when_its_worker_is_stopped_after_the_last_item),
   ("cancelling_a_job_kills_what_its_worker_started",cancelling_a_job_kills_what_its_worker_started)];
  let filter=std::env::args().skip(1).find(|a|!a.starts_with('-'));let mut failed=0;
  for (name,case) in cases.iter().filter(|(n,_)|filter.as_ref().is_none_or(|f|n.contains(f.as_str()))){
