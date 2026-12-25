@@ -1255,6 +1255,10 @@ Evidence: the host logs `r31-*.txt` in the coordinator's `%TEMP%\thanham-host` a
 
 ### After v1.0.31, not released: fixes from a read-only review (2026-12-25)
 
+- Prompts (`src/App.tsx`): up to v1.0.31 the desktop app never asked before it deleted a project, dropped unsaved edits on a reload, or closed with a
+  running job or a failed save. The dialog plugin replaces `window.confirm` with an async one, whose Promise counted as "yes", and its command was not
+  allowed. The prompts are awaited now and `dialog:allow-message` is granted. Tested against a copy of the plugin's script; not yet seen in the built app.
+- Saves (`src/App.tsx`): two saves that both waited for a slow one no longer send the same revision, which showed `REVISION_CONFLICT`.
 - Text rules (`src/domain.ts`). The readings were checked with the text normalizer of the pinned sea-g2p 0.10.0 (text only, no audio, no listening):
   - An amount keeps its dots: `1.500.000đ` was sent as `1500000 đồng`, which is read digit by digit, and `1.5đ` as `15 đồng`. `25.000₫/kg`, read as
     noise before, is sent as `25.000đ/kg`.
@@ -1269,7 +1273,6 @@ Evidence: the host logs `r31-*.txt` in the coordinator's `%TEMP%\thanham-host` a
     a pause mark alone.
   - SRT and VTT exports leave out blank lines inside a row, which ended the cue early.
   - A dictionary key in decomposed Unicode matches.
-- Saves (`src/App.tsx`): two saves that both waited for a slow one no longer send the same revision, which showed `REVISION_CONFLICT`.
 
 ## Not verified / known gaps
 
