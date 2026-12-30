@@ -42,6 +42,23 @@ fn keeps_the_words_and_leaves_out_what_is_not_text() {
 }
 
 #[test]
+fn keeps_a_linked_number_that_is_no_footnote() {
+    assert_eq!(text("<h1><a href=\"toc.xhtml#c1\">1</a></h1><p>A.</p>"), "# 1\nA.");
+    assert_eq!(text("<p>Năm <a href=\"#n\">1975</a> và (<a href=\"#m\">1980</a>).</p>"), "Năm 1975 và (1980).");
+    assert_eq!(text("<p>Một<a href=\"#n\">1</a>, hai.<a href=\"#n\">(12)</a> Ba <a href=\"#n\">*</a></p>"), "Một, hai. Ba");
+    assert_eq!(text("<p>Một <a href=\"#n\"><sup>1</sup></a>, hai <a epub:type=\"noteref\" href=\"#n\">2</a> và <a role=\"doc-noteref\" href=\"#n\">3</a>.</p><p>Bốn <a href=\"#n\">4</a></p>"), "Một , hai và .\nBốn 4");
+}
+
+#[test]
+fn reads_on_after_something_left_out_that_never_ends() {
+    assert_eq!(text("<p>Một.</p><hr epub:type=\"pagebreak\"><p>Hai.</p><hr epub:type=\"pagebreak\"><p>Ba.</p>"), "Một.\nHai.\nBa.");
+    assert_eq!(text("<p>Một.</p><script>if(a<b)c();</script><p>Hai.</p><style>p>a{}</style><p>Ba.</p>"), "Một.\nHai.\nBa.");
+    assert_eq!(text("<p><ruby>漢<rt>kan</ruby> một.</p><p>Hai.</p>"), "漢kan một.\nHai.");
+    let many: String = (0..9).map(|n| format!("<x{n} epub:type=\"pagebreak\">")).collect();
+    assert_eq!(epub_text(&epub(&[&format!("<p>A.</p>{many}<p>B.</p>")], &[])), Err("INVALID_EPUB".into()));
+}
+
+#[test]
 fn forgives_a_missing_end_tag_and_a_bare_ampersand() {
     assert_eq!(text("<p>Một<br>hai & ba<p>Bốn</p>"), "Một\nhai & ba\nBốn");
 }

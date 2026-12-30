@@ -13,6 +13,8 @@ const INLINE: &[&str] = &[
     "a", "abbr", "b", "bdi", "bdo", "big", "cite", "code", "data", "del", "dfn", "em", "font", "i", "img", "ins", "kbd", "label", "mark", "q", "rb", "ruby", "s", "samp", "small", "span", "strike", "strong", "sub", "sup", "time",
     "tt", "u", "var", "wbr",
 ];
+/// So many kinds of elements that are left out may miss their end tag; each one has the rest of the chapter read again.
+const MAX_UNCLOSED: usize = 8;
 /// Elements whose content is not the book's text: a table of contents, code, drawings, ruby readings.
 const SKIPPED: &[&str] = &["head", "nav", "rp", "rt", "script", "style", "svg"];
 
@@ -72,6 +74,14 @@ fn push(line: &mut String, text: &str) {
     line.push_str(if line.is_empty() { text.trim_start() } else { text });
 }
 
+/// Whether a link with this text, after `before` on its line, points to a footnote; read aloud its number or mark is noise.
+/// A number alone may also be a chapter's title or a year, so it must be raised, marked as a note or glued to the word before it.
+fn is_note(before: &str, text: &str, marked: bool) -> bool {
+    let mark = text.trim();
+    let glued = before.ends_with(|c: char| c.is_alphanumeric() || ".,;:!?\"'”’…)".contains(c)) && !text.starts_with(char::is_whitespace) && mark.len() < 6;
+    !mark.is_empty() && mark.chars().all(|c| c.is_ascii_digit() || "[]()*†‡".contains(c)) && (marked || glued || mark.contains(['[', '*', '†', '‡']))
+}
+
 #[derive(Default)]
 struct Book {
     out: String,
@@ -106,9 +116,13 @@ impl Book {
     }
 
     fn add(&mut self, xhtml: &str) -> Result<(), String> {
-        let mut reader = lenient(xhtml);
+        let mut rest = xhtml.trim_start_matches('\u{feff}');
+        let mut reader = lenient(rest);
         let (mut line, mut heading, mut titles) = (String::new(), None::<u8>, 0usize);
-        let (mut skip, mut link) = (None::<(String, usize)>, None::<usize>);
+        // the element being left out, how deep it is nested in itself, and the text after its start tag
+        let (mut skip, mut unclosed) = (None::<(String, usize, &str)>, Vec::<String>::new());
+        // where the text of a link starts, and whether the book says that it is a note
+        let (mut link, mut raised) = (None::<(usize, bool)>, 0usize);
         loop {
             let event = reader.read_event().map_err(|_| INVALID)?;
             // A file's first heading of any level opens a chapter, and so does every later h1 or h2.
@@ -121,9 +135,16 @@ impl Book {
                     self.end_line(&mut line, title)?;
                 }};
             }
-            if let Some((name, depth)) = skip.as_mut() {
+            if let Some((name, depth, after)) = skip.as_mut() {
                 match &event {
-                    Event::Eof => break,
+                    // no end tag: what follows it is the book's text after all
+                    Event::Eof if unclosed.len() < MAX_UNCLOSED => {
+                        rest = after;
+                        reader = lenient(rest);
+                        unclosed.push(std::mem::take(name));
+                        skip = None;
+                    }
+                    Event::Eof => return Err(INVALID.into()),
                     Event::Start(e) if e.local_name().as_ref() == name => *depth += 1,
                     Event::End(e) if e.local_name().as_ref() == name => {
                         *depth -= 1;
@@ -139,10 +160,24 @@ impl Book {
                 Event::Eof => break,
                 Event::Start(e) => {
                     let name = e.local_name().as_ref().to_ascii_lowercase();
-                    if SKIPPED.contains(&&*name) || attr(&e, "epub:type").is_some_and(|t| t.contains("pagebreak")) {
-                        skip = Some((e.local_name().as_ref().to_string(), 1));
+                    let kind = attr(&e, "epub:type").unwrap_or_default();
+                    if (SKIPPED.contains(&&*name) || kind.contains("pagebreak")) && !unclosed.iter().any(|u| u == e.local_name().as_ref()) {
+                        let mut after = &rest[reader.buffer_position() as usize..];
+                        skip = Some((e.local_name().as_ref().to_string(), 1, after));
+                        // code is no markup: a "<" in it opens nothing
+                        if let Some(end) = matches!(&*name, "script" | "style").then(|| after.find(&format!("</{}", e.local_name().as_ref()))).flatten() {
+                            after = &after[end..];
+                            rest = after;
+                            reader = lenient(rest);
+                        }
                     } else if name == "a" {
-                        link = attr(&e, "href").filter(|h| h.contains('#')).map(|_| line.len());
+                        let note = raised > 0 || kind.contains("noteref") || attr(&e, "role").is_some_and(|r| r.contains("noteref"));
+                        link = attr(&e, "href").filter(|h| h.contains('#')).map(|_| (line.len(), note));
+                    } else if name == "sup" {
+                        raised += 1;
+                        if let Some((_, note)) = link.as_mut() {
+                            *note = true;
+                        }
                     } else if matches!(&*name, "td" | "th") {
                         if !line.is_empty() {
                             line.push_str(", ");
@@ -157,10 +192,11 @@ impl Book {
                 Event::End(e) => {
                     let name = e.local_name().as_ref().to_ascii_lowercase();
                     if name == "a" {
-                        // a link that is only a number or a mark points to a footnote; read aloud it is noise
-                        if let Some(at) = link.take().filter(|&at| line.get(at..).is_some_and(|t| !t.trim().is_empty() && t.trim().chars().all(|c| c.is_ascii_digit() || "[]()*†‡".contains(c)))) {
+                        if let Some((at, _)) = link.take().filter(|&(at, note)| line.get(at..).is_some_and(|text| is_note(&line[..at], text, note))) {
                             line.truncate(at);
                         }
+                    } else if name == "sup" {
+                        raised = raised.saturating_sub(1);
                     } else if !matches!(&*name, "td" | "th") && !INLINE.contains(&&*name) {
                         end_line!();
                         if matches!(name.as_bytes(), [b'h', b'1'..=b'6']) {
