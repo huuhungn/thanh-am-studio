@@ -70,8 +70,7 @@ const SWEEP=`(()=>{
   text.push({el:name(el)+' "'+n.textContent.trim().slice(0,24)+'"',fg:fg.slice(0,3),bg:b.rgb,image:b.image});}
  for(const el of document.querySelectorAll('input:not([type=hidden]),textarea,select')){if(!shown(el)||off(el))continue;const s=getComputedStyle(el),b=behind(el,true);text.push({el:name(el)+' '+(el.getAttribute('aria-label')||el.name||''),fg:rgba(s.color).slice(0,3),bg:b.rgb,image:b.image});}
  const edges=[];const edge=(el,what,color)=>{if(!shown(el))return;const b=behind(el,false);edges.push({el:name(el)+' '+what,fg:color.slice(0,3),bg:b.rgb});};
- // A field written into the page itself (a speaker's name, a transcript line) has a transparent border until it is hovered or focused: nothing is drawn, so nothing is measured.
- for(const el of document.querySelectorAll('input:not([type=hidden]):not([type=checkbox]),textarea,select')){const s=getComputedStyle(el),c=rgba(s.borderTopColor);if(parseFloat(s.borderTopWidth)>0&&c[3]>0)edge(el,'border',c);}
+ for(const el of document.querySelectorAll('input:not([type=hidden]):not([type=checkbox]),textarea,select')){const s=getComputedStyle(el);if(parseFloat(s.borderTopWidth)>0)edge(el,'border',rgba(s.borderTopColor));}
  for(const el of document.querySelectorAll('.waveform i:not(.trimmed)'))edge(el,'bar',rgba(getComputedStyle(el).backgroundColor));
  for(const el of document.querySelectorAll('.trim-handle')){const s=getComputedStyle(el,'::before');edges.push({el:'trim-handle',fg:rgba(s.backgroundColor).slice(0,3),bg:behind(el,false).rgb});}
  return {text,edges};})()`;
