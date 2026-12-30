@@ -71,6 +71,15 @@ test('changed text is read as it is now, not as it was',async({page})=>{
  await expect.poll(()=>db(page,d=>d.projects[0].segments[0].selected_take_id)).toBe('take-j2');
 });
 
+test('a new project starts with the voice picked last',async({page})=>{
+ await start(page);await box(page).fill('Câu của bài một.');await page.locator('.composer').getByRole('button',{name:'Đọc'}).click();
+ await expect.poll(()=>db(page,d=>d.played.length),{timeout:15000}).toBe(1);
+ await page.locator('.voice-chip').click();const picker=page.getByRole('dialog');await picker.getByRole('button',{name:/Bình An/}).click();await picker.getByRole('button',{name:'Xong'}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.getByRole('button',{name:'Dự án mới'}).click();
+ await box(page).fill('Câu của bài hai.');await page.locator('.composer').getByRole('button',{name:'Đọc'}).click();
+ await expect.poll(()=>db(page,d=>d.jobs.filter((j:any)=>j.kind==='tts').at(0).payload)).toMatchObject({text:'Câu của bài hai.',voice_id:'Bình An'});
+});
+
 test('Lưu asks where first, makes what is missing, then writes one file',async({page})=>{
  await start(page);await box(page).fill(TEXT);await page.locator('.composer').getByRole('button',{name:'Đọc'}).click();
  await expect(page.locator('article.segment')).toHaveCount(3);await page.locator('.play-button').click();
