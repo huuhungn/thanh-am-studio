@@ -1,0 +1,9 @@
+reviewed e7cba2f85c6c2d9e15d6efa667fc71e0261e6159
+src-tauri/src/store.rs 5b8236967a6229a0fef559c0e5008f41710ec12e
+worker-rs/parity/README.md 37050b452e05fc3039f0424725ad15e04644af36
+worker-rs/parity/r/cases.json c2f1afff7add94c37538a1e01590fea79f06706f
+worker-rs/parity/x/golden.json 898b60af0b8f29b1261291e3f69d650b9274d3c7
+worker-rs/parity/x/requests/x10-m4b-chapters.json 6ce0e31ca36d4a2cc4d084b20eb6946552ccfdb6
+worker-rs/src/render.rs 9c0bb27dfd6a6696ee940d25e837d82dcab34879
+worker/main.py 0e9aa68efffbbd9cfa3eec0b1d149c39f1b8f9ff
+worker/tests/test_worker.py 9240455097860894fc4438390cfa1a814cfbbb63
