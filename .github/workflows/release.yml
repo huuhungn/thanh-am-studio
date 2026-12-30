@@ -98,9 +98,8 @@ jobs:
         shell: pwsh
         run: |
           $exe = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe
-          # GitHub renames assets with spaces/diacritics, so ship an ASCII name that SHA256SUMS can match.
-          $name = 'ThanhAmStudio_' + ($exe.Name -replace '^.*?_', '')
-          Copy-Item $exe.FullName (Join-Path release $name)
+          $name = $exe.Name  # Vang_<version>_x64-setup.exe
+          Copy-Item $exe.FullName release
           # The in-app updater reads latest.json from the newest published release; its notes are the
           # bundled Vietnamese changelog entry, and the signature must name the tagged version.
           $tag = if ($env:GITHUB_REF -like 'refs/tags/v*') { $env:GITHUB_REF_NAME } else { 'v' + (Get-Content package.json -Raw | ConvertFrom-Json).version }
@@ -134,4 +133,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
-        run: gh release create $env:GITHUB_REF_NAME --draft --prerelease --title "Thanh Âm Studio $env:GITHUB_REF_NAME" --notes "Unsigned Windows x64 installer (CPU). Built from $env:GITHUB_SHA. See SHA256SUMS.txt, sbom.cdx.json and THIRD-PARTY-NOTICES.txt." (Get-ChildItem release -File).FullName
+        run: gh release create $env:GITHUB_REF_NAME --draft --prerelease --title "Vang $env:GITHUB_REF_NAME" --notes "Unsigned Windows x64 installer (CPU). Built from $env:GITHUB_SHA. See SHA256SUMS.txt, sbom.cdx.json and THIRD-PARTY-NOTICES.txt." (Get-ChildItem release -File).FullName
