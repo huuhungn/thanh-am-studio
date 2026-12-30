@@ -144,7 +144,7 @@ impl Store {
   let (rev,name,at,d)=tx.query_row("SELECT revision,name,updated_at,data FROM projects WHERE id=?1",[project_id],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?))).optional().map_err(err)?.ok_or("PROJECT_NOT_FOUND")?;
   if rev!=revision {return Err(CONFLICT.into())}
   let busy:i64=tx.query_row("SELECT count(*) FROM jobs WHERE project_id=?1 AND status IN ('queued','running')",[project_id],|r|r.get(0)).map_err(err)?;
-  if busy>0 {return Err("PROJECT_BUSY: Dự án đang có công việc chạy hoặc chờ. Chờ xong hoặc hủy rồi khôi phục.".into())}
+  if busy>0 {return Err("PROJECT_BUSY: Dự án đang có việc chạy hoặc chờ. Chờ xong hoặc hủy rồi khôi phục.".into())}
   let blob:Vec<u8>=tx.query_row("SELECT data FROM project_versions WHERE id=?1 AND project_id=?2",[version_id,project_id],|r|r.get(0)).optional().map_err(err)?.ok_or("VERSION_NOT_FOUND: Phiên bản này không còn. Mở lại lịch sử phiên bản.")?;
   let current=parse(d)?;
   // Everything the version can get wrong is found before anything is written.

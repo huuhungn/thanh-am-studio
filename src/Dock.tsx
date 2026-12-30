@@ -37,8 +37,8 @@ export function Dock({active,shown,peaks,from,trimmed,sounding,waiting,playBlock
    <ReasonButton ref={play} className={`play-button${waiting?' is-waiting':''}`} aria-label={sounding?'Dừng':'Nghe'} title={sounding?'Dừng (Space)':'Nghe (Space)'} blocked={sounding?null:playBlock} onClick={onToggle}>{waiting?<LoaderCircle size={24}/>:sounding?<Square size={20} fill="currentColor"/>:<Play size={24} fill="currentColor"/>}</ReasonButton>
    {active&&<button type="button" className="voice-chip" aria-haspopup="dialog" aria-label={`Đổi giọng: ${voice}`} title="Đổi giọng" disabled={!canPick} onClick={onVoice}><VoiceMark name={voice} size={28}/><span>{voice}</span></button>}
    <Waveform key={shown?.id} peaks={peaks} segment={trimmed} take={shown} from={from} onTrim={onTrim}/>
-   <span className="dock-time">{status||(shown?seconds(length):'')}</span>
-   <div className="export-controls">{saving?<button type="button" className="outlined" onClick={onStopSave}>Thôi lưu</button>:<><ReasonButton className="primary" aria-label="Lưu âm thanh" title={saveHint||'Lưu âm thanh'} blocked={saveBlock} disabled={busy} onClick={onSave}>Lưu</ReasonButton><MenuButton kind="disclosure" icon={ChevronUp} className="export-more" label="Tùy chọn lưu">{options}</MenuButton></>}</div>
+   <span className="dock-time">{status||(shown?seconds(length):'')}</span><span className="sr-only" role="status">{status.replace(/(, còn)? \d.*$/,'')}</span>
+   <div className="export-controls"><ReasonButton className={saving?'outlined':'primary'} aria-label={saving?'Thôi lưu':'Lưu âm thanh'} title={saving?'Thôi lưu':saveHint||'Lưu âm thanh'} blocked={saving?null:saveBlock} disabled={!saving&&busy} onClick={saving?onStopSave:onSave}>{saving?'Thôi lưu':'Lưu'}</ReasonButton>{!saving&&<MenuButton kind="disclosure" icon={ChevronUp} className="export-more" label="Tùy chọn lưu">{options}</MenuButton>}</div>
   </div>
  </section>;
 }

@@ -58,11 +58,11 @@ export function TakeDiff({segment,take,source,dictionary,projectDictionary,codeS
    const f=++formAt;
    return <li key={i}><span>“{m.expected}” → “{m.heard||'…'}”</span><MismatchForm index={f} expected={m.expected} segment={segment} dictionary={dictionary} projectDictionary={projectDictionary} codeSwitch={codeSwitch} autoFocus={f===0} onAdd={add}/></li>;})}</ul>}
   <div className="diff-added"><p role="status">{added?(added.undone===null?`Đã ${added.replaced?'thay':'thêm'} “${added.key}” → “${added.value}” ${added.replaced?'trong':'vào'} từ điển dự án.`:added.undone?`Đã hoàn tác mục “${added.key}” → “${added.value}”.`:'Không hoàn tác được vì dự án đã đổi sau khi thêm.'):''}</p>{added&&added.undone===null&&<button type="button" className="quiet" onClick={undo}>Hoàn tác</button>}</div>
-  {forms.length>0&&<p className="hint">Từ điển chỉ áp dụng cho lần tạo sau. Bấm Tạo lại giọng rồi nghe lại để kiểm tra cách đọc.</p>}
+  {forms.length>0&&<p className="hint">Từ điển chỉ áp dụng cho lần tạo sau. Bấm Tạo bản đọc mới rồi nghe lại để kiểm tra cách đọc.</p>}
   {problem&&<p role="alert" className="alert error">{problem}</p>}
   <div className="modal-actions">
    <button type="button" className="quiet" onClick={()=>guarded(onPlay,true)}><Headphones size={14}/>Nghe bản này</button>
-   <ReasonButton className="quiet accent" blocked={blocked} disabled={busy} onClick={()=>guarded(async()=>{await onGenerate();onClose();})}><WandSparkles size={14}/>Tạo lại giọng</ReasonButton>
+   <ReasonButton className="quiet accent" blocked={blocked} disabled={busy} onClick={()=>guarded(async()=>{await onGenerate();onClose();})}><WandSparkles size={14}/>Tạo bản đọc mới</ReasonButton>
    <button type="button" className="primary" autoFocus={forms.length===0} onClick={onClose}>Đóng</button>
   </div>
  </section></Modal>;

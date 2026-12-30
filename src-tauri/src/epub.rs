@@ -6,6 +6,8 @@ use std::collections::{HashMap, HashSet};
 
 const INVALID: &str = "INVALID_EPUB";
 const TOO_LARGE: &str = "TEXT_FILE_TOO_LARGE";
+/// Far above any real book. Finding a file walks the whole zip directory, so a made-up reading order must not repeat that without end.
+const MAX_CHAPTERS: usize = 10_000;
 /// Elements inside a line of text; any other element ends the line.
 const INLINE: &[&str] = &[
     "a", "abbr", "b", "bdi", "bdo", "big", "cite", "code", "data", "del", "dfn", "em", "font", "i", "img", "ins", "kbd", "label", "mark", "q", "rb", "ruby", "s", "samp", "small", "span", "strike", "strong", "sub", "sup", "time",
@@ -137,7 +139,9 @@ impl Book {
                     } else if name == "a" {
                         link = attr(&e, "href").filter(|h| h.contains('#')).map(|_| line.len());
                     } else if matches!(&*name, "td" | "th") {
-                        if !line.trim().is_empty() {
+                        if line.trim().is_empty() {
+                            line.clear(); // so the next cell does not go over the same spaces again
+                        } else {
                             line.push_str(", ");
                         }
                     } else if !INLINE.contains(&&*name) {
@@ -188,7 +192,7 @@ pub fn epub_text(zip: &[u8]) -> Result<String, String> {
         "item" => {
             let is_text = attr(e, "media-type").is_some_and(|t| t.contains("html")) && !attr(e, "properties").is_some_and(|p| p.split_whitespace().any(|p| p == "nav"));
             if let (true, Some(id), Some(href)) = (is_text, attr(e, "id"), attr(e, "href")) {
-                items.insert(id, resolve(&package, &href));
+                items.insert(id, href);
             }
         }
         "itemref" if attr(e, "linear").as_deref() != Some("no") => spine.extend(attr(e, "idref")),
@@ -203,12 +207,18 @@ pub fn epub_text(zip: &[u8]) -> Result<String, String> {
             }
         })?;
     }
-    let (mut book, mut read) = (Book::default(), 0);
-    for path in spine.iter().filter_map(|id| items.get(id)) {
-        if locked.contains(path) {
+    let (mut book, mut read, mut seen) = (Book::default(), 0, HashSet::new());
+    for path in spine.iter().filter_map(|id| items.get(id)).map(|href| resolve(&package, href)) {
+        if locked.contains(&path) {
             return Err("EPUB_LOCKED".into());
         }
-        let xhtml = file(zip, path)?.ok_or(INVALID)?;
+        if !seen.insert(path.clone()) {
+            continue; // a book lists each file once
+        }
+        if seen.len() > MAX_CHAPTERS {
+            return Err(TOO_LARGE.into());
+        }
+        let xhtml = file(zip, &path)?.ok_or(INVALID)?;
         read += xhtml.len();
         if read > MAX_DOCUMENT_XML {
             return Err(TOO_LARGE.into());

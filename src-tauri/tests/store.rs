@@ -648,7 +648,7 @@ fn restore_refuses_a_stale_revision_a_busy_project_an_unknown_version_and_anothe
     assert!(s.restore_version(&aid, &b_version, rev).unwrap_err().starts_with("VERSION_NOT_FOUND"), "another project's version");
     assert!(s.restore_version("no-such-project", &a_version, rev).unwrap_err().starts_with("PROJECT_NOT_FOUND"));
     let job = s.enqueue("render", Some(&aid), json!({})).unwrap();
-    assert!(s.restore_version(&aid, &a_version, rev).unwrap_err().starts_with("PROJECT_BUSY: Dự án đang có công việc chạy hoặc chờ. Chờ xong hoặc hủy rồi khôi phục."));
+    assert!(s.restore_version(&aid, &a_version, rev).unwrap_err().starts_with("PROJECT_BUSY: Dự án đang có việc chạy hoặc chờ. Chờ xong hoặc hủy rồi khôi phục."));
     assert_eq!(untouched(&s), before, "every refusal leaves the project and its versions alone");
     s.cancel(job["id"].as_str().unwrap()).unwrap();
     assert_eq!(s.restore_version(&aid, &a_version, rev).unwrap()["revision"], rev + 1);

@@ -32,7 +32,7 @@ export function useUpdates(current:string){
  useEffect(()=>{if(!desktop)return;let off:(()=>void)|undefined,gone=false;void listen<{downloaded:number;total:number|null}>('update-progress',e=>setState(s=>s.phase==='downloading'&&e.payload.total?{...s,progress:e.payload.downloaded/e.payload.total}:s)).then(u=>{if(gone)u();else off=u;});return()=>{gone=true;off?.();};},[]);
  useEffect(()=>{if(!auto)return;const first=setTimeout(()=>void check(),3000),again=setInterval(()=>void check(),CHECK_EVERY_MS);return()=>{clearTimeout(first);clearInterval(again);};},[auto,check]);
  // The installer runs after the app exits, so a failed install only shows on the next start, as a version older than the one it installed.
- useEffect(()=>{void call<string|null>('update_last_install').then(target=>{if(target&&compareVersions(current,target)<0)setState({phase:'failed',title:`Chưa cài được bản ${target}`,error:'Trình cài đặt bị dừng hoặc gặp lỗi; app vẫn ở bản cũ và sẽ tải lại bản mới ở lần kiểm tra sau. Có thể tải bộ cài từ trang phát hành trên GitHub.'});}).catch(()=>{});},[current]);
+ useEffect(()=>{void call<string|null>('update_last_install').then(target=>{if(target&&compareVersions(current,target)<0)setState({phase:'failed',title:`Chưa cài được bản ${target}`,error:'Trình cài đặt bị dừng hoặc gặp lỗi; Vang vẫn ở bản cũ và sẽ tải lại bản mới ở lần kiểm tra sau. Có thể tải bộ cài từ trang phát hành trên GitHub.'});}).catch(()=>{});},[current]);
  // 1.0.10 and older did not store the seen version; their theme key marks an earlier install, so this one's changes still show.
  useEffect(()=>{const seen=pref(SEEN_KEY)??(pref('thanh-am-theme')?CHANGELOG.find(e=>compareVersions(e.version,current)<0)?.version??null:null);if(seen&&compareVersions(current,seen)>0){const list=changesSince(seen,current);if(list.length)setWhatsNew(list);}if(!seen||compareVersions(current,seen)>0)setPref(SEEN_KEY,current);},[current]);
  const setAuto=(on:boolean)=>{setAutoState(on);setPref(AUTO_KEY,on?'1':'0');};
@@ -46,7 +46,7 @@ export const feedEntry=(s:UpdateState):ChangelogEntry=>({version:s.version??'',d
 
 export function UpdateBanner({state,onInstall,onShowChanges,onDismiss}:{state:UpdateState;onInstall:()=>void;onShowChanges:()=>void;onDismiss:()=>void}){
  if(state.phase==='downloading')return <div className="alert update" role="status"><Download size={18}/><span>Đang tải bản {state.version}{state.progress?` · ${Math.round(state.progress*100)} %`:'…'}</span></div>;
- if(state.phase==='ready')return <div className="alert update" role="status"><Download size={18}/><span>Bản {state.version} đã tải xong và đã kiểm chữ ký. Vang sẽ cài khi bạn đóng cửa sổ.</span><button className="quiet" onClick={onShowChanges}>Có gì mới</button><button className="primary" onClick={onInstall}>Cài ngay và mở lại</button></div>;
+ if(state.phase==='ready')return <div className="alert update" role="status"><Download size={18}/><span>Bản {state.version} đã tải xong. Vang sẽ cài khi bạn đóng cửa sổ.</span><button className="quiet" onClick={onShowChanges}>Có gì mới</button><button className="primary" onClick={onInstall}>Cài ngay và mở lại</button></div>;
  if(state.phase==='failed')return <div className="alert error" role="alert"><div><strong>{state.title}</strong><p>{state.error}</p></div><button type="button" className="icon-button" aria-label="Đóng lỗi cập nhật" title="Đóng lỗi cập nhật" onClick={onDismiss}><X size={17}/></button></div>;
  return null;
 }
@@ -95,7 +95,7 @@ export function WhatsNew({entries,onClose}:{entries:ChangelogEntry[];onClose:()=
 export function InstallOnClose({version,onInstall,onLater,onCancel}:{version:string;onInstall:()=>void;onLater:()=>void;onCancel:()=>void}){
  useEscape(onCancel);
  return <Modal><section className="modal" role="dialog" aria-modal="true" aria-labelledby="install-close-title"><div className="panel-toolbar"><h3 id="install-close-title">Cài bản {version} rồi đóng?</h3><button type="button" className="icon-button" aria-label="Quay lại Vang" title="Quay lại Vang" autoFocus onClick={onCancel}><X size={17}/></button></div>
-  <p>Bản cập nhật đã tải xong và đã kiểm chữ ký. Trình cài đặt chạy vài giây; dự án, giọng và gói đã tải được giữ nguyên.</p>
+  <p>Bản cập nhật đã tải xong. Trình cài đặt chạy vài giây; dự án, giọng và gói đã tải được giữ nguyên.</p>
   <div className="modal-actions"><button className="outlined" onClick={onLater}>Đóng, để lần sau</button><button className="primary" onClick={onInstall}>Cài và đóng</button></div></section></Modal>;
 }
 

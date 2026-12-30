@@ -211,13 +211,13 @@ const dashLabelOf=(line:string)=>{const m=line.match(DASH_LABEL);return m&&m[1].
 // A line starting with [P1] (any case, spaces allowed inside) starts a chapter; the rest of the line is ordinary script text.
 const CHAPTER=/^\s*\[\s*P(\d+)\s*\](.*)$/i;
 // A Markdown heading, which is also how the EPUB reader marks a chapter: the marks are not read, and the first two levels start a chapter of that name.
-const HEADING=/^\s*(#{1,6})\s+(.*?)[\s#]*$/;
-const labelOf=(line:string)=>{const m=line.match(LABEL),name=(m?.[1]??m?.[2])?.trim();if(!m||!name||name.length>30)return null;if(!/\d|www\.|@/i.test(name))return {name,rest:m[3]};return OWN_LABEL.test(line.normalize('NFC'))?{name:name.normalize('NFC'),rest:m[3]}:null;};
+const HEADING=/^\s*(#{1,6})\s+(.*)$/s,bare=(s:string)=>{let n=s.length;while(n&&/[\s#]/.test(s[n-1]))n--;return s.slice(0,n);}; // a loop, since a pattern for the closing marks takes quadratic time on a long run of them
+const labelOf=(line:string)=>{const m=line.trim().match(LABEL),name=(m?.[1]??m?.[2])?.trim();if(!m||!name||name.length>30)return null;if(!/\d|www\.|@/i.test(name))return {name,rest:m[3]};return OWN_LABEL.test(line.normalize('NFC'))?{name:name.normalize('NFC'),rest:m[3]}:null;};
 /** Script chunks of pasted text. A cast has at least two labelled lines and, unless `cast` says so, one in four lines labelled, so a "Lưu ý:" here and there in a long text stays text: each label then starts a block (continuing until the next label) spoken by that name. Otherwise, or with `cast` false, one speaker reads everything. */
 export function scriptChunks(text:string,{dash=false,cast}:{dash?:boolean;cast?:boolean}={}):{speaker:string;text:string;chapter?:string}[]{
  const lines=text.split(/\r?\n/).filter(l=>!SCENE_BREAK.test(l)).map(raw=>{
   // "[P1] text" or "[P1]: text", or the marker right after a speaker label: "Lan: [P1] text"
-  const h=raw.match(HEADING);if(h)return {line:h[2],label:null,chapter:h[1].length<3&&h[2]?h[2]:undefined};
+  const h=raw.match(HEADING);if(h){const name=bare(h[2]);return {line:name,label:null,chapter:h[1].length<3&&name?name:undefined};}
   const m=raw.match(CHAPTER);let line=m?m[2].replace(/^\s*[:：]/,'').trim():raw,label=labelOf(line)??(dash?dashLabelOf(line):null),chapter=m?`P${m[1]}`:undefined;
   const after=!chapter&&label?label.rest.match(CHAPTER):null;
   if(after&&label){chapter=`P${after[1]}`;label={...label,rest:after[2].trim()};line=raw.replace(/\[\s*P\d+\s*\]\s*/i,'');}
@@ -288,8 +288,8 @@ export function addTranscriptRow(rows:TranscriptSegment[],afterId:string|null):T
 export const SUSPECT_SILENT_MS=4000,SUSPECT_MIN_CPS=2;
 export type SuspectReason='silence'|'repeat'|'range';
 export const suspectLabel:Record<SuspectReason,{short:string;why:string}>={
- silence:{short:'Gần như im lặng',why:'Đoạn dài nhưng gần như không có chữ. Whisper hay bịa chữ hoặc bỏ trống ở chỗ im lặng.'},
- repeat:{short:'Lặp dòng trước',why:'Nội dung giống hệt dòng ngay trước. Đây thường là lỗi lặp của Whisper.'},
+ silence:{short:'Gần như im lặng',why:'Đoạn dài nhưng gần như không có chữ. Máy hay bịa chữ hoặc bỏ trống ở chỗ im lặng.'},
+ repeat:{short:'Lặp dòng trước',why:'Nội dung giống hệt dòng ngay trước. Máy chép lời hay lặp như vậy.'},
  range:{short:'Sai thời gian',why:'Thời gian kết thúc không lớn hơn thời gian bắt đầu.'}
 };
 const repeatKey=(s:string)=>s.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
