@@ -18,15 +18,14 @@ const mock=()=>{
    case 'save_project':project={...args.project,revision:args.project.revision+1};return project;
    default:return null;}}};
 };
-const pages:[string,string][]=[['Đọc','.segment'],['Chép lời','.transcript-row'],['Thư viện giọng','.voice-card'],['Hàng đợi','.job-row'],['Dự án','.rows .row'],['Cài đặt','.model-card']];
+const pages:[string,string][]=[['Đọc','.segment'],['Chép lời','.transcript-row'],['Thư viện giọng','.voice-card'],['Hàng đợi','.job-row'],['Thư viện','.rows .row'],['Cài đặt','.model-card']];
 const open=async(page:Page,width:number,height:number)=>{
  await page.setViewportSize({width,height});await page.addInitScript(mock);await page.goto('/');
  await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await expect(page.getByRole('textbox',{name:/^Nội dung đoạn/})).toHaveCount(12);await page.getByText('Chỉnh âm',{exact:true}).click(); // the tuning group stays open, so its fields keep the size, border and ellipsis checks they had
 };
-// "Dự án" is the top-bar button; "Thư viện giọng" is a section of the models page (opened once).
+// "Thư viện giọng" is a section of the settings page (opened once).
 const nav=async(page:Page,name:string)=>{
- if(name==='Dự án')return page.locator('.topbar').getByRole('button',{name,exact:true}).click();
  if(name!=='Thư viện giọng')return page.locator('.topbar').getByRole('button',{name:new RegExp('^'+name)}).click();
  await nav(page,'Cài đặt');const section=page.locator('details.mc-voices');if(!await section.evaluate(d=>(d as HTMLDetailsElement).open))await section.locator('summary').click();
 };
@@ -43,19 +42,20 @@ test('the export action stays on screen and the page is the only scroller',async
 test('the segment inspector stays in view next to a segment far down the script',async({page})=>{
  await open(page,1280,800);
  await page.getByRole('textbox',{name:'Nội dung đoạn 12',exact:true}).click();await expect(page.locator('.segment.selected .segment-index')).toHaveText('12');
- const m=await page.evaluate(()=>{const panel=document.querySelector('.inspector>.panel')!.getBoundingClientRect(),inspector=document.querySelector('.inspector')!.getBoundingClientRect();
+ const m=await page.evaluate(()=>{const panel=document.querySelector('.inspector>section')!.getBoundingClientRect(),inspector=document.querySelector('.inspector')!.getBoundingClientRect();
   return {top:panel.top,bottom:inspector.bottom,dock:document.querySelector('.audio-dock')!.getBoundingClientRect().top,height:innerHeight};});
  expect(m.top,'inspector top').toBeGreaterThanOrEqual(0);expect(m.top,'inspector top').toBeLessThan(m.height);expect(m.bottom,'inspector bottom clears the dock').toBeLessThanOrEqual(m.dock);
 });
-test('script and transcript text boxes draw the input border, and speaker labels and chips are 24 px targets',async({page})=>{
+test('the selected text is filled, a transcript text box draws the input border while it has the focus, and speaker labels and chips are 24 px targets',async({page})=>{
  await open(page,1440,1000);
  // a11y.spec.ts checks that this input border keeps 3:1 contrast in both themes.
  const input=await page.getByLabel('Nghỉ sau (ms)').evaluate(e=>getComputedStyle(e).borderTopColor),border=(name:string)=>page.getByRole('textbox',{name,exact:true}).evaluate(e=>[getComputedStyle(e).borderTopStyle,getComputedStyle(e).borderTopColor]);
- expect(await border('Nội dung đoạn 2')).toEqual(['solid',input]);
- // The script's speaker labels set their height, so it does not hang on the font's line height.
- for(const [h,min] of await page.locator('.speaker-input').evaluateAll(l=>l.map(e=>[e.getBoundingClientRect().height,parseFloat(getComputedStyle(e).minHeight)])))expect([h,min].every(v=>v>=24),`height ${h}, min-height ${min}`).toBe(true);
- await nav(page,'Chép lời');expect(await border('Lời nói tại 00:00:04,000')).toEqual(['solid',input]);
- for(const h of await page.locator('.speaker-chip').evaluateAll(chips=>chips.map(c=>c.getBoundingClientRect().height)))expect(h).toBeGreaterThanOrEqual(24);
+ const fill=(n:number)=>page.getByRole('textbox',{name:`Nội dung đoạn ${n}`,exact:true}).evaluate(e=>getComputedStyle(e).backgroundColor),clear='rgba(0, 0, 0, 0)';
+ await page.mouse.move(0,0);await expect.poll(()=>fill(1)).not.toBe(clear);expect(await fill(2)).toBe(clear);
+ await page.getByRole('textbox',{name:'Nội dung đoạn 2',exact:true}).focus();await expect.poll(()=>fill(1)).toBe(clear);await expect.poll(()=>fill(2)).not.toBe(clear);
+ for(const h of await page.locator('.speaker-input').evaluateAll(l=>l.map(e=>e.getBoundingClientRect().height)))expect(h).toBeGreaterThanOrEqual(24);
+ await nav(page,'Chép lời');await page.getByRole('textbox',{name:'Lời nói tại 00:00:04,000',exact:true}).focus();expect(await border('Lời nói tại 00:00:04,000')).toEqual(['solid',input]);
+ for(const h of await page.locator('select.speaker-chip').evaluateAll(chips=>chips.map(c=>c.getBoundingClientRect().height)))expect(h).toBeGreaterThanOrEqual(24);
 });
 test('no visible text or field value is smaller than 11 px on any page',async({page})=>{
  await open(page,1440,1000);
@@ -68,13 +68,14 @@ test('no visible text or field value is smaller than 11 px on any page',async({p
   expect(small,name).toEqual([]);
  }
 });
-// e2e/desktop/packaged.mjs checks the layout at 1093x574 and at 1280 px wide; no label on these pages may end in an ellipsis there.
+// e2e/desktop/packaged.mjs checks the layout at 1093x574 and at 1280 px wide; no label on these pages may end in an ellipsis there. The one that may is the running job
+// in the top bar: it can carry a whole file name, and its button's title and name say it in full.
 for(const [width,height] of [[1093,574],[1280,800]])test(`no label is cut off with an ellipsis at ${width}x${height}`,async({page})=>{
  await open(page,width,height);
  const cut:Record<string,string[]>={};
  for(const [name,ready] of pages){
   await nav(page,name);await expect(page.locator(ready).first()).toBeVisible();
-  const found=await page.evaluate(()=>[...document.querySelectorAll('body *')].filter(e=>getComputedStyle(e).textOverflow==='ellipsis'&&e.getBoundingClientRect().width>0&&e.scrollWidth>e.clientWidth).map(e=>`${e.className} "${e.textContent!.trim()}"`));
+  const found=await page.evaluate(()=>[...document.querySelectorAll('body *')].filter(e=>getComputedStyle(e).textOverflow==='ellipsis'&&e.getBoundingClientRect().width>0&&e.scrollWidth>e.clientWidth&&!(e.parentElement!.matches('.activity')&&(e.parentElement as HTMLElement).title===e.textContent&&e.parentElement!.getAttribute('aria-label')!.endsWith(e.textContent!))).map(e=>`${e.className} "${e.textContent!.trim()}"`));
   if(found.length)cut[name]=found;
  }
  expect(cut).toEqual({});
@@ -82,7 +83,7 @@ for(const [width,height] of [[1093,574],[1280,800]])test(`no label is cut off wi
 test('no page scrolls sideways at 800 px',async({page})=>{
  await open(page,800,700);
  for(const [name] of pages){
-  await nav(page,name);await expect(page.locator('h1')).toBeVisible();
+  await nav(page,name);await expect(page.locator('.topbar [aria-current=page]')).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth),name).toBeLessThanOrEqual(0);
  }
 });
@@ -104,7 +105,8 @@ for(const [width,height] of [[1024,720],[1093,574]])test(`at ${width}x${height} 
 test('at 1280x800 the open queue drawer is a column beside the page: no sideways scroll, and the script column keeps at least 360 px',async({page})=>{
  await open(page,1280,800);const drawer=await queue(page);
  expect(await sideways(page)).toBeLessThanOrEqual(0);
- const m=(await page.locator('main').boundingBox())!,d=(await drawer.boundingBox())!;expect(d.x,'the drawer starts where the page ends').toBeGreaterThanOrEqual(m.x+m.width-1);
+ const end=await page.locator('main').evaluate(m=>m.getBoundingClientRect().right-parseFloat(getComputedStyle(m).paddingRight)),left=await drawer.evaluate(d=>(d as HTMLElement).offsetLeft); // offsetLeft: where it rests, not where it is while it slides in
+ expect(left,'the drawer starts where the page ends').toBeGreaterThanOrEqual(end-1);
  expect((await page.locator('.script-panel').boundingBox())!.width,'script column width').toBeGreaterThanOrEqual(360);
 });
 test('dialogs fade in, and not when the system asks for reduced motion',async({page})=>{

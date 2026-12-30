@@ -21,9 +21,9 @@ const open=async(page:Page,path:string)=>{
 };
 
 test('a toast never covers the reason bubble',async({page})=>{
- await page.goto('/');await page.getByRole('button',{name:'Dán nhiều đoạn',exact:true}).click();await page.getByRole('textbox',{name:'Nội dung cần thêm'}).fill('Câu một.\nCâu hai.');await page.getByRole('button',{name:/^Thêm \d+ đoạn vào kịch bản$/}).click();
+ await page.goto('/');await page.getByRole('textbox',{name:'Nội dung cần đọc'}).fill('Câu một.\n\nCâu hai.');await page.locator('.composer').getByRole('button').click();
  await page.getByRole('button',{name:'Xóa đoạn',exact:true}).first().click();const toast=page.locator('.toast');await expect(toast).toBeVisible();
- const exportAudio=page.getByRole('button',{name:'Lưu âm thanh',exact:true});await exportAudio.focus();const bubble=page.locator('.reason-bubble');await expect(bubble).toHaveText('Cần bản desktop để xuất audio');
+ const exportAudio=page.getByRole('button',{name:'Lưu âm thanh',exact:true});await exportAudio.focus();const bubble=page.locator('.reason-bubble');await expect(bubble).toHaveText('Cần bản desktop để lưu');
  // Lay the toast over the bubble's centre, then ask which of the two is on top there (the bubble lets clicks through, so it is hit-testable only for this check).
  const topmost=await page.evaluate(()=>{
   const b=document.querySelector<HTMLElement>('.reason-bubble')!,t=document.querySelector<HTMLElement>('.toast')!,r=b.getBoundingClientRect();
@@ -35,12 +35,12 @@ test('a toast never covers the reason bubble',async({page})=>{
 
 test('a take file that cannot be decoded says so in Vietnamese',async({page})=>{
  await open(page,'/bad.wav');await page.locator('.play-button').click();
- await expect(page.locator('.alert.error')).toContainText('Không đọc được audio của take này: tệp có thể bị hỏng hoặc chưa ghi xong. Hãy tạo take mới.');
+ await expect(page.locator('.alert.error')).toContainText('Không đọc được âm thanh của đoạn này: tệp có thể bị hỏng hoặc chưa ghi xong. Hãy tạo lại giọng.');
 });
 
 test('a take file that cannot be fetched keeps its own text',async({page})=>{
  await open(page,'/gone.wav');await page.locator('.play-button').click();
- await expect(page.locator('.alert.error')).toContainText('Đọc audio không thành công');
+ await expect(page.locator('.alert.error')).toContainText('Không đọc được tệp âm thanh.');
 });
 
 test('the same autosave failure twice is a new alert element each time',async({page})=>{
