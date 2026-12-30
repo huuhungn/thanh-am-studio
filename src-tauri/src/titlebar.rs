@@ -2,7 +2,7 @@
 use tauri::window::Color;
 
 /// Window ground in the dark theme before the first paint; keep it equal to the page's own dark ground.
-pub const DARK_GROUND:Color=Color(0x12,0x12,0x14,0xff);
+pub const DARK_GROUND:Color=Color(0x12,0x11,0x0e,0xff);
 
 /// Win32 COLORREF: 0x00BBGGRR.
 pub fn colorref([r,g,b]:[u8;3])->u32{u32::from_le_bytes([r,g,b,0])}
