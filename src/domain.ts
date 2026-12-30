@@ -235,6 +235,13 @@ export function chapterGroups(segments:Segment[]):{label:string;segments:Segment
  for(const s of segments){if(chapterOf(s)||!groups.length)groups.push({label:chapterOf(s)||'P0',segments:[s]});else groups.at(-1)!.segments.push(s);}
  return groups;
 }
+/** Title and chapters of an M4B export: the first segment and label of each chapter, titles cut to the 512 UTF-8 bytes the backend accepts. */
+export function audiobook(name:string,segments:Segment[]):{title?:string;chapters:{index:number;title:string}[]}{
+ const cut=(text:string)=>{let out='',size=0;for(const c of text.trim()){size+=new TextEncoder().encode(c).length;if(size>512)break;out+=c;}return out.trimEnd();};
+ let index=0;const chapters=chapterGroups(segments).map(g=>{const c={index,title:cut(g.label)};index+=g.segments.length;return c;});
+ if(chapters.length>1000)throw Error(`M4B chứa tối đa 1.000 chương, dự án này có ${chapters.length.toLocaleString('vi-VN')}. Gộp bớt chương hoặc chọn định dạng khác.`);
+ return {title:cut(name)||undefined,chapters};
+}
 /** Job and file name of the n-th chapter (1-based): `001-P1`. The label is NFC-normalized and keeps letters, digits, `-` and `_` (spaces become `_`), at most 80 characters. */
 export function chapterFileName(order:number,label:string):string{const clean=[...label.normalize('NFC').trim().replace(/\s+/g,'_').replace(/[^\p{L}\p{N}_-]/gu,'')].slice(0,80).join('');return String(order).padStart(3,'0')+(clean?`-${clean}`:'');}
 export function splitTranscript(row:TranscriptSegment):[TranscriptSegment,TranscriptSegment]{const words=row.text.split(/\s+/);if(words.length<2||row.end_ms-row.start_ms<2)throw Error('Cần ít nhất hai từ để chia đoạn');const n=Math.ceil(words.length/2);const mid=Math.round(row.start_ms+(row.end_ms-row.start_ms)*n/words.length);return [{...row,text:words.slice(0,n).join(' '),end_ms:mid},{id:uid(),start_ms:mid,end_ms:row.end_ms,text:words.slice(n).join(' '),...(row.speaker!==undefined&&{speaker:row.speaker})}];}

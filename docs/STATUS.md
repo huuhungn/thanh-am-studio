@@ -1302,6 +1302,16 @@ Evidence: the host logs `r31-*.txt` in the coordinator's `%TEMP%\thanham-host` a
   too, unless their job is gone. Punctuation and pause marks do not count; symbols, a minus and the marks inside a number do. A new dictionary entry or a changed text rule does: a take of `1.500.000đ`
   made by v1.0.31, which read it digit by digit, is marked.
 
+### After v1.0.31, not released: M4B audiobooks (2026-12-30)
+
+- The export formats add M4B: one AAC file with the project name as title and the chapters of the script (`audiobook` in `src/domain.ts`). It
+  cannot be combined with one file per chapter or with the subtitle timeline. No cover and no author.
+- Both workers place a chapter by the samples they rendered before it (`chapter_metadata`) and write the same bytes (parity recipe
+  `x10-m4b-chapters`). FFmpeg reads an FFMETADATA1 line that ends in an escaped backslash as continued, so such a title ends in a NUL.
+- The MP4 chapter track cannot start late: segments before the first chapter mark are sent as chapter `P0`, as in the chapter map and the
+  per-chapter files. The older Nero chapter list in the same file holds at most 255 chapters; the chapter track holds all of them.
+- Not checked in an audiobook player (only with ffprobe).
+
 ## Not verified / known gaps
 
 - Self-update through GitHub was observed twice, in clean Sandboxes (1.0.11 to 1.0.12 and 1.0.13 to 1.0.15, above); the per-release gate

@@ -372,7 +372,29 @@ def probe(path, ffmpeg_path=None):
 
 EXPORT_CODECS = {'wav': ['-c:a', 'pcm_s24le'], 'mp3': ['-c:a', 'libmp3lame', '-b:a', '192k'],
     'm4a': ['-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart'], 'flac': ['-c:a', 'flac', '-sample_fmt', 's32'],  # s32 = 24-bit FLAC
-    'opus': ['-c:a', 'libopus', '-b:a', '128k']}
+    'opus': ['-c:a', 'libopus', '-b:a', '128k'],
+    'm4b': ['-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-f', 'ipod']}
+
+
+def metadata_value(text):
+    """A value of an FFMETADATA1 file. FFmpeg takes a last backslash, even an escaped one, for a line that goes on: a NUL ends the line first."""
+    out = re.sub(r'([\\=;#\n])', r'\\\1', text.replace('\0', ''))
+    return out + '\0' * out.endswith('\\')
+
+
+def chapter_metadata(payload, starts):
+    """The FFMETADATA1 file of an audiobook: its title, and each chapter from its first clip to the next chapter. `starts` holds the
+    first sample of every clip at 48 kHz, then the total length."""
+    chapters = []
+    for chapter in payload.get('chapters') or []:
+        index, title = chapter.get('index'), chapter.get('title')
+        if type(index) is not int or not 0 <= index < len(starts) - 1 or not isinstance(title, str):
+            raise WorkerError('INVALID_RECIPE', 'A chapter needs the index of a clip and a title.')
+        chapters.append((round(starts[index] / 48), title))
+    out = ';FFMETADATA1\n' + (f"title={metadata_value(payload['title'])}\n" if payload.get('title') else '')
+    for (start, title), end in zip(chapters, [c[0] for c in chapters[1:]] + [round(starts[-1] / 48)]):
+        out += f'[CHAPTER]\nTIMEBASE=1/1000\nSTART={start}\nEND={end}\ntitle={metadata_value(title)}\n'
+    return out
 
 
 def render(payload, output_dir: Path, progress):
@@ -386,6 +408,9 @@ def render(payload, output_dir: Path, progress):
     # Subtitle timeline: each clip starts at its at_ms (silence fills the wait), sped up by its rate, and the output runs at least
     # to pad_to_ms; the gaps are not used. The places come from the app's dub plan; this only applies them.
     timeline = payload.get('timeline') is True
+    book = fmt == 'm4b'
+    if book and timeline:
+        raise WorkerError('INVALID_RECIPE', 'An audiobook cannot follow the subtitle timeline.')
     pad_to = round(number(payload.get('pad_to_ms', 0), 'pad_to_ms', 0, 86400000) * 48) if timeline else 0
     # The source's background (a separate job's stem) under the dub: both start at sample 0 of the same media.
     background = payload.get('background_path')
@@ -394,6 +419,7 @@ def render(payload, output_dir: Path, progress):
     if background:
         probe(background, ffmpeg)  # a missing stem fails before the clips are rendered
     written = 0  # samples of the clips rendered so far, at 48 kHz
+    starts = [0]  # of an audiobook: `written` before each clip, then in all
     output_dir.mkdir(parents=True, exist_ok=True)
     final = output_dir / f'{uuid.uuid4()}.{fmt}'
     partial = final.with_name(final.stem + '.partial.' + fmt)
@@ -424,13 +450,18 @@ def render(payload, output_dir: Path, progress):
                     filters.append(f"apad=pad_dur={recipe['gap_ms']/1000}")
                 run_process([ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', source,
                     '-vn', '-af', ','.join(filters), '-c:a', 'pcm_f32le', str(temp / f'{i:06d}.wav')])
-                if timeline:
+                if timeline or book:
                     import soundfile as sf
                     written += sf.info(str(temp / f'{i:06d}.wav')).frames
+                    starts.append(written)
                 progress((i + 1) / (len(clips) + 1), f'Rendered {i+1}/{len(clips)} segments')
             listing = temp / 'concat.txt'
             listing.write_text(''.join(f"file '{i:06d}.wav'\n" for i in range(len(clips))), encoding='utf-8')
             inputs = ['-f', 'concat', '-safe', '1', '-i', str(listing)] + (['-i', background] if background else [])
+            if book:
+                metadata = temp / 'chapters.txt'
+                metadata.write_bytes(chapter_metadata(payload, starts).encode('utf-8'))
+                inputs += ['-f', 'ffmetadata', '-i', str(metadata), '-map_metadata', '1', '-map_chapters', '1']
             args = [ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error', '-y', *inputs]
             if background:
                 # pan, not aformat: aformat's stereo upmix lowers each channel by 3 dB. amix at 0 dB each (normalize=0), as long as

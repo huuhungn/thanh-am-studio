@@ -1,10 +1,10 @@
 import {test,expect} from '@playwright/test';
 // Tauri is mocked: every command is answered (and recorded in window.__calls) here; the render job succeeds at once.
-const mock=()=>{
+const mock=(segments?:any[])=>{
  const w=window as any,calls:any[]=[];w.isTauri=true;w.__calls=calls;
  const take=(id:string)=>({id,asset_id:'a'+id,path:id+'.wav',duration_ms:3000,sample_rate:48000,created_at:new Date().toISOString()});
  const seg=(id:string)=>({id,text:'Câu '+id+'.',normalized_text:'Câu '+id+'.',voice_id:null,speaker:'Người dẫn',gap_ms:300,takes:[take('t'+id)],selected_take_id:'t'+id,trim_start_ms:0,trim_end_ms:null,fade_in_ms:0,fade_out_ms:0,gain_db:0,chapter:null});
- const project={id:'p1',name:'Xuất',updated_at:new Date().toISOString(),revision:1,segments:[seg('1')],transcript:[],dictionary:{},source_asset_id:null};
+ const project={id:'p1',name:'Xuất',updated_at:new Date().toISOString(),revision:1,segments:segments?.map((s,i)=>({...seg(String(i+1)),...s}))??[seg('1')],transcript:[],dictionary:{},source_asset_id:null};
  const jobs:any[]=[];
  w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:()=>1,unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},
   invoke:async(cmd:string,args:any)=>{calls.push({cmd,args});switch(cmd){
@@ -18,11 +18,11 @@ const mock=()=>{
 };
 const calls=(page:any,cmd:string)=>page.evaluate((c:string)=>(window as any).__calls.filter((x:any)=>x.cmd===c).map((x:any)=>x.args),cmd);
 
-for(const [value,label] of [['wav','WAV'],['mp3','MP3'],['m4a','M4A'],['flac','FLAC'],['opus','Opus']]){
- test(`${label} is offered, sent as payload.format and saved with a ${value} file name and filter`,async({page})=>{
+for(const [value,label] of [['wav','WAV'],['mp3','MP3'],['m4a','M4A'],['flac','FLAC'],['opus','Opus'],['m4b','M4B (sách nói, có chương)']]){
+ test(`${value} is offered, sent as payload.format and saved with a ${value} file name and filter`,async({page})=>{
   await page.addInitScript(mock);await page.goto('/');await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
   const menu=page.getByRole('combobox',{name:'Định dạng audio'});
-  await expect(menu.locator('option')).toHaveText(['WAV','MP3','M4A','FLAC','Opus']);
+  await expect(menu.locator('option')).toHaveText(['WAV','MP3','M4A','FLAC','Opus','M4B (sách nói, có chương)']);
   await menu.selectOption(value);await page.getByRole('button',{name:'Xuất audio'}).click();
   await expect.poll(async()=>(await calls(page,'enqueue_job')).length).toBe(1);
   expect((await calls(page,'enqueue_job'))[0].payload.format).toBe(value);
@@ -37,3 +37,33 @@ for(const [value,label] of [['wav','WAV'],['mp3','MP3'],['m4a','M4A'],['flac','F
   expect(options.defaultPath).toBe(`thanh-am.${value}`);expect(options.filters[0].extensions).toEqual([value]);
  });
 }
+const open=async(page:any,segments:any[])=>{await page.addInitScript(mock,segments);await page.goto('/');await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();};
+test('M4B sends the project name and the chapters with their first segment, long titles cut to 512 bytes',async({page})=>{
+ await open(page,[{},{chapter:' Chương 1: Mở đầu '},{},{chapter:'ạ'.repeat(200)}]);
+ await page.getByRole('combobox',{name:'Định dạng audio'}).selectOption('m4b');await page.getByRole('button',{name:'Xuất audio'}).click();
+ await expect.poll(async()=>(await calls(page,'enqueue_job')).length).toBe(1);
+ const {payload}=(await calls(page,'enqueue_job'))[0];
+ expect({title:payload.title,chapters:payload.chapters,segments:payload.segments.length,timeline:payload.timeline}).toEqual({title:'Xuất',chapters:[{index:0,title:'P0'},{index:1,title:'Chương 1: Mở đầu'},{index:3,title:'ạ'.repeat(170)}],segments:4,timeline:undefined});
+});
+test('M4B without chapters is a plain file with a title, and other formats send neither',async({page})=>{
+ await open(page,[{}]);const menu=page.getByRole('combobox',{name:'Định dạng audio'});
+ for(const f of ['m4b','m4a']){await menu.selectOption(f);await page.getByRole('button',{name:'Xuất audio'}).click();await expect.poll(async()=>(await calls(page,'enqueue_job')).at(-1)?.payload.format).toBe(f);}
+ const [m4b,m4a]=(await calls(page,'enqueue_job')).map((c:any)=>c.payload);
+ expect([m4b.title,m4b.chapters]).toEqual(['Xuất',[]]);expect('title' in m4a||'chapters' in m4a).toBe(false);
+});
+test('M4B holds at most 1,000 chapters: more is refused before the save dialog',async({page})=>{
+ await open(page,Array.from({length:1001},(_,i)=>({chapter:'P'+i})));
+ await page.getByRole('combobox',{name:'Định dạng audio'}).selectOption('m4b');await page.getByRole('button',{name:'Xuất audio'}).click();
+ await expect(page.getByText('M4B chứa tối đa 1.000 chương',{exact:false}).first()).toBeVisible();
+ expect(await calls(page,'plugin:dialog|save')).toEqual([]);expect(await calls(page,'enqueue_job')).toEqual([]);
+});
+test('M4B excludes one file per chapter and the subtitle timeline, both ways',async({page})=>{
+ await open(page,[{chapter:'P1',cue_start_ms:0,cue_end_ms:4000},{chapter:'P2',cue_start_ms:5000,cue_end_ms:9000}]);
+ const menu=page.getByRole('combobox',{name:'Định dạng audio'}),book=menu.locator('option[value="m4b"]');
+ await page.getByText('Tùy chọn xuất').click();
+ const dub=page.getByRole('checkbox',{name:'Theo mốc phụ đề'}),chap=page.getByRole('checkbox',{name:'Mỗi chương một file'});
+ for(const box of [dub,chap]){await box.check();await expect(book).toBeDisabled();await box.uncheck();await expect(book).toBeEnabled();}
+ await menu.selectOption('m4b');
+ for(const box of [dub,chap]){await expect(box).toBeDisabled();await expect(box).not.toBeChecked();}
+ await menu.selectOption('m4a');for(const box of [dub,chap])await expect(box).toBeEnabled();
+});

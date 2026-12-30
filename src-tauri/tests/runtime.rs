@@ -111,14 +111,35 @@ fn worker_keeps_the_machine_awake_until_it_ends(){
  assert_eq!(unsafe{SetThreadExecutionState(ES_CONTINUOUS)}&ES_SYSTEM_REQUIRED,0);
 }
 #[test]
-fn render_format_is_allowlisted_to_the_five_export_formats(){
+fn render_format_is_allowlisted_to_the_six_export_formats(){
  let t=tempfile::tempdir().unwrap();let s=Store::open(t.path()).unwrap();
  let p=t.path().join("take.wav");std::fs::write(&p,b"RIFF0000WAVE").unwrap();let a=s.import_asset(&p).unwrap();
  let seg=json!({"selected_take_id":"t1","takes":[{"id":"t1","asset_id":a["id"]}],"gap_ms":300});
  let job=|f:serde_json::Value|s.enqueue("render",None,json!({"segments":[seg],"format":f})).unwrap();
- for f in ["wav","mp3","m4a","flac","opus"]{assert_eq!(prepare_request(&s,&job(json!(f)),None).unwrap()["payload"]["format"],f)}
+ for f in ["wav","mp3","m4a","flac","opus","m4b"]{assert_eq!(prepare_request(&s,&job(json!(f)),None).unwrap()["payload"]["format"],f)}
  for f in ["aac","ogg","wma"]{assert_eq!(prepare_request(&s,&job(json!(f)),None).unwrap_err(),"INVALID_FORMAT")}
  assert_eq!(prepare_request(&s,&s.enqueue("render",None,json!({"segments":[seg]})).unwrap(),None).unwrap()["payload"]["format"],"wav"); // no format: WAV as before
+}
+#[test]
+fn audiobook_title_and_chapters_are_validated_and_forwarded_only_for_m4b(){
+ let t=tempfile::tempdir().unwrap();let s=Store::open(t.path()).unwrap();
+ let p=t.path().join("take.wav");std::fs::write(&p,b"RIFF0000WAVE").unwrap();let a=s.import_asset(&p).unwrap();
+ let segs:Vec<_>=(0..1001).map(|_|json!({"selected_take_id":"t1","takes":[{"id":"t1","asset_id":a["id"]}]})).collect();
+ let run=|format:&str,title:serde_json::Value,chapters:serde_json::Value|prepare_request(&s,&s.enqueue("render",None,json!({"segments":segs,"format":format,"title":title,"chapters":chapters})).unwrap(),None).map(|r|r["payload"].clone());
+ let ch=|i:serde_json::Value,t:&str|json!({"index":i,"title":t});let null=serde_json::Value::Null;
+ let r=run("m4b",json!("  Truyện cổ tích \n"),json!([ch(json!(0)," Mở đầu "),ch(json!(1000),&"x".repeat(512))])).unwrap();
+ assert_eq!((&r["title"],&r["chapters"]),(&json!("Truyện cổ tích"),&json!([{"index":0,"title":"Mở đầu"},{"index":1000,"title":"x".repeat(512)}])));
+ let r=run("m4b",null.clone(),null.clone()).unwrap();assert_eq!((&r["title"],&r["chapters"]),(&null,&json!([]))); // a plain file
+ assert_eq!(run("m4b",null.clone(),json!((0..1000).map(|i|ch(json!(i),"x")).collect::<Vec<_>>())).unwrap()["chapters"].as_array().unwrap().len(),1000);
+ for bad in [json!("x"),json!([1]),json!([ch(json!(1001),"x")]),json!([ch(json!(-1),"x")]),json!([ch(json!(0.5),"x")]),json!([ch(json!(2),"x"),ch(json!(2),"y")]),json!([ch(json!(2),"x"),ch(json!(1),"y")]),json!([ch(json!(0),"  ")]),json!([ch(json!(0),&"ạ".repeat(171))]),json!([{"index":0}]),json!((0..1001).map(|i|ch(json!(i),"x")).collect::<Vec<_>>())]{
+  assert_eq!(run("m4b",null.clone(),bad.clone()).unwrap_err(),"INVALID_CHAPTERS","{}",bad.to_string().chars().take(80).collect::<String>())}
+ for bad in [json!(" "),json!(5),json!("x".repeat(513))]{assert_eq!(run("m4b",bad,null.clone()).unwrap_err(),"INVALID_CHAPTERS")}
+ let r=run("m4a",json!("Sách"),json!([ch(json!(0),"x")])).unwrap();assert!(r.get("title").is_none()&&r.get("chapters").is_none());
+ // chapters follow the reading order, not the subtitle times
+ let mut dub=segs[0].clone();dub["dub_at_ms"]=json!(0);dub["dub_rate"]=json!(1);
+ assert_eq!(prepare_request(&s,&s.enqueue("render",None,json!({"segments":[dub],"format":"m4b","timeline":true,"pad_to_ms":1})).unwrap(),None).unwrap_err(),"INVALID_FORMAT");
+ // the finished file is imported as an asset under its own extension
+ let m=t.path().join("book.m4b");std::fs::write(&m,b"book").unwrap();assert!(s.import_asset(&m).unwrap()["path"].as_str().unwrap().ends_with(".m4b"));
 }
 #[test]
 fn render_timeline_places_are_bounded_and_forwarded_only_when_asked(){

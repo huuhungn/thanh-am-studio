@@ -1,0 +1,42 @@
+{
+ "protocol": 1,
+ "id": "x-x10-m4b-chapters",
+ "operation": "render",
+ "payload": {
+  "clips": [
+   {
+    "path": "${FIX}/tone3s.wav",
+    "trim_start_ms": 0,
+    "trim_end_ms": 1000,
+    "gap_ms": 250
+   },
+   {
+    "path": "${FIX}/tone3s.wav",
+    "trim_start_ms": 500,
+    "trim_end_ms": 1200,
+    "gap_ms": 400
+   },
+   {
+    "path": "${FIX}/tone3s.wav",
+    "trim_start_ms": 0,
+    "trim_end_ms": null,
+    "gap_ms": 0
+   }
+  ],
+  "normalize": true,
+  "format": "m4b",
+  "title": "Truyện cổ tích \\",
+  "chapters": [
+   {
+    "index": 0,
+    "title": "Chương 1: Mở đầu; #1 = \\"
+   },
+   {
+    "index": 2,
+    "title": "Ngày xưa\nở làng nọ"
+   }
+  ]
+ },
+ "output_dir": "${OUT}",
+ "models_dir": "${OUT}"
+}

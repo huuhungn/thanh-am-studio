@@ -813,7 +813,7 @@ class WorkerTests(unittest.TestCase):
         import soundfile as sf
         # codec, duration tolerance in ms (lossy encoders pad frames), bits per raw sample (FLAC only), container
         expected = {'wav': ('pcm_s24le', 2, None, 'wav'), 'mp3': ('mp3', 60, None, 'mp3'), 'm4a': ('aac', 30, None, 'mov,mp4,m4a,3gp,3g2,mj2'),
-            'flac': ('flac', 2, '24', 'flac'), 'opus': ('opus', 30, None, 'ogg')}
+            'flac': ('flac', 2, '24', 'flac'), 'opus': ('opus', 30, None, 'ogg'), 'm4b': ('aac', 30, None, 'mov,mp4,m4a,3gp,3g2,mj2')}
         self.assertEqual(set(expected), set(worker.EXPORT_CODECS))
         with tempfile.TemporaryDirectory() as td:
             source = Path(td) / 'câu.wav'
@@ -832,12 +832,53 @@ class WorkerTests(unittest.TestCase):
                         self.assertEqual(stream['bits_per_raw_sample'], bits)
                     if fmt == 'mp3':
                         self.assertEqual(int(stream['bit_rate']), 192000)
-                    if fmt == 'm4a':  # +faststart: the index (moov) is written before the audio data (mdat)
+                    if fmt in ('m4a', 'm4b'):  # +faststart: the index (moov) is written before the audio data (mdat)
                         data = Path(result['path']).read_bytes()
                         self.assertTrue(0 <= data.find(b'moov') < data.find(b'mdat'))
                     self.assertAlmostEqual(result['duration_ms'], 3250, delta=tolerance)
                     self.assertEqual(result['sample_rate'], 48000)
             self.assertEqual(list(Path(td).glob('*.partial*')), [])
+
+    def test_chapter_metadata_escapes_titles_and_starts_each_chapter_at_its_first_sample(self):
+        book = lambda **payload: worker.chapter_metadata(payload, [0, 60000, 112800, 172823])
+        self.assertEqual(book(title='a\\b=c;d#e\nf', chapters=[{'index': 0, 'title': 'Mở đầu'}, {'index': 2, 'title': 'C:\\'}]),
+            ';FFMETADATA1\ntitle=a\\\\b\\=c\\;d\\#e\\\nf\n'
+            '[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=2350\ntitle=Mở đầu\n'
+            '[CHAPTER]\nTIMEBASE=1/1000\nSTART=2350\nEND=3600\ntitle=C:\\\\\0\n')
+        # the lead-in before a late first chapter gets no chapter of its own; no chapters: only the title
+        self.assertEqual(book(chapters=[{'index': 1, 'title': 'Hai'}]), ';FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=1250\nEND=3600\ntitle=Hai\n')
+        self.assertEqual(book(title='Sách', chapters=[]), ';FFMETADATA1\ntitle=Sách\n')
+        for bad in ([{'index': 3, 'title': 'x'}], [{'index': -1, 'title': 'x'}], [{'index': 0}]):
+            with self.subTest(bad=bad), self.assertRaises(worker.WorkerError) as e:
+                book(chapters=bad)
+            self.assertEqual(e.exception.code, 'INVALID_RECIPE')
+
+    @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'FFmpeg required for actual render test')
+    def test_actual_audiobook_carries_its_title_and_chapters_at_the_rendered_places(self):
+        import numpy as np
+        import soundfile as sf
+        with tempfile.TemporaryDirectory() as td:
+            clips = []
+            for seconds, hz, gap in ((1, 220, 250), (0.7, 330, 400), (1.3, 440, 250)):
+                source = Path(td) / f'câu {hz}.wav'
+                sf.write(str(source), (0.25 * np.sin(np.arange(round(seconds * 48000)) * 2 * np.pi * hz / 48000)).astype(np.float32), 48000)
+                clips.append({'path': str(source), 'gap_ms': gap})
+            titles = ['Chương 1: Mở đầu; #1 = \\', 'Ngày xưa\nở làng nọ', 'Kết']
+            payload = {'clips': clips, 'normalize': True, 'format': 'm4b', 'title': 'Truyện cổ tích \\',
+                'chapters': [{'index': i, 'title': t} for i, t in enumerate(titles)]}
+            result = worker.render(payload, Path(td), lambda *_: None)
+            self.assertEqual(Path(result['path']).suffix, '.m4b')
+            self.assertAlmostEqual(result['duration_ms'], 3900, delta=30)
+            probed = json.loads(subprocess.run(['ffprobe', '-v', 'error', '-show_chapters', '-show_entries', 'format_tags', '-of', 'json', result['path']],
+                capture_output=True, check=True).stdout)
+            self.assertEqual(probed['format']['tags']['title'], 'Truyện cổ tích \\')
+            self.assertEqual([c['tags']['title'] for c in probed['chapters']], titles)
+            for chapter, (start, end) in zip(probed['chapters'], ((0, 1250), (1250, 2350), (2350, 3900))):
+                self.assertAlmostEqual(float(chapter['start_time']) * 1000, start, delta=30)
+                self.assertAlmostEqual(float(chapter['end_time']) * 1000, end, delta=30)
+            with self.assertRaises(worker.WorkerError) as e:
+                worker.render({**payload, 'timeline': True}, Path(td), lambda *_: None)
+            self.assertEqual(e.exception.code, 'INVALID_RECIPE')
 
     @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'FFmpeg required for actual render test')
     def test_actual_render_mixes_the_background_under_the_dub_at_0_db(self):

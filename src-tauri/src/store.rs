@@ -196,7 +196,7 @@ impl Store {
   j["status"]=json!("succeeded");j["progress"]=json!(1);j["result"]=result;j["updated_at"]=json!(now());tx.execute("UPDATE jobs SET status='succeeded',data=?1 WHERE id=?2",params![j.to_string(),id]).map_err(err)?;tx.commit().map_err(err)?;Ok(j)
  }
  pub fn import_asset(&self,path:&Path)->Result<Value>{
-  let ext=path.extension().and_then(|s|s.to_str()).unwrap_or("").to_lowercase();if !["wav","mp3","flac","ogg","opus","m4a","aac","mp4","mov","mkv","webm","wma","aiff"].contains(&ext.as_str()){return Err("UNSUPPORTED_MEDIA".into())}
+  let ext=path.extension().and_then(|s|s.to_str()).unwrap_or("").to_lowercase();if !["wav","mp3","flac","ogg","opus","m4a","m4b","aac","mp4","mov","mkv","webm","wma","aiff"].contains(&ext.as_str()){return Err("UNSUPPORTED_MEDIA".into())}
   let mut input=fs::File::open(path).map_err(err)?;let tmp=self.root.join("assets").join(format!("{}.part",Uuid::new_v4()));let mut out=fs::File::create(&tmp).map_err(err)?;let mut hash=Sha256::new();let mut buf=[0u8;65536];loop{let n=input.read(&mut buf).map_err(err)?;if n==0{break}hash.update(&buf[..n]);out.write_all(&buf[..n]).map_err(err)?;}out.sync_all().map_err(err)?;drop(out);let id=format!("{:x}",hash.finalize());let dest=self.root.join("assets").join(format!("{id}.{ext}"));/* over an existing asset too: the same bytes, or the good ones when that file was damaged */if let Err(e)=fs::rename(&tmp,&dest){let _=fs::remove_file(&tmp);if !dest.exists(){return Err(err(e))}}
   let a=json!({"id":id,"path":dest.to_string_lossy(),"name":path.file_name().unwrap_or_default().to_string_lossy(),"duration_ms":null,"sample_rate":null});self.db.lock().map_err(err)?.execute("INSERT OR IGNORE INTO assets VALUES(?1,?2)",params![id,a.to_string()]).map_err(err)?;self.asset(&id)
  }

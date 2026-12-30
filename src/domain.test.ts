@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {jsonEqual,matchWords,chapterFileName,chapterGroups,dubPlan,dubSummary,dubOverruns,takeTrim,progressLabel,jobProgressLabel,taskbarProgress,parseSubtitles,exportSubtitles,normalizeText,splitText,splitTranscript,mergeTranscript,clipDuration,validateRecipe,ttsTranscript,makeSegment,splitSegment,mergeSegments,restoreSnapshot,addTranscriptRow,validRange,replaceInTranscript,searchParts,suspiciousRows,rowAt,spokenText,insertAtCursor,checkSummary,normalizedParts,transcriptToScript,barState,speakerSlots,scriptChunks,seconds,timestamp} from './domain';
+import {jsonEqual,matchWords,audiobook,chapterFileName,chapterGroups,dubPlan,dubSummary,dubOverruns,takeTrim,progressLabel,jobProgressLabel,taskbarProgress,parseSubtitles,exportSubtitles,normalizeText,splitText,splitTranscript,mergeTranscript,clipDuration,validateRecipe,ttsTranscript,makeSegment,splitSegment,mergeSegments,restoreSnapshot,addTranscriptRow,validRange,replaceInTranscript,searchParts,suspiciousRows,rowAt,spokenText,insertAtCursor,checkSummary,normalizedParts,transcriptToScript,barState,speakerSlots,scriptChunks,seconds,timestamp} from './domain';
 import {fuzzyRank} from './domain';
 import type {Project,Take} from './types';
 describe('subtitle and text contracts',()=>{
@@ -313,6 +313,13 @@ describe('chapters',()=>{
   expect(chapterGroups(segs(null,null))).toEqual([]);
   expect(chapterGroups(segs(null,'P1',null,'P2')).map(g=>[g.label,g.segments.length])).toEqual([['P0',1],['P1',2],['P2',1]]);
   expect(chapterGroups(segs('P1',null,'  ')).map(g=>[g.label,g.segments.length])).toEqual([['P1',3]]);
+ });
+ it('an audiobook names the first segment of each chapter, cuts long titles between characters and refuses over 1,000 chapters',()=>{
+  expect(audiobook(' Truyện ',segs(null,' P1 ',null,'P2'))).toEqual({title:'Truyện',chapters:[{index:0,title:'P0'},{index:1,title:'P1'},{index:3,title:'P2'}]});
+  expect(audiobook('  ',segs(null,null))).toEqual({title:undefined,chapters:[]});
+  expect(audiobook('ạ'.repeat(171),segs('😀'.repeat(129)))).toEqual({title:'ạ'.repeat(170),chapters:[{index:0,title:'😀'.repeat(128)}]});
+  expect(audiobook('x',segs(...Array(1000).fill('P'))).chapters).toHaveLength(1000);
+  expect(()=>audiobook('x',segs(...Array(1001).fill('P')))).toThrow('tối đa 1.000 chương');
  });
  it('names chapter files with a 3-digit order and a sanitized label',()=>{
   expect([chapterFileName(1,'P1'),chapterFileName(12,'Chương 3: Mở/đầu?'),chapterFileName(2,'***'),chapterFileName(3,'a_b-c')]).toEqual(['001-P1','012-Chương_3_Mởđầu','002','003-a_b-c']);
