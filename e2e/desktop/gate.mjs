@@ -71,7 +71,7 @@ const nav = async (name) => {
   if (name !== 'Thư viện giọng') return page.getByRole('navigation', {name: 'Điều hướng chính'}).getByRole('button', {name, exact: true}).click();
   await nav('Cài đặt');
   const group = page.locator('details.mc-voices');
-  if (await group.getAttribute('open', {timeout: 5000}) === null) await group.locator('summary').click();
+  if (await group.getAttribute('open', {timeout: 5000}) === null) await group.locator('> summary').click();
 };
 
 // Original synthetic Vietnamese script, ~35-45 words (~8 s) per segment so 500 segments exceed 60 minutes.

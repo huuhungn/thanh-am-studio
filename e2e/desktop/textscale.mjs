@@ -78,7 +78,7 @@ const nav = async (name) => {
   if (name !== 'Thư viện giọng') return page.getByRole('navigation', {name: 'Điều hướng chính'}).getByRole('button', {name, exact: true}).click({timeout: 5000});
   await nav('Cài đặt');
   const group = page.locator('details.mc-voices');
-  if (await group.getAttribute('open', {timeout: 5000}) === null) await group.locator('summary').click({timeout: 5000});
+  if (await group.getAttribute('open', {timeout: 5000}) === null) await group.locator('> summary').click({timeout: 5000});
 };
 const metrics = () => page.evaluate(() => {
   const probe = document.createElement('div'), medium = document.createElement('div');

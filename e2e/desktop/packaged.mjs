@@ -41,7 +41,7 @@ const nav = async (name) => {
   if (name !== 'Thư viện giọng') return page.getByRole('navigation', {name: 'Điều hướng chính'}).getByRole('button', {name, exact: true}).click();
   await nav('Cài đặt');
   const group = page.locator('details.mc-voices');
-  if (await group.getAttribute('open', {timeout: 5000}) === null) await group.locator('summary').click();
+  if (await group.getAttribute('open', {timeout: 5000}) === null) await group.locator('> summary').click();
 };
 // "Chỉnh" holds the selected segment's voice, speed and takes, the reading switches and "Tạo giọng tất cả"; the app remembers whether it is open: open it when it is closed.
 const panelButton = () => page.locator('.topbar-actions').getByRole('button', {name: 'Chỉnh', exact: true});
@@ -63,7 +63,7 @@ const openProject = async (name) => { await nav('Thư viện'); await (name ? pa
 const openNewest = async () => { await openProject(); await page.getByRole('textbox', {name: 'Nội dung đoạn 1'}).waitFor(); };
 const modelCard = (id) => page.locator(`article.model-card[data-model="${id}"]`);
 // The settings page keeps every package except the voice and the recommended transcriber in "Thêm gói", which opens by itself while one of them downloads and then stays open for the session: open it when it is closed.
-const openMoreModels = async () => { const group = page.locator('details.mc-more'); if (!(await group.count())) return; if (await group.getAttribute('open', {timeout: 5000}) === null) await group.locator('summary').click(); };
+const openMoreModels = async () => { const group = page.locator('details.mc-more'); if (!(await group.count())) return; if (await group.getAttribute('open', {timeout: 5000}) === null) await group.locator('> summary').click(); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Calls `get` every 500 ms until `ok(its value)` holds and returns that value; for steps that must not touch the page's DOM (a minimised window).
 const until = async (get, ok, ms, what) => {
