@@ -265,7 +265,7 @@ input[aria-invalid=true]{border-color:var(--danger)}
 .trim-handle{position:absolute;top:0;bottom:0;width:24px;margin-left:-12px;border-radius:4px;cursor:ew-resize;touch-action:none;user-select:none;opacity:0;transition:opacity .12s ease}
 .waveform:hover .trim-handle,.trim-handle:focus-visible,.with-panel~.audio-dock .trim-handle{opacity:1}
 .trim-handle::before{content:'';position:absolute;left:11px;top:4px;bottom:4px;width:2px;border-radius:1px;background:var(--ink)}
-.trim-readout{position:absolute;bottom:100%;left:50%;padding:0 6px;border-radius:4px;background:var(--ink);color:var(--bg);font-size:12px;line-height:18px;white-space:nowrap;transform:translateX(-50%);pointer-events:none}
+.waveform>.trim-readout{position:absolute;bottom:100%;left:50%;padding:0 6px;border-radius:4px;background:var(--ink);color:var(--bg);font-size:12px;line-height:18px;white-space:nowrap;transform:translateX(-50%);pointer-events:none}
 .export-controls{position:relative;display:flex;align-items:center;gap:2px}
 .export-controls .primary{min-height:44px;padding:0 22px;border-radius:999px 8px 8px 999px;font-size:15px}
 .export-controls .export-more{width:36px;height:44px;border-radius:8px 999px 999px 8px;background:var(--ink);color:var(--bg)}
