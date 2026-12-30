@@ -44,8 +44,8 @@ def table(name, rows, doc):
     return f'/// {doc}\npub const {name}: &[(u32, u32)] = &[\n{body}];\n'
 
 
-# Letters of the case-insensitive pause-mark patterns (main.py PAUSE_MARK, PAUSE_VALUE): every code point `re` matches for each.
-FOLD = sorted(set('nghỉpausemscoidây'))
+# Letters of the case-insensitive mark patterns (main.py PAUSE_MARK, PAUSE_VALUE, CUE_MARK): every code point `re` matches for each.
+FOLD = sorted(set('nghỉpausemscoidây' 'chuckle cười cuoi sigh thở dài tho dai clear throat hắng giọng hang giong'))
 fold_rows = []
 for letter in FOLD:
     same = [ord(ch) for ch in ALL if re.fullmatch(re.escape(letter), ch, re.IGNORECASE)]

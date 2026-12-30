@@ -43,9 +43,9 @@ pub fn decimal(c: char) -> Option<u32> {
     tables::DECIMAL.iter().find(|&&(a, b, _)| a <= c && c <= b).map(|&(a, _, v)| v + c - a)
 }
 
-/// The code points `re.IGNORECASE` matches the pattern letter `letter` with (only the letters of the pause-mark patterns are known).
+/// The code points `re.IGNORECASE` matches the pattern letter `letter` with (only the letters of the mark patterns are known).
 pub fn fold_set(letter: char) -> &'static [u32] {
-    tables::FOLD.iter().find(|(l, _)| *l == letter).expect("a letter of the pause-mark patterns").1
+    tables::FOLD.iter().find(|(l, _)| *l == letter).expect("a letter of the mark patterns").1
 }
 
 /// The ranges of `\s`, for building regex classes.

@@ -28,14 +28,14 @@ const NATIVE_REFERENCES:&[&str]=&["wav","flac","ogg","opus","mp3","aiff"];
 fn native_reference(path:&Value)->bool{
  path.is_null()||path.as_str().and_then(|p|Path::new(p).extension()?.to_str()).is_some_and(|e|NATIVE_REFERENCES.contains(&e.to_ascii_lowercase().as_str()))
 }
-/// What the native worker can run of a routed operation: `tts` with no take check and only preset voices or references in a proven
-/// format (a batch with one other item runs whole on Python), and `clone_preview` of such a reference. Take checks stay on Python
-/// until their phase. Every `stt` runs natively, speakers included (`thanham-diarize.exe`); a result whose diarization child failed
+/// What the native worker can run of a routed operation: `tts` with only preset voices or references in a proven
+/// format (a batch with one other item runs whole on Python), and `clone_preview` of such a reference. Every
+/// `stt` runs natively, speakers included (`thanham-diarize.exe`); a result whose diarization child failed
 /// (`DIARIZE_PROCESS`) reruns on Python (`fallback_reason` in runtime.rs).
 pub fn native_can_run(request:&Value)->bool{
  let p=&request["payload"];
  match request["operation"].as_str().unwrap_or(""){
-  "tts"=>p["items"].as_array().map_or(std::slice::from_ref(p),Vec::as_slice).iter().all(|i|native_reference(&i["reference_path"])&&i["check_model_path"].is_null()),
+  "tts"=>p["items"].as_array().map_or(std::slice::from_ref(p),Vec::as_slice).iter().all(|i|native_reference(&i["reference_path"])),
   "clone_preview"=>native_reference(&p["reference_path"]),
   _=>true}
 }

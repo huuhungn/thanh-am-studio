@@ -203,7 +203,7 @@ fn a_separation_with_a_missing_pack_file_fails_at_job_start_without_running_pyth
  let err=separate();assert!(err.starts_with("MODEL_CHECKSUM")&&err.contains("gone.pyd"),"{err}");
  assert!(e.calls("python").is_empty());
 }
-fn cloned_voices_route_by_reference_format_and_take_checks_stay_on_python(){
+fn cloned_voices_route_by_reference_format_and_take_checks_run_natively(){
  let routed=|kind:&str,ext:&str,payloads:Vec<Value>,engine:&str|{
   let n=if kind=="tts"{payloads.len()}else{0};let mut script:Vec<Value>=(0..n).map(|i|json!({"do":"item","index":i})).collect();script.push(ok(json!({"count":n})));
   let e=setup(json!(script),json!(script));
@@ -223,8 +223,8 @@ fn cloned_voices_route_by_reference_format_and_take_checks_stay_on_python(){
   routed("tts",ext,vec![json!({"text":"câu một"}),json!({"text":"câu hai","reference_asset_id":"REF"})],"python"); // one such item takes the batch
   routed("clone_preview",ext,vec![json!({"asset_id":"REF"})],"python");
  }
- routed("tts","wav",vec![json!({"text":"câu","reference_asset_id":"REF","check":true})],"python");
- routed("tts","wav",vec![json!({"text":"câu một"}),json!({"text":"câu hai","check":true})],"python"); // one checked item takes the whole batch to Python
+ routed("tts","wav",vec![json!({"text":"câu","reference_asset_id":"REF","check":true})],"rust");
+ routed("tts","wav",vec![json!({"text":"câu một"}),json!({"text":"câu hai","check":true})],"rust");
 }
 fn the_release_routes_stt_with_speakers_to_the_native_worker(){
  assert!(engine::RUST_OPS.contains(&"stt"));
@@ -294,7 +294,7 @@ fn main(){
   ("the_user_can_pin_an_operation_to_python_and_the_change_is_logged",the_user_can_pin_an_operation_to_python_and_the_change_is_logged),
   ("the_separation_runtime_download_stays_on_python",the_separation_runtime_download_stays_on_python),
   ("a_separation_with_a_missing_pack_file_fails_at_job_start_without_running_python",a_separation_with_a_missing_pack_file_fails_at_job_start_without_running_python),
-  ("cloned_voices_route_by_reference_format_and_take_checks_stay_on_python",cloned_voices_route_by_reference_format_and_take_checks_stay_on_python),
+  ("cloned_voices_route_by_reference_format_and_take_checks_run_natively",cloned_voices_route_by_reference_format_and_take_checks_run_natively),
   ("the_release_routes_stt_with_speakers_to_the_native_worker",the_release_routes_stt_with_speakers_to_the_native_worker),
   ("an_imported_take_leaves_no_second_copy_in_its_job_folder",an_imported_take_leaves_no_second_copy_in_its_job_folder),
   ("status_reports_the_native_worker",status_reports_the_native_worker),

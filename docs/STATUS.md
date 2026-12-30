@@ -1312,6 +1312,15 @@ Evidence: the host logs `r31-*.txt` in the coordinator's `%TEMP%\thanham-host` a
   per-chapter files. The older Nero chapter list in the same file holds at most 255 chapters; the chapter track holds all of them.
 - Not checked in an audiobook player (only with ffprobe).
 
+### After v1.0.31, not released: the take self-check runs natively (2026-12-30)
+
+A `tts` job whose takes are checked now stays on the Rust worker: after each take it listens back with the CTranslate2 engine that
+`stt` already uses (Whisper Small, `vi`, beam 5, word times, no VAD) and compares the words as `compare_words` of `worker/main.py`
+does. Before, one checked take sent its whole batch to Python. An engine that does not load fails the request before the first take,
+so the desktop reruns it on Python; a missing or damaged Whisper model is reported with the take, as before. The word comparison is
+tested against 518 results recorded from Python, and the `stt` parity job runs seeded checked takes in both workers and compares
+every event and file. Still on Python: cloned references in M4A, AAC, WMA or video files, music separation, and every rerun.
+
 ## Not verified / known gaps
 
 - Self-update through GitHub was observed twice, in clean Sandboxes (1.0.11 to 1.0.12 and 1.0.13 to 1.0.15, above); the per-release gate

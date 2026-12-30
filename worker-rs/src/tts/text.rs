@@ -34,12 +34,12 @@ pub fn check_text(text: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-fn class_body(ranges: impl Iterator<Item = (u32, u32)>) -> String {
+pub(super) fn class_body(ranges: impl Iterator<Item = (u32, u32)>) -> String {
     ranges.map(|(a, b)| if a == b { format!("\\x{{{a:x}}}") } else { format!("\\x{{{a:x}}}-\\x{{{b:x}}}") }).collect()
 }
 
 /// `\s` as a class body.
-fn py_s() -> String {
+pub(super) fn py_s() -> String {
     class_body(pyuni::space_ranges())
 }
 
@@ -49,13 +49,13 @@ fn py_d() -> String {
 }
 
 /// A pattern word matched as `re.IGNORECASE` matches it.
-fn folded(word: &str) -> String {
+pub(super) fn folded(word: &str) -> String {
     word.chars().map(|l| format!("[{}]", class_body(pyuni::fold_set(l).iter().map(|&c| (c, c))))).collect()
 }
 
 /// `PAUSE_MARK` (`main.py:79`). `(?!\w)[^\]]*\]` is written `(?:[^\]\w][^\]]*)?\]`, which matches the same spans, so the linear-time
 /// `regex` crate runs it: a backtracking engine is quadratic on long whitespace runs, and fancy-regex then stops at its backtrack limit.
-fn pause_mark_pattern() -> String {
+pub(super) fn pause_mark_pattern() -> String {
     let (s, d, w) = (py_s(), py_d(), class_body(pyuni::word_ranges()));
     format!(
         r"\[[{s}]*(?:(?:{}|{})(?:[^\]{w}][^\]]*)?|{}[{s}]*(?:[{d}][^\]]*)?)\]",

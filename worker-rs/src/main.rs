@@ -1,6 +1,6 @@
 //! `thanham-worker.exe`: the native worker. Reads one protocol-v1 request on stdin and writes JSON-lines events on stdout,
-//! like `worker/main.py`. It serves `health`, `probe`, `render`, `download`, `tts` (without take checks), `clone_preview` and, built
-//! with the STT engine, `stt` (without speakers); the other operations arrive in later phases and, until then, never reach this
+//! like `worker/main.py`. It serves `health`, `probe`, `render`, `download`, `tts`, `clone_preview` and, built with
+//! the STT engine, `stt` and the take checks of `tts`; the other operations arrive in later phases and, until then, never reach this
 //! exe (the desktop does not route them here).
 
 #[cfg(feature = "ct2")]

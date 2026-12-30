@@ -2,7 +2,7 @@
 //! the CTranslate2 engine and the Silero VAD, the progress `stt_window` reports, and the speakers (`diarize_model_path`) through
 //! `thanham-diarize.exe`.
 
-use super::decode::decode_audio;
+use super::decode::{self, decode_audio};
 use super::diarize::{diarize_exe, diarize_isolated, split_rows, Failure, SpeakerRow};
 use super::glue::{AlignResult, GenOptions, GenResult, GlueError, SttResult, Transcriber, WhisperEngine, STT_RATE};
 use super::vad::Vad;
@@ -17,7 +17,7 @@ use std::path::Path;
 /// The engine and the VAD behind the glue, and the progress of `stt_window`.
 struct Engine<'a> {
     whisper: Whisper,
-    vad: Vad,
+    vad: Option<Vad>, // a take check listens without it
     progress: &'a dyn Fn(f64, &str),
     offset: f64,
     duration: f64,
@@ -50,7 +50,11 @@ impl WhisperEngine for Engine<'_> {
     }
 
     fn speech_timestamps(&mut self, audio: &[f32]) -> std::result::Result<Vec<(i64, i64)>, GlueError> {
-        self.vad.speech_timestamps(audio).map_err(|e| GlueError::Engine(e.message))
+        self.vad
+            .as_mut()
+            .expect("loaded for the VAD filter")
+            .speech_timestamps(audio)
+            .map_err(|e| GlueError::Engine(e.message))
     }
 
     fn trace_window(
@@ -68,6 +72,48 @@ impl WhisperEngine for Engine<'_> {
     fn trace_segment(&mut self, end: f64) -> std::result::Result<(), GlueError> {
         (self.progress)(f64::max(0.05, f64::min(0.99, (self.offset + end) / self.duration)), "Transcribing");
         Ok(())
+    }
+}
+
+/// The Whisper model and the glue of a verified model folder.
+fn load(model_dir: &str, site_packages: &Path) -> Result<(Whisper, Transcriber)> {
+    let whisper = Whisper::load(model_dir, cpu_count().min(8)).map_err(|m| WorkerError::new("WORKER_ERROR", m))?;
+    let blas = OpenBlas::load_pinned(&site_packages.join("numpy.libs").join(OPENBLAS_DLL))
+        .map_err(|e| WorkerError::new("RUNTIME_MISSING", e.to_string()))?;
+    let transcriber =
+        Transcriber::load(Path::new(model_dir), blas).map_err(|e| WorkerError::new("WORKER_ERROR", e.to_string()))?;
+    Ok((whisper, transcriber))
+}
+
+fn glue_error(e: GlueError) -> WorkerError {
+    match e {
+        GlueError::Index(m) => WorkerError::py("IndexError", m),
+        GlueError::Engine(m) => WorkerError::new("WORKER_ERROR", m),
+    }
+}
+
+/// The engine behind `check_take`, kept for the takes of one request.
+pub struct Checker {
+    engine: Engine<'static>,
+    transcriber: Transcriber,
+}
+
+impl Checker {
+    /// `model_dir` has passed `verify_model`.
+    pub fn load(model_dir: &str) -> Result<Self> {
+        let sp = site_packages();
+        decode::load(&sp)?; // so that a DLL that does not load reruns the request on Python instead of failing each check
+        let (whisper, transcriber) = load(&py_path(model_dir), &sp)?;
+        let engine = Engine { whisper, vad: None, progress: &|_, _| {}, offset: 0.0, duration: 1.0 };
+        Ok(Self { engine, transcriber })
+    }
+
+    /// What Whisper hears in a take, and each word with its start in seconds.
+    pub fn heard(&mut self, take: &Path) -> Result<(String, Vec<(String, f64)>)> {
+        let audio = decode_audio(&site_packages(), &take.to_string_lossy())?;
+        self.transcriber.heard(&mut self.engine, &audio).map_err(|e| match e {
+            GlueError::Index(m) | GlueError::Engine(m) => WorkerError::new("WORKER_ERROR", m), // `str(error)`: no class name
+        })
     }
 }
 
@@ -151,22 +197,15 @@ pub fn stt(payload: &Map<String, Value>, progress: &dyn Fn(f64, &str)) -> Result
     };
     progress(0.05, "Loading local Whisper CPU model");
     let model_dir = py_path(model_dir);
-    let whisper = Whisper::load(&model_dir, cpu_count().min(8)).map_err(|m| WorkerError::new("WORKER_ERROR", m))?;
     let sp = site_packages();
-    let blas = OpenBlas::load_pinned(&sp.join("numpy.libs").join(OPENBLAS_DLL))
-        .map_err(|e| WorkerError::new("RUNTIME_MISSING", e.to_string()))?;
-    let transcriber =
-        Transcriber::load(Path::new(&model_dir), blas).map_err(|e| WorkerError::new("WORKER_ERROR", e.to_string()))?;
+    let (whisper, transcriber) = load(&model_dir, &sp)?;
     let audio = decode_audio(&sp, &py_path(source))?;
     let duration = f64::max(audio.len() as f64 / STT_RATE as f64, 0.01);
     let vad = Vad::load(&sp)?;
-    let mut engine = Engine { whisper, vad, progress, offset: 0.0, duration };
+    let mut engine = Engine { whisper, vad: Some(vad), progress, offset: 0.0, duration };
     let lang = if language == "auto" { None } else { Some(language) };
     let diarizing = payload.get("diarize_model_path").is_some_and(truthy); // word times let rows split where the speaker changes
-    let result = transcriber.stt(&mut engine, &audio, lang, diarizing).map_err(|e| match e {
-        GlueError::Index(m) => WorkerError::py("IndexError", m),
-        GlueError::Engine(m) => WorkerError::new("WORKER_ERROR", m),
-    })?;
+    let result = transcriber.stt(&mut engine, &audio, lang, diarizing).map_err(glue_error)?;
     let segments: Vec<Value> =
         result.segments.iter().map(|r| json!({"start": r.start, "end": r.end, "text": r.text})).collect();
     let mut response = json!({"segments": segments, "language": result.language});
@@ -493,7 +532,7 @@ mod tests {
             let transcriber = Transcriber::load(&model_dir, blas).unwrap();
             let mut engine = Engine {
                 whisper: Whisper::load(model_dir.to_str().unwrap(), cpu_count().min(8)).unwrap(),
-                vad: Vad::load(&sp).unwrap(),
+                vad: Some(Vad::load(&sp).unwrap()),
                 progress: &|_, _| {},
                 offset: 0.0,
                 duration: 1.0,
@@ -641,7 +680,7 @@ mod tests {
         let transcriber = Transcriber::load(&model_dir, blas).unwrap();
         let mut engine = Engine {
             whisper: Whisper::load(model_dir.to_str().unwrap(), cpu_count().min(8)).unwrap(),
-            vad: Vad::load(&sp).unwrap(),
+            vad: Some(Vad::load(&sp).unwrap()),
             progress: &|_, _| {},
             offset: 0.0,
             duration: 1.0,

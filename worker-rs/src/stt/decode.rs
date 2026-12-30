@@ -76,7 +76,7 @@ unsafe extern "C" fn lookup(ctx: *mut c_void, name: *const c_char) -> *mut c_voi
 }
 
 /// Loads and binds the pinned DLLs once per process; the outcome (or why it failed) is kept.
-fn load(site_packages: &Path) -> Result<()> {
+pub(super) fn load(site_packages: &Path) -> Result<()> {
     static LOADED: OnceLock<std::result::Result<(), String>> = OnceLock::new();
     LOADED
         .get_or_init(|| {

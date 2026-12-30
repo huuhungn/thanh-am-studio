@@ -274,6 +274,14 @@ jobs:
           Push-Location worker-rs
           cargo test --release --locked --features ct2 ct2:: -- --nocapture
           Pop-Location
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/parity-models-vieneu
+          key: parity-models-vieneu-${{ hashFiles('worker/models.json') }}
+      - name: Fetch the VieNeu model
+        run: '& $env:PY -I worker-rs/parity/fetch_models.py --exe worker-rs/stage/thanham-worker.exe --models "$env:RUNNER_TEMP/parity-models-vieneu" --only vieneu-v3'
+      - name: Take checks (seeded Python and Rust tts, each listening back with whisper-small)
+        run: '& $env:PY -I worker-rs/parity/tts_op.py --python $env:PY --exe worker-rs/stage/thanham-worker.exe --model "$env:RUNNER_TEMP/parity-models-vieneu/vieneu-v3" --checker "$env:RUNNER_TEMP/parity-models-whisper/whisper-small" --ffmpeg runtime/ffmpeg/ffmpeg.exe --items worker-rs/parity/tts/check_items.json --out "$env:RUNNER_TEMP/tts-check"'
       - name: Encoder against the wheel per backend and ISA (diagnostic only; the step above decides)
         if: ${{ !cancelled() }}
         env:
