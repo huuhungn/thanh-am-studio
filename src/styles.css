@@ -215,3 +215,4 @@ main:focus{outline:none}
 .paste-preview p{margin:0}
 .paste-preview ol{margin:6px 0;padding-left:22px;color:var(--ink);line-height:20px}
 .paste-preview li{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.queue-bulk{display:flex;flex-wrap:wrap;gap:8px;padding:10px 14px;border-bottom:1px solid var(--border)}.queue-bulk button{font-size:13px}

@@ -1,5 +1,6 @@
 use crate::{engine::{self,Engine},store::{Result,Store}};
 use serde_json::{json,Value};
+use sha2::{Digest,Sha256};
 use std::{fs,io::{BufRead,BufReader,Write},path::{Path,PathBuf},process::{Command,Stdio},sync::{Arc,atomic::{AtomicBool,Ordering}},thread,time::Duration};
 #[cfg(windows)] use std::os::windows::process::CommandExt;
 
@@ -35,8 +36,8 @@ pub fn exit_hint(code:Option<i32>)->&'static str{match code.map(|c|c as u32){
 pub struct Runtime {pub resource:PathBuf,pub source:PathBuf,pub shutdown:AtomicBool,rust_ops:&'static [&'static str]}
 fn required(v:&Value,k:&str)->Result<String>{v[k].as_str().filter(|x|!x.is_empty()).map(str::to_string).ok_or_else(||format!("INVALID_PAYLOAD: {k}"))}
 fn model_path(s:&Store,id:&str)->Result<PathBuf>{if !MODELS.iter().any(|m|m.0==id){return Err("INVALID_MODEL".into())}Ok(s.root.join("models").join(id))}
-/// Imports a TTS or render output (and a take's reading before its speed change) as assets.
-fn import_output(s:&Store,out:&Path,result:&mut Value)->Result<()>{let path=validate_output(out,Path::new(&required(result,"path")?))?;let a=s.import_asset(&path)?;result["asset_id"]=a["id"].clone();result["path"]=a["path"].clone();if let Some(raw)=result.as_object_mut().and_then(|o|o.remove("raw_path")){/* the take works without it (fitted with a second stretch) */if let Some(a)=raw.as_str().and_then(|r|validate_output(out,Path::new(r)).ok()).and_then(|r|s.import_asset(&r).ok()){result["raw_asset_id"]=a["id"].clone();}}Ok(())}
+/// Imports a TTS or render output (and a take's reading before its speed change) as assets; the job folder keeps no second copy.
+fn import_output(s:&Store,out:&Path,result:&mut Value)->Result<()>{let path=validate_output(out,Path::new(&required(result,"path")?))?;let a=s.import_asset(&path)?;let _=fs::remove_file(&path);result["asset_id"]=a["id"].clone();result["path"]=a["path"].clone();if let Some(raw)=result.as_object_mut().and_then(|o|o.remove("raw_path")){/* the take works without it (fitted with a second stretch) */if let Some(a)=raw.as_str().and_then(|r|validate_output(out,Path::new(r)).ok()).and_then(|r|{let a=s.import_asset(&r).ok()?;let _=fs::remove_file(&r);Some(a)}){result["raw_asset_id"]=a["id"].clone();}}Ok(())}
 pub fn prepare_request(s:&Store,j:&Value,ffmpeg:Option<&Path>)->Result<Value>{
  let kind=required(j,"kind")?;let p=&j["payload"];let id=required(j,"id")?;
  let (op,payload)=match kind.as_str(){
@@ -57,6 +58,15 @@ pub fn prepare_request(s:&Store,j:&Value,ffmpeg:Option<&Path>)->Result<Value>{
 pub fn transcript_rows(segments:&[Value])->Result<Vec<Value>>{let mut transcript=Vec::new();for seg in segments{let start=seg["start"].as_f64().ok_or("INVALID_TIMESTAMP")?;let end=seg["end"].as_f64().ok_or("INVALID_TIMESTAMP")?;if start<0.0||end<=start{return Err("INVALID_TIMESTAMP".into())}transcript.push(json!({"id":uuid::Uuid::new_v4().to_string(),"start_ms":(start*1000.0).round(),"end_ms":(end*1000.0).round(),"text":seg["text"],"speaker":seg["speaker"].as_u64(),"overlap_speaker":seg["overlap"].as_u64()}));}Ok(transcript)}
 /// After a separation ends in any state its job folder keeps only worker.log: the stem was imported as an asset, or is a cancelled or failed partial.
 pub fn remove_stems(dir:&Path){for e in fs::read_dir(dir).into_iter().flatten().flatten(){if e.path().extension().is_some_and(|x|x.eq_ignore_ascii_case("flac")){let _=fs::remove_file(e.path());}}}
+/// Versions up to 1.0.31 left a second copy of every take and export in `jobs/<id>/`. Deletes a file there only when its exact bytes are an asset (assets are named by their SHA-256, checked again here).
+pub fn remove_imported_copies(root:&Path){
+ let sha=|p:&Path|{let mut h=Sha256::new();fs::File::open(p).and_then(|mut f|std::io::copy(&mut f,&mut h)).ok().map(|_|format!("{:x}",h.finalize()))};
+ for dir in fs::read_dir(root.join("jobs")).into_iter().flatten().flatten().filter(|d|d.file_type().is_ok_and(|t|t.is_dir())){for e in fs::read_dir(dir.path()).into_iter().flatten().flatten(){
+  let p=e.path();let Some(ext)=p.extension().and_then(|x|x.to_str()).filter(|x|*x!="log") else{continue};if !e.file_type().is_ok_and(|t|t.is_file()){continue}
+  let Some(hash)=sha(&p) else{continue};
+  if sha(&root.join("assets").join(format!("{hash}.{}",ext.to_lowercase()))).as_ref()==Some(&hash){let _=fs::remove_file(&p);}
+ }}
+}
 pub fn validate_output(output_dir:&Path,path:&Path)->Result<PathBuf>{let root=output_dir.canonicalize().map_err(|e|e.to_string())?;let file=path.canonicalize().map_err(|e|e.to_string())?;if !file.starts_with(root)||!file.is_file(){return Err("INVALID_OUTPUT: Worker returned a path outside its job directory".into())}Ok(file)}
 impl Runtime{
  pub fn new(resource:PathBuf,source:PathBuf)->Self{Self{resource,source,shutdown:AtomicBool::new(false),rust_ops:engine::RUST_OPS}}
@@ -69,7 +79,7 @@ impl Runtime{
  fn resolve(&self,env:&str,rels:&[&str])->Option<PathBuf>{// Release builds never look at the source checkout or developer env vars.
   let roots:&[&PathBuf]=if cfg!(debug_assertions){&[&self.resource,&self.source]}else{&[&self.resource]};for root in roots{for rel in rels{let p=root.join(rel);if p.is_file(){return Some(p)}}}if cfg!(debug_assertions){if let Some(p)=std::env::var_os(env).map(PathBuf::from).filter(|p|p.is_file()){return Some(p)}}None}
  pub fn status(&self)->Value{let p=self.python();let f=self.ffmpeg();let w=self.worker().is_file();let n=self.native_worker();json!({"python_ready":p.is_some(),"ffmpeg_ready":f.is_some(),"worker_ready":w,"native_worker_ready":n.is_some(),"python_path":p,"ffmpeg_path":f,"native_worker_path":n,"total_memory_mb":total_memory_mb(),"message":if !w{"Thiếu worker. Kiểm tra bộ cài."}else if p.is_none(){"Chưa có runtime Python riêng. Chạy scripts/setup-runtime.ps1 khi phát triển, hoặc cài gói runtime đầy đủ."}else if f.is_none(){"Thiếu FFmpeg riêng để xuất audio. TTS/STT có thể dùng sau khi tải model."}else{"Runtime đã tìm thấy. Cần tải model trước lần sử dụng đầu tiên."}})}
- pub fn start(self:Arc<Self>,store:Arc<Store>){thread::spawn(move||while !self.shutdown.load(Ordering::Relaxed){match store.claim_next(){Ok(Some(j))=>{let mut jobs=vec![j];if jobs[0]["kind"]=="tts"{jobs.extend(store.claim_queued("tts",TTS_BATCH-1).unwrap_or_default());}if let Err(e)=self.execute(&store,&jobs){if !self.shutdown.load(Ordering::Relaxed){for j in &jobs{let _=store.fail(j["id"].as_str().unwrap_or(""),&e);}}}if let ("separate",Some(id))=(jobs[0]["kind"].as_str().unwrap_or(""),jobs[0]["id"].as_str()){remove_stems(&store.root.join("jobs").join(id));}},Ok(None)=>thread::sleep(Duration::from_millis(300)),Err(_)=>thread::sleep(Duration::from_secs(1))}});}
+ pub fn start(self:Arc<Self>,store:Arc<Store>){thread::spawn(move||{remove_imported_copies(&store.root);while !self.shutdown.load(Ordering::Relaxed){match store.claim_next(){Ok(Some(j))=>{let mut jobs=vec![j];if jobs[0]["kind"]=="tts"{jobs.extend(store.claim_queued("tts",TTS_BATCH-1).unwrap_or_default());}if let Err(e)=self.execute(&store,&jobs){if !self.shutdown.load(Ordering::Relaxed){for j in &jobs{let _=store.fail(j["id"].as_str().unwrap_or(""),&e);}}}if let ("separate",Some(id))=(jobs[0]["kind"].as_str().unwrap_or(""),jobs[0]["id"].as_str()){remove_stems(&store.root.join("jobs").join(id));}},Ok(None)=>thread::sleep(Duration::from_millis(300)),Err(_)=>thread::sleep(Duration::from_secs(1))}}});}
  /// Runs claimed jobs (one job, or a batch of TTS jobs) on the worker their operation routes to, and reruns what a failing native worker
  /// could not finish on Python, once.
  pub fn execute(&self,s:&Store,jobs:&[Value])->Result<()> {

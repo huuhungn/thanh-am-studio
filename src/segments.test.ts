@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest';
-import {latestSegmentJobs,makeSegment,mergeSegments,normalizeText,segmentJobs,sentTexts,splitSegment,staleTake} from './domain';
-import type {Job} from './types';
+import {failedSegments,latestSegmentJobs,makeSegment,mergeSegments,normalizeText,segmentJobs,sentTexts,splitSegment,staleTake} from './domain';
+import type {Job,Project} from './types';
 // What a segment row shows about its newest tts job.
 const job=(id:string,segment:string,status:Job['status'],progress=0,created_at='2026-11-22T00:00:00Z',extra:Partial<Job>={}):Job=>({id,kind:'tts',project_id:'p1',payload:{segment_id:segment},status,progress,error:null,result:null,created_at,updated_at:created_at,...extra});
 describe('staleTake',()=>{
@@ -63,4 +63,12 @@ describe('segmentJobs',()=>{
   expect(m.size).toBe(0);
  });
  it('latestSegmentJobs gives the job itself',()=>expect(latestSegmentJobs([job('1','a','queued')],'p1').get('a')?.id).toBe('1'));
+});
+describe('failedSegments',()=>{
+ const project={id:'p1',segments:['a','b','c','d','blank'].map(id=>({...makeSegment(id==='blank'?' ':'x'),id}))} as Project;
+ it('gives the segments whose newest job failed or was interrupted, in script order, without blank or removed ones',()=>{
+  const jobs=[job('1','a','failed',0,'2026-11-22T00:00:01Z'),job('2','a','succeeded',1,'2026-11-22T00:00:02Z'),job('3','b','interrupted',0,'2026-11-22T00:00:04Z'),job('4','c','failed',0,'2026-11-22T00:00:03Z'),job('5','d','cancelled'),job('6','gone','failed'),job('8','blank','failed'),job('7','b','failed',0,'2026-11-22T00:00:01Z')];
+  expect(failedSegments(jobs,project).map(s=>s.id)).toEqual(['b','c']);
+ });
+ it('is empty without a project',()=>expect(failedSegments([job('1','a','failed')],null)).toEqual([]));
 });

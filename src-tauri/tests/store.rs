@@ -914,3 +914,20 @@ fn the_version_error_log_stops_growing_past_256_kib() {
     assert_eq!(std::fs::metadata(&log).unwrap().len(), 300 * 1024, "no line appended to a log over the cap");
     assert!(s.diagnostics().unwrap().contains("== version-errors.jsonl =="));
 }
+
+#[test]
+fn cancel_queued_cancels_every_waiting_job_and_no_other() {
+    let tmp = tempfile::tempdir().unwrap();
+    let s = Store::open(tmp.path()).unwrap();
+    let ids: Vec<String> = (0..5).map(|i| s.enqueue("tts", None, json!({"text":format!("{i}")})).unwrap()["id"].as_str().unwrap().to_owned()).collect();
+    let done = s.claim_next().unwrap().unwrap()["id"].as_str().unwrap().to_owned();
+    s.finish(&done, json!({})).unwrap();
+    let running = s.claim_next().unwrap().unwrap()["id"].as_str().unwrap().to_owned();
+    assert_eq!(s.cancel_queued().unwrap(), 3);
+    for id in &ids {
+        let want = if *id == done { "succeeded" } else if *id == running { "running" } else { "cancelled" };
+        assert_eq!(s.job(id).unwrap()["status"], want);
+    }
+    assert!(s.claim_next().unwrap().is_none());
+    assert_eq!(s.cancel_queued().unwrap(), 0);
+}
