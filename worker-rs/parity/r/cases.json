@@ -508,7 +508,7 @@
      "id": "r1",
      "event": "error",
      "code": "INVALID_RECIPE",
-     "message": "Supported export formats: wav, mp3, m4a, flac, opus."
+     "message": "Supported export formats: wav, mp3, m4a, flac, opus, m4b."
     }
    ]
   },

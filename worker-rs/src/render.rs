@@ -14,6 +14,7 @@ const EXPORT_CODECS: &[(&str, &[&str])] = &[
     ("m4a", &["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"]),
     ("flac", &["-c:a", "flac", "-sample_fmt", "s32"]), // s32 = 24-bit FLAC
     ("opus", &["-c:a", "libopus", "-b:a", "128k"]),
+    ("m4b", &["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-f", "ipod"]),
 ];
 
 /// `number()`: a finite JSON number (not a boolean) inside `[low, high]`.
@@ -85,6 +86,43 @@ impl Drop for TempDir {
     }
 }
 
+/// A value of an FFMETADATA1 file. FFmpeg takes a last backslash, even an escaped one, for a line that goes on: a NUL ends the line first.
+fn metadata_value(text: &str) -> String {
+    let mut out = String::new();
+    for c in text.chars().filter(|c| *c != '\0') {
+        if "\\=;#\n\r".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    if out.ends_with('\\') {
+        out.push('\0');
+    }
+    out
+}
+
+/// The FFMETADATA1 file of an audiobook: its title, and each chapter from its first clip to the next chapter. `starts` holds the first
+/// sample of every clip at 48 kHz, then the total length.
+fn chapter_metadata(payload: &Map<String, Value>, starts: &[i64]) -> Result<String> {
+    let invalid = || WorkerError::new("INVALID_RECIPE", "A chapter needs the index of a clip and a title.");
+    let ms = |samples: i64| round_half_even(samples as f64 / 48.0);
+    let mut chapters = Vec::new();
+    for chapter in payload.get("chapters").and_then(Value::as_array).into_iter().flatten() {
+        let index =
+            chapter["index"].as_u64().map(|i| i as usize).filter(|i| *i < starts.len() - 1).ok_or_else(invalid)?;
+        chapters.push((ms(starts[index]), chapter["title"].as_str().ok_or_else(invalid)?));
+    }
+    let mut out = ";FFMETADATA1\n".to_string();
+    if let Some(title) = payload.get("title").and_then(Value::as_str) {
+        out += &format!("title={}\n", metadata_value(title));
+    }
+    for (i, (start, title)) in chapters.iter().enumerate() {
+        let end = chapters.get(i + 1).map_or(ms(starts[starts.len() - 1]), |next| next.0);
+        out += &format!("[CHAPTER]\nTIMEBASE=1/1000\nSTART={start}\nEND={end}\ntitle={}\n", metadata_value(title));
+    }
+    Ok(out)
+}
+
 /// Runs a render request and returns `{path, duration_ms, sample_rate, channels}` of the finished file.
 pub fn render(payload: &Map<String, Value>, output_dir: &Path, progress: &dyn Fn(f64, &str)) -> Result<Value> {
     let invalid = |msg: &str| WorkerError::new("INVALID_RECIPE", msg);
@@ -101,6 +139,10 @@ pub fn render(payload: &Map<String, Value>, output_dir: &Path, progress: &dyn Fn
     // Subtitle timeline: each clip starts at its at_ms (silence fills the wait), sped up by its rate, and the output runs at least
     // to pad_to_ms; the gaps are not used. The places come from the app's dub plan; this only applies them.
     let timeline = payload.get("timeline") == Some(&Value::Bool(true));
+    let book = (fmt == "m4b").then_some(payload);
+    if book.is_some() && timeline {
+        return Err(invalid("An audiobook cannot follow the subtitle timeline."));
+    }
     let pad_to = if timeline {
         round_half_even(
             number(Some(payload.get("pad_to_ms").unwrap_or(&Value::from(0))), "pad_to_ms", 0.0, DAY_MS)? * 48.0,
@@ -127,12 +169,15 @@ pub fn render(payload: &Map<String, Value>, output_dir: &Path, progress: &dyn Fn
         output_dir,
         &final_path,
         &partial,
-        (timeline, pad_to, background, normalize, codec),
+        (timeline, pad_to, background, normalize, codec, book),
         progress,
     );
     let _ = std::fs::remove_file(&partial);
     outcome
 }
+
+/// The payload of an audiobook render (`m4b`), which carries its title and chapters; None for the other formats.
+type Book<'a> = Option<&'a Map<String, Value>>;
 
 fn render_into(
     clips: &[Value],
@@ -140,12 +185,13 @@ fn render_into(
     output_dir: &Path,
     final_path: &Path,
     partial: &Path,
-    (timeline, pad_to, background, normalize, codec): (bool, i64, Option<&str>, bool, &[&str]),
+    (timeline, pad_to, background, normalize, codec, book): (bool, i64, Option<&str>, bool, &[&str], Book),
     progress: &dyn Fn(f64, &str),
 ) -> Result<Value> {
     let temp = TempDir(output_dir.join(format!("render-{}", &uuid::Uuid::new_v4().simple().to_string()[..8])));
     std::fs::create_dir_all(&temp.0).map_err(|e| WorkerError::py("OSError", e))?;
     let mut written: i64 = 0; // samples of the clips rendered so far, at 48 kHz
+    let mut starts = vec![0]; // of an audiobook: `written` before each clip, then in all
     for (i, clip) in clips.iter().enumerate() {
         let clip =
             clip.as_object().ok_or_else(|| WorkerError::py("AttributeError", "'str' object has no attribute 'get'"))?;
@@ -197,8 +243,9 @@ fn render_into(
             ffmpeg_args(ffmpeg, &["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", source, "-vn", "-af"]);
         args.extend([filters.join(","), "-c:a".into(), "pcm_f32le".into(), clip_wav.to_string_lossy().into_owned()]);
         run_process(&args)?;
-        if timeline {
+        if timeline || book.is_some() {
             written += wav_frames(&clip_wav)?;
+            starts.push(written);
         }
         progress((i + 1) as f64 / (clips.len() + 1) as f64, &format!("Rendered {}/{} segments", i + 1, clips.len()));
     }
@@ -209,6 +256,13 @@ fn render_into(
     inputs.push(listing.to_string_lossy().into_owned());
     if let Some(background) = background {
         inputs.extend(["-i".into(), background.into()]);
+    }
+    if let Some(book) = book {
+        let metadata = temp.0.join("chapters.txt");
+        std::fs::write(&metadata, chapter_metadata(book, &starts)?).map_err(|e| WorkerError::py("OSError", e))?;
+        inputs.extend(["-f", "ffmetadata", "-i"].map(String::from));
+        inputs.push(metadata.to_string_lossy().into_owned());
+        inputs.extend(["-map_metadata", "1", "-map_chapters", "1"].map(String::from));
     }
     let mut args = ffmpeg_args(ffmpeg, &["-nostdin", "-hide_banner", "-loglevel", "error", "-y"]);
     args.extend(inputs.iter().cloned());
@@ -274,6 +328,75 @@ mod tests {
         );
         let r = clip_recipe(&clip(json!({"trim_start_ms": 200, "trim_end_ms": 1001.5})), 1000.0).unwrap();
         assert_eq!((r.start_ms, r.duration_ms), (200.0, 800.0), "an end up to 2 ms past the source is clamped");
+    }
+
+    #[test]
+    fn chapter_metadata_escapes_titles_and_starts_each_chapter_at_its_first_sample() {
+        let book = |v: Value| chapter_metadata(&clip(v), &[0, 60_000, 112_800, 172_823]);
+        assert_eq!(
+            book(json!({"title": "a\\b=c;d#e\nf\rg", "chapters": [{"index": 0, "title": "Mở đầu"}, {"index": 2, "title": "C:\\"}]}))
+                .unwrap(),
+            ";FFMETADATA1\ntitle=a\\\\b\\=c\\;d\\#e\\\nf\\\rg\n\
+             [CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=2350\ntitle=Mở đầu\n\
+             [CHAPTER]\nTIMEBASE=1/1000\nSTART=2350\nEND=3600\ntitle=C:\\\\\0\n"
+        );
+        // the lead-in before a late first chapter gets no chapter of its own; no chapters: only the title
+        assert_eq!(
+            book(json!({"chapters": [{"index": 1, "title": "Hai"}]})).unwrap(),
+            ";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=1250\nEND=3600\ntitle=Hai\n"
+        );
+        assert_eq!(book(json!({"title": "Sách", "chapters": []})).unwrap(), ";FFMETADATA1\ntitle=Sách\n");
+        for bad in [json!([{"index": 3, "title": "x"}]), json!([{"index": -1, "title": "x"}]), json!([{"index": 0}])] {
+            assert_eq!(book(json!({"chapters": bad})).unwrap_err().code, "INVALID_RECIPE");
+        }
+    }
+
+    /// Runs when FFmpeg is found (`THANHAM_FFMPEG`, or on PATH) with ffprobe beside it.
+    #[test]
+    fn an_audiobook_carries_its_title_and_chapters_at_the_rendered_places() {
+        let Some(ffmpeg) = executable("ffmpeg", None)
+            .ok()
+            .filter(|f| Path::new(f).with_file_name(if cfg!(windows) { "ffprobe.exe" } else { "ffprobe" }).is_file())
+        else {
+            eprintln!("skipped: no FFmpeg");
+            return;
+        };
+        let dir = TempDir(std::env::temp_dir().join(format!("m4b-{}", uuid::Uuid::new_v4())));
+        std::fs::create_dir_all(&dir.0).unwrap();
+        let clips: Vec<Value> = [("1", 220, 250), ("0.7", 330, 400), ("1.3", 440, 250)]
+            .iter()
+            .map(|(seconds, hz, gap)| {
+                let path = dir.0.join(format!("câu {hz}.wav")).to_string_lossy().into_owned();
+                let tone = format!("sine=frequency={hz}:duration={seconds}:sample_rate=48000");
+                run_process(&ffmpeg_args(&ffmpeg, &["-v", "error", "-f", "lavfi", "-i", &tone, &path])).unwrap();
+                json!({"path": path, "gap_ms": gap})
+            })
+            .collect();
+        let titles = ["Chương 1: Mở đầu; #1 = \\", "Ngày xưa\nở làng nọ", "Kết"];
+        let chapters: Vec<Value> = titles.iter().enumerate().map(|(i, t)| json!({"index": i, "title": t})).collect();
+        let payload = json!({"clips": clips, "normalize": true, "format": "m4b", "ffmpeg_path": ffmpeg, "title": "Truyện cổ tích \\", "chapters": chapters});
+        let result = render(&clip(payload.clone()), &dir.0, &|_, _| {}).unwrap();
+        let path = result["path"].as_str().unwrap();
+        assert!(path.ends_with(".m4b") && (result["duration_ms"].as_i64().unwrap() - 3900).abs() <= 30, "{result}");
+        let ffprobe = Path::new(&ffmpeg).with_file_name(if cfg!(windows) { "ffprobe.exe" } else { "ffprobe" });
+        let probed = run_process(&ffmpeg_args(
+            &ffprobe.to_string_lossy(),
+            &["-v", "error", "-show_chapters", "-show_entries", "format_tags:stream=codec_name", "-of", "json", path],
+        ))
+        .unwrap();
+        let probed: Value = serde_json::from_str(&probed).unwrap();
+        assert_eq!(probed["format"]["tags"]["title"], "Truyện cổ tích \\");
+        assert_eq!(probed["streams"][0]["codec_name"], "aac");
+        let found = probed["chapters"].as_array().unwrap();
+        let ms = |v: &Value| v.as_str().unwrap().parse::<f64>().unwrap() * 1000.0;
+        assert_eq!(found.iter().map(|c| c["tags"]["title"].as_str().unwrap()).collect::<Vec<_>>(), titles);
+        for (chapter, (start, end)) in found.iter().zip([(0.0, 1250.0), (1250.0, 2350.0), (2350.0, 3900.0)]) {
+            assert!((ms(&chapter["start_time"]) - start).abs() <= 30.0, "{chapter}");
+            assert!((ms(&chapter["end_time"]) - end).abs() <= 30.0, "{chapter}");
+        }
+        let mut dub = clip(payload);
+        dub.insert("timeline".into(), json!(true));
+        assert_eq!(render(&dub, &dir.0, &|_, _| {}).unwrap_err().code, "INVALID_RECIPE");
     }
 
     #[test]
