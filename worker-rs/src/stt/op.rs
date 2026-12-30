@@ -2,7 +2,7 @@
 //! the CTranslate2 engine and the Silero VAD, the progress `stt_window` reports, and the speakers (`diarize_model_path`) through
 //! `thanham-diarize.exe`.
 
-use super::decode::decode_audio;
+use super::decode::{self, decode_audio};
 use super::diarize::{diarize_exe, diarize_isolated, split_rows, Failure, SpeakerRow};
 use super::glue::{AlignResult, GenOptions, GenResult, GlueError, SttResult, Transcriber, WhisperEngine, STT_RATE};
 use super::vad::Vad;
@@ -101,7 +101,9 @@ pub struct Checker {
 impl Checker {
     /// `model_dir` has passed `verify_model`.
     pub fn load(model_dir: &str) -> Result<Self> {
-        let (whisper, transcriber) = load(&py_path(model_dir), &site_packages())?;
+        let sp = site_packages();
+        decode::load(&sp)?; // so that a DLL that does not load reruns the request on Python instead of failing each check
+        let (whisper, transcriber) = load(&py_path(model_dir), &sp)?;
         let engine = Engine { whisper, vad: None, progress: &|_, _| {}, offset: 0.0, duration: 1.0 };
         Ok(Self { engine, transcriber })
     }
@@ -109,7 +111,9 @@ impl Checker {
     /// What Whisper hears in a take, and each word with its start in seconds.
     pub fn heard(&mut self, take: &Path) -> Result<(String, Vec<(String, f64)>)> {
         let audio = decode_audio(&site_packages(), &take.to_string_lossy())?;
-        self.transcriber.heard(&mut self.engine, &audio).map_err(glue_error)
+        self.transcriber.heard(&mut self.engine, &audio).map_err(|e| match e {
+            GlueError::Index(m) | GlueError::Engine(m) => WorkerError::new("WORKER_ERROR", m), // `str(error)`: no class name
+        })
     }
 }
 

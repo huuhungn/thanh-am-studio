@@ -289,6 +289,10 @@ def main():
                 ram.flush()
                 print(f'round {r} {engine}: exit {code}, {wall:.1f} s, peak working set {peak:.0f} MB, load {json.dumps(load)}', flush=True)
             diffs, rows = compare(runs['python'], runs['rust'], out / f'python{r}', out / f'rust{r}', out / f'python{r}.trace.jsonl', out / f'rust{r}.trace.jsonl')
+            heard = sum(bool(e['result'].get('check', {}).get('words')) for e in map(json.loads, runs['python'][1]) if e.get('event') == 'item' and 'result' in e)
+            if heard != sum(i.get('check') is True for i in items):  # the same error in both workers is not a pass
+                diffs.append(f'take checks: Whisper heard words in {heard} takes')
+            rows['takes_heard'] = heard
             rows['audio_s'] = round(audio_s, 1)
             rows['rtf'] = {e: round(runs[e][2] / audio_s, 3) if audio_s else None for e in runs}
             if args.previews:

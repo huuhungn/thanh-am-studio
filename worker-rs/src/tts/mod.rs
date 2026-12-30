@@ -133,18 +133,19 @@ struct Checkers(Vec<(String, std::result::Result<crate::stt::Checker, String>)>)
 
 #[cfg(feature = "ct2")]
 impl Checkers {
-    /// Loads the engines before the first take. A model that fails its check is reported with each take, as in Python; an engine
-    /// that does not load fails the request while the desktop can still rerun it on Python.
-    fn load(items: &[Value]) -> Result<Self> {
+    /// Loads the engines the items need before the first take. A missing or damaged model is reported with each take, as in Python;
+    /// anything else that does not load fails the request while the desktop can still rerun it on Python.
+    fn load<'a>(items: impl Iterator<Item = &'a Value>) -> Result<Self> {
         let mut all = Self::default();
-        for dir in items.iter().filter(|i| asks(i, "check_model_path")).map(|i| i["check_model_path"].as_str()) {
+        for dir in items.filter(|i| asks(i, "check_model_path")).map(|i| i["check_model_path"].as_str()) {
             let dir = dir.ok_or_else(|| WorkerError::py("TypeError", "expected str, bytes or os.PathLike object"))?;
             if all.0.iter().any(|(d, _)| d == dir) {
                 continue;
             }
             let checker = match verify_model(Path::new(dir), Some("whisper-small")) {
                 Ok(_) => Ok(crate::stt::Checker::load(dir)?),
-                Err(e) => Err(e.message),
+                Err(e) if e.code.starts_with("MODEL_") => Err(e.message),
+                Err(e) => return Err(e),
             };
             all.0.push((dir.to_string(), checker));
         }
@@ -305,7 +306,8 @@ pub fn tts(
         voices_json: sp.join("vieneu").join("assets").join("voices_v3_turbo.json"),
     })?;
     #[cfg(feature = "ct2")]
-    let mut checkers = Checkers::load(items)?;
+    let mut checkers =
+        Checkers::load(items.iter().zip(&refused).filter(|(_, refused)| !**refused).map(|(item, _)| item))?;
     #[cfg_attr(not(feature = "ct2"), allow(unused_mut))]
     let mut take = |draws: &mut Draws, clones: &mut Clones, item: &Value| {
         #[cfg_attr(not(feature = "ct2"), allow(unused_mut))]
