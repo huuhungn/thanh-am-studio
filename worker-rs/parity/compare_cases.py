@@ -21,7 +21,7 @@ FIXED = [
     ('Phở bò', 'phở bò'), ('a\u00a0b\u2028c\u0301d', 'a b c d'), ('a b a b a b', 'b a b a'), ('x [nghỉ] y [pause 1 sec] z', 'x y z'),
 ]
 POOL = 'một hai ba trăm chăm sang xang giang dang rang các cát bàn bàng [nghỉ] [cười] Dạ, <en>team</en> 12 3.5 _'.split()
-NUMBERS = '1.500.000VND 1 triệu 500.000 đồng 25.000đ 15h30 15 giờ 30 phút 5–10 km 60km/h 60 kmh 20% 35°C 120m2 mét vuông năm 2026 ngày 30/12/2026 XXI ngàn uỷ ủy hoà lẻ một hai [nghỉ] <en>team</en> TP.HCM $50 0912 5 năm 5 2,5 năm tháng ngày một tư'.split()
+NUMBERS = '1.500.000VND 1 triệu 500.000 đồng 25.000đ 15h30 15 giờ 30 phút 5–10 km 60km/h 60 kmh 20% 35°C 120m2 mét vuông năm 2026 ngày 30/12/2026 XXI ngàn uỷ ủy hoà lẻ một hai [nghỉ] <en>team</en> TP.HCM $50 0912 5 năm 5 2,5 năm tháng ngày một tư âm linh'.split()
 
 
 def main():

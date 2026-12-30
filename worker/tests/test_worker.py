@@ -250,7 +250,7 @@ class WorkerTests(unittest.TestCase):
     def test_take_check_accepts_what_whisper_writes_for_numbers(self):
         for sent, heard in (('Giá 1.500.000VND.', 'giá 1 triệu 500.000 Việt Nam đồng.'), ('Có 500 ngàn người, 2 tỉ đồng.', 'có 500.000 người, 2 tỷ đồng'),
                             ('Lúc 15h30 ngày 30/4.', 'lúc 15 giờ 30 phút ngày 30 tháng 4'), ('Thế kỷ XXI, 120m2, 1,5 ki lô gam.', 'thế kỷ 21, 120 mét vuông, 1,5kg'),
-                            ('Chạy 60km/h.', 'chạy 60 kmh'), ('Uỷ ban ở Hoà Bình.', 'ủy ban ở Hòa Bình'), ('Thứ 4, có 104 người.', 'thứ tư có một trăm linh bốn người')):
+                            ('Chạy 60km/h.', 'chạy 60 kmh'), ('Uỷ ban ở Hoà Bình.', 'ủy ban ở Hòa Bình'), ('Thứ 4, có 104 người.', 'thứ tư có một trăm linh bốn người'), ('Một trăm lẻ tư người.', '104 người')):
             self.assertEqual(worker.compare_words(sent, heard, worker.spoken), (0.0, []), sent)
         for sent, heard, spans in (('Sinh năm 1995.', 'sinh năm 1975', [('1995', '1975')]), ('Giá 25.000 đồng.', 'giá 35.000 đồng', [('25 000', '35 000')]),
                                    ('Tỷ số 3-1.', 'tỷ số 31', [('3 1', '31')]), ('Lục Minh', 'Lục Minh Lục Minh', [('', 'lục minh')]),
@@ -258,6 +258,8 @@ class WorkerTests(unittest.TestCase):
                                    ('Kế hoạch 5 năm.', 'kế hoạch 5', [('năm', '')]), ('Kế hoạch 5 năm.', 'kế hoạch 5 năm 5 năm', [('', '5 năm')]),
                                    ('Gói vay 5 năm', 'gói vay 5 năm năm', [('', 'năm')]), ('Trả góp trong 5 năm', 'trả góp trong 5 tháng', [('5 năm', '5 tháng')]),
                                    ('Sinh năm 1995.', 'sinh năm 1995 1995', [('', '1995')]), ('Ngày một tốt.', 'ngày ngày một tốt', [('', 'ngày')]),
+                                   ('Nhiệt độ âm 5 độ.', 'nhiệt độ âm âm 5 độ', [('', 'âm')]), ('Trong năm năm mười người.', 'trong năm năm năm mười người', [('', 'năm')]),
+                                   ('Trong 5 năm tới, công ty mở rộng.', 'trong 5 tới công ty mở rộng', [('năm', '')]), ('Tháng 5 năm nay.', 'tháng 5 5 năm nay', [('', '5')]),
                                    ('Đầu tư bán lẻ', 'đầu bốn bán linh', [('tư', 'bốn'), ('lẻ', 'linh')])):
             self.assertEqual([(s['expected'], s['heard']) for s in worker.compare_words(sent, heard, worker.spoken)[1]], spans, sent)
 

@@ -128,7 +128,7 @@ def words(text, speak=None):
     if speak is None:
         return re.findall(r'\w+', text.lower())
     text = re.sub(r'([0-9] ?)kmh\b', r'\1km/h', text, flags=re.IGNORECASE)
-    for w in ('ngày', 'tháng', 'năm'):  # the normaliser drops one of a doubled word before a number word
+    for w in ('ngày', 'tháng', 'năm', 'âm') * 2:  # the normaliser drops one of a doubled word before a number word; twice for "năm năm năm"
         text = re.sub(rf'\b({w}) ({w})\b', r'\1, \2', text, flags=re.IGNORECASE)
     said = []
     for w in re.findall(r'\w+', re.sub(r'</?en>', ' ', speak(text)).lower()):
@@ -140,7 +140,7 @@ def words(text, speak=None):
 # Number words with two spellings or regional forms, and the words they follow in a number (None: any): Whisper writes the number in
 # digits, which are then read out in one of them.
 SAME_WORD = {'ngàn': ('nghìn', None), 'tỉ': ('tỷ', None), 'lẻ': ('linh', ('trăm', 'nghìn', 'triệu', 'tỷ')),
-             'tư': ('bốn', ('mươi', 'tháng', 'thứ', 'quý'))}
+             'tư': ('bốn', ('mươi', 'linh', 'tháng', 'thứ', 'quý'))}
 # The two places of the tone mark: hoà/hòa, uỷ/ủy.
 SAME_ENDING = dict(zip('oà oá oả oã oạ oè oé oẻ oẽ oẹ uỳ uý uỷ uỹ uỵ'.split(), 'òa óa ỏa õa ọa òe óe ỏe õe ọe ùy úy ủy ũy ụy'.split()))
 
@@ -161,7 +161,9 @@ def compare_words(expected, heard, speak=None):
             return at
         # From both ends: "5 năm" is read "năm năm", and which of them the written word is differs, so no edge is taken between them.
         n, m, back = len(written), len(said), ends(written[::-1], said[::-1])
-        return {c: a for c, a in ends(written, said).items() if back.get(m - c) == n - a} | {m: n}
+        def sure(c, a):
+            return back.get(m - c) == n - a and not (0 < c < m and 0 < a < n and said[c - 1] == said[c] and written[a - 1] != written[a])
+        return {c: a for c, a in ends(written, said).items() if sure(c, a)} | {m: n}
     ref, hyp = words(expected), words(heard)
     ref_said, hyp_said = (words(expected, speak), words(heard, speak)) if speak else (ref, hyp)
     ref_at, hyp_at = edges(ref, ref_said), edges(hyp, hyp_said)
