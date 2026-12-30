@@ -122,6 +122,15 @@ fn an_invalid_text_item_does_not_rerun(){
  assert_eq!((jobs[0]["status"].as_str(),jobs[1]["status"].as_str()),(Some("succeeded"),Some("failed")));assert!(jobs[1]["error"].as_str().unwrap().starts_with("INVALID_TEXT"));
  assert!(e.log().is_empty()&&e.calls("python").is_empty());
 }
+fn a_first_job_that_cannot_be_prepared_fails_alone(){
+ let e=setup(json!([{"do":"item","index":0},{"do":"item","index":1},ok(json!({"count":2}))]),json!([]));
+ let ids:Vec<String>=["","câu 1","câu 2"].iter().map(|t|e.store.enqueue("tts",None,json!({"text":t})).unwrap()["id"].as_str().unwrap().to_string()).collect();
+ let mut jobs=vec![e.store.claim_next().unwrap().unwrap()];jobs.extend(e.store.claim_queued("tts",31).unwrap());assert_eq!(jobs[0]["id"],ids[0].as_str());
+ e.rt.execute(&e.store,&jobs).unwrap();
+ let done:Vec<Value>=ids.iter().map(|i|e.store.job(i).unwrap()).collect();
+ assert_eq!(done.iter().map(|j|j["status"].as_str().unwrap()).collect::<Vec<_>>(),["failed","succeeded","succeeded"]);
+ assert_eq!(done[0]["error"],"INVALID_PAYLOAD: text");assert_eq!(e.calls("rust")[0]["outputs"],json!([format!("{}.wav",ids[1]),format!("{}.wav",ids[2])]));
+}
 fn a_failed_diarization_process_reruns_the_whole_transcription_on_python(){
  let seg=json!([{"start":0.0,"end":1.0,"text":"xin chào"}]);
  let e=setup(json!([ok(json!({"segments":seg,"diarize_error_code":"DIARIZE_PROCESS","diarize_error":"spawn failed"}))]),json!([ok(json!({"segments":seg}))]));
@@ -262,6 +271,7 @@ fn main(){
   ("an_error_about_the_input_is_final_and_never_reruns",an_error_about_the_input_is_final_and_never_reruns),
   ("an_item_error_on_item_two_of_three_reruns_only_that_item_through_the_index_path",an_item_error_on_item_two_of_three_reruns_only_that_item_through_the_index_path),
   ("an_invalid_text_item_does_not_rerun",an_invalid_text_item_does_not_rerun),
+  ("a_first_job_that_cannot_be_prepared_fails_alone",a_first_job_that_cannot_be_prepared_fails_alone),
   ("a_failed_diarization_process_reruns_the_whole_transcription_on_python",a_failed_diarization_process_reruns_the_whole_transcription_on_python),
   ("a_model_check_failure_keeps_the_transcript_without_speakers",a_model_check_failure_keeps_the_transcript_without_speakers),
   ("an_undecodable_transcription_input_is_final_while_a_worker_error_reruns_on_python",an_undecodable_transcription_input_is_final_while_a_worker_error_reruns_on_python),

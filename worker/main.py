@@ -79,7 +79,7 @@ PRESET_TEMPERATURE = 0.5
 EDGE_MARGIN_S = 0.08
 # One unspaced token costs about N^3 in the pinned sea-g2p's normaliser and G2P: phonemizing one token took 0.13 s at 300
 # characters, 0.73 s at 600 and 6.5 s at 1,200 (and 16,000 characters ran for minutes). 600 is more than twice a 256-character chunk,
-# so no word the chunker can split reaches it; a longer token is refused instead of stalling the batch.
+# so no word the chunker can split reaches it; an item with a longer token is refused instead of stalling the batch.
 MAX_TOKEN_CHARS = 600
 
 
@@ -721,6 +721,14 @@ def offline_mode():
     os.environ['HF_HUB_DISABLE_TELEMETRY'] = '1'
 
 
+def check_text(text):
+    """Refuses a text the engine cannot read; `text` is None when the item has no string text."""
+    if not isinstance(text, str) or not text.strip() or len(text) > 100000:
+        raise WorkerError('INVALID_TEXT', 'Supply non-empty text, at most 100,000 characters per segment.')
+    if any(len(token) > MAX_TOKEN_CHARS for token in text.split()):
+        raise WorkerError('INVALID_TEXT', f'Có một chuỗi liền dài hơn {MAX_TOKEN_CHARS} ký tự mà không có dấu cách. Hãy thêm dấu cách để chia nhỏ.')
+
+
 def tts(payload, output_dir: Path, progress, emit_item=None):
     """Synthesize one item, or payload['items'] with one engine load, reporting each via emit_item."""
     model_dir = Path(payload.get('model_path', ''))
@@ -729,12 +737,17 @@ def tts(payload, output_dir: Path, progress, emit_item=None):
     items = payload['items'] if batch else [payload]
     if not isinstance(items, list) or not 1 <= len(items) <= 1000 or (batch and emit_item is None):
         raise WorkerError('INVALID_REQUEST', 'items must list 1..1000 segments.')
-    for item in items:
-        text = item.get('text', '') if isinstance(item, dict) else None
-        if not isinstance(text, str) or not text.strip() or len(text) > 100000:
-            raise WorkerError('INVALID_TEXT', 'Supply non-empty text, at most 100,000 characters per segment.')
-        if any(len(token) > MAX_TOKEN_CHARS for token in text.split()):
-            raise WorkerError('INVALID_TEXT', f'Có một chuỗi liền dài hơn {MAX_TOKEN_CHARS} ký tự mà không có dấu cách. Hãy thêm dấu cách để chia nhỏ.')
+    refused = set()
+    for i, item in enumerate(items):
+        try:
+            check_text(item.get('text', '') if isinstance(item, dict) else None)
+        except WorkerError as error:
+            if not batch:
+                raise
+            emit_item(i, error={'code': error.code, 'message': str(error)})
+            refused.add(i)
+    if len(refused) == len(items):  # nothing to read: do not load the engine
+        return {'count': len(items)}
     offline_mode()
     import numpy as np
     import soundfile as sf
@@ -826,6 +839,8 @@ def tts(payload, output_dir: Path, progress, emit_item=None):
             progress(0.3, 'Synthesizing speech')
             return synth(items[0])
         for i, item in enumerate(items):
+            if i in refused:
+                continue
             progress(0.1 + 0.9 * i / len(items), f'Synthesizing {i+1}/{len(items)}')
             try:
                 emit_item(i, result=synth(item))

@@ -182,6 +182,21 @@ def compare(py, rs, py_dir, rs_dir, py_trace, rs_trace):
     return diffs, rows
 
 
+def all_refused(args, out, env):
+    """A batch with nothing to read in both workers: the same item errors and result, and no engine load (no progress event)."""
+    runs = {}
+    for engine, argv in (('python', [args.python, '-I', '-X', 'utf8', str(HERE.parents[1] / 'worker' / 'main.py')]), ('rust', [args.exe])):
+        folder = out / f'refused-{engine}'
+        request = {'protocol': 1, 'id': 'refused', 'operation': 'tts', 'output_dir': str(folder),
+                   'payload': {'model_path': str(Path(args.model).resolve()), 'items': [{'text': ' '}, {'text': 'b' * 601}, {'text': None}, {}, 7]}}
+        code, lines, *_ = run(argv, request, env, folder)
+        runs[engine] = (code, events(lines, folder))
+    kinds = [e['event'] for e in runs['python'][1]]
+    if runs['python'] != runs['rust'] or runs['python'][0] != 0 or kinds != ['item'] * 5 + ['result']:
+        return [f'all refused: python {runs["python"]}, rust {runs["rust"]}']
+    return []
+
+
 def previews(args, refs, out, r, env):
     """clone_preview in both workers on every reference of <refs>/refs.json: (differences, rows)."""
     diffs, steps, rows = [], {}, {'references': 0, 'identical': 0, 'results': 0}
@@ -280,7 +295,9 @@ def main():
                 print(f'round {r}: {len(diffs)} differences')
                 failed = True
             (out / f'summary{r}.json').write_text(json.dumps({'rows': rows, 'differences': diffs}, ensure_ascii=False, indent=1), encoding='utf-8')
-    sys.exit(1 if failed else 0)
+    refused = all_refused(args, out, env)
+    print('all refused:', refused or 'identical')
+    sys.exit(1 if failed or refused else 0)
 
 
 if __name__ == '__main__':

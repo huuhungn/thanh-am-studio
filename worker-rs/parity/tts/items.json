@@ -1,5 +1,9 @@
 [
  {
+  "id": "bad-01-blank",
+  "text": " "
+ },
+ {
   "id": "x01-pause-hd",
   "text": "Xin chào các bạn [nghỉ 0.5s] hôm nay trời đẹp. [nghỉ 1 giây] Chúng ta cùng bắt đầu.",
   "voice_id": "Hải Đăng"
@@ -739,5 +743,9 @@
  {
   "id": "e16-long",
   "text": "Người dẫn chuyện ở Hà Nội kể lại một kỷ niệm đẹp về mùa thu năm ấy. Mọi người lắng nghe rất chăm chú và mỉm cười. Ai cũng mong sẽ có dịp quay lại nơi này thêm nhiều lần nữa. Cô giáo trẻ giữa chợ Bến Thành đọc một bài thơ về quê hương yêu dấu. Câu chuyện khiến ai cũng nhớ về tuổi thơ. Câu chuyện được kể lại cho cả gia đình nghe trong bữa cơm tối. Bác nông dân gần bến xe hướng dẫn mọi người tiết kiệm điện mỗi ngày. Cuối cùng cả nhóm cùng nhau ra về. Đứa trẻ ngồi bên cạnh hỏi thêm rất nhiều câu hỏi ngây thơ. Anh kỹ sư bên bờ sông Hồng nói về những chuyến đi xa đầy thú vị. Sau đó trời bắt đầu đổ mưa nhẹ. Tiếng chim hót vang khắp con đường nhỏ dẫn vào làng."
+ },
+ {
+  "id": "bad-02-run-601",
+  "text": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
  }
 ]

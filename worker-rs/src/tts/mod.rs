@@ -203,6 +203,24 @@ fn synth(engine: &Engine, draws: &mut Draws, clones: &mut Clones, item: &Value, 
     Ok(result)
 }
 
+/// Which items hold a text the engine cannot read. In a batch each is reported through `emit_item` and the others go on; a single
+/// item's refusal is the request's error.
+fn refuse_texts(items: &[Value], batch: bool, emit_item: &dyn Fn(usize, &str, Value)) -> Result<Vec<bool>> {
+    let mut refused = vec![false; items.len()];
+    for (i, item) in items.iter().enumerate() {
+        // `item.get('text', '') if isinstance(item, dict) else None`, which must be a str
+        let text = item.as_object().and_then(|o| o.get("text").map_or(Some(""), Value::as_str));
+        if let Err(e) = text::check_text(text) {
+            if !batch {
+                return Err(e);
+            }
+            emit_item(i, "error", json!({"code": e.code, "message": e.message}));
+            refused[i] = true;
+        }
+    }
+    Ok(refused)
+}
+
 /// `tts(payload, output_dir, progress, emit_item)`: one item, or `payload["items"]` with one engine load, each reported through
 /// `emit_item(index, "result" | "error", value)`.
 pub fn tts(
@@ -228,10 +246,9 @@ pub fn tts(
         Some(items) if (1..=1000).contains(&items.len()) => items,
         _ => return Err(WorkerError::new("INVALID_REQUEST", "items must list 1..1000 segments.")),
     };
-    for item in items {
-        // `item.get('text', '') if isinstance(item, dict) else None`, which must be a str
-        let text = item.as_object().and_then(|o| o.get("text").map_or(Some(""), Value::as_str));
-        text::check_text(text)?;
+    let refused = refuse_texts(items, batch, emit_item)?;
+    if refused.iter().all(|r| *r) {
+        return Ok(json!({"count": items.len()})); // nothing to read: do not load the engine
     }
     progress(0.05, "Loading local VieNeu CPU model");
     let sp = site_packages();
@@ -250,6 +267,9 @@ pub fn tts(
         return synth(&engine, &mut draws, &mut clones, &items[0], output_dir);
     }
     for (i, item) in items.iter().enumerate() {
+        if refused[i] {
+            continue;
+        }
         progress(0.1 + 0.9 * i as f64 / items.len() as f64, &format!("Synthesizing {}/{}", i + 1, items.len()));
         match synth(&engine, &mut draws, &mut clones, item, output_dir) {
             Ok(result) => emit_item(i, "result", result),
@@ -267,6 +287,18 @@ pub fn clone_preview(payload: &Map<String, Value>, output_dir: &Path, progress: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bad_text_is_refused_alone_in_a_batch() {
+        let seen = std::cell::RefCell::new(Vec::new());
+        let emit = |i: usize, key: &str, v: Value| seen.borrow_mut().push((i, key.to_string(), v["code"].clone()));
+        let items = [json!({"text": " "}), json!({"text": "Xin chào"}), json!({"text": "b".repeat(601)}), json!(7)];
+        assert_eq!(refuse_texts(&items, true, &emit).unwrap(), [true, false, true, true]);
+        let want: Vec<_> = [0, 2, 3].map(|i| (i, "error".to_string(), json!("INVALID_TEXT"))).into();
+        assert_eq!(seen.take(), want);
+        assert_eq!(refuse_texts(&items[..1], false, &emit).unwrap_err().code, "INVALID_TEXT");
+        assert!(seen.take().is_empty());
+    }
 
     /// What `parity/tts_cases.py` records for one line, from the port.
     fn record(text: &str, front: &front::Front) -> Value {
