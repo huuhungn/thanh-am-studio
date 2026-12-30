@@ -17,8 +17,8 @@ const friendly=(e:unknown)=>{const m=jobError(String(e));return m===String(e)?e:
 /** True when the text has Vietnamese letters, so the worker wrote it for the user. */
 export const vietnamese=(s:string)=>/[đĐ\u0300-\u036f]/.test(s.normalize('NFD'));
 const stripCode=(error:string)=>{const m=/^[A-Z][A-Z0-9_]+: ([\s\S]*)$/.exec(error)?.[1];return m&&vietnamese(m)?m:error;};
-const RENDER_MEDIA='Không đọc được một tệp audio của dự án (take hoặc nhạc nền đã tách) nên chưa xuất được. Hãy tạo lại take bị lỗi hoặc tách lại nhạc nền rồi xuất lại.';
-const WORKER_AUDIO='Model trả về audio rỗng hoặc toàn im lặng cho đoạn này. Hãy sửa chữ của đoạn (bỏ ký hiệu lạ) rồi tạo lại.',WORKER_VOICE='Không tìm thấy tệp âm thanh mẫu của giọng nhân bản này: tệp đã bị chuyển hoặc xóa. Hãy tạo lại giọng từ một tệp audio mẫu.',WORKER_MEDIA='Không tìm thấy tệp audio/video đã chọn: tệp đã bị chuyển hoặc xóa. Hãy chọn lại tệp rồi thử lại.',WORKER_TEXT='Đoạn này trống hoặc dài quá 100.000 ký tự. Hãy nhập nội dung hoặc chia đoạn ngắn hơn rồi tạo lại.';
+const RENDER_MEDIA='Không đọc được một tệp âm thanh của dự án (bản đọc hoặc nhạc nền đã tách) nên chưa lưu được. Hãy tạo lại giọng cho đoạn bị lỗi hoặc tách lại nhạc nền rồi lưu lại.';
+const WORKER_AUDIO='Đoạn này đọc ra toàn im lặng. Hãy sửa chữ của đoạn (bỏ ký hiệu lạ) rồi tạo lại.',WORKER_VOICE='Không tìm thấy tệp âm thanh mẫu của giọng nhân bản này: tệp đã bị chuyển hoặc xóa. Hãy thêm lại giọng từ một tệp mẫu.',WORKER_MEDIA='Không tìm thấy tệp âm thanh hoặc video đã chọn: tệp đã bị chuyển hoặc xóa. Hãy chọn lại tệp rồi thử lại.',WORKER_TEXT='Đoạn này trống hoặc dài quá 100.000 ký tự. Hãy nhập nội dung hoặc chia đoạn ngắn hơn rồi tạo lại.';
 /** The Vietnamese text for the English `CODE: message` the native and Python workers fail with, for any job kind; undefined for every other error. */
 const workerError=(error:string)=>/^INVALID_AUDIO(:|$)/.test(error)?WORKER_AUDIO:error.startsWith('INPUT_MISSING: Reference voice file is missing.')?WORKER_VOICE:/^INPUT_MISSING(:|$)/.test(error)?WORKER_MEDIA:error.startsWith('INVALID_TEXT: Supply non-empty text')?WORKER_TEXT:undefined;
 /** Asks yes or no. In the desktop app the dialog plugin replaces window.confirm with an async one that can also fail, so nothing else may call it: only a real "yes" is true. */
@@ -29,7 +29,7 @@ export const jobError=(error:string,kind?:string)=>{if(kind==='render'&&/^(INVAL
 /** The queue row's text for a failed job: transcription and render go through jobError, any other job gets the worker mapping, else loses its `CODE: ` prefix when the rest is Vietnamese. */
 export const rowError=(error:string,kind:string)=>kind==='stt'||kind==='render'?jobError(error,kind):workerError(error)??stripCode(error);
 /** A rejected `play()` as the Vietnamese message to show, or null for an AbortError: a pause or a new source interrupted it, nothing failed. */
-export const playError=(e:unknown):string|null=>{const name=(e as Error|null)?.name??String(e);return name==='AbortError'?null:name==='NotSupportedError'?'Không phát được audio này: tệp không còn hoặc định dạng không được hỗ trợ.':name==='NotAllowedError'?'Ứng dụng chưa được phép phát âm thanh. Bấm phát lại một lần nữa.':name==='EncodingError'?'Không đọc được audio của take này: tệp có thể bị hỏng hoặc chưa ghi xong. Hãy tạo take mới.':`Không phát được audio (${name}).`;};
+export const playError=(e:unknown):string|null=>{const name=(e as Error|null)?.name??String(e);return name==='AbortError'?null:name==='NotSupportedError'?'Không phát được âm thanh này: tệp không còn hoặc định dạng không được hỗ trợ.':name==='NotAllowedError'?'Vang chưa được phép phát âm thanh. Bấm phát lại một lần nữa.':name==='EncodingError'?'Không đọc được âm thanh của đoạn này: tệp có thể bị hỏng hoặc chưa ghi xong. Hãy tạo lại giọng.':`Không phát được âm thanh (${name}).`;};
 export async function call<T>(command:string,args:Record<string,unknown>={}):Promise<T>{
  if(desktop)return invoke<T>(command,args).catch(e=>{throw friendly(e);});
  const list=projects();let result:unknown;
@@ -43,18 +43,18 @@ export async function call<T>(command:string,args:Record<string,unknown>={}):Pro
  case 'delete_project':persist(list.filter(x=>x.id!==args.id));break;
  case 'list_jobs':case 'list_models':result=[];break;
  case 'list_voices':result=[] satisfies Voice[];break;
- case 'runtime_status':result={python_ready:false,ffmpeg_ready:false,worker_ready:false,native_worker_ready:false,python_path:null,ffmpeg_path:null,native_worker_path:null,fallback_count:0,total_memory_mb:null,message:'Bản xem trước giao diện trong trình duyệt. Chạy bản desktop để dùng engine và file cục bộ.'};break;
+ case 'runtime_status':result={python_ready:false,ffmpeg_ready:false,worker_ready:false,native_worker_ready:false,python_path:null,ffmpeg_path:null,native_worker_path:null,fallback_count:0,total_memory_mb:null,message:'Bản xem thử trong trình duyệt. Cần bản cài trên Windows để tạo giọng và chép lời.'};break;
  // The preview has no update feed; browser tests stage one under this key and read back what install was asked to do.
  case 'update_check':case 'update_download':{const staged=localStorage.getItem('thanh-am-preview-update');if(!staged&&command==='update_download')throw Error('NO_UPDATE');result=staged?JSON.parse(staged):null;break;}
  case 'update_install':localStorage.setItem('thanh-am-preview-installed',JSON.stringify(args));break;
  case 'update_last_install':result=null;break;
- default:throw Error('Thao tác này cần bản desktop. Bản xem trước không chạy model hoặc giả lập audio.');
+ default:throw Error('Việc này cần bản cài trên Windows.');
  }return result as T;
 }
 export const mediaUrl=(path:string)=>desktop?convertFileSrc(path):path;
 export async function pickFiles(kind:'text'|'audio'|'csv',multiple=false):Promise<string[]>{
- if(!desktop)throw Error('Mở bản desktop để chọn tệp từ máy tính.');
- const result=await open({multiple,filters:kind==='text'?[{name:'Văn bản, Word & phụ đề',extensions:['txt','srt','vtt','docx']}]:kind==='csv'?[{name:'Bảng CSV',extensions:['csv']}]:[{name:'Audio & video',extensions:['wav','mp3','m4a','flac','ogg','opus','mp4','mkv','webm','mov']}]});return result?Array.isArray(result)?result:[result]:[];
+ if(!desktop)throw Error('Chọn tệp từ máy cần bản cài trên Windows.');
+ const result=await open({multiple,filters:kind==='text'?[{name:'Văn bản, Word & phụ đề',extensions:['txt','srt','vtt','docx']}]:kind==='csv'?[{name:'Bảng CSV',extensions:['csv']}]:[{name:'Âm thanh và video',extensions:['wav','mp3','m4a','flac','ogg','opus','mp4','mkv','webm','mov']}]});return result?Array.isArray(result)?result:[result]:[];
 }
 /** Content of one CSV the user picks, or null when cancelled. The browser preview has no file paths, so it reads through a file input. */
 export async function openCsv():Promise<string|null>{
@@ -67,16 +67,16 @@ export async function saveText(name:string,content:string):Promise<boolean>{
  const path=await save({defaultPath:name,filters:[{name:'Văn bản',extensions:[name.split('.').pop()!]}]});if(!path)return false;await call('export_text',{path,content});announceSaved(path);return true;
 }
 export async function saveDiagnostics():Promise<void>{
- if(!desktop){await saveText('thanh-am-chan-doan.txt','Bản xem trước giao diện trong trình duyệt: chưa có nhật ký chẩn đoán.');return;}
- const path=await save({defaultPath:'thanh-am-chan-doan.txt',filters:[{name:'Văn bản',extensions:['txt']}]});if(path){await call('export_diagnostics',{path});announceSaved(path);}
+ if(!desktop){await saveText('vang-chan-doan.txt','Bản xem thử trong trình duyệt: chưa có nhật ký chẩn đoán.');return;}
+ const path=await save({defaultPath:'vang-chan-doan.txt',filters:[{name:'Văn bản',extensions:['txt']}]});if(path){await call('export_diagnostics',{path});announceSaved(path);}
 }
 /** Asks where to save an audio file of `format`. Null when cancelled. */
-export const pickAudioPath=(format:string,name='thanh-am'):Promise<string|null>=>save({defaultPath:`${name}.${format}`,filters:[{name:'Audio',extensions:[format]}]});
+export const pickAudioPath=(format:string,name='vang'):Promise<string|null>=>save({defaultPath:`${name}.${format}`,filters:[{name:'Âm thanh',extensions:[format]}]});
 /** Copies a rendered audio asset to `path` and tells the app, which offers to show it in Explorer. */
 export async function saveAudio(assetId:string,path:string):Promise<void>{await call('export_asset',{assetId,path});announceSaved(path);}
 /** Asks for a folder and copies each audio asset there as `file`, leaving a file that already exists alone; a file that fails is reported and the rest still go on. Null when cancelled. */
 export async function saveAudioFiles(items:{assetId:string;file:string}[]):Promise<{saved:number;skipped:string[];failed:{file:string;error:string}[]}|null>{
- if(!desktop)throw Error('Mở bản desktop để lưu tệp.');
+ if(!desktop)throw Error('Lưu tệp cần bản cài trên Windows.');
  const dir=await open({directory:true});if(typeof dir!=='string')return null;
  const base=dir.replace(/[\\/]$/,'')+(dir.includes('\\')?'\\':'/'),skipped:string[]=[],failed:{file:string;error:string}[]=[];let saved=0;
  for(const {assetId,file} of items){try{if(await call<boolean>('export_asset_new',{assetId,path:base+file}))saved++;else skipped.push(file);}catch(e){failed.push({file,error:String(e instanceof Error?e.message:e)});}}

@@ -1,0 +1,8 @@
+import {useRef,useState} from 'react';
+import {Download,Plus,Upload,X} from 'lucide-react';
+import {IconButton} from './ui';
+/** The words a dictionary reads differently, with a form to add one and CSV in and out. */
+export function DictionaryEditor({entries,hint,onAdd,onRemove,onImport,onExport}:{entries:Record<string,string>;hint:string;onAdd:(key:string,value:string)=>void;onRemove:(key:string)=>void;onImport:()=>void;onExport:()=>void}){
+ const [key,setKey]=useState(''),[value,setValue]=useState(''),keyField=useRef<HTMLInputElement>(null);
+ return <div className="dictionary"><p className="hint">{hint}</p>{Object.entries(entries).map(([k,v])=><div className="dictionary-row" key={k}><span>{k} → {v}</span><IconButton icon={X} label={`Xóa ${k}`} onClick={e=>{const next=e.currentTarget.closest('.dictionary-row')?.nextElementSibling;(next?.matches('.dictionary-row')?next.querySelector('button'):keyField.current)?.focus();onRemove(k);}}/></div>)}<input ref={keyField} maxLength={170} aria-label="Từ gốc" placeholder="Từ gốc, ví dụ: TP.HCM" value={key} onChange={e=>setKey(e.target.value)}/><input maxLength={170} aria-label="Cách đọc" placeholder="Cách đọc" value={value} onChange={e=>setValue(e.target.value)}/><button className="quiet accent" disabled={!key.trim()||!value.trim()} onClick={()=>{onAdd(key.trim(),value.trim());setKey('');setValue('');keyField.current?.focus();}}><Plus size={14}/>Thêm cách đọc</button><div className="dictionary-actions"><button className="quiet" title="Hai cột: từ gốc, cách đọc. Dòng tiêu đề không bắt buộc." onClick={onImport}><Upload size={14}/>Nhập CSV</button><button className="quiet" disabled={!Object.keys(entries).length} onClick={onExport}><Download size={14}/>Lưu CSV</button></div></div>;
+}

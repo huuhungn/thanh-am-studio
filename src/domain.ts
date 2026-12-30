@@ -77,13 +77,13 @@ export function fuzzyRank(label:string,query:string):0|1|null{
 /** Badge for a take that Whisper listened back to; soft mismatches (merged initials/finals) do not warn. */
 export function checkSummary(check:TakeCheck|undefined):{tone:'ok'|'warn';label:string;detail:string}|null{
  if(!check||check.error||!check.mismatches)return null;
- const hard=check.mismatches.filter(m=>!m.soft);const detail=`Whisper nghe: “${check.heard??''}”`;
- if(!hard.length)return {tone:'ok',label:'Khớp kịch bản',detail};
+ const hard=check.mismatches.filter(m=>!m.soft);const detail=`Nghe lại thấy: “${check.heard??''}”`;
+ if(!hard.length)return {tone:'ok',label:'Khớp với bài',detail};
  // The engine sometimes loops at the end: Whisper then hears the sentence's last words again, once or more, as one extra span at the
  // very end. That span is a loop when it continues the p words before it (1 <= p <= its length), i.e. the heard text ends periodically.
  const last=hard.at(-1)!,extra=wordTokens(last.heard),heard=wordTokens(check.heard??''),n=extra.length,L=heard.length;
  const looped=!last.expected&&n>0&&L>n&&extra.every((w,i)=>w===heard[L-n+i])&&extra.some((_,k)=>L>=n+k+1&&extra.every((_,i)=>heard[L-n+i]===heard[L-n+i-k-1]));
- if(looped)return {tone:'warn',label:'Giọng lặp lại cuối câu: tạo lại take',detail:`${detail} Cuối take, giọng đọc lặp lại “${last.heard}”. Bấm “Tạo take mới” để đọc lại đoạn này.`};
+ if(looped)return {tone:'warn',label:'Giọng lặp lại cuối câu: nên tạo lại',detail:`${detail} Cuối bản đọc, giọng lặp lại “${last.heard}”. Bấm “Tạo lại giọng” để đọc lại đoạn này.`};
  return {tone:'warn',label:`Có thể đọc sai: ${hard.slice(0,2).map(m=>`“${m.expected||'…'}” → “${m.heard||'…'}”`).join(', ')}${hard.length>2?` +${hard.length-2}`:''}`,detail};
 }
 /** Speaker choices for a row: every speaker in the transcript plus one new one. */
@@ -243,11 +243,18 @@ export function audiobook(name:string,segments:Segment[]):{title?:string;chapter
  return {title:cut(name)||undefined,chapters};
 }
 /** Job and file name of the n-th chapter (1-based): `001-P1`. The label is NFC-normalized and keeps letters, digits, `-` and `_` (spaces become `_`), at most 80 characters. */
+/** The name a project gets from its first words: at most 40 characters, cut at a word. */
+export function titleFrom(text:string):string{
+ const all=[...spokenText(text).replace(/<\/?en>/g,'')],head=all.slice(0,40).join(''),cut=all.length>40&&all[40]!==' '?head.replace(/\s+\S*$/u,''):head,title=cut.replace(/[\s.,;:!?…–—-]+$/u,'');
+ return title?title+(all.length>40?'…':''):'Dự án mới';
+}
+/** A project name as a file name Windows accepts; 'vang' when nothing is left of it. */
+export const fileName=(name:string)=>[...name.normalize('NFC').replace(/[\\/:*?"<>|\p{Cc}]/gu,' ').replace(/\s+/g,' ').trim()].slice(0,80).join('').replace(/[. ]+$/,'')||'vang';
 export function chapterFileName(order:number,label:string):string{const clean=[...label.normalize('NFC').trim().replace(/\s+/g,'_').replace(/[^\p{L}\p{N}_-]/gu,'')].slice(0,80).join('');return String(order).padStart(3,'0')+(clean?`-${clean}`:'');}
 export function splitTranscript(row:TranscriptSegment):[TranscriptSegment,TranscriptSegment]{const words=row.text.split(/\s+/);if(words.length<2||row.end_ms-row.start_ms<2)throw Error('Cần ít nhất hai từ để chia đoạn');const n=Math.ceil(words.length/2);const mid=Math.round(row.start_ms+(row.end_ms-row.start_ms)*n/words.length);return [{...row,text:words.slice(0,n).join(' '),end_ms:mid},{id:uid(),start_ms:mid,end_ms:row.end_ms,text:words.slice(n).join(' '),...(row.speaker!==undefined&&{speaker:row.speaker})}];}
 export function mergeTranscript(a:TranscriptSegment,b:TranscriptSegment):TranscriptSegment{return {...a,start_ms:Math.min(a.start_ms,b.start_ms),end_ms:Math.max(a.end_ms,b.end_ms),text:a.text+' '+b.text};}
 export interface Recipe {duration_ms:number;trim_start_ms:number;trim_end_ms:number|null;gap_ms:number;fade_in_ms:number;fade_out_ms:number;gain_db:number}
-export function validateRecipe(c:Recipe):void {const end=c.trim_end_ms??c.duration_ms;if(![c.duration_ms,c.trim_start_ms,end,c.gap_ms,c.fade_in_ms,c.fade_out_ms,c.gain_db].every(Number.isFinite)||c.trim_start_ms<0||end>c.duration_ms||end<=c.trim_start_ms||c.gap_ms<0)throw Error('Trim và khoảng nghỉ phải nằm trong thời lượng audio');if(c.fade_in_ms<0||c.fade_out_ms<0||c.fade_in_ms+c.fade_out_ms>end-c.trim_start_ms)throw Error('Fade vượt thời lượng đoạn');}
+export function validateRecipe(c:Recipe):void {const end=c.trim_end_ms??c.duration_ms;if(![c.duration_ms,c.trim_start_ms,end,c.gap_ms,c.fade_in_ms,c.fade_out_ms,c.gain_db].every(Number.isFinite)||c.trim_start_ms<0||end>c.duration_ms||end<=c.trim_start_ms||c.gap_ms<0)throw Error('Điểm cắt và khoảng nghỉ phải nằm trong thời lượng bản đọc');if(c.fade_in_ms<0||c.fade_out_ms<0||c.fade_in_ms+c.fade_out_ms>end-c.trim_start_ms)throw Error('To dần và nhỏ dần dài hơn đoạn');}
 export function clipDuration(c:Recipe):number {validateRecipe(c);return (c.trim_end_ms??c.duration_ms)-c.trim_start_ms+c.gap_ms;}
 /** Where a segment can be cut: outside marks, with words on both sides (the worker rejects a segment of nothing but pause marks). */
 function cuts(t:string){
@@ -384,6 +391,13 @@ export function staleTake(segment:Segment,sent:Map<string,string>,dictionary:Rec
  const take=segment.takes.find(t=>t.id===segment.selected_take_id),text=take&&sent.get(take.asset_id);
  return text!==undefined&&spokenKey(text)!==spokenKey(normalizeText(segment.text,dictionary));
 }
+/** The voice and speed every finished tts job used, by the asset it made. */
+export const madeWith=(jobs:Job[])=>new Map(jobs.flatMap(j=>j.kind==='tts'&&j.status==='succeeded'&&typeof j.result?.asset_id==='string'?[[j.result.asset_id,{voice_id:j.payload.voice_id,speed:j.payload.speed}] as const]:[]));
+/** Whether the selected take was made with another voice or speed than the segment has now. What the job did not record is not compared; no voice is the same as `standard`, the engine's default one. */
+export function otherVoice(segment:Segment,made:ReturnType<typeof madeWith>,standard:string):boolean{
+ const take=segment.takes.find(t=>t.id===segment.selected_take_id),m=take&&made.get(take.asset_id);
+ return !!m&&(m.voice_id!==undefined&&(m.voice_id??standard)!==(segment.voice_id??standard)||m.speed!==undefined&&m.speed!==(segment.speed??1));
+}
 /** A take's script set against what Whisper heard. `script` keeps each sent word's own case; a word is marked only when the worker's own comparison
  *  has it in a hard mismatch (`different`: something else was heard there, `missing`: nothing was) and it found no place in this alignment, so a soft
  *  mismatch is never marked. `mismatches` are the hard ones, which are the authority; the alignment is only for display.
@@ -395,14 +409,31 @@ export function takeDiff(source:string,check:TakeCheck):{script:{word:string;mar
  const skipped=pieces.length*heard.flatMap(w=>wordTokens(w.text)).length>4e6,{match}=matchWords(pieces.map(w=>w.toLowerCase()),heard);
  return {script:pieces.map((word,i)=>({word,mark:skipped||match[i]>=0?null:hard.get(word.toLowerCase())??null})),mismatches};
 }
-/** The script as the karaoke line shows it: spoken text, NFC. */
-export const karaokeText=(text:string)=>checkText(text).normalize('NFC');
-/** A playing take's script for karaoke: the words checkWords compares, each with the start (ms in the take) of the heard word matchWords aligns it to, or null,
- *  and the text between them as plain parts (no start_ms). Above matchWords' 4e6 cells every word is null. */
-export function karaokeParts(text:string,words:{text:string;start_ms:number}[]):{text:string;start_ms?:number|null}[]{
- const src=karaokeText(text),pieces=[...src.matchAll(WORD_RE)],{match,starts}=matchWords(pieces.map(m=>m[0].toLowerCase()),words),parts:{text:string;start_ms?:number|null}[]=[];
- let at=0;pieces.forEach((m,i)=>{if(m.index>at)parts.push({text:src.slice(at,m.index)});parts.push({text:m[0],start_ms:match[i]>=0?starts[match[i]]:null});at=m.index+m[0].length;});
+/** The text with pause marks, cues and tags blanked to the same length, so a word's place in it is its place in the script. */
+const wordsOnly=(text:string)=>[PAUSE_MARK,CUE_MARK,/<\/?en>/g].reduce((t,mark)=>t.replace(mark,m=>' '.repeat(m.length)),text);
+type SpeechPart={text:string;start_ms?:number|null};
+/** The script (NFC) cut into its spoken words, each with the start `startOf` gives, and the text between them as plain parts (no start_ms). The parts join to the script, so the line can lie exactly over the text box. */
+function speechParts(src:string,pieces:RegExpExecArray[],startOf:(i:number)=>number|null):SpeechPart[]{
+ const parts:SpeechPart[]=[];let at=0;
+ pieces.forEach((m,i)=>{if(m.index>at)parts.push({text:src.slice(at,m.index)});parts.push({text:m[0],start_ms:startOf(i)});at=m.index+m[0].length;});
  if(at<src.length)parts.push({text:src.slice(at)});return parts;
+}
+/** A playing take's script for karaoke: the words checkWords compares, each with the start (ms in the take) of the heard word matchWords aligns it to, or null. Above matchWords' 4e6 cells every word is null. */
+export function karaokeParts(text:string,words:{text:string;start_ms:number}[]):SpeechPart[]{
+ const src=text.normalize('NFC'),pieces=[...wordsOnly(src).matchAll(WORD_RE)],{match,starts}=matchWords(pieces.map(m=>m[0].toLowerCase()),words);
+ return speechParts(src,pieces,i=>match[i]>=0?starts[match[i]]:null);
+}
+// How long a word takes, in Vietnamese syllables: one per vowel group, and a digit is read out as nearly two.
+const syllables=(word:string)=>/^\p{N}+$/u.test(word)?1.7*word.length:Math.max(1,word.normalize('NFD').replace(/\p{M}/gu,'').match(/[aeiouy]+/gi)?.length??1);
+const pauseMs=(mark:string)=>{const m=/(\d+(?:[.,]\d+)?)\s*(ms)?/.exec(mark);return m?Number(m[1].replace(',','.'))*(m[2]?1:1000):1000;};
+/** karaokeParts for a take nobody listened back to: the speech between `from_ms` and `to_ms` is shared out by syllables, with a rest after punctuation and the written length of every pause mark. */
+export function estimatedParts(text:string,from_ms:number,to_ms:number):SpeechPart[]{
+ const src=text.normalize('NFC'),pieces=[...wordsOnly(src).matchAll(WORD_RE)];
+ const gaps=pieces.map((m,i)=>i?src.slice(pieces[i-1].index+pieces[i-1][0].length,m.index):''),pauses=gaps.map(g=>(g.match(PAUSE_MARK)??[]).reduce((n,m)=>n+pauseMs(m),0));
+ const rests=gaps.map(g=>{const p=g.replace(PAUSE_MARK,'');return /[.!?…\n]/.test(p)?2.2:/[,;:–—]/.test(p)?1:0;}),spoken=pieces.map(m=>syllables(m[0]));
+ const sum=(a:number[])=>a.reduce((n,v)=>n+v,0),unit=Math.max(0,to_ms-from_ms-sum(pauses))/Math.max(1,sum(rests)+sum(spoken));let at=from_ms;
+ const starts=pieces.map((_,i)=>{const start=at+pauses[i]+rests[i]*unit;at=start+spoken[i]*unit;return Math.round(start);});
+ return speechParts(src,pieces,i=>starts[i]);
 }
 /** The part lit at `ms`: the last word that starts at or before it, so a word with no start keeps the one before it lit; -1 before the first. */
 export const karaokeAt=(parts:{start_ms?:number|null}[],ms:number)=>parts.reduce((lit,p,i)=>p.start_ms!=null&&p.start_ms<=ms?i:lit,-1);

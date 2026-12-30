@@ -30,8 +30,8 @@ describe('model advice',()=>{
  it('ships measured values, so Turbo is the STT pick at 15,760 MB and Small at 7,910 MB',()=>{
   expect(MODEL_RAM_MB).toMatchObject({'vieneu-v3':1500,'whisper-small':1400,'whisper-turbo':1900,diarization:600,htdemucs:1400});
   expect(MODEL_RAM_MB['separation-runtime']).toBeNull(); // the htdemucs figure covers the job this pack runs
-  expect(modelAdvice('whisper-turbo',15760)).toEqual({badge:'recommended',note:'Máy có 15,4 GB RAM, đủ cho model lớn này.'});
-  expect(modelAdvice('whisper-small',15760)).toEqual({badge:null,note:'Cần cho Tự kiểm bằng Whisper'});
+  expect(modelAdvice('whisper-turbo',15760)).toEqual({badge:'recommended',note:'Máy có 15,4 GB RAM, đủ cho gói lớn này.'});
+  expect(modelAdvice('whisper-small',15760)).toEqual({badge:null,note:'Cần cho Tự nghe kiểm'});
   expect(modelAdvice('whisper-small',7910)).toEqual({badge:'recommended',note:'Cần khoảng 1,4 GB RAM, máy có 7,7 GB.'});
   for(const total of [15760,32768,65536])expect(picks(total),String(total)).toEqual(['whisper-turbo']);
   for(const total of [null,3900,7910])expect(picks(total),String(total)).toEqual(['whisper-small']);
@@ -39,7 +39,7 @@ describe('model advice',()=>{
  it('picks a measured Turbo alone at 15,760 MB, and not below TURBO_MIN_MB or when it does not fit',()=>{
   const measured={...MODEL_RAM_MB,'whisper-turbo':3200};
   expect(picks(15760,measured)).toEqual(['whisper-turbo']);
-  expect(modelAdvice('whisper-small',15760,measured)).toEqual({badge:null,note:'Cần cho Tự kiểm bằng Whisper'});
+  expect(modelAdvice('whisper-small',15760,measured)).toEqual({badge:null,note:'Cần cho Tự nghe kiểm'});
   expect(picks(7910,measured)).toEqual(['whisper-small']);
   expect(picks(15760,{...measured,'whisper-turbo':13000})).toEqual(['whisper-small']);
   expect(picks(null,measured)).toEqual(['whisper-small']);
