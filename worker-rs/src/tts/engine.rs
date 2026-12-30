@@ -666,4 +666,32 @@ mod tests {
         assert_eq!(super::crc32(b"123456789"), 0xCBF4_3926);
         assert_eq!(super::crc32(b""), 0);
     }
+
+    #[test]
+    fn codec_states_keep_the_order_of_the_decoder_outputs() {
+        let mut meta = serde_json::json!({"streaming_decode": {
+            "transformer_offsets": [{"input_name": "t", "output_name": "t_out", "shape": [1]}],
+            "attention_caches": [{
+                "offset_input_name": "o", "offset_output_name": "o_out", "offset_shape": [1],
+                "cached_keys_input_name": "k", "cached_keys_output_name": "k_out",
+                "cached_values_input_name": "v", "cached_values_output_name": "v_out", "cache_shape": [1, 4, 8, 64],
+                "cached_positions_input_name": "p", "cached_positions_output_name": "p_out", "positions_shape": [1, 8],
+            }],
+        }});
+        let (states, outs) = super::codec_states(&meta).unwrap();
+        let got: Vec<_> = states.iter().map(|s| (s.input.as_str(), s.shape.as_slice(), s.ints)).collect();
+        assert_eq!(
+            got,
+            [
+                ("t", &[1][..], Some(0)),
+                ("o", &[1], Some(0)),
+                ("k", &[1, 4, 8, 64], None),
+                ("v", &[1, 4, 8, 64], None),
+                ("p", &[1, 8], Some(-1)),
+            ]
+        );
+        assert_eq!(outs, ["audio", "audio_lengths", "t_out", "o_out", "k_out", "v_out", "p_out"]);
+        meta["streaming_decode"]["attention_caches"][0]["cache_shape"] = serde_json::Value::Null;
+        assert!(super::codec_states(&meta).is_err());
+    }
 }
