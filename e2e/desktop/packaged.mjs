@@ -646,6 +646,10 @@ try {
     const views = [['1080p-150', 1280, 680, 1.5], ['1024-125', 1024, 720, 1.25], ['min-125', 720, 560, 1.25], ['4k-200', 1920, 1040, 2], ['768p-125', 1093, 574, 1.25]];
     const pages = ['Đọc', 'Chép lời', 'Thư viện giọng', 'Hàng đợi', 'Thư viện', 'Cài đặt'];
     await openNewest();
+    // The test names end in a timestamp; at 720 px the top bar has room for about 20 characters and ends a longer name with an ellipsis, on purpose.
+    const name = page.getByRole('textbox', {name: 'Tên dự án'});
+    await name.fill('Bản tin buổi sáng'); await name.press('Enter');
+    await page.waitForTimeout(1500); // autosave
     const overflow = () => page.evaluate(() => {
       const w = document.documentElement.clientWidth, out = [];
       if (document.documentElement.scrollWidth > w + 1) out.push(`page scrolls horizontally (${document.documentElement.scrollWidth}>${w})`);
