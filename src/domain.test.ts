@@ -78,6 +78,26 @@ describe('subtitle and text contracts',()=>{
  it('reads a lowercase k after a number as nghìn',()=>{expect(normalizeText('Cà phê 50k, trà 1,5k, 100k/tháng',{})).toBe('Cà phê 50 nghìn, trà 1,5 nghìn, 100 nghìn/tháng');expect(normalizeText('màn hình 4K, 5kg, 3km, mã ak47k',{})).toBe('màn hình 4K, 5 ki lô gam, 3 ki lô mét, mã ak47k');});
  it('reads a decimal B as tỷ but leaves class names',()=>{expect(normalizeText('doanh thu 1.2B, 0,5B',{})).toBe('doanh thu 1,2 tỷ, 0,5 tỷ');expect(normalizeText('lớp 12B, tầng 3B',{})).toBe('lớp 12B, tầng 3B');});
  it('reads 1.xxxx exchange rates as decimals, not dates',()=>{expect(normalizeText('tỷ giá từ 1.1200 về 1.0850.',{})).toBe('tỷ giá từ 1 chấm 1 2 0 0 về 1 chấm 0 8 5 0.');expect(normalizeText('ngày 1.2026, giá 13.1200, 1.120.000 người',{})).toBe('ngày 1.2026, giá 13.1200, 1.120.000 người');});
+ it('reads a range with "đến" where the pinned normaliser made a date, a minus or nothing of the dash',()=>{
+  for(const [text,read] of [
+   ['Giao hàng mất 3-5 ngày.','Giao hàng mất 3 đến 5 ngày.'],['nghỉ 1–2 tuần, rồi đi làm','nghỉ 1 đến 2 tuần, rồi đi làm'],['bảo hành 3-6 tháng','bảo hành 3 đến 6 tháng'],['kinh nghiệm 5-10 năm','kinh nghiệm 5 đến 10 năm'],['10-12 ngày tới','10 đến 12 ngày tới'],
+   ['tăng 10%-20%','tăng 10% đến 20%'],['giảm 10% - 20%','giảm 10% đến 20%'],['Nhiệt độ 20°C-25°C.','Nhiệt độ 20°C đến 25°C.'],['nhiệt độ -5°C-3°C','nhiệt độ -5°C đến 3°C'],['cao 1,5m-2m','cao 1,5m đến 2m'],['rộng 100m²-200m²','rộng 100m² đến 200m²'],['chạy 50km/h-60km/h','chạy 50km/h đến 60km/h'],['giá 5tr-10tr','giá 5tr đến 10tr'],['nặng 5kg-10kg','nặng 5 ki lô gam đến 10 ki lô gam'],['giá 100k-200k','giá 100 nghìn đến 200 nghìn'],['giá 5 triệu-10 triệu','giá 5 triệu đến 10 triệu'],['giá $5-$10','giá $5 đến $10'],
+   ['mở cửa 8h30-17h','mở cửa 8h30 đến 17h'],['mở cửa 8:30 - 17:00','mở cửa 8:30 đến 17:00'],['trong 24-48h','trong 24 đến 48h'],
+  ])expect(normalizeText(text,{})).toBe(read);
+ });
+ it('keeps dates, arithmetic, codes and mixed units as they are written',()=>{
+  for(const text of ['ngày 2-9','Lễ 2-9 năm nay','dịp 2-9 năm nay','2-9 năm nay','2-9 năm 1945','nghỉ 30-4 năm sau','lịch 1-5 tuần này','ngày 5-7 tháng 3','100%-30% = 70%','5kg-10cm','mã A5m-6m','SP5-10 năm','ngày 5 - 17h','tỷ số 2-1'])expect(normalizeText(text,{})).toBe(text.replace('5kg','5 ki lô gam'));
+ });
+ it('reads a slash between alternatives as a pause, never "trên", and leaves ratios, rates, codes and links',()=>{
+  expect(normalizeText('Kính gửi anh/chị, Ông/Bà/Cô và/hoặc bạn.',{})).toBe('Kính gửi anh chị, Ông Bà Cô và hoặc bạn.');
+  for(const text of ['nợ/vốn','8 giờ/ngày','CI/CD','xem tep.vn/anh/chị','anh/chị/2','anh/phố'])expect(normalizeText(text,{})).toBe(text);
+  expect(normalizeText('anh/chị',{'anh/chị':'quý khách'})).toBe('quý khách');
+ });
+ it('drops the stars of *italic* text and bullets but not of a product, and spaces the groups of a +84 number',()=>{
+  expect(normalizeText('* Mục một\n* trời *rất đẹp*, **thật** nhé',{})).toBe('Mục một\ntrời rất đẹp, thật nhé');
+  for(const text of ['5*3','2 * 3 * 4','a*b*c'])expect(normalizeText(text,{})).toBe(text);
+  expect(normalizeText('Gọi +84.28.1234.5678 hoặc +84-912-345-678.',{})).toBe('Gọi +84 28 1234 5678 hoặc +84 912 345 678.');
+ });
  it('names currency symbols the engine would drop',()=>{expect(normalizeText('0,5₿, ₹50, 100₽ và 50¢.',{})).toBe('0,5 bitcoin, 50 rupi, 100 rúp và 50 xu.');expect(normalizeText('giá ₫ thấp, €10',{})).toBe('giá ₫ thấp, €10');});
  it('wraps English-only words in <en> only when code-switching is on',()=>{const cs={codeSwitch:true};expect(normalizeText('Cứ do it đi, gửi file cho team rồi push code.',{},cs)).toBe('Cứ do <en>it</en> đi, gửi <en>file</en> cho team rồi <en>push</en> code.');expect(normalizeText('Let it go là bài hát hay.',{},cs)).toBe('<en>Let it</en> go là bài hát hay.');expect(normalizeText('Gửi file nhé.',{})).toBe('Gửi file nhé.');});
  it('code-switching leaves Vietnamese, acronyms, links, cues and the dictionary alone',()=>{const cs={codeSwitch:true};for(const t of ['Hom nay troi dep, minh hoc bai.','Hôm nay minh di choi.','UBND và THPT ở điểm A, giá theo kg.','Tải https://x.vn/file.pdf và report.docx [chuckle] <en>do it</en> nhé.'])expect(normalizeText(t,{},cs)).toBe(t);expect(normalizeText('Họp meeting với Facebook. [nghỉ 0,5s] Gửi file đi.',{'meeting':'mít tinh'},cs)).toBe('Họp mít tinh với <en>Facebook</en>. [nghỉ 0,5s] Gửi <en>file</en> đi.');});
@@ -318,7 +338,7 @@ describe('chapters',()=>{
  });
  it('drops footnote markers and superscript digits the engine would read aloud',()=>{expect(normalizeText('Ông nói thế.[1] Rồi đi[12], về nhà.',{})).toBe('Ông nói thế. Rồi đi, về nhà.');expect(normalizeText('Từ khóa[3] và "trích"[2].',{})).toBe('Từ khóa và "trích".');expect(normalizeText('Chú thích¹ ở đây²³ và năm 2020⁴.',{})).toBe('Chú thích ở đây và năm 2020.');expect(normalizeText('Nhà rộng 50 m² và 3 dm², thể tích 5 cm³.',{})).toBe('Nhà rộng 50 m² và 3 dm², thể tích 5 cm³.');for(const t of ['[1]','Mục [1] là số','Giá 3.5*2 và (12)','Mua [12 cái] nhé'])expect(normalizeText(t,{})).toBe(t);});
  it('keeps chapter markers, pause marks and emotion cues away from the footnote and superscript rules',()=>{const t='[P1] Mở đầu[nghỉ 1s]xong.[cười] Rồi[nghi 2s]đi[pause 2s]về[thở dài] ừ[hắng giọng].[1]';expect(normalizeText(t,{})).toBe('[P1] Mở đầu[nghỉ 1s]xong.[cười] Rồi[nghi 2s]đi[pause 2s]về[thở dài] ừ[hắng giọng].');expect(normalizeText('[nghỉ 1s]¹ [cười]²',{})).toBe('[nghỉ 1s] [cười]');expect(scriptChunks('[P1] Chương một[1]')).toEqual([{speaker:'Người dẫn',text:'Chương một[1]',chapter:'P1'}]);});
- it('does not speak lines that are only a scene break',()=>{for(const t of ['***','* * *','⁂','---','- - -','___','  ***  ']){expect(normalizeText(`Hết cảnh.\n${t}\nCảnh mới.`,{})).toBe('Hết cảnh.\n\nCảnh mới.');expect(scriptChunks(`Hết cảnh.\n${t}\nCảnh mới.`)).toEqual([{speaker:'Người dẫn',text:'Hết cảnh.'},{speaker:'Người dẫn',text:'Cảnh mới.'}]);}expect(normalizeText('3.5*2 = 7 và *nghiêng* --- dài',{})).toBe('3.5*2 = 7 và *nghiêng* --- dài');expect(scriptChunks('[P2]\n***\nLời đầu.')).toEqual([{speaker:'Người dẫn',text:'Lời đầu.',chapter:'P2'}]);});
+ it('does not speak lines that are only a scene break',()=>{for(const t of ['***','* * *','⁂','---','- - -','___','  ***  ']){expect(normalizeText(`Hết cảnh.\n${t}\nCảnh mới.`,{})).toBe('Hết cảnh.\n\nCảnh mới.');expect(scriptChunks(`Hết cảnh.\n${t}\nCảnh mới.`)).toEqual([{speaker:'Người dẫn',text:'Hết cảnh.'},{speaker:'Người dẫn',text:'Cảnh mới.'}]);}expect(normalizeText('3.5*2 = 7 và *nghiêng* --- dài',{})).toBe('3.5*2 = 7 và nghiêng --- dài');expect(scriptChunks('[P2]\n***\nLời đầu.')).toEqual([{speaker:'Người dẫn',text:'Lời đầu.',chapter:'P2'}]);});
 });
 describe('suspiciousRows',()=>{
  const row=(id:string,start_ms:number,end_ms:number,text:string)=>({id,start_ms,end_ms,text});
