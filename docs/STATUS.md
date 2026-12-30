@@ -626,6 +626,12 @@ All runs below use the pinned engine (vieneu 3.8.4, sea-g2p 0.10.0) through its 
   attempts (inferred from synthesis times of 2.5-4.4 s against 0.3-1.0 s in other voices, and the takes
   ending exactly at the engine's frame cap). Evidence:
   `work\text-rules`, `work\tts-gap-guard\MEASURE.md`.
+  VieNeu 3.8.7 (pinned for 1.0.32) replaces the speaker data of this one voice. 48 takes of eight 1-2 word lines per
+  side, through the app's own Rust worker: "Lục Minh", "Vâng." and "Đi thôi!" came out at about twice their normal
+  length in 17 of 18 takes before and in 2 of 18 after. This compares lengths only; nobody listened to these takes.
+  Both workers now decode the audio codes 25 frames at a time, as VieNeu 3.8.7 does. Same five items (43.8 s of audio)
+  on the dev machine: peak working set of the Rust worker 2,360 MB before and 1,317 MB after, 21.8 s and 20.2 s, and
+  the samples differ from the old ones by less than -107 dBFS.
 
 ### Rows split where the speaker changes (2026-11-14)
 

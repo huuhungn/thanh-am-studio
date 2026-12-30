@@ -118,6 +118,47 @@ fn f32_bytes(a: &[f32]) -> Vec<u8> {
     a.iter().flat_map(|v| v.to_le_bytes()).collect()
 }
 
+/// Frames per call of the streaming codec decoder (`_DECODE_WINDOW`).
+const DECODE_WINDOW: usize = 25;
+
+/// A state tensor of the streaming codec decoder at the start of a take: float zeros, or int32 filled with `ints`.
+struct CodecState {
+    input: String,
+    shape: Vec<i64>,
+    ints: Option<i32>,
+}
+
+/// `_stream_new_state` from the `streaming_decode` part of the codec's description, and the decoder's output names: the audio, its
+/// length, then the next value of each state tensor in the same order.
+fn codec_states(meta: &Json) -> Result<(Vec<CodecState>, Vec<String>)> {
+    let missing = |k: &str| WorkerError::py("KeyError", format!("'{k}'"));
+    let mut states = Vec::new();
+    let mut outs = vec!["audio".to_string(), "audio_lengths".to_string()];
+    for (list, tensors) in [
+        ("transformer_offsets", &[("input_name", "output_name", "shape", Some(0))][..]),
+        (
+            "attention_caches",
+            &[
+                ("offset_input_name", "offset_output_name", "offset_shape", Some(0)),
+                ("cached_keys_input_name", "cached_keys_output_name", "cache_shape", None),
+                ("cached_values_input_name", "cached_values_output_name", "cache_shape", None),
+                ("cached_positions_input_name", "cached_positions_output_name", "positions_shape", Some(-1)),
+            ],
+        ),
+    ] {
+        for item in meta["streaming_decode"][list].as_array().ok_or_else(|| missing(list))? {
+            for &(input, output, shape, ints) in tensors {
+                let name = |k: &str| item[k].as_str().map(String::from).ok_or_else(|| missing(k));
+                let dims = item[shape].as_array().ok_or_else(|| missing(shape))?;
+                let shape = dims.iter().map(|d| d.as_i64().ok_or_else(|| missing(shape))).collect::<Result<_>>()?;
+                states.push(CodecState { input: name(input)?, shape, ints });
+                outs.push(name(output)?);
+            }
+        }
+    }
+    Ok((states, outs))
+}
+
 /// The loaded engine.
 pub struct Engine {
     blas: OpenBlas,
@@ -134,6 +175,7 @@ pub struct Engine {
     names_dec: Vec<String>,
     names_ac: Vec<String>,
     names_codec: Vec<String>,
+    codec_states: Vec<CodecState>,
     ids: Ids,
     voices: Vec<(String, Voice)>,
     aliases: Vec<(String, String)>,
@@ -201,7 +243,9 @@ impl Engine {
         let sess_pre = open(onnx_dir.join("vieneu_prefill.onnx"))?;
         let sess_dec = open(onnx_dir.join("vieneu_decode_step.onnx"))?;
         let sess_ac = open(onnx_dir.join("vieneu_acoustic_cached.onnx"))?;
-        let sess_codec = open(p.model_dir.join("codec").join("moss_audio_tokenizer_decode_full.onnx"))?;
+        let codec_dir = p.model_dir.join("codec");
+        let sess_codec = open(codec_dir.join("moss_audio_tokenizer_decode_step.onnx"))?;
+        let (codec_states, names_codec) = codec_states(&read_json(&codec_dir.join("codec_browser_onnx_meta.json"))?)?;
         let names = |s: &Session| s.outputs().iter().map(|o| o.name.clone()).collect::<Vec<_>>();
         // `_load_v3_voices`, then `_load_repo_voices(backbone)`: a voices file shipped with the model adds or overrides presets.
         let (mut voices, mut aliases, mut default_voice) = (Vec::new(), Vec::new(), None);
@@ -216,7 +260,8 @@ impl Engine {
             names_pre: names(&sess_pre),
             names_dec: names(&sess_dec),
             names_ac: names(&sess_ac),
-            names_codec: names(&sess_codec),
+            names_codec,
+            codec_states,
             blas,
             weights,
             front,
@@ -424,27 +469,44 @@ impl Engine {
         Ok(frames)
     }
 
-    /// `_decode_codes`: the codec decodes `(T, 16)` codes into the mono waveform (`out[0][0].mean(0)`).
+    /// `_decode_codes`: the codec decodes `(T, 16)` codes into the mono waveform (`audio[0].mean(0)`), 25 frames at a time. The state
+    /// carries over between the calls; one call for the whole take needs far more memory.
     fn decode_codes(&self, frames: &[Vec<i64>], trace: &mut Option<Trace>) -> Result<Vec<f32>> {
-        let codes: Vec<i32> = frames.iter().flat_map(|f| f.iter().map(|&c| c as i32)).collect();
-        let lens = [frames.len() as i32];
-        let c_v = self.env.tensor(&codes, &[1, frames.len() as i64, N_VQ as i64])?;
-        let l_v = self.env.tensor(&lens, &[1])?;
+        let len = |s: &CodecState| s.shape.iter().product::<i64>() as usize;
+        let most = self.codec_states.iter().map(len).max().unwrap_or(0);
+        let (floats, zeros, unset) = (vec![0f32; most], vec![0i32; most], vec![-1i32; most]);
+        let mut state = Vec::new();
+        for s in &self.codec_states {
+            state.push(match s.ints {
+                None => self.env.tensor(&floats[..len(s)], &s.shape)?,
+                Some(0) => self.env.tensor(&zeros[..len(s)], &s.shape)?,
+                Some(_) => self.env.tensor(&unset[..len(s)], &s.shape)?,
+            });
+        }
         let outs: Vec<&str> = self.names_codec.iter().map(String::as_str).collect();
-        let out = self.sess_codec.run(&[("audio_codes", &c_v), ("audio_code_lengths", &l_v)], &outs)?;
-        let shape = out[0].info()?.shape;
-        let data = out[0].to_vec::<f32>()?;
-        // (1, C, N): mean over the channel axis, sequential float32 sum then a float64 divide by C rounded to float32.
-        let (c, n) = (shape[1] as usize, shape[2] as usize);
-        let wav: Vec<f32> = (0..n)
-            .map(|i| {
+        let mut wav: Vec<f32> = Vec::new();
+        for window in frames.chunks(DECODE_WINDOW) {
+            let codes: Vec<i32> = window.iter().flat_map(|f| f.iter().map(|&c| c as i32)).collect();
+            let lens = [window.len() as i32];
+            let c_v = self.env.tensor(&codes, &[1, window.len() as i64, N_VQ as i64])?;
+            let l_v = self.env.tensor(&lens, &[1])?;
+            let mut inputs = vec![("audio_codes", &c_v), ("audio_code_lengths", &l_v)];
+            inputs.extend(self.codec_states.iter().map(|s| s.input.as_str()).zip(&state));
+            let mut out = self.sess_codec.run(&inputs, &outs)?;
+            let shape = out[0].info()?.shape;
+            let data = out[0].to_vec::<f32>()?;
+            let samples = out[1].to_vec::<i32>()?[0].max(0) as usize;
+            // (1, C, N): mean over the channel axis, sequential float32 sum then a float64 divide by C rounded to float32.
+            let (c, n) = (shape[1] as usize, shape[2] as usize);
+            wav.extend((0..n.min(samples)).map(|i| {
                 let mut s = data[i];
                 for ch in 1..c {
                     s += data[ch * n + i];
                 }
                 ((f64::from(s)) / c as f64) as f32
-            })
-            .collect();
+            }));
+            state = out.split_off(2);
+        }
         if let Some(t) = trace.as_mut() {
             t.gens.push(frames.to_vec());
             t.pcm.push(hex(Sha256::digest(f32_bytes(&wav))));
@@ -603,5 +665,33 @@ mod tests {
     fn crc32_is_zlib_crc32() {
         assert_eq!(super::crc32(b"123456789"), 0xCBF4_3926);
         assert_eq!(super::crc32(b""), 0);
+    }
+
+    #[test]
+    fn codec_states_keep_the_order_of_the_decoder_outputs() {
+        let mut meta = serde_json::json!({"streaming_decode": {
+            "transformer_offsets": [{"input_name": "t", "output_name": "t_out", "shape": [1]}],
+            "attention_caches": [{
+                "offset_input_name": "o", "offset_output_name": "o_out", "offset_shape": [1],
+                "cached_keys_input_name": "k", "cached_keys_output_name": "k_out",
+                "cached_values_input_name": "v", "cached_values_output_name": "v_out", "cache_shape": [1, 4, 8, 64],
+                "cached_positions_input_name": "p", "cached_positions_output_name": "p_out", "positions_shape": [1, 8],
+            }],
+        }});
+        let (states, outs) = super::codec_states(&meta).unwrap();
+        let got: Vec<_> = states.iter().map(|s| (s.input.as_str(), s.shape.as_slice(), s.ints)).collect();
+        assert_eq!(
+            got,
+            [
+                ("t", &[1][..], Some(0)),
+                ("o", &[1], Some(0)),
+                ("k", &[1, 4, 8, 64], None),
+                ("v", &[1, 4, 8, 64], None),
+                ("p", &[1, 8], Some(-1)),
+            ]
+        );
+        assert_eq!(outs, ["audio", "audio_lengths", "t_out", "o_out", "k_out", "v_out", "p_out"]);
+        meta["streaming_decode"]["attention_caches"][0]["cache_shape"] = serde_json::Value::Null;
+        assert!(super::codec_states(&meta).is_err());
     }
 }

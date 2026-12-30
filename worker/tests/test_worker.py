@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT))
 import main as worker
 
 # The VieNeu commit test_clone_preview_matches_what_synthesis_enrolls last passed against with the real model.
-VIENEU_VERIFIED = '22dd2ef2a89bba24a77da6dbc84c75f7f4fda05b'
+VIENEU_VERIFIED = 'e5013a1cadc2c754e292edc89bc7da0abfb42c96'
 
 # Real-model separation tests: an installed models/htdemucs folder. Skipped when absent.
 DEMUCS_MODELS = Path(os.environ.get('THANHAM_DEMUCS_MODELS', ''))

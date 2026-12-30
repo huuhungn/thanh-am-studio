@@ -1,0 +1,6 @@
+reviewed 9aad4839d287ccba348e89035c47e7c6e1bede6b
+worker-rs/Cargo.lock 02a5095f22a654fa870590790b48d4227bd0a100
+worker-rs/src/tts/engine.rs 8de34e911aafd2763187dfb1cd37aedd1370e9e1
+worker/requirements-base.lock 8dfda6a970c79e3b49eb71b0580d5c8b54c2e8bc
+worker/tests/test_worker.py b0beeb997385d58edf90c65382d72905acd869f0
+worker/voices.json c66a122e18484519772508e17c1fe0c5cbba1a8c
