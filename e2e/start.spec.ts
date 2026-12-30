@@ -153,6 +153,7 @@ test('a download started or taken up again with the keyboard does not drop the f
  await start(page);await page.getByRole('button',{name:'Chép lời từ âm thanh'}).click();const lost=()=>page.evaluate(()=>document.activeElement===document.body);
  await pack(page).getByRole('button',{name:/^Tải \(/}).focus();await page.keyboard.press('Enter');await expect(pack(page)).toContainText('Đang tải');expect(await lost(),'after the button went away').toBe(false);
  await move(page,'j1','failed');await pack(page).getByRole('button',{name:'Tải tiếp'}).focus();await page.keyboard.press('Enter');await expect(pack(page)).toContainText('Đang tải');expect(await lost(),'after "Tải tiếp" went away').toBe(false);
+ await move(page,'j1','succeeded');await expect(pack(page)).toHaveCount(0);await expect(page.getByRole('button',{name:'Chọn tệp để chép lời'})).toBeFocused();
 });
 for(const [width,height] of [[1440,900],[800,720],[640,720],[456,320]])for(const name of ['Đọc','Chép lời'])test(`at ${width}x${height} the ${name==='Đọc'?'start':'empty transcribing'} page does not scroll sideways and its buttons are whole`,async({page})=>{
  await page.setViewportSize({width,height});await start(page,{projects:3,jobs:[{id:'d1',kind:'model_download',status:'failed',model:'vieneu-v3'}]});await box(page).fill('Mai: Chào anh.\nNam: Chào em.');await page.getByRole('button',{name,exact:true}).first().click();await onPage(page,name);
