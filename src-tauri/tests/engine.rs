@@ -93,6 +93,22 @@ fn a_panic_on_item_two_of_three_keeps_item_one_and_reruns_the_rest_on_python(){
  assert_eq!(python[0]["outputs"],json!([format!("{}.wav",jobs[1]["id"].as_str().unwrap()),format!("{}.wav",jobs[2]["id"].as_str().unwrap())]));
  let log=e.log();assert_eq!((log.len(),log[0]["code"].as_str(),log[0]["operation"].as_str()),(1,Some("RUST_PANIC"),Some("tts")));
 }
+fn an_imported_take_leaves_no_second_copy_in_its_job_folder(){
+ let e=setup(json!([{"do":"item","index":0},{"do":"item","index":1},ok(json!({"count":2}))]),json!([]));
+ let (jobs,_)=e.tts(2); // "CANCELLED" when the worker is still exiting after its last item
+ for j in &jobs{
+  assert_eq!(fs::read_to_string(j["result"]["path"].as_str().unwrap()).unwrap(),"rust","the take is the asset");
+  let left:Vec<_>=fs::read_dir(e.store.root.join("jobs").join(j["id"].as_str().unwrap())).into_iter().flatten().flatten().map(|f|f.file_name()).filter(|n|n!="worker.log").collect();assert!(left.is_empty(),"{left:?}");
+ }
+ // What an older version left: only a file whose exact bytes are an asset goes.
+ let old=e.store.root.join("jobs/old");fs::create_dir_all(&old).unwrap();
+ let damaged=jobs[1]["result"]["path"].as_str().unwrap().replace(".wav",".mp3");let _=fs::write(&damaged,"rusT"); // the asset of copy.mp3, broken at the same length
+ for (name,bytes) in [("copy.wav","rust"),("copy.mp3","rust"),("other.wav","not imported"),("worker.log","rust")]{fs::write(old.join(name),bytes).unwrap();}
+ thanh_am_studio::runtime::remove_imported_copies(&e.store.root);
+ assert_eq!(["copy.wav","copy.mp3","other.wav","worker.log"].map(|n|old.join(n).exists()),[false,true,true,true]);
+ e.store.import_asset(&old.join("copy.mp3")).unwrap();assert_eq!(fs::read_to_string(&damaged).unwrap(),"rust","importing the good bytes again repairs the asset");
+ assert!(Path::new(jobs[0]["result"]["path"].as_str().unwrap()).is_file());
+}
 fn a_terminal_engine_error_before_the_result_reruns_on_python(){
  for code in ["WORKER_ERROR","RUNTIME_MISSING"]{
   let e=setup(json!([{"do":"error","code":code,"message":"engine"},{"do":"exit","code":1}]),json!([ok(json!({"done":1}))]));
@@ -280,6 +296,7 @@ fn main(){
   ("a_separation_with_a_missing_pack_file_fails_at_job_start_without_running_python",a_separation_with_a_missing_pack_file_fails_at_job_start_without_running_python),
   ("cloned_voices_route_by_reference_format_and_take_checks_stay_on_python",cloned_voices_route_by_reference_format_and_take_checks_stay_on_python),
   ("the_release_routes_stt_with_speakers_to_the_native_worker",the_release_routes_stt_with_speakers_to_the_native_worker),
+  ("an_imported_take_leaves_no_second_copy_in_its_job_folder",an_imported_take_leaves_no_second_copy_in_its_job_folder),
   ("status_reports_the_native_worker",status_reports_the_native_worker),
   ("diagnostics_hold_the_settings_and_both_logs",diagnostics_hold_the_settings_and_both_logs),
   ("a_job_cancelled_and_retried_while_its_batch_runs_stays_queued",a_job_cancelled_and_retried_while_its_batch_runs_stays_queued),

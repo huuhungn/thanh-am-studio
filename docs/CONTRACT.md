@@ -14,6 +14,7 @@ All JSON fields are snake_case. Times are milliseconds except worker STT segment
 - `save_settings({settings})` -> AppSettings (validated: `dictionary` is an object of non-empty string keys to string values, at most 5000 entries, each at most 512 bytes; `worker_engines`, optional, is an object of operation (`tts|stt|render|download|clone_preview|separate`) to `auto|python`, kept as stored when absent; other fields are dropped)
 - `list_jobs` -> Job[]
 - `enqueue_job({kind,projectId,payload})` -> Job
+- `cancel_queued` -> number (cancels every waiting job of every project in one step and returns how many; a running job goes on)
 - `cancel_job({id})`, `retry_job({id})` -> Job (`INVALID_JOB_STATE` for a job that has already succeeded or, for a retry, is queued or running). A job cancelled and retried while its batch still runs stays queued for its own run: what the old run reports for it is dropped, and only a running job can fail
 - `runtime_status` -> RuntimeStatus
 - `export_diagnostics({path})` -> void (an absolute `.txt` path; one UTF-8 file with the app version, CPU, the current settings, both worker logs, `startup-errors.log`, where a failed start is appended, and the version-write error log `version-errors.jsonl`)

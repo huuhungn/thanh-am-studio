@@ -305,6 +305,8 @@ export function latestSegmentJobs(jobs:Job[],projectId:string|undefined):Map<str
  for(const j of jobs){const id=j.payload.segment_id;if(j.kind!=='tts'||j.project_id!==projectId||typeof id!=='string')continue;const seen=out.get(id);if(!seen||(rank(j)===rank(seen)?j.created_at>seen.created_at:rank(j)>rank(seen)))out.set(id,j);}
  return out;
 }
+/** The project's segments with text whose newest voice job failed or was interrupted: the ones worth generating again together. */
+export const failedSegments=(jobs:Job[],project:Project|null):Segment[]=>{const newest=latestSegmentJobs(jobs,project?.id);return (project?.segments??[]).filter(s=>s.text.trim()&&['failed','interrupted'].includes(newest.get(s.id)?.status??''));};
 /** What each segment's row shows about its newest tts job, as one string (so a memoized row re-renders only when its own text changes): `queued`, `batch` (running with no progress yet), `running:42`, `failed`, `cancelled`, `interrupted`. A segment whose newest job succeeded (or is in any other state) has no entry. */
 export function segmentJobs(jobs:Job[],projectId:string|undefined):Map<string,string>{
  const out=new Map<string,string>();

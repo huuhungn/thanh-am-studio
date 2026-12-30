@@ -11,15 +11,18 @@ const mock=()=>{
  const projects=[{id:'p1',name:'Xuất tại chỗ',updated_at:now,revision:1,segments:[seg(1),seg(2)],transcript:[],dictionary:{},source_asset_id:null},{id:'p2',name:'Dự án khác',updated_at:now,revision:1,segments:[seg(3)],transcript:[],dictionary:{},source_asset_id:null}];
  const job=(id:string,kind:string,status:string,payload:object)=>({id,kind,project_id:'p1',payload,status,progress:status==='running'?.4:status==='succeeded'?1:0,error:null,result:status==='succeeded'?{asset_id:'r'+id}:null,created_at:now,updated_at:now});
  const jobs:any[]=[job('j1','render','succeeded',{format:'wav',name:'Bản cũ'}),job('j2','tts','running',{segment_id:'1',text:'Câu 1.'})];
+ if(w.__extra){jobs[1].status='succeeded';for(const [id,kind,status,segment_id,at] of [['f0','tts','failed','1','01'],['f1','tts','failed','1','02'],['f2','tts','interrupted','2','03'],['f3','render','failed','','04'],['q1','tts','queued','x','05'],['q2','render','queued','','06']])jobs.push({...job(id,kind,status,{segment_id,text:'x'}),created_at:`2026-11-27T00:00:${at}Z`});}
  w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:()=>1,unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},
   invoke:async(cmd:string,args:any)=>{calls.push({cmd,args:JSON.parse(JSON.stringify(args??{}))});if(cmd==='list_jobs')await w.__gate;switch(cmd){
+   case 'cancel_queued':{const q=jobs.filter(j=>j.status==='queued');for(const j of q)j.status='cancelled';return q.length;}
+   case 'retry_job':{const j=jobs.find(j=>j.id===args.id);j.status='queued';return j;}
    case 'cancel_job':{const j=jobs.find(j=>j.id===args.id);if(j)j.status='cancelled';return null;}
    case 'list_projects':return projects.map(p=>({id:p.id,name:p.name,updated_at:now,revision:1}));case 'load_project':return JSON.parse(JSON.stringify(projects.find(p=>p.id===args.id)));
    case 'save_project':return {...args.project,revision:args.project.revision+1};
-   case 'list_voices':case 'list_models':return [];case 'get_settings':return {dictionary:{}};
+   case 'list_voices':return [];case 'list_models':return w.__extra?[{id:'vieneu-v3',name:'VieNeu',engine:'vieneu',installed:true,revision:'1',license:'',description:''}]:[];case 'get_settings':return {dictionary:{}};
    case 'list_jobs':return JSON.parse(JSON.stringify([...jobs].reverse()));
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
-   case 'enqueue_job':{const j=job('n'+jobs.length,'render','queued',args.payload);jobs.push(j);return j;}
+   case 'enqueue_job':{const j={...job('n'+jobs.length,args.kind,'queued',args.payload),created_at:new Date().toISOString()};jobs.push(j);return j;}
    default:return null;}}};
 };
 const open=async(page:Page,project='Xuất tại chỗ')=>{
@@ -154,4 +157,25 @@ test('at 1024 px a press on a dialog backdrop does not close the drawer behind t
  await page.keyboard.press('Control+k');const palette=page.getByRole('dialog',{name:'Bảng lệnh'});await expect(palette).toBeVisible();
  await page.mouse.click(5,300);await expect(palette).toBeVisible();await expect(drawer).toBeVisible();
  await page.keyboard.press('Escape');await expect(palette).toBeHidden();await expect(drawer).toBeVisible();
+});
+
+test('two or more waiting jobs can be cancelled together after a question, and the newest failed takes made again together',async({page})=>{
+ await page.addInitScript(()=>{(window as any).__extra=true;});
+ await open(page);const drawer=drawerOf(page);await queueButton(page).click();
+ const stop=drawer.getByRole('button',{name:'Hủy 2 việc đang chờ'}),again=drawer.getByRole('button',{name:'Tạo lại 2 đoạn lỗi'});
+ await expect(stop).toBeVisible();await expect(again).toBeVisible();
+ const sent=(cmd:string)=>page.evaluate(c=>(window as any).__calls.filter((x:any)=>x.cmd===c).map((x:any)=>x.args.id),cmd);
+ page.once('dialog',d=>{expect(d.message()).toContain('Hủy 2 việc đang chờ?');void d.dismiss();});
+ await stop.click();await expect(stop).toBeVisible();expect(await sent('cancel_queued')).toHaveLength(0);
+ page.once('dialog',d=>void d.accept());
+ await stop.click();await expect(stop).toBeHidden();expect(await sent('cancel_queued')).toHaveLength(1);expect(await sent('cancel_job')).toHaveLength(0);
+ await page.getByRole('textbox',{name:'Nội dung đoạn 1'}).fill('Câu đã sửa.');
+ await again.click();await expect(again).toBeHidden();
+ const made=await page.evaluate(()=>(window as any).__calls.filter((x:any)=>x.cmd==='enqueue_job').map((x:any)=>[x.args.kind,x.args.payload.segment_id,x.args.payload.text]));
+ expect(made,'each failed segment once, with its text as it is now').toEqual([['tts','1','Câu đã sửa.'],['tts','2','Câu 2.']]);expect(await sent('retry_job')).toHaveLength(0);
+ await expect(drawer).toBeVisible();
+});
+test('one waiting or failed job keeps only its own buttons',async({page})=>{
+ await open(page);const drawer=drawerOf(page);await queueButton(page).click();await expect(drawer.locator('.job-row')).toHaveCount(2);
+ await expect(drawer.locator('.queue-bulk')).toHaveCount(0);
 });
