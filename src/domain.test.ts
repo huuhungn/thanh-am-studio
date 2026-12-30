@@ -344,6 +344,16 @@ describe('chapters',()=>{
   expect(mergeSegments(a,{...b,chapter:'P3'}).chapter).toBe('P2');
  });
  it('drops footnote markers and superscript digits the engine would read aloud',()=>{expect(normalizeText('Ông nói thế.[1] Rồi đi[12], về nhà.',{})).toBe('Ông nói thế. Rồi đi, về nhà.');expect(normalizeText('Từ khóa[3] và "trích"[2].',{})).toBe('Từ khóa và "trích".');expect(normalizeText('Chú thích¹ ở đây²³ và năm 2020⁴.',{})).toBe('Chú thích ở đây và năm 2020.');expect(normalizeText('Nhà rộng 50 m² và 3 dm², thể tích 5 cm³.',{})).toBe('Nhà rộng 50 m² và 3 dm², thể tích 5 cm³.');for(const t of ['[1]','Mục [1] là số','Giá 3.5*2 và (12)','Mua [12 cái] nhé'])expect(normalizeText(t,{})).toBe(t);});
+ it('starts a chapter at a heading of the first two levels and never reads the marks',()=>{
+  expect(scriptChunks('# Chương 1: Cơn bão\nMột.\n### Mục nhỏ\nHai.\n## Chương 2 ##\nBa.')).toEqual([{speaker:'Người dẫn',text:'Chương 1: Cơn bão',chapter:'Chương 1: Cơn bão'},{speaker:'Người dẫn',text:'Một.'},{speaker:'Người dẫn',text:'Mục nhỏ'},{speaker:'Người dẫn',text:'Hai.'},{speaker:'Người dẫn',text:'Chương 2',chapter:'Chương 2'},{speaker:'Người dẫn',text:'Ba.'}]);
+  expect(scriptChunks('#hashtag ở đầu.\nBài hát # 1.').map(c=>[c.text,c.chapter])).toEqual([['#hashtag ở đầu.',undefined],['Bài hát # 1.',undefined]]);
+ });
+ it('takes labels for a cast only when they are a good part of the text, or when told to',()=>{
+  const notes=['Lưu ý: đọc kỹ trước khi dùng.',...Array.from({length:7},(_,i)=>`Bước ${i+1} của bài.`),'Ví dụ: hai muỗng.'].join('\n');
+  expect(new Set(scriptChunks(notes).map(c=>c.speaker))).toEqual(new Set(['Người dẫn']));expect(scriptChunks(notes)[0].text).toBe('Lưu ý: đọc kỹ trước khi dùng.');
+  expect(scriptChunks(notes,{cast:true}).map(c=>c.speaker)).toContain('Lưu ý');
+  expect(scriptChunks('Lan nói: Đi thôi.\nMinh đáp: Ừ.',{cast:false}).map(c=>c.text)).toEqual(['Lan nói: Đi thôi.','Minh đáp: Ừ.']);
+ });
  it('keeps chapter markers, pause marks and emotion cues away from the footnote and superscript rules',()=>{const t='[P1] Mở đầu[nghỉ 1s]xong.[cười] Rồi[nghi 2s]đi[pause 2s]về[thở dài] ừ[hắng giọng].[1]';expect(normalizeText(t,{})).toBe('[P1] Mở đầu[nghỉ 1s]xong.[cười] Rồi[nghi 2s]đi[pause 2s]về[thở dài] ừ[hắng giọng].');expect(normalizeText('[nghỉ 1s]¹ [cười]²',{})).toBe('[nghỉ 1s] [cười]');expect(scriptChunks('[P1] Chương một[1]')).toEqual([{speaker:'Người dẫn',text:'Chương một[1]',chapter:'P1'}]);});
  it('does not speak lines that are only a scene break',()=>{for(const t of ['***','* * *','⁂','---','- - -','___','  ***  ']){expect(normalizeText(`Hết cảnh.\n${t}\nCảnh mới.`,{})).toBe('Hết cảnh.\n\nCảnh mới.');expect(scriptChunks(`Hết cảnh.\n${t}\nCảnh mới.`)).toEqual([{speaker:'Người dẫn',text:'Hết cảnh.'},{speaker:'Người dẫn',text:'Cảnh mới.'}]);}expect(normalizeText('3.5*2 = 7 và *nghiêng* --- dài',{})).toBe('3.5*2 = 7 và nghiêng --- dài');expect(scriptChunks('[P2]\n***\nLời đầu.')).toEqual([{speaker:'Người dẫn',text:'Lời đầu.',chapter:'P2'}]);});
 });

@@ -210,16 +210,19 @@ const DASH_LABEL=/^\s*(\p{Lu}[^\-–—:\n]{0,29}?)\s+[-–—]\s+(.+)$/u;
 const dashLabelOf=(line:string)=>{const m=line.match(DASH_LABEL);return m&&m[1].split(/\s+/).length<=4&&!/\d|www\.|@/i.test(m[1])?{name:m[1],rest:m[2]}:null;};
 // A line starting with [P1] (any case, spaces allowed inside) starts a chapter; the rest of the line is ordinary script text.
 const CHAPTER=/^\s*\[\s*P(\d+)\s*\](.*)$/i;
+// A Markdown heading, which is also how the EPUB reader marks a chapter: the marks are not read, and the first two levels start a chapter of that name.
+const HEADING=/^\s*(#{1,6})\s+(.*?)[\s#]*$/;
 const labelOf=(line:string)=>{const m=line.match(LABEL),name=(m?.[1]??m?.[2])?.trim();if(!m||!name||name.length>30)return null;if(!/\d|www\.|@/i.test(name))return {name,rest:m[3]};return OWN_LABEL.test(line.normalize('NFC'))?{name:name.normalize('NFC'),rest:m[3]}:null;};
-/** Script chunks of pasted text. With at least two labelled lines each label starts a block (continuing until the next label) spoken by that name; otherwise one speaker reads everything, so a lone "Lưu ý:" stays text. */
-export function scriptChunks(text:string,{dash=false}:{dash?:boolean}={}):{speaker:string;text:string;chapter?:string}[]{
+/** Script chunks of pasted text. A cast has at least two labelled lines and, unless `cast` says so, one in four lines labelled, so a "Lưu ý:" here and there in a long text stays text: each label then starts a block (continuing until the next label) spoken by that name. Otherwise, or with `cast` false, one speaker reads everything. */
+export function scriptChunks(text:string,{dash=false,cast}:{dash?:boolean;cast?:boolean}={}):{speaker:string;text:string;chapter?:string}[]{
  const lines=text.split(/\r?\n/).filter(l=>!SCENE_BREAK.test(l)).map(raw=>{
   // "[P1] text" or "[P1]: text", or the marker right after a speaker label: "Lan: [P1] text"
+  const h=raw.match(HEADING);if(h)return {line:h[2],label:null,chapter:h[1].length<3&&h[2]?h[2]:undefined};
   const m=raw.match(CHAPTER);let line=m?m[2].replace(/^\s*[:：]/,'').trim():raw,label=labelOf(line)??(dash?dashLabelOf(line):null),chapter=m?`P${m[1]}`:undefined;
   const after=!chapter&&label?label.rest.match(CHAPTER):null;
   if(after&&label){chapter=`P${after[1]}`;label={...label,rest:after[2].trim()};line=raw.replace(/\[\s*P\d+\s*\]\s*/i,'');}
   return {line,label,chapter};
- }),labelled=lines.filter(l=>l.label).length>=2,blocks=[{speaker:'Người dẫn',lines:[] as string[],chapter:undefined as string|undefined}];
+ }),labels=lines.filter(l=>l.label).length,labelled=labels>1&&(cast??labels*4>=lines.filter(l=>l.line.trim()).length),blocks=[{speaker:'Người dẫn',lines:[] as string[],chapter:undefined as string|undefined}];
  for(const {line,label,chapter} of lines){if(labelled&&label)blocks.push({speaker:label.name,lines:[label.rest],chapter});else if(chapter)blocks.push({speaker:blocks.at(-1)!.speaker,lines:[line],chapter});else blocks.at(-1)!.lines.push(line);}
  let pending:string|undefined;// a marker with no text yet waits for the next chunk
  return blocks.flatMap(b=>{pending=b.chapter??pending;const texts=splitText(b.lines.join('\n'));if(!texts.length)return [];const chapter=pending;pending=undefined;return texts.map((text,i)=>({speaker:b.speaker,text,...(i===0&&chapter&&{chapter})}));});

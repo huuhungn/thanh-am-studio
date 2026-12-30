@@ -163,9 +163,15 @@ html:has(.audio-dock){scroll-padding-bottom:136px;scroll-padding-top:calc(var(--
 .script-panel{min-width:0;container:script/inline-size}
 .segment-list{max-width:calc(var(--text) + 2*var(--gutter));margin:0 auto;padding:20px 0 12px}
 .segment{position:relative;display:grid;grid-template-columns:var(--gutter) minmax(0,1fr) var(--gutter);align-items:start}
+/* A whole book is thousands of rows: those off screen are not laid out. The active row is left alone because its menus reach outside it. */
+.segment:not(.selected,:hover,:focus-within){content-visibility:auto;contain-intrinsic-block-size:auto 52px}
 .segment>*{grid-column:2}
 .segment>.chapter-chip{grid-row:1;padding:36px 14px 12px;font:800 34px/1.1 var(--display);overflow-wrap:anywhere}
 .segment:first-child>.chapter-chip{padding-top:12px}
+/* A chapter that opens by reading its own name: the text itself is the title. */
+.segment.titled:not(:first-child){margin-top:28px}
+.segment.titled>:is(textarea,.karaoke){font:800 34px/1.25 var(--display)}
+.segment.titled>.segment-label{padding-top:12px}
 .segment>textarea,.segment>.karaoke{grid-row:2;width:100%;margin:0;padding:7px 14px;border:0;border-radius:12px;font-size:20px;line-height:1.7;overflow-wrap:anywhere}
 .segment>textarea{min-height:calc(1lh + 14px);background:transparent;field-sizing:content;transition:background-color .15s ease}
 @supports not (field-sizing:content){.segment>textarea{min-height:calc(3lh + 14px)}}

@@ -1,0 +1,64 @@
+mod common;
+use common::zip_parts;
+use vang::epub::epub_text;
+
+const CONTAINER: &[u8] = br#"<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
+
+/// An EPUB whose chapters are `bodies`, in reverse order in the manifest and in reading order in the spine.
+fn epub(bodies: &[&str], more: &[(&str, &[u8], bool)]) -> Vec<u8> {
+    let items: String = (0..bodies.len()).rev().map(|i| format!(r#"<opf:item id="c{i}" href="Text/ch%20{i}.xhtml" media-type="application/xhtml+xml"/>"#)).collect();
+    let refs: String = (0..bodies.len()).map(|i| format!(r#"<opf:itemref idref="c{i}"/>"#)).collect();
+    let opf = format!(r#"<opf:package xmlns:opf="http://www.idpf.org/2007/opf"><opf:manifest>{items}<opf:item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><opf:item id="css" href="a.css" media-type="text/css"/></opf:manifest><opf:spine><opf:itemref idref="nav"/>{refs}</opf:spine></opf:package>"#);
+    let pages: Vec<(String, String)> = bodies.iter().enumerate().map(|(i, b)| (format!("OEBPS/Text/ch {i}.xhtml"), format!("\u{feff}<!DOCTYPE html><html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\"><head><title>Never read</title><style>p{{}}</style></head><body>{b}</body></html>"))).collect();
+    let mut parts: Vec<(&str, &[u8], bool)> = vec![("mimetype", b"application/epub+zip", false), ("META-INF/container.xml", CONTAINER, true), ("OEBPS/content.opf", opf.as_bytes(), true), ("OEBPS/nav.xhtml", b"<html><body><nav>Contents</nav></body></html>", true)];
+    parts.extend(pages.iter().map(|(name, page)| (name.as_str(), page.as_bytes(), true)));
+    parts.extend(more);
+    zip_parts(&parts)
+}
+
+fn text(body: &str) -> String {
+    epub_text(&epub(&[body], &[])).unwrap()
+}
+
+#[test]
+fn reads_the_chapters_in_spine_order_with_their_titles() {
+    let book = epub(&["<h1>Chương 1</h1><p>Câu   một.\n Vẫn câu một.</p><p>Câu hai.</p>", "<h3>Chương 2</h3><div>Câu ba.</div><h3>Mục nhỏ</h3><p>Câu bốn.</p>"], &[]);
+    assert_eq!(epub_text(&book).unwrap(), "# Chương 1\nCâu một. Vẫn câu một.\nCâu hai.\n# Chương 2\nCâu ba.\nMục nhỏ\nCâu bốn.");
+}
+
+#[test]
+fn joins_a_number_and_a_name_into_one_title() {
+    assert_eq!(text("<h2>Chương 1<br/>Cơn bão</h2><p>A.</p>"), "# Chương 1. Cơn bão\nA.");
+    assert_eq!(text("<h2>Chương 1:</h2><h3>Cơn bão</h3><p>A.</p><h2>Chương 2</h2><p>B.</p>"), "# Chương 1: Cơn bão\nA.\n# Chương 2\nB.");
+}
+
+#[test]
+fn keeps_the_words_and_leaves_out_what_is_not_text() {
+    assert_eq!(text("<p>M<b>ộ</b>t &amp; hai&nbsp;&hellip; &#8220;ba&#8221;</p>"), "Một & hai … “ba”");
+    assert_eq!(text("<p>Có chú thích<sup><a href=\"#n1\">1</a></sup>, <a href=\"x.xhtml#n2\">[2]</a> và <a href=\"#c2\">chương 2</a>.</p>"), "Có chú thích, và chương 2.");
+    assert_eq!(text("<p>Trang<span epub:type=\"pagebreak\">12</span> sau.</p><script>var a=1;</script><svg><text>Bìa</text></svg>"), "Trang sau.");
+    assert_eq!(text("<table><tr><td>Tên</td><td>Tuổi</td></tr><tr><td>Lan</td><td>9</td></tr></table>"), "Tên, Tuổi\nLan, 9");
+    assert_eq!(text("<p># Không phải tiêu đề</p>"), "Không phải tiêu đề");
+}
+
+#[test]
+fn forgives_a_missing_end_tag_and_a_bare_ampersand() {
+    assert_eq!(text("<p>Một<br>hai & ba<p>Bốn</p>"), "Một\nhai & ba\nBốn");
+}
+
+#[test]
+fn says_when_a_book_is_locked_broken_or_no_book() {
+    let locks = |uri: &str| format!(r#"<encryption><EncryptedData><CipherData><CipherReference URI="{uri}"/></CipherData></EncryptedData></encryption>"#);
+    let (chapter, font) = (locks("OEBPS/Text/ch%200.xhtml"), locks("OEBPS/a.ttf"));
+    assert_eq!(epub_text(&epub(&["<p>A.</p>"], &[("META-INF/encryption.xml", chapter.as_bytes(), true)])), Err("EPUB_LOCKED".into()));
+    assert_eq!(epub_text(&epub(&["<p>A.</p>"], &[("META-INF/encryption.xml", font.as_bytes(), true)])), Ok("A.".into()));
+    assert_eq!(epub_text(b"not a zip"), Err("INVALID_EPUB".into()));
+    assert_eq!(epub_text(&zip_parts(&[("word/document.xml", b"<a/>", true)])), Err("INVALID_EPUB".into()));
+    assert_eq!(epub_text(&zip_parts(&[("META-INF/container.xml", CONTAINER, true)])), Err("INVALID_EPUB".into()));
+}
+
+#[test]
+fn refuses_more_text_than_a_text_file_may_hold() {
+    let page = format!("<p>{}</p>", "a".repeat(6_000_000));
+    assert_eq!(epub_text(&epub(&[&page, &page], &[])), Err("TEXT_FILE_TOO_LARGE".into()));
+}

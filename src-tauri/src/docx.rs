@@ -17,7 +17,7 @@ fn u32_at(b: &[u8], i: usize) -> Result<usize, String> {
 }
 
 /// Returns the uncompressed bytes of the part `want`, or None when the zip has no such entry.
-fn part(zip: &[u8], want: &str) -> Result<Option<Vec<u8>>, String> {
+pub(crate) fn part(zip: &[u8], want: &str) -> Result<Option<Vec<u8>>, String> {
     // End-of-central-directory record: 22 bytes plus a comment of up to 65535 bytes.
     let eocd = (0..=zip.len().saturating_sub(22))
         .rev()

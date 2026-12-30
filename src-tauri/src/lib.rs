@@ -3,6 +3,7 @@ pub mod runtime;
 pub mod pack;
 pub mod engine;
 pub mod docx;
+pub mod epub;
 pub mod titlebar;
 pub mod update;
 #[cfg(windows)] pub mod single_instance;
@@ -37,7 +38,7 @@ pub struct AppState {store:Arc<Store>,runtime:Arc<Runtime>}
 #[tauri::command(async)] fn get_asset(id:String,s:State<AppState>)->Result<Value>{s.store.asset(&id)}
 #[tauri::command] async fn import_asset(path:String,s:State<'_,AppState>)->Result<Value>{let store=s.store.clone();tauri::async_runtime::spawn_blocking(move||store.import_asset(Path::new(&path))).await.map_err(|e|e.to_string())?}
 #[tauri::command] async fn read_text_file(path:String)->Result<String>{tauri::async_runtime::spawn_blocking(move||read_text(path)).await.map_err(|e|e.to_string())?}
-fn read_text(path:String)->Result<String>{let p=Path::new(&path);let ext=p.extension().and_then(|s|s.to_str()).unwrap_or("").to_lowercase();if !["txt","srt","vtt","csv","docx"].contains(&ext.as_str()){return Err("UNSUPPORTED_TEXT".into())}if std::fs::metadata(p).map_err(|e|e.to_string())?.len()>if ext=="docx"{100_000_000}else{docx::MAX_TEXT as u64}{return Err("TEXT_FILE_TOO_LARGE".into())}if ext=="docx"{return docx::docx_text(&std::fs::read(p).map_err(|e|e.to_string())?)}std::fs::read_to_string(p).map(|s|s.trim_start_matches('\u{feff}').to_owned()).map_err(|e|format!("UTF8_REQUIRED: {e}"))}
+fn read_text(path:String)->Result<String>{let p=Path::new(&path);let ext=p.extension().and_then(|s|s.to_str()).unwrap_or("").to_lowercase();if !["txt","srt","vtt","csv","docx","epub"].contains(&ext.as_str()){return Err("UNSUPPORTED_TEXT".into())}if std::fs::metadata(p).map_err(|e|e.to_string())?.len()>if ["docx","epub"].contains(&ext.as_str()){100_000_000}else{docx::MAX_TEXT as u64}{return Err("TEXT_FILE_TOO_LARGE".into())}if ext=="docx"{return docx::docx_text(&std::fs::read(p).map_err(|e|e.to_string())?)}if ext=="epub"{return epub::epub_text(&std::fs::read(p).map_err(|e|e.to_string())?)}std::fs::read_to_string(p).map(|s|s.trim_start_matches('\u{feff}').to_owned()).map_err(|e|format!("UTF8_REQUIRED: {e}"))}
 /// Explorer with a saved file selected; nothing is run. Paths cannot contain `"`, so quoting is safe.
 pub fn reveal_command(p:&Path)->std::process::Command{let mut c=std::process::Command::new(std::env::var_os("SystemRoot").map(|r|PathBuf::from(r).join("explorer.exe")).unwrap_or_else(||"explorer.exe".into()));#[cfg(windows)]{use std::os::windows::process::CommandExt;c.raw_arg(format!("/select,\"{}\"",p.display()));}c}
 #[tauri::command] fn reveal_path(path:String)->Result<()>{let p=Path::new(&path);if !p.is_absolute()||!p.is_file(){return Err("NOT_FOUND".into())}reveal_command(p).spawn().map(|_|()).map_err(|e|e.to_string())}

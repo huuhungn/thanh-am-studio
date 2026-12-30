@@ -28,6 +28,7 @@ const mock=({voice=true,jobMs=60,fail}:Options)=>{
    case 'list_jobs':return copy(jobs);case 'list_voices':return ['Trúc Ly','Bình An'].map(name=>({id:name,name,kind:'preset',reference_asset_id:null,consent:true,engine_voice_id:name}));
    case 'list_models':return copy(models);case 'get_settings':return {dictionary:{}};case 'get_asset':return {id:args.id,path:'/mix.mp3',duration_ms:1000,name:'mix.mp3'};
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
+   case 'plugin:dialog|open':return ['C:/sách/Bến sông.epub'];case 'read_text_file':return '# Chương 1\nLan nói: Đi thôi.\nMinh đáp: Ừ.\n# Chương 2\nHết.';
    case 'plugin:dialog|save':return 'C:/ra/'+args.options.defaultPath;case 'export_asset':w.db.saved=args.path;return null;
    default:return null;}}};
 };
@@ -78,6 +79,19 @@ test('a new project starts with the voice picked last',async({page})=>{
  await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.getByRole('button',{name:'Dự án mới'}).click();
  await box(page).fill('Câu của bài hai.');await page.locator('.composer').getByRole('button',{name:'Đọc'}).click();
  await expect.poll(()=>db(page,d=>d.jobs.filter((j:any)=>j.kind==='tts').at(0).payload)).toMatchObject({text:'Câu của bài hai.',voice_id:'Bình An'});
+});
+
+test('a cast is read by parts, each part in a voice of its own, and can be read as plain text instead',async({page})=>{
+ await start(page);await box(page).fill('Mai: Chào anh.\nNam: Chào em.');const parts=page.getByLabel('Đọc theo vai, không đọc tên ở đầu dòng');await expect(parts).toBeChecked();await expect(page.locator('.composer-foot')).toContainText('2 đoạn · 2 nhân vật');
+ await parts.uncheck();await expect(page.locator('.composer-foot')).toContainText('2 đoạn');await expect(page.locator('.composer-foot')).not.toContainText('nhân vật');await parts.check();
+ await page.locator('.composer').getByRole('button',{name:'Đọc'}).click();await expect.poll(()=>db(page,d=>d.played.length),{timeout:15000}).toBe(2);
+ expect(await db(page,d=>[...d.jobs].reverse().map((j:any)=>[j.payload.text,j.payload.voice_id]))).toEqual([['Chào anh.',null],['Chào em.','Trúc Ly']]);
+});
+
+test('a book opens with its chapters, and what people say in it is not taken for a cast',async({page})=>{
+ await start(page);await page.getByRole('button',{name:'Mở tệp chữ'}).click();await expect(page.locator('article.segment')).toHaveCount(5);
+ await expect(page.getByText('Đã mở sách, 2 chương. Khi lưu, chọn định dạng M4B để có sách nói chia chương.')).toBeVisible();await expect(page.locator('.chapter-map button')).toHaveText([/^Chương 1/,/^Chương 2/]);
+ await expect(page.getByRole('textbox',{name:'Nội dung đoạn 2',exact:true})).toHaveValue('Lan nói: Đi thôi.');await expect(page.getByRole('textbox',{name:'Tên dự án'})).toHaveValue('Bến sông');
 });
 
 test('Lưu asks where first, makes what is missing, then writes one file',async({page})=>{

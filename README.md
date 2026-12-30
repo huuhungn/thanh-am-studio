@@ -6,7 +6,7 @@ recording. Everything runs on the CPU of your Windows PC; nothing is sent to a c
 *Vang* is Vietnamese for "to ring out". The app was named Thanh Âm Studio until 1.0.32; an update keeps
 your projects, voices and downloaded models.
 
-- **Read.** 25 preset voices, or your own cloned voice. Paste text or open TXT, Word, SRT or VTT; the word
+- **Read.** 25 preset voices, or your own cloned voice. Paste text or open TXT, Word, EPUB, SRT or VTT (a book keeps its chapters); the word
   being read lights up in the text. Save as MP3, WAV, M4A, FLAC, Opus or an M4B audiobook with chapters.
 - **Transcribe.** Audio or video to text, with speakers told apart. Save as TXT, SRT or VTT, or have it
   read back in other voices.

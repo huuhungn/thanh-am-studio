@@ -36,7 +36,7 @@ import {NeedModel,Start} from './Start';
 import {VoiceGrid,VoicePicker} from './VoicePicker';
 import {DictionaryEditor} from './Dictionary';
 import {Mark,VoiceMark} from './mark';
-import {DEFAULT_VOICE,voiceName,voiceSample} from './voices';
+import {DEFAULT_VOICE,castVoices,voiceName,voiceSample} from './voices';
 import type {AppSettings,Asset,WorkerEngine,Job,ModelInfo,Project,ProjectSummary,ProjectVersion,RuntimeStatus,Segment,Take,TranscriptSegment,Voice} from './types';
 
 type Page='tts'|'stt'|'projects'|'models';
@@ -252,7 +252,7 @@ export default function App(){
  }
  // Native drag and drop delivers real paths; the listener reads the latest closure through a ref.
  const dropRef=useRef<(paths:string[])=>Promise<void>>(async()=>{});
- dropRef.current=async paths=>{const text=paths.filter(p=>/\.(txt|srt|vtt|docx)$/i.test(p)),media=paths.filter(p=>/\.(wav|mp3|flac|ogg|opus|m4a|aac|mp4|mov|mkv|webm|wma|aiff)$/i.test(p));if(!text.length&&!media.length)throw Error('Chỉ nhận tệp chữ (TXT, SRT, VTT, Word), âm thanh hoặc video.');for(const path of text)await importScript(path);if(media.length){setPage('stt');await transcribeFiles(media);}else setPage('tts');};
+ dropRef.current=async paths=>{const text=paths.filter(p=>/\.(txt|srt|vtt|docx|epub)$/i.test(p)),media=paths.filter(p=>/\.(wav|mp3|flac|ogg|opus|m4a|aac|mp4|mov|mkv|webm|wma|aiff)$/i.test(p));if(!text.length&&!media.length)throw Error('Chỉ nhận tệp chữ (TXT, Word, EPUB, SRT, VTT), âm thanh hoặc video.');for(const path of text)await importScript(path);if(media.length){setPage('stt');await transcribeFiles(media);}else setPage('tts');};
  useEffect(()=>{if(!desktop)return;let off:(()=>void)|undefined,live=true;void getCurrentWebview().onDragDropEvent(({payload:p})=>{if(p.type==='drop'){setDragging(false);void run(()=>dropRef.current(p.paths));}else setDragging(p.type!=='leave');}).then(u=>{if(live)off=u;else u();});return()=>{live=false;off?.();};},[run]);
  useEffect(()=>{void run(async()=>{const s=await call<AppSettings>('get_settings');setAppDictionary(s.dictionary);setEngines(s.worker_engines??{});});},[run]);
  // Before the app goes away (window close or an update install): flush unsaved edits, letting the user discard them if the
@@ -271,9 +271,8 @@ export default function App(){
  useEffect(()=>{const j=cleanWait?jobs.find(x=>x.kind==='clone_preview'&&x.payload.asset_id===cleanWait):undefined;if(!j||j.status==='queued'||j.status==='running')return;setCleanWait(null);if(j.status==='succeeded'&&voiceRef?.id===cleanWait)playClean(String(j.result?.path));else if(j.status==='failed')setError(`Làm sạch mẫu giọng: ${jobError(j.error??'')}`);},[jobs,cleanWait,voiceRef]);
  async function openProject(id:string){if(dirtyRef.current)await saveProject();const p=await call<Project>('load_project',{id});projectRef.current=p;setProject(p);resetHistory();setKeepBg(false);setActiveRow(null);setSelected(p.segments[0]?.id??null);setDirty(false);dirtyRef.current=false;setSaveState('Đã lưu');}
  async function ensureProject(name='Dự án mới'){if(projectRef.current)return projectRef.current;const p=await call<Project>('create_project',{name});projectRef.current=p;setProject(p);await refresh();return p;}
- /** A new segment speaks in the voice and at the speed its speaker already has in this project; the first words of a project take the voice picked last. */
- function asCast(s:Segment):Segment{const same=projectRef.current?.segments.filter(x=>x.speaker===s.speaker).at(-1);if(same)return{...s,voice_id:same.voice_id,speed:same.speed};const last=projectRef.current?.segments.length?null:pref('thanh-am-voice');return voices.some(v=>v.id===last)?{...s,voice_id:last}:s;}
- async function addSegment(){await ensureProject();const last=projectRef.current!.segments.at(-1),s=makeSegment(),made=asCast(last?{...s,speaker:last.speaker}:s);mutate(p=>({...p,segments:[...p.segments,made]}));setSelected(made.id);focusNext.current=`textarea[aria-label="Nội dung đoạn ${projectRef.current!.segments.length}"]`;}
+ const voiced=(added:Segment[])=>castVoices(added,projectRef.current?.segments??[],voices,pref('thanh-am-voice'));
+ async function addSegment(){await ensureProject();const last=projectRef.current!.segments.at(-1),s=makeSegment(),[made]=voiced([last?{...s,speaker:last.speaker}:s]);mutate(p=>({...p,segments:[...p.segments,made]}));setSelected(made.id);focusNext.current=`textarea[aria-label="Nội dung đoạn ${projectRef.current!.segments.length}"]`;}
  // "Mở đoạn này": the job's own segment, selected with its text box focused. The open project is not reloaded (that would drop the undo history and "Giữ nhạc nền"); a gone segment falls back to a plain open.
  async function openTake(job:Job){const id=job.project_id,seg=String(job.payload.segment_id??''),has=()=>!!projectRef.current?.segments.some(s=>s.id===seg);if(id&&!(id===projectRef.current?.id&&has()))await openProject(id);flushSync(()=>{if(has())setSelected(seg);setPage('tts');});const n=(projectRef.current?.segments.findIndex(s=>s.id===seg)??-1)+1;if(n)document.querySelector<HTMLElement>(`textarea[aria-label="Nội dung đoạn ${n}"]`)?.focus();}
  // A new project is an empty page: it gets its place in the library, and its name, from the first words put in it.
@@ -287,12 +286,12 @@ export default function App(){
  function mergeNext(id:string){const p=projectRef.current!,i=p.segments.findIndex(s=>s.id===id),next=p.segments[i+1];if(i<0||!next)return;const merged=mergeSegments(p.segments[i],next,{...appDictionary,...p.dictionary});mutate(q=>({...q,segments:q.segments.flatMap(s=>s.id===id?[merged]:s.id===next.id?[]:[s])}));offerUndo(`Đã gộp đoạn ${i+1} và ${i+2}.${next.takes.length?' Các bản đọc của đoạn sau đã rời dự án, tệp âm thanh vẫn còn trên máy.':''}`);}
  function insertPause(id:string){insertCue(id,'[nghỉ 0.5s]');}
  function insertCue(id:string,tag:string){const s=projectRef.current?.segments.find(x=>x.id===id);if(!s)return;const c=cursorRef.current.id===id?cursorRef.current:{pos:s.text.length,end:s.text.length};const {text,caret}=insertAtCursor(s.text,c.pos,c.end,tag);updateSegment(id,{text,normalized_text:normalizeText(text,dictionary)});cursorRef.current={id,pos:caret,end:caret};caretRef.current={id,pos:caret};}
- async function addSegments(text:string,subtitle=false,dash=false,name?:string){const chunks=subtitle?parseSubtitles(text).map(s=>({speaker:'Người dẫn',text:s.text,cue_start_ms:s.start_ms,cue_end_ms:s.end_ms})):scriptChunks(text,{dash});if(!chunks.length)throw Error('Chưa có chữ nào để thêm');await ensureProject(name||titleFrom(chunks[0].text));const added=chunks.map(c=>asCast({...makeSegment(c.text),...c}));mutate(p=>({...p,segments:[...p.segments,...added]}));setSelected(added[0].id);setShowImport(false);setImportText('');}
- async function importScript(path?:string){const from=path??(await pickFiles('text'))[0];if(!from)return;await addSegments(await call<string>('read_text_file',{path:from}),/\.(srt|vtt)$/i.test(from),false,baseName(from));}
+ async function addSegments(text:string,subtitle=false,dash=false,name?:string,cast?:boolean){const chunks=subtitle?parseSubtitles(text).map(s=>({speaker:'Người dẫn',text:s.text,cue_start_ms:s.start_ms,cue_end_ms:s.end_ms})):scriptChunks(text,{dash,cast});if(!chunks.length)throw Error('Chưa có chữ nào để thêm');await ensureProject(name||titleFrom(chunks[0].text));const added=voiced(chunks.map(c=>({...makeSegment(c.text),...c})));mutate(p=>({...p,segments:[...p.segments,...added]}));setSelected(added[0].id);setShowImport(false);setImportText('');}
+ async function importScript(path?:string){const from=path??(await pickFiles('text'))[0];if(!from)return;const book=/\.epub$/i.test(from);await addSegments(await call<string>('read_text_file',{path:from}),/\.(srt|vtt)$/i.test(from),false,baseName(from),book?false:undefined);if(book){const parts=projectRef.current!.segments.filter(chapterOf).length;setNotice(parts>1?`Đã mở sách, ${parts} chương. Khi lưu, chọn định dạng M4B để có sách nói chia chương.`:'Đã mở sách.');}}
  /** Puts the words of the empty page into a project named after them and starts reading, getting the voice first when it is missing. */
  async function readChunks(chunks:ReturnType<typeof scriptChunks>){
   const name=titleFrom(chunks[0].text);await ensureProject(name);if(AUTO_NAMES.includes(projectRef.current!.name))mutate(p=>({...p,name}),undefined,true);
-  const added=chunks.map(c=>asCast({...makeSegment(c.text),...c}));mutate(p=>({...p,segments:[...p.segments,...added]}));setSelected(added[0].id);
+  const added=voiced(chunks.map(c=>({...makeSegment(c.text),...c})));mutate(p=>({...p,segments:[...p.segments,...added]}));setSelected(added[0].id);
   if(!desktop){focusNext.current='textarea[aria-label="Nội dung đoạn 1"]';return;}
   focusNext.current='.play-button';if(models.length&&!voiceReady&&!voiceDownloading)await getModel('vieneu-v3');begin(added[0].id);
  }
@@ -470,7 +469,7 @@ export default function App(){
  const openPicked=(id:string,byKey:boolean)=>void run(async()=>{if(byKey)openedByPick.current=id;try{await openProject(id);}catch(e){openedByPick.current=null;throw e;}setPage('tts');});
  const blankPage=page==='tts'&&!count,hasDock=page==='tts'&&count>0,rows=project?.transcript.length??0,sttJob=jobs.find(j=>j.kind==='stt'&&j.project_id===project?.id&&live(j)),unread=hasDock&&panel||palette?project?.segments.filter(needsAudio)??[]:[],allBlock=ttsBlock??(unread.length?null:'Mọi đoạn đã có giọng đọc');
  // "Đọc bản này": the transcript becomes segments of this project, one character per speaker.
- function toScript(){if(projectRef.current)openedByPick.current=projectRef.current.id;const added=transcriptToScript(projectRef.current?.transcript??[]).map(l=>asCast({...makeSegment(l.text),...l,normalized_text:normalizeText(l.text,dictionary)}));pickAt.current=added[0]?(projectRef.current?.segments.length??0)+1:1;mutate(p=>({...p,segments:[...p.segments,...added]}));if(added[0])setSelected(added[0].id);setPage('tts');setNotice(`Đã thêm ${added.length} đoạn, mỗi người nói là một nhân vật.`);}
+ function toScript(){if(projectRef.current)openedByPick.current=projectRef.current.id;const added=voiced(transcriptToScript(projectRef.current?.transcript??[]).map(l=>({...makeSegment(l.text),...l,normalized_text:normalizeText(l.text,dictionary)})));pickAt.current=added[0]?(projectRef.current?.segments.length??0)+1:1;mutate(p=>({...p,segments:[...p.segments,...added]}));if(added[0])setSelected(added[0].id);setPage('tts');setNotice(`Đã thêm ${added.length} đoạn, mỗi người nói là một nhân vật.`);}
  return <div className="app-shell">
   {hasDock&&<a className="skip-link" href="#audio-dock" onClick={e=>{e.preventDefault();document.querySelector<HTMLElement>('#audio-dock')?.focus();}}>Đến phần nghe và lưu</a>}
   {dragging&&<div className="drop-overlay" aria-hidden="true"><Upload size={34}/><strong>Thả tệp vào đây</strong><span>Tệp chữ để đọc · Âm thanh, video để chép lời</span></div>}
