@@ -44,7 +44,7 @@ const landed=async(page:Page,k:number,near=true)=>{
 };
 
 test('the demo project shows a map of its two chapters: one tab stop that the arrows move, and Enter on a chapter selects its first segment and focuses its text',async({page})=>{
- await page.goto('/');await page.getByRole('button',{name:'Mở bài mẫu'}).click();
+ await page.goto('/');await page.getByRole('button',{name:'Nghe bài mẫu'}).click();
  await expect(page.locator('article.segment')).toHaveCount(8);
  await expect(buttons(page)).toHaveText(['Chương 1: Buổi sáng ở bến · 4 đoạn','Chương 2: Chợ sớm · 4 đoạn']);
  await expect(buttons(page).and(page.locator('[tabindex="0"]'))).toHaveCount(1);
@@ -66,12 +66,12 @@ test('the map names the opening segments "Mở đầu", jumps far down a long sc
  await buttons(page).nth(3).click();await landed(page,26);
  await page.mouse.wheel(0,100000);
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 30',exact:true})).toBeInViewport();
- await expect(map(page)).toBeInViewport({ratio:1});expect((await box(map(page))).y).toBeLessThan(2);
+ await expect(map(page)).toBeInViewport({ratio:1});const bar=await box(page.locator('.topbar'));expect(Math.abs((await box(map(page))).y-bar.y-bar.height),'the map sticks right under the top bar').toBeLessThan(2);
 });
 
 test('typing in a segment does not re-render the map; moving the selection to another chapter does',async({page})=>{
  await open(page);
- const area=page.getByRole('textbox',{name:'Nội dung đoạn 5',exact:true});await area.click();
+ const area=page.getByRole('textbox',{name:'Nội dung đoạn 5',exact:true});await area.click();await page.keyboard.press('Control+End');
  await page.evaluate(()=>{(window as any).__map=0;});
  await page.keyboard.type('abcdef',{delay:30});await expect(area).toHaveValue(/abcdef$/);await page.waitForTimeout(300);
  expect(await page.evaluate(()=>(window as any).__map),'map renders while typing').toBe(0);

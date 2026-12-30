@@ -17,11 +17,12 @@ const mock=(o:{rows:string}):void=>{
 const open=async(page:Page,rows=ROWS)=>{
  await page.addInitScript(mock,{rows:JSON.stringify(rows)});await page.goto('/');
  await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();await page.getByRole('button',{name:'Chép lời',exact:true}).click();
- await expect(page.locator('.transcript-panel')).toBeVisible();
+ await expect(page.locator('.transcript-row')).toHaveCount(rows.length);
 };
 const panel=(page:Page)=>page.locator('.transcript-panel');
 const menu=(page:Page)=>panel(page).getByRole('button',{name:'Lưu…',exact:true});
-const item=(page:Page,name:string)=>panel(page).getByRole('menuitem',{name,exact:true});
+const LABEL={TXT:'Chữ (TXT)',SRT:'Phụ đề (SRT)',VTT:'Phụ đề web (VTT)'};
+const item=(page:Page,name:string)=>panel(page).getByRole('menuitem',{name:LABEL[name as keyof typeof LABEL],exact:true});
 const calls=(page:Page,cmd:string)=>page.evaluate(c=>((window as any).__calls as {cmd:string;args:any}[]).filter(x=>x.cmd===c),cmd);
 const onBody=(page:Page)=>page.evaluate(()=>document.activeElement===document.body);
 const EXPECTED={
@@ -33,10 +34,10 @@ const EXPECTED={
 test('toolbar shows Lưu… with TXT, SRT and VTT as menu items inside it; Đọc bản này stays a button',async({page})=>{
  await open(page);
  await expect(menu(page)).toHaveAttribute('aria-haspopup','menu');await expect(menu(page)).toHaveAttribute('aria-expanded','false');
- for(const n of ['TXT','SRT','VTT']){await expect(panel(page).getByRole('button',{name:n,exact:true}),`${n} is no toolbar button`).toHaveCount(0);await expect(item(page,n),`${n} waits inside the closed menu`).toHaveCount(0);}
+ for(const n of ['TXT','SRT','VTT']){await expect(panel(page).getByRole('button',{name:n}),`${n} is no toolbar button`).toHaveCount(0);await expect(item(page,n),`${n} waits inside the closed menu`).toHaveCount(0);}
  await expect(panel(page).getByRole('button',{name:'Đọc bản này',exact:true})).toBeVisible();
  await menu(page).click();await expect(menu(page)).toHaveAttribute('aria-expanded','true');
- expect(await panel(page).getByRole('menuitem').evaluateAll(l=>l.map(i=>i.textContent))).toEqual(['TXT','SRT','VTT']);
+ expect(await panel(page).getByRole('menuitem').evaluateAll(l=>l.map(i=>i.textContent))).toEqual(Object.values(LABEL));
  for(const n of ['TXT','SRT','VTT'])await expect(item(page,n)).not.toHaveAttribute('aria-disabled','true');
 });
 
@@ -61,13 +62,7 @@ test('keyboard: Enter opens on TXT, the arrows and End reach VTT, Enter saves it
  await menu(page).focus();await page.keyboard.press('Enter');await page.keyboard.press('Escape');await expect(menu(page)).toBeFocused();
 });
 
-test('with no transcript the items are aria-disabled with a reason, do nothing and keep the menu open',async({page})=>{
+test('with no transcript there is nothing to save, so the page has no save menu',async({page})=>{
  await open(page,[]);
- await menu(page).click();
- for(const n of ['TXT','SRT','VTT']){
-  await expect(item(page,n)).toHaveAttribute('aria-disabled','true');await expect(item(page,n)).toHaveAccessibleDescription('Chưa có nội dung để xuất');await expect(item(page,n)).toHaveAttribute('title','Chưa có nội dung để xuất');
- }
- await item(page,'SRT').focus();await item(page,'SRT').click({force:true});await page.keyboard.press('Enter');
- await expect(menu(page)).toHaveAttribute('aria-expanded','true');await expect(item(page,'SRT')).toBeFocused();
- expect(await calls(page,'plugin:dialog|save')).toHaveLength(0);expect(await calls(page,'export_text')).toHaveLength(0);
+ await expect(page.getByRole('button',{name:'Chọn tệp để chép lời'})).toBeVisible();await expect(panel(page)).toHaveCount(0);await expect(page.getByRole('button',{name:'Lưu…',exact:true})).toHaveCount(0);
 });

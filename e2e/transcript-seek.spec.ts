@@ -60,8 +60,8 @@ test('without a source audio, Ctrl+click and Ctrl+Enter do nothing but say so',a
  await box(page,'r2').press('Control+Enter');await expect(page.getByRole('status')).toContainText('Dự án này chưa có tệp gốc để nghe.');
  expect(await seeks(page)).toEqual([]);
 });
-test('the footer tells how to listen from a word',async({page})=>{
- await open(page);await expect(page.locator('.script-footer .hint')).toContainText('Ctrl + bấm vào một từ để nghe từ khoảng chỗ đó');
+test('a line under the rows tells how to listen from a word',async({page})=>{
+ await open(page);await expect(page.locator('.transcript-panel>.hint')).toContainText('Ctrl + bấm vào một từ để nghe từ khoảng chỗ đó');
 });
 test('the follow-along toggle decides whether the playing row is scrolled to, and the choice is remembered',async({page})=>{
  await open(page);const audio=page.locator('.source-player audio'),follow=page.getByRole('button',{name:'Theo lời khi phát'});
@@ -75,6 +75,15 @@ test('the follow-along toggle decides whether the playing row is scrolled to, an
  await expect(page.getByRole('button',{name:'Theo lời khi phát'})).toHaveAttribute('aria-pressed','false');
  await page.getByRole('button',{name:'Theo lời khi phát'}).click();await expect(page.getByRole('button',{name:'Theo lời khi phát'})).toHaveAttribute('aria-pressed','true');
  const again=await scrolls();await audio.evaluate((a:HTMLAudioElement)=>{Object.defineProperty(a,'paused',{get:()=>false,configurable:true});Object.defineProperty(a,'currentTime',{get:()=>11,configurable:true});a.dispatchEvent(new Event('timeupdate'));});await expect.poll(scrolls).toBeGreaterThan(again);
+});
+for(const width of [1440,800])test(`at ${width} px playback going back to a row above brings it below the top bar and the player, which both stay on screen`,async({page})=>{
+ await page.emulateMedia({reducedMotion:'reduce'});await open(page,true,width);await page.setViewportSize({width,height:330});
+ const audio=page.locator('.source-player audio'),row=(id:string)=>page.locator(`.transcript-row[data-row="${id}"]`);
+ const playAt=(s:number)=>audio.evaluate((a:HTMLAudioElement,s)=>{Object.defineProperty(a,'paused',{get:()=>false,configurable:true});Object.defineProperty(a,'currentTime',{get:()=>s,configurable:true});a.dispatchEvent(new Event('timeupdate'));},s);
+ await playAt(16);await expect(row('r3')).toHaveAttribute('aria-current','true');await page.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));
+ const under=async()=>{const [bar,player,r]=await Promise.all(['.topbar','.source-player','[data-row="r1"]'].map(s=>page.locator(s).boundingBox()));return r!.y-Math.max(bar!.y+bar!.height,player!.y+player!.height);};
+ expect(await under(),'the first row starts behind the player').toBeLessThan(0);
+ await playAt(1);await expect(row('r1')).toHaveAttribute('aria-current','true');await expect.poll(under).toBeGreaterThanOrEqual(0);await expect(page.locator('.source-player')).toBeInViewport();
 });
 test('the follow toggle shows its state with more than a text colour',async({page})=>{
  await open(page);const follow=page.getByRole('button',{name:'Theo lời khi phát'});
@@ -99,9 +108,9 @@ test('follow-along stays out of the way for 2.5 s after an edit, keeps working w
  await follow.click();await expect(follow).toHaveAttribute('aria-pressed','false');await playAt(16);await current('r3');await page.waitForTimeout(300);const off=await scrolls();
  await follow.click();await expect(follow).toHaveAttribute('aria-pressed','true');await expect.poll(scrolls).toBeGreaterThan(off);
 });
-for(const width of [1440,1024,800,640])test(`the source player and its follow toggle stay inside the panel at ${width} px`,async({page})=>{
+for(const width of [1440,1024,800,640])test(`the source player and its follow toggle stay inside the page column at ${width} px`,async({page})=>{
  await open(page,true,width);
- const edges=()=>page.evaluate(()=>{const p=document.querySelector('.transcript-panel')!,pr=p.getBoundingClientRect().right;return {over:[...p.querySelectorAll('.source-player > *')].filter(e=>e.getBoundingClientRect().right>pr+0.5).map(e=>e.textContent||e.tagName),page:document.documentElement.scrollWidth-innerWidth,scroll:p.scrollLeft};});
+ const edges=()=>page.evaluate(()=>{const p=document.querySelector('.transcribe')!,pr=p.getBoundingClientRect().right;return {over:[...p.querySelectorAll('.source-player > *')].filter(e=>e.getBoundingClientRect().right>pr+0.5).map(e=>e.textContent||e.tagName),page:document.documentElement.scrollWidth-innerWidth,scroll:p.scrollLeft};});
  expect(await edges()).toEqual({over:[],page:0,scroll:0});
  await page.getByRole('button',{name:'Theo lời khi phát'}).focus();expect(await edges()).toEqual({over:[],page:0,scroll:0});
 });

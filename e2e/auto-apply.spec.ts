@@ -41,11 +41,18 @@ const settle=async(page:Page)=>{const n=(await of(page,'list_jobs')).length;awai
 const said=(page:Page)=>page.evaluate(()=>(window as any).__said as string[]);
 const rows=(page:Page)=>page.getByLabel(/^Lời nói tại/);
 const texts=(page:Page)=>rows(page).evaluateAll(els=>els.map(e=>(e as HTMLTextAreaElement).value));
-const EMPTY='Chọn tệp để bắt đầu. Bản chép lời hiện ở đây khi xong. Nhập nhiều tệp một lần thì xem kết quả trong Hàng đợi.';
+const EMPTY='Chọn một hay nhiều tệp âm thanh, video. Tệp ở nguyên trên máy bạn.';
 
-test('an empty transcript page says what to do and where the result shows up',async({page})=>{
+test('an empty transcript page says what to do',async({page})=>{
  await open(page,{jobs:[]});
- await expect(page.getByText(EMPTY,{exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Chọn tệp để chép lời'})).toBeVisible();await expect(page.getByText(EMPTY,{exact:true})).toBeVisible();
+});
+
+test('while a file is transcribed the empty page says where the result shows up',async({page})=>{
+ await open(page,{jobs:[{id:'j1',rows:['Xin chào']}]});
+ const progress=page.getByRole('group',{name:'Đang chép lời'});
+ await expect(progress).toContainText('Bản chép hiện ở đây khi xong.');await finish(page);
+ await expect(rows(page)).toHaveCount(1,{timeout:20000});await expect(progress).toHaveCount(0);
 });
 
 test('the transcript appears when the job finishes, with no click, on the page the user is on',async({page})=>{
