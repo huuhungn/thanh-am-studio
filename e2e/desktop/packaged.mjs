@@ -1030,6 +1030,25 @@ try {
       if (first.some((v) => v !== true) || again.some((v) => v !== false) || sizes.some(([a, b]) => a !== b)) throw Error(JSON.stringify({first, again, sizes}));
       return `saved ${first.length}, second pass skipped ${again.length}, sizes ${sizes.map(([a]) => a).join(', ')} bytes`;
     });
+    await step('m4b via save dialog holds the chapters', async () => {
+      await openExportOptions();
+      await page.getByRole('checkbox', {name: 'Mỗi chương một file'}).uncheck(); // M4B is one file and cannot be picked while this is on
+      await page.getByRole('combobox', {name: 'Định dạng audio'}).selectOption({label: 'M4B (sách nói, có chương)'});
+      const before = await done('render'), file = join(saves, `sách nói hai chương ${Date.now()}.m4b`);
+      await page.getByRole('button', {name: 'Xuất audio', exact: true}).click();
+      dialog(file);
+      const [job] = await waitJobs('render', before + 1, 5 * 60000);
+      await saved(file);
+      copyFileSync(file, join(out, 'sách nói hai chương.m4b'));
+      const probe = JSON.parse(execFileSync(join(dirname(exe), 'runtime', 'ffmpeg', 'ffprobe.exe'), ['-v', 'error', '-show_chapters', '-show_entries', 'format=duration:format_tags=title', '-of', 'json', file], {encoding: 'utf8'}));
+      // The same segments as the per-chapter files, so each chapter is as long as its file and starts where the one before ends.
+      let at = 0;
+      const want = chapters.map(({name, expected}) => ({title: name.replace(/^\d+-/, ''), start: at, end: at += expected}));
+      const got = probe.chapters.map((c) => ({title: c.tags?.title, start: Math.round(c.start_time * 1000), end: Math.round(c.end_time * 1000)}));
+      const off = got.length !== want.length || got.some((c, i) => c.title !== want[i].title || Math.abs(c.start - want[i].start) > 30 || Math.abs(c.end - want[i].end) > 30);
+      if (off || Math.abs(probe.format.duration * 1000 - at) > 50 || !probe.format.tags?.title) throw Error(JSON.stringify({got, want, format: probe.format, payload: job.payload.chapters}));
+      return `"${probe.format.tags.title}", ${got.map((c) => `${c.title} ${c.start}-${c.end} ms`).join(', ')}`;
+    });
   }
   if (phase === 'dub') {
     // Subtitle-timed export: an SRT imported through the UI, takes generated, "Theo mốc phụ đề" on, then the rendered file is

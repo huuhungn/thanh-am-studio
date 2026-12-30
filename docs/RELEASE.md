@@ -144,8 +144,8 @@ get the same reads, and the app is left installed. A FAIL burns the tag as befor
    installed app without touching the user's data: close the app, then start `node e2e/desktop/packaged.mjs <app.exe> <outDir> <phase>` with
    `USERPROFILE` set to an empty test folder that has `Desktop` and `Documents`, and `LOCALAPPDATA`, `APPDATA`, `TEMP` and `TMP` inside it: the
    Local AppData known folder follows `USERPROFILE`, so the app, WebView2 and the harness all use the test folder. `full` needs a profile
-   without models, since it downloads them; `reopen`, `export` and `turbo` open the newest project, which must have takes, so not right
-   after `ux` or `longstt`. `file-dialog.ps1` fills only the app's own Windows dialogs. A file manager that replaces them
+   without models, since it downloads them; `reopen` checks the project `full` made, so run it right after; `export` and `turbo` open the
+   newest project, which must have takes, so not right after `ux` or `longstt`. `file-dialog.ps1` fills only the app's own Windows dialogs. A file manager that replaces them
    must be bypassed for this process, or every dialog step times out (RustyFiles: `RUSTYFILES_WINDOWS_DIALOG=1`).
    `update` serves the release's own `latest.json` and installer (both next to the installer) from a local
    feed: a cut-off package must be refused, the signed one must install itself and reopen the app with its
