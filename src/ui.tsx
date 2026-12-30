@@ -115,3 +115,13 @@ export function BusyIndicator(){
  },[]);
  return <div ref={ref} className="busy-indicator" role="status"><LoaderCircle className="spin" size={16}/>Đang thực hiện…</div>;
 }
+export const calm=():ScrollBehavior=>matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth';
+/** Segments far off screen are not laid out and have an assumed height (content-visibility in styles.css), so a long scroll would stop at the wrong place: such a segment is jumped to at once, and again as the ones around it get their real height. */
+export function scrollToSegment(row:Element|null,block:'start'|'nearest'){
+ // A frame later, because a segment that was just deselected counts as not laid out until the next one.
+ if(row)requestAnimationFrame(()=>{
+  const near=[row.previousElementSibling,row.nextElementSibling].every(r=>r?.lastElementChild?.checkVisibility({contentVisibilityAuto:true})??true);
+  if(near)return row.scrollIntoView({block,behavior:calm()});
+  let frames=4;const jump=()=>{row.scrollIntoView({block,behavior:'auto'});if(--frames)requestAnimationFrame(jump);};jump();
+ });
+}

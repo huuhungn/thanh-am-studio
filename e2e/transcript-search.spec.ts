@@ -11,7 +11,7 @@ const seed=async(page:Page,transcript:Row[])=>{
 };
 const box=(page:Page)=>page.getByLabel('Tìm trong bản chép lời'),count=(page:Page)=>page.locator('.search-count');
 // The page itself scrolls: a row is in view when it is between the sticky top bar and the bottom of the window.
-const inView=(page:Page,id:string)=>page.evaluate(id=>{const top=document.querySelector('.topbar')!.getBoundingClientRect().bottom,r=document.querySelector(`[data-row="${id}"]`)!.getBoundingClientRect();return r.top>=top-1&&r.bottom<=innerHeight+1;},id);
+const inView=(page:Page,id:string)=>page.evaluate(id=>{const top=Math.max(...['.topbar','.transcript-panel>.panel-toolbar'].map(s=>document.querySelector(s)!.getBoundingClientRect().bottom)),r=document.querySelector(`[data-row="${id}"]`)!.getBoundingClientRect();return r.top>=top-1&&r.bottom<=innerHeight+1;},id);
 const twelve=()=>Array.from({length:12},(_,i)=>row(i,`Câu số ${i} mua cá thu tươi`));
 
 test('Enter and Shift+Enter step through the hits and wrap, the row scrolls into view, the current hit is marked and focus stays in the box',async({page})=>{
@@ -21,7 +21,7 @@ test('Enter and Shift+Enter step through the hits and wrap, the row scrolls into
  await box(page).evaluate(el=>el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',isComposing:true,bubbles:true,cancelable:true})));await expect(count(page)).toHaveText('1/12 kết quả');
  await box(page).press('Enter');await expect(count(page)).toHaveText('2/12 kết quả');await expect(page.locator('[data-row="r1"] mark.current')).toHaveCount(1);await expect(page.locator('mark.current')).toHaveCount(1);
  for(let i=0;i<10;i++)await box(page).press('Enter');
- await expect(count(page)).toHaveText('12/12 kết quả');await expect(page.locator('[data-row="r11"] mark.current')).toHaveCount(1);expect(await inView(page,'r11')).toBe(true);await expect(box(page)).toBeFocused();
+ await expect(count(page)).toHaveText('12/12 kết quả');await expect(page.locator('[data-row="r11"] mark.current')).toHaveCount(1);expect(await inView(page,'r11')).toBe(true);await expect(box(page)).toBeFocused();await expect(box(page)).toBeInViewport({ratio:1});await expect(count(page)).toBeInViewport({ratio:1}); // the search bar stays while its hits scroll by
  expect(await page.evaluate(()=>(window as any).__scrolls.at(-1))).toBe('auto');
  await box(page).press('Enter');await expect(count(page)).toHaveText('1/12 kết quả');expect(await inView(page,'r0')).toBe(true);
  await box(page).press('Shift+Enter');await expect(count(page)).toHaveText('12/12 kết quả');expect(await inView(page,'r11')).toBe(true);

@@ -92,6 +92,17 @@ test('a jump scrolls smoothly',async({page})=>{
  await buttons(page).nth(2).click();await landed(page,13);
  expect(await page.evaluate(()=>(window as any).__scroll)).toEqual(['smooth']);
 });
+// Rows off screen are not laid out (content-visibility), so their height is a guess until the jump gets there.
+for(const [width,reduce] of [[1440,false],[800,false],[800,true]] as const)test(`a far jump in a long book lands right under the map at ${width} px${reduce?' under reduced motion':''}`,async({page})=>{
+ await page.addInitScript(()=>addEventListener('DOMContentLoaded',()=>{const s=document.createElement('style');s.textContent='.segment textarea{min-height:240px}';document.head.append(s);}));
+ await open(page,{width,reduce,n:400,chapters:[3,200,390]});
+ for(const [button,row] of [[2,200],[3,390],[1,3],[2,200]]){
+  await buttons(page).nth(button).click();await landed(page,row);
+  const gap=async()=>(await box(page.locator('article.segment').nth(row-1))).y-(await box(map(page))).y-(await box(map(page))).height,first=await gap();
+  await page.waitForTimeout(400);expect(Math.abs(await gap()-first),`segment ${row} stays where it landed`).toBeLessThanOrEqual(1);
+ }
+});
+
 test('under reduced motion a jump passes behavior auto',async({page})=>{
  await open(page,{reduce:true});
  await buttons(page).nth(2).click();await landed(page,13);

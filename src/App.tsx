@@ -14,7 +14,7 @@ import {JobProgress,ModelCard,activeDownload} from './ModelCards';
 import {DEMO_NAME,demoProject} from './demo';
 import {InstallOnClose,Modal,UpdateBanner,UpdateSettings,WhatsNew,feedEntry,useEscape,useUpdates} from './Updates';
 import {CommandPalette,ShortcutSheet} from './Palette';
-import {BusyIndicator,Empty,IconButton,MenuButton,NARROW,NumberField,ReasonBubble,ReasonButton,useMediaQuery,whyBlocked} from './ui';
+import {BusyIndicator,Empty,IconButton,MenuButton,NARROW,NumberField,ReasonBubble,ReasonButton,calm,scrollToSegment,useMediaQuery,whyBlocked} from './ui';
 import {formatBytes,modelSize,plainModel,starterIds,sttDefault} from './models';
 import {CHANGELOG} from './changelog';
 import type {ChangelogEntry} from './changelog';
@@ -50,7 +50,6 @@ const NOT_SAVED='Lưu chưa thành công',AUTO_NAMES=['Dự án mới','Dự án
 const pref=(key:string)=>{try{return localStorage.getItem(key);}catch{return null;}},setPref=(key:string,value:string)=>{try{localStorage.setItem(key,value);}catch{/* the choice just does not outlive the window */}};
 const errorText=(e:unknown)=>String(e instanceof Error?e.message:e);
 const live=(j:Job)=>j.status==='queued'||j.status==='running';
-const calm=():ScrollBehavior=>matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth';
 /** Text, voice and speed as one string: two readings with the same one sound the same. */
 const readingKey=(text:unknown,voice:unknown,speed:unknown)=>[text,voice??DEFAULT_VOICE,speed??1].join('\0');
 type Saying={text:string;n:number};
@@ -419,7 +418,7 @@ export default function App(){
  const ready=page==='tts'&&!!reading&&reading===active?.id&&!playing&&!!activeTake&&!needsAudio(active);
  useEffect(()=>{if(!ready)return;const t=setTimeout(()=>void playTake(activeTake!,0,()=>advanceRef.current()).catch(e=>{endReading();setError(errorText(e));}),gapRef.current);return()=>clearTimeout(t);},[ready,reading,activeTake?.id]);
  useEffect(()=>{if(!waiting&&!pendingSave)return;let on=false;const t=setInterval(()=>{if(on)return;on=true;void refresh().catch(()=>{}).finally(()=>{on=false;});},700);return()=>clearInterval(t);},[waiting,pendingSave]); // someone is waiting for it: look more often than the 2.5 s poll
- useEffect(()=>{if(reading)document.querySelector('.segment.selected')?.scrollIntoView({block:'nearest',behavior:calm()});},[reading]);
+ useEffect(()=>{if(reading)scrollToSegment(document.querySelector('.segment.selected'),'nearest');},[reading]);
  const comparing=!!shown&&shown.id!==activeTake?.id,firstReadable=project?.segments.slice(Math.max(0,project.segments.findIndex(s=>s.id===active?.id))).some(canRead)??false,playBlock=comparing||firstReadable?null:ttsBlock??'Chưa có chữ để đọc';
  playRef.current=sounding||!playBlock?()=>toggle():null;
  // Saving asks where first, makes what is missing, then joins the segments into one file (or one per chapter).
