@@ -28,11 +28,13 @@ const open=async(page:Page,o:O={})=>{
 const calls=(page:Page)=>page.evaluate(()=>(window as any).__calls as {cmd:string;args:any}[]);
 const queue=(page:Page)=>page.locator('.topbar').getByRole('button',{name:/^Hàng đợi/}).click();
 
-test('"Đọc bản này" saves the edits of the old project before it creates the new one',async({page})=>{
+test('"Đọc bản này" keeps a transcript edit typed just before it, and saves it with the segments made from it',async({page})=>{
  await open(page);await page.getByRole('button',{name:'Chép lời',exact:true}).click();
  await page.getByLabel(/^Lời nói tại/).fill('Một hai');
  await page.getByRole('button',{name:'Đọc bản này'}).click();
- await expect.poll(async()=>{const c=await calls(page),create=c.findIndex(x=>x.cmd==='create_project'),save=c.findIndex(x=>x.cmd==='save_project'&&x.args.project.id==='p1'&&x.args.project.transcript[0].text==='Một hai');return save>=0&&create>save;},{message:'save_project of p1 with the edit comes before create_project'}).toBe(true);
+ await expect(page.getByRole('textbox',{name:'Nội dung đoạn 1'})).toHaveValue('Một hai');
+ await expect.poll(async()=>(await calls(page)).some(x=>x.cmd==='save_project'&&x.args.project.id==='p1'&&x.args.project.transcript[0].text==='Một hai'&&x.args.project.segments[0]?.text==='Một hai'),{message:'p1 is saved with the edit and its segment'}).toBe(true);
+ expect((await calls(page)).filter(x=>x.cmd==='create_project'),'the script stays in the same project').toHaveLength(0);
 });
 
 test('a command error with a Vietnamese message loses its code in the alert',async({page})=>{
@@ -41,13 +43,14 @@ test('a command error with a Vietnamese message loses its code in the alert',asy
  const alert=page.getByRole('alert');await expect(alert).toContainText('Chọn đúng định dạng đã render.');await expect(alert).not.toContainText('FORMAT_MISMATCH');
 });
 
-test('while VieNeu downloads the page says so instead of telling to download it',async({page})=>{
+test('while the voice pack downloads the page says so instead of offering to download it',async({page})=>{
  await open(page,{withSegments:true,jobs:[job('d1','model_download','running',{project_id:null,payload:{model_id:'vieneu-v3'},progress:0.3})]});
- await expect(page.getByRole('button',{name:'Tạo giọng tất cả'})).toHaveAttribute('title',/Đang tải Giọng đọc tiếng Việt…/);
- await expect(page.locator('.model-needed')).toHaveText('Đang tải model giọng đọc Giọng đọc tiếng Việt: tạo giọng sẽ bật khi tải xong.');
+ await expect(page.getByRole('button',{name:'Tạo giọng tất cả'})).toHaveAttribute('title','Đang tải giọng đọc');
+ const bar=page.locator('.need-model');await expect(bar.locator('strong')).toHaveText('Đang tải giọng đọc');await expect(bar.locator('p')).toHaveText('Đọc được khi tải xong. Cứ làm việc khác trong lúc chờ.');
+ await expect(bar.getByRole('button')).toHaveCount(0);
 });
 
-const sentence='Đã áp dụng transcript, nhưng chưa phân biệt được người nói. Thử chép lời lại; nếu vẫn lỗi, hãy xuất nhật ký chẩn đoán trong Cài đặt.';
+const sentence='Đã có bản chép lời, nhưng chưa phân biệt được người nói. Thử chép lại; nếu vẫn lỗi, hãy lưu nhật ký chẩn đoán trong Cài đặt.';
 for(const [label,detail,expected] of [['English detail is left out','Diarization process exited with code 1: boom',sentence],['Vietnamese detail is appended','Không đủ bộ nhớ.',`${sentence} Chi tiết: Không đủ bộ nhớ.`]])
  test(`failed speaker separation notice: ${label}`,async({page})=>{
   await open(page,{jobs:[job('s1','stt','succeeded',{payload:{asset_id:'A1',name:'cuoc-hop',model_id:'whisper-small'},progress:1,result:{segments:[{start:0,end:1,text:'Xin chào'}],diarize_error:detail}})]});

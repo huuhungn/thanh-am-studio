@@ -1,12 +1,12 @@
 import {test,expect} from '@playwright/test';
 // Actions the client history can undo no longer ask first: they happen at once and an Undo toast follows.
 const seedWithTake=()=>{
- const seg=(id:string,text:string,takes:unknown[])=>({id,text,normalized_text:text,voice_id:null,speaker:'',gap_ms:0,takes,selected_take_id:null,trim_start_ms:0,trim_end_ms:null,fade_in_ms:0,fade_out_ms:0,gain_db:0});
+ const seg=(id:string,text:string,takes:unknown[])=>({id,text,normalized_text:text,voice_id:null,speaker:'',gap_ms:0,takes,selected_take_id:takes.length?'t1':null,trim_start_ms:0,trim_end_ms:null,fade_in_ms:0,fade_out_ms:0,gain_db:0});
  const take={id:'t1',asset_id:'a1',path:'C:/x/t1.wav',duration_ms:1500,sample_rate:24000,created_at:'2026-01-01T00:00:00Z'};
  localStorage.setItem('thanh-am-preview-projects-v1',JSON.stringify([{id:'p1',name:'Có audio',updated_at:'2026-01-01T00:00:00Z',revision:0,segments:[seg('s1','Câu một.',[]),seg('s2','Câu hai.',[take])],transcript:[],dictionary:{},source_asset_id:null}]));
 };
 const addTwo=async(page:import('@playwright/test').Page)=>{
- await page.goto('/');await page.getByRole('button',{name:'Dán nhiều đoạn',exact:true}).click();await page.getByRole('textbox',{name:'Nội dung cần thêm'}).fill('Câu một.\nCâu hai.');await page.getByRole('button',{name:/^Thêm \d+ đoạn vào kịch bản$/}).click();
+ await page.goto('/');await page.getByRole('textbox',{name:'Nội dung cần đọc'}).fill('Câu một.\nCâu hai.');await page.getByRole('button',{name:'Thêm vào bài'}).click();
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 2'})).toHaveValue('Câu hai.');
 };
 test('deleting a segment happens at once with no dialog, and the toast Undo brings it back',async({page})=>{
@@ -52,15 +52,15 @@ test('the toast respects reduced motion and has a keyboard reachable close butto
  await toast.getByRole('button',{name:'Đóng thông báo hoàn tác'}).focus();await page.keyboard.press('Enter');await expect(toast).toHaveCount(0);
  await page.keyboard.press('Control+z');await expect(page.getByRole('textbox',{name:'Nội dung đoạn 2'})).toHaveValue('Câu hai.');
 });
-test('merging into a segment that already has audio no longer asks, says what happens to the take, and undoes',async({page})=>{
+test('merging with a segment that already has audio no longer asks, says what happens to its takes, and undoes',async({page})=>{
  let dialogs=0;page.on('dialog',d=>{dialogs++;void d.dismiss();});
  await page.addInitScript(seedWithTake);await page.goto('/');await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
- await expect(page.getByRole('textbox',{name:'Nội dung đoạn 2'})).toHaveValue('Câu hai.');await expect(page.getByText('1 take',{exact:true})).toHaveCount(1);
+ await expect(page.getByRole('textbox',{name:'Nội dung đoạn 2'})).toHaveValue('Câu hai.');await expect(page.getByText('1 bản đọc',{exact:true})).toHaveCount(1);
  await page.getByRole('button',{name:'Thao tác khác cho đoạn 1',exact:true}).click();await page.getByRole('menuitem',{name:'Gộp với đoạn sau'}).click();
- await expect(page.getByRole('textbox',{name:'Nội dung đoạn 2'})).toHaveCount(0);await expect(page.getByText('1 take',{exact:true})).toHaveCount(0);
- const toast=page.locator('.toast');await expect(toast).toContainText('Đã gộp đoạn 1 và 2');await expect(toast).toContainText('file audio vẫn còn trên đĩa');
+ await expect(page.getByRole('textbox',{name:'Nội dung đoạn 2'})).toHaveCount(0);await expect(page.getByText('1 bản đọc',{exact:true})).toHaveCount(0);
+ const toast=page.locator('.toast');await expect(toast).toContainText('Đã gộp đoạn 1 và 2');await expect(toast).toContainText('tệp âm thanh vẫn còn trên máy');
  await toast.getByRole('button',{name:'Hoàn tác',exact:true}).click();
- await expect(page.getByRole('textbox',{name:'Nội dung đoạn 2'})).toHaveValue('Câu hai.');await expect(page.getByText('1 take',{exact:true})).toHaveCount(1);expect(dialogs).toBe(0);
+ await expect(page.getByRole('textbox',{name:'Nội dung đoạn 2'})).toHaveValue('Câu hai.');await expect(page.getByText('1 bản đọc',{exact:true})).toHaveCount(1);expect(dialogs).toBe(0);
 });
 test('applying a finished transcript over an open one replaces it at once and can be undone',async({page})=>{
  let dialogs=0;page.on('dialog',d=>{dialogs++;void d.dismiss();});
@@ -77,11 +77,11 @@ test('applying a finished transcript over an open one replaces it at once and ca
     case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
     default:return null;}}};
  });
- await page.goto('/');await page.getByRole('button',{name:'Chép lời',exact:true}).click();await page.getByRole('button',{name:'Thêm dòng'}).click();
+ await page.goto('/');await page.getByRole('button',{name:'Chép lời',exact:true}).click();await page.getByRole('button',{name:'Tự gõ từng dòng'}).click();
  const texts=page.getByLabel(/^Lời nói tại/);await texts.first().fill('Bản cũ');
  await page.getByRole('button',{name:'Hàng đợi',exact:true}).click();await page.getByRole('button',{name:'Dùng bản chép lời'}).click();
  await expect(texts).toHaveCount(2);await expect(texts.first()).toHaveValue('Bản mới một');
- const toast=page.locator('.toast'),player=page.locator('.source-player');await expect(toast).toContainText('Đã thay transcript');await expect(player).toContainText('B.wav');
+ const toast=page.locator('.toast'),player=page.locator('.source-player');await expect(toast).toContainText('Đã thay bản chép lời');await expect(player).toContainText('B.wav');
  // The source player goes back with the transcript, through the toast, Ctrl+Y and Ctrl+Z alike.
  await toast.getByRole('button',{name:'Hoàn tác',exact:true}).click();await expect(texts).toHaveCount(1);await expect(texts.first()).toHaveValue('Bản cũ');await expect(player).toContainText('A.wav');expect(dialogs).toBe(0);
  await page.keyboard.press('Control+y');await expect(texts).toHaveCount(2);await expect(player).toContainText('B.wav');

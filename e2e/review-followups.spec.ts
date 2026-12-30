@@ -28,7 +28,7 @@ test('a failed reload after a finished TTS job is retried until the new take arr
  await page.addInitScript(mock,'second');await page.goto('/');await open(page);
  // Load 1 opens the project, load 2 (after the finished job) fails, load 3 is the retry.
  await expect.poll(()=>loads(page),{timeout:10000}).toBe(3);
- await expect(page.locator('.inspector select option',{hasText:/^Take /})).toHaveCount(2);
+ await expect(page.locator('.inspector select option',{hasText:/^Bản \d/})).toHaveCount(2);
  await page.waitForTimeout(3500);expect(await loads(page)).toBe(3);
 });
 

@@ -28,7 +28,7 @@ const open=async(page:Page,delay:{ms:number}={ms:0},hold?:{gate:Promise<void>}) 
  await page.route('**/quiet.wav',async r=>{await (hold?hold.gate:new Promise(z=>setTimeout(z,1000)));await r.fulfill({body:tone(600),contentType:'audio/wav'});});
  await page.addInitScript(mock);await page.goto('/');
  await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').first().click();
- await page.getByRole('heading',{level:1}).click();
+ await page.getByRole('heading',{name:'Cách đọc'}).click(); // off any control, so Space is the reading shortcut
 };
 const play=(page:Page)=>page.locator('.play-button');
 const events=(page:Page)=>page.evaluate(()=>(window as any).__ev as string[]);
@@ -41,7 +41,7 @@ test('selecting another segment stops the playing preview and clears the wavefor
  await expect.poll(()=>bars(page)).toBeGreaterThan(0);
  await expect.poll(()=>events(page)).toEqual(['start']);
  await page.locator('article.segment').nth(1).click();
- await expect(play(page)).toHaveAccessibleName('Nghe từ đoạn');
+ await expect(play(page)).toHaveAccessibleName('Nghe');
  expect(await events(page)).toEqual(['start','stop']);
  expect(await bars(page)).toBe(0);
  await page.waitForTimeout(600);
@@ -57,7 +57,7 @@ test('a preview still loading when another segment is selected never starts',asy
  await page.locator('article.segment').nth(1).click();
  await page.waitForTimeout(2000);
  expect(await events(page)).not.toContain('start');
- await expect(play(page)).toHaveAccessibleName('Nghe từ đoạn');
+ await expect(play(page)).toHaveAccessibleName('Nghe');
 });
 
 test('opening another project stops the playing preview',async({page})=>{
@@ -67,7 +67,7 @@ test('opening another project stops the playing preview',async({page})=>{
  await expect.poll(()=>events(page)).toEqual(['start']);
  await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').nth(1).click();
  await expect.poll(()=>page.evaluate(()=>(window as any).__loads)).toBe(2); // the second project was loaded, so the stop is not just the first open
- await expect(play(page)).toHaveAccessibleName('Nghe từ đoạn');
+ await expect(play(page)).toHaveAccessibleName('Nghe');
  expect(await events(page)).toEqual(['start','stop']);
  expect(await bars(page)).toBe(0);
  hold.release();await expect.poll(()=>bars(page)).toBe(100); // the second project's own take, once it arrives
@@ -78,7 +78,7 @@ test('a segment shows only its own take bars: the old ones go at once on a switc
  await open(page,{ms:0},hold);
  await expect.poll(()=>bars(page)).toBe(100); // segment 1's take, drawn without Play
  await page.keyboard.press('Space');await expect(play(page)).toHaveAccessibleName('Dừng');
- await page.getByRole('button',{name:'Dừng'}).click();
+ await play(page).click();
  await page.locator('article.segment').nth(1).click();
  await expect(page.locator('.waveform span')).toBeVisible();
  expect(await bars(page)).toBe(0);
@@ -99,10 +99,10 @@ test('a new take arriving in the playing segment does not stop the preview',asyn
 
 test('switching segments drops the audition: back on segment 1 the dock shows its selected take',async({page})=>{
  await open(page);
- const dockTake=page.locator('.audio-control strong');
- await page.keyboard.press('2');await expect(dockTake).toHaveText('Take 2');
+ const dockTake=page.getByRole('toolbar',{name:'So sánh bản đọc'}).locator('[aria-pressed="true"]');
+ await page.keyboard.press('2');await expect(dockTake).toHaveText(/^Bản 2 /);
  await page.locator('article.segment').nth(1).click();
  await page.locator('article.segment').nth(0).click();
- await expect(dockTake).toHaveText('Take 1');
+ await expect(dockTake).toHaveText(/^Bản 1 /);
  await expect(page.getByRole('button',{name:'Dùng bản này'})).toHaveCount(0);
 });
