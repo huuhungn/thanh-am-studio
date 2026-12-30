@@ -1,9 +1,9 @@
 import {test,expect} from '@playwright/test';
 // Round 1.0.31 B (audit item 6): English worker messages that reach the queue row are replaced by Vietnamese text, for every job kind.
 // Tauri is mocked as in queue-row-errors.spec.ts; the title keeps the raw error.
-const AUDIO='Model trả về audio rỗng hoặc toàn im lặng cho đoạn này. Hãy sửa chữ của đoạn (bỏ ký hiệu lạ) rồi tạo lại.';
-const VOICE='Không tìm thấy tệp âm thanh mẫu của giọng nhân bản này: tệp đã bị chuyển hoặc xóa. Hãy tạo lại giọng từ một tệp audio mẫu.';
-const MEDIA='Không tìm thấy tệp audio/video đã chọn: tệp đã bị chuyển hoặc xóa. Hãy chọn lại tệp rồi thử lại.';
+const AUDIO='Đoạn này đọc ra toàn im lặng. Hãy sửa chữ của đoạn (bỏ ký hiệu lạ) rồi tạo lại.';
+const VOICE='Không tìm thấy tệp âm thanh mẫu của giọng nhân bản này: tệp đã bị chuyển hoặc xóa. Hãy thêm lại giọng từ một tệp mẫu.';
+const MEDIA='Không tìm thấy tệp âm thanh hoặc video đã chọn: tệp đã bị chuyển hoặc xóa. Hãy chọn lại tệp rồi thử lại.';
 const TEXT='Đoạn này trống hoặc dài quá 100.000 ký tự. Hãy nhập nội dung hoặc chia đoạn ngắn hơn rồi tạo lại.';
 const mock=(rows:[string,string][])=>{
  const w=window as any,now=new Date().toISOString();w.isTauri=true;

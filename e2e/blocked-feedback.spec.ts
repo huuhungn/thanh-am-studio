@@ -50,7 +50,7 @@ const measure=(page:Page)=>page.evaluate(()=>{
  // The bubble lets clicks through, which elementFromPoint also skips, so it is hit-testable just for this check: nothing is drawn over it.
  b.style.pointerEvents='auto';const topmost=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)===b;b.style.pointerEvents='';
  return {text:b.textContent,ariaHidden:b.getAttribute('aria-hidden'),pointerEvents,visible:s.visibility!=='hidden'&&r.width>0&&r.height>0,inside:r.left>=0&&r.top>=0&&r.right<=vw&&r.bottom<=vh,topmost,
-  overlaps:r.left<f.right&&f.left<r.right&&r.top<f.bottom&&f.top<r.bottom,inPanelOrButton:!!b.closest('button,.panel'),fg:s.color,bg:s.backgroundColor,page:getComputedStyle(document.documentElement).backgroundColor,opacity};
+  overlaps:r.left<f.right&&f.left<r.right&&r.top<f.bottom&&f.top<r.bottom,inPanelOrButton:!!b.closest('button,.inspector,.audio-dock,.menu-panel'),fg:s.color,bg:s.backgroundColor,page:getComputedStyle(document.documentElement).backgroundColor,opacity};
 });
 // Text and background as drawn: the background over the page by its alpha, the text over the background by its alpha, then both faded over the page by the opacity.
 const drawn=(m:{fg:string;bg:string;page:string;opacity:number})=>{
@@ -68,7 +68,7 @@ const readable=async(page:Page,text:string,label:string)=>{
 test('Ctrl+Enter in an empty segment says why, aloud and under the text, again on every press, and enqueues nothing',async({page})=>{
  await desktop(page,FIXTURE.segments.map((s:Seg,i:number)=>i===2?{...s,text:'',normalized_text:''}:s));
  await area(page,3).click();await expect(seg(page,3)).toHaveClass(/selected/); // segment 1 is the one selected when a project opens
- const text='Chưa tạo giọng được: Đoạn này chưa có nội dung',hint=seg(page,3).locator('.row-hint');
+ const text='Chưa tạo giọng được: Đoạn này chưa có chữ',hint=seg(page,3).locator('.row-hint');
  await page.keyboard.press('Control+Enter');
  await expect(hint).toHaveText(text);await expect(hint).toHaveAttribute('aria-hidden','true');await expect(region(page)).toHaveText(text);
  // The hint lasts 4 s from the last press: pressed again after 2.5 s, it is still there 2.5 s later, then goes.
@@ -79,10 +79,10 @@ test('Ctrl+Enter in an empty segment says why, aloud and under the text, again o
  expect(await calls(page,'enqueue_job')).toBe(0);
 });
 
-test('with VieNeu missing, Ctrl+Enter gives the model reason, and editing the text clears the hint',async({page})=>{
+test('with the voice pack missing, Ctrl+Enter gives that reason, and editing the text clears the hint',async({page})=>{
  await desktop(page,FIXTURE.segments,{installed:false});
  await area(page,3).click();await page.keyboard.press('Control+Enter');
- const text='Chưa tạo giọng được: Tải Giọng đọc tiếng Việt trong Cài đặt để bật',hint=seg(page,3).locator('.row-hint');
+ const text='Chưa tạo giọng được: Chưa tải giọng đọc',hint=seg(page,3).locator('.row-hint');
  await expect(hint).toHaveText(text);await expect(region(page)).toHaveText(text);
  await page.keyboard.type('x');await expect(hint).toHaveCount(0,{timeout:1000}); // at once, well inside its 4 s: still blocked, but the hint was about the text before the edit
  expect(await calls(page,'enqueue_job')).toBe(0);
@@ -94,29 +94,29 @@ for(const theme of ['light','dark'] as const)test(`a focused blocked control sho
  await seg(page,1).getByRole('menuitem',{name:'Đưa đoạn lên'}).focus();
  await readable(page,'Đây là đoạn đầu tiên','"Đưa đoạn lên" of segment 1');
  const exportAudio=page.getByRole('button',{name:'Lưu âm thanh',exact:true});
- await expect(exportAudio).toHaveAttribute('aria-disabled','true');await expect(exportAudio).toHaveAccessibleDescription('Cần bản desktop để xuất audio');
+ await expect(exportAudio).toHaveAttribute('aria-disabled','true');await expect(exportAudio).toHaveAccessibleDescription('Cần bản desktop để lưu');
  await exportAudio.focus();
- await readable(page,'Cần bản desktop để xuất audio','"Lưu âm thanh" in the dock');
+ await readable(page,'Cần bản desktop để lưu','"Lưu âm thanh" in the dock');
  await exportAudio.blur();await expect(bubble(page)).toHaveCount(0);
 });
 
 test('Tab to a blocked item of an off-screen row: the bubble follows the scroll that brings it into view, and hides when it leaves',async({page})=>{
- // 30 segments; the last is empty and opens no chapter, so Tab from its speaker field goes straight to its toolbar.
+ // 30 segments; the last is empty, and Tab from its text goes straight to its toolbar.
  const segments=Array.from({length:30},(_,i)=>{const {chapter:_c,...s}=FIXTURE.segments[i%12] as Seg;return {...s,id:'s'+(i+1),takes:[],selected_take_id:null,...i===29?{text:'',normalized_text:''}:{}};});
  await desktop(page,segments,{height:960});
  const gen=seg(page,30).getByRole('button',{name:'Tạo giọng',exact:true});
- await expect(gen).toHaveAttribute('aria-disabled','true');await expect(gen).toHaveAccessibleDescription('Đoạn này chưa có nội dung');
+ await expect(gen).toHaveAttribute('aria-disabled','true');await expect(gen).toHaveAccessibleDescription('Đoạn này chưa có chữ');
  await gen.focus();await gen.blur();await expect(gen).toHaveAttribute('tabindex','0'); // the toolbar's tab stop is now this item
  await page.evaluate(()=>scrollTo(0,0));await settle(page);
  expect(await gen.evaluate(el=>el.getBoundingClientRect().top>=innerHeight),'the item starts below the viewport').toBe(true);
- await page.getByRole('textbox',{name:'Nhân vật đoạn 30',exact:true}).evaluate(el=>(el as HTMLElement).focus({preventScroll:true}));
+ await area(page,30).evaluate(el=>(el as HTMLElement).focus({preventScroll:true}));
  await page.keyboard.press('Tab');await expect(gen).toBeFocused();
- await readable(page,'Đoạn này chưa có nội dung','the item Tab scrolled into view');
+ await readable(page,'Đoạn này chưa có chữ','the item Tab scrolled into view');
  // A small scroll that keeps the item in view moves the bubble with it.
  const gap=()=>page.evaluate(()=>{const b=document.querySelector('.reason-bubble')!.getBoundingClientRect(),f=document.activeElement!.getBoundingClientRect();return Math.round(b.top-f.bottom);});
  const g0=await gap(),y0=await page.evaluate(()=>scrollY);await page.evaluate(()=>scrollBy(0,-40));await settle(page);
  expect(await page.evaluate(()=>scrollY),'the page scrolled').toBe(y0-40);expect(await gap(),'the bubble kept its place under the item').toBe(g0);
- await readable(page,'Đoạn này chưa có nội dung','the item after a small scroll');
+ await readable(page,'Đoạn này chưa có chữ','the item after a small scroll');
  await page.evaluate(()=>scrollTo(0,0));await settle(page);
  await expect(bubble(page)).toBeHidden();await expect(gen).toBeFocused();
 });
@@ -124,11 +124,11 @@ test('Tab to a blocked item of an off-screen row: the bubble follows the scroll 
 test('the bubble follows the focused control: Ctrl+Z unblocks "Tạo giọng" and the bubble goes, Ctrl+Shift+Z blocks it again and the bubble is back',async({page})=>{
  await desktop(page,FIXTURE.segments);
  await area(page,3).fill('');const gen=seg(page,3).getByRole('button',{name:'Tạo giọng',exact:true});
- await gen.focus();await readable(page,'Đoạn này chưa có nội dung','"Tạo giọng" of the emptied segment');
+ await gen.focus();await readable(page,'Đoạn này chưa có chữ','"Tạo giọng" of the emptied segment');
  await page.keyboard.press('Control+z');await expect(area(page,3)).toHaveValue(FIXTURE.segments[2].text);
  await expect(gen).not.toHaveAttribute('aria-disabled','true');await expect(gen).toBeFocused();await expect(bubble(page)).toHaveCount(0);
  await page.keyboard.press('Control+Shift+z');await expect(area(page,3)).toHaveValue('');
- await expect(gen).toHaveAttribute('aria-disabled','true');await expect(gen).toBeFocused();await readable(page,'Đoạn này chưa có nội dung','"Tạo giọng" blocked again');
+ await expect(gen).toHaveAttribute('aria-disabled','true');await expect(gen).toBeFocused();await readable(page,'Đoạn này chưa có chữ','"Tạo giọng" blocked again');
 });
 
 test('an enabled control with a description shows no bubble: "Nghỉ sau (ms)" holding an invalid value',async({page})=>{
@@ -149,23 +149,29 @@ test('"Thay N chỗ" with no exact match is focusable and shows its reason',asyn
  await page.keyboard.press('Enter');await expect(page.locator('.transcript-row textarea').first()).toHaveValue('mua cá thu');
 });
 
-test('with no segment the dock\'s SRT and "Lưu âm thanh" keep their names, are focusable, say why and do nothing',async({page})=>{
- await desktop(page,[]);
- const busy=()=>page.evaluate(()=>(window as any).__busy as number);await settle(page);await page.waitForTimeout(500);const before=await busy();await page.getByRole('button',{name:'Tùy chọn lưu',exact:true}).click();
- for(const name of ['SRT','Lưu âm thanh']){
-  const b=page.getByRole('button',{name,exact:true});await expect(b).toHaveAccessibleDescription('Thêm ít nhất một đoạn');await expect(b).toHaveAttribute('title','Thêm ít nhất một đoạn');
-  await b.focus();await readable(page,'Thêm ít nhất một đoạn',name);
-  await b.click({force:true});await page.keyboard.press('Enter');await page.keyboard.press('Space');
- }
+// A control that is reached with Tab, says why and does nothing: no busy indicator, no job.
+const inert=async(page:Page,b:ReturnType<Page['locator']>,why:string,label:string)=>{
+ const busy=()=>page.evaluate(()=>(window as any).__busy as number);
+ await expect(b).toHaveAccessibleDescription(why);await expect(b).toHaveAttribute('title',why);await b.focus();await readable(page,why,label);
+ await settle(page);await page.waitForTimeout(500);const before=await busy();
+ await b.click({force:true});await page.keyboard.press('Enter');await page.keyboard.press('Space');
  await settle(page);expect(await busy()).toBe(before);expect(await calls(page,'enqueue_job')).toBe(0);
+};
+test('with nothing written the dock\'s "Nghe" and "Lưu âm thanh" keep their names, are focusable, say why and do nothing',async({page})=>{
+ await desktop(page,[{...FIXTURE.segments[0],text:'',normalized_text:'',takes:[],selected_take_id:null}]);
+ for(const [name,why] of [['Nghe','Chưa có chữ để đọc'],['Lưu âm thanh','Viết vài chữ trước đã']])await inert(page,page.locator('#audio-dock').getByRole('button',{name,exact:true}),why,name);
 });
 
-test('with no segment "Tạo giọng tất cả" is reached by Tab, says why and does nothing',async({page})=>{
+test('with an empty box the read button of the start page is reached by Tab, says why and does nothing',async({page})=>{
  await desktop(page,[]);
- const all=page.getByRole('button',{name:'Tạo giọng tất cả',exact:true}),why='Thêm ít nhất một đoạn',busy=()=>page.evaluate(()=>(window as any).__busy as number);
- await settle(page);await page.waitForTimeout(500);const before=await busy();
- await page.getByRole('button',{name:'Tùy chọn',exact:true}).focus();await page.keyboard.press('Tab');await expect(all).toBeFocused();
- await expect(all).toHaveAccessibleDescription(why);await expect(all).toHaveAttribute('title',why);await readable(page,why,'Tạo giọng tất cả');
- await all.click({force:true});await page.keyboard.press('Enter');await page.keyboard.press('Space');
- await settle(page);expect(await busy()).toBe(before);expect(await calls(page,'enqueue_job')).toBe(0);
+ const box=page.getByRole('textbox',{name:'Nội dung cần đọc'}),read=page.locator('.composer').getByRole('button',{name:'Đọc',exact:true});
+ await box.focus();await page.keyboard.press('Tab');await expect(read).toBeFocused();
+ await inert(page,read,'Dán hoặc gõ chữ trước đã','the read button');await expect(box).toBeVisible();await expect(page.locator('article.segment')).toHaveCount(0);
+});
+
+test('"Tạo giọng tất cả" when every segment has its take is reached by Tab, says why and does nothing',async({page})=>{
+ await desktop(page,FIXTURE.segments.filter((s:Seg)=>(s.takes as unknown[]).length));
+ const all=page.getByRole('button',{name:'Tạo giọng tất cả',exact:true});
+ await page.getByRole('checkbox',{name:'Đọc từ tiếng Anh'}).focus();await page.keyboard.press('Tab');await expect(all).toBeFocused();
+ await inert(page,all,'Mọi đoạn đã có giọng đọc','Tạo giọng tất cả');
 });

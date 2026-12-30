@@ -76,7 +76,7 @@ test('a long export that fails in the background raises a notification that poin
  await setJobs(page,[['a','render','running',60,{name:'Chương 1'}]]);await settle(page);
  await setJobs(page,[['a','render','failed',0,{name:'Chương 1'}]]);
  await expect.poll(()=>notified(page),{timeout:8000}).toHaveLength(1);
- expect((await notified(page))[0]).toEqual({title:'Lưu âm thanh không thành công',body:expect.stringMatching(/^Chương 1 · 1 phút · Mở Thanh Âm Studio để xem lỗi\.$/)});
+ expect((await notified(page))[0]).toEqual({title:'Lưu âm thanh không thành công',body:expect.stringMatching(/^Chương 1 · 1 phút · Mở Vang để xem lỗi\.$/)});
 });
 
 test('two long jobs that finish in the same poll raise one notification that counts them',async({page})=>{
@@ -143,5 +143,5 @@ test('a plain export with no name of its own is named after its project',async({
  await setJobs(page,[['a','render','running',60,{},'p1']]);await settle(page);
  await setJobs(page,[['a','render','succeeded',0,{},'p1']]);
  await expect.poll(()=>notified(page),{timeout:8000}).toHaveLength(1);
- expect((await notified(page))[0]).toEqual({title:'Đã xuất audio xong',body:expect.stringMatching(/^Dự án A · 1 phút$/)});
+ expect((await notified(page))[0]).toEqual({title:'Đã lưu âm thanh xong',body:expect.stringMatching(/^Dự án A · 1 phút$/)});
 });

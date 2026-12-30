@@ -38,12 +38,12 @@ test('someone updating from a version that did not record what they saw still ge
 
 test('a newer release downloads in the background, shows its notes and installs on close',async({page})=>{
  await page.addInitScript(mock,{found:{version:next,notes:'- Sửa lỗi xuất phụ đề\n- Thêm giọng mới',date:null}});await page.goto('/');
- await expect(page.getByText(`Bản ${next} đã tải xong và đã kiểm chữ ký. App sẽ cài khi bạn đóng cửa sổ.`)).toBeVisible({timeout:10000});
+ await expect(page.getByText(`Bản ${next} đã tải xong và đã kiểm chữ ký. Vang sẽ cài khi bạn đóng cửa sổ.`)).toBeVisible({timeout:10000});
  await page.getByRole('button',{name:'Có gì mới'}).click();const dialog=page.getByRole('dialog',{name:'Có gì mới'});
  await expect(dialog.getByText('Sửa lỗi xuất phụ đề')).toBeVisible();await expect(dialog.getByText('Thêm giọng mới')).toBeVisible();await dialog.getByRole('button',{name:'Đã hiểu'}).click();
  // Closing the window asks first; "later" closes without installing, "install" runs the installer without reopening the app.
  await page.evaluate(()=>(window as any).__fire('tauri://close-requested',null));
- const ask=page.getByRole('dialog',{name:`Cài bản ${next} rồi đóng?`});await expect(ask).toBeVisible();await expect(ask.getByRole('button',{name:'Quay lại app'})).toBeFocused();
+ const ask=page.getByRole('dialog',{name:`Cài bản ${next} rồi đóng?`});await expect(ask).toBeVisible();await expect(ask.getByRole('button',{name:'Quay lại Vang'})).toBeFocused();
  await page.keyboard.press('Escape');await expect(ask).toHaveCount(0);expect(await commands(page,'plugin:window|destroy')).toHaveLength(0);
  await page.evaluate(()=>(window as any).__fire('tauri://close-requested',null));await ask.getByRole('button',{name:'Đóng, để lần sau'}).click();
  await expect.poll(()=>commands(page,'plugin:window|destroy')).toHaveLength(1);expect(await commands(page,'update_install')).toEqual([]);
@@ -64,7 +64,8 @@ test('Escape closes the update dialogs after a click on their text moved focus t
 });
 
 test('Escape closes only the top dialog when the install question opens over the add-content dialog',async({page})=>{
- await page.addInitScript(mock,{found:{version:next,notes:'- Sửa lỗi',date:null}});await page.goto('/');
+ await page.addInitScript(mock,{found:{version:next,notes:'- Sửa lỗi',date:null},project:true});await page.goto('/');
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await expect(page.getByText(`Bản ${next} đã tải xong`)).toBeVisible({timeout:10000});
  await page.getByRole('button',{name:'Dán nhiều đoạn',exact:true}).click();const content=page.getByRole('dialog',{name:'Dán nhiều đoạn'});await expect(content).toBeVisible();
  await page.evaluate(()=>(window as any).__fire('tauri://close-requested',null));
@@ -137,7 +138,7 @@ test('an install that finished shows no failure',async({page})=>{
 test('closing while a job runs asks first',async({page})=>{
  const now=new Date().toISOString();
  await page.addInitScript(mock,{found:null,jobs:[{id:'j1',kind:'tts',project_id:null,payload:{},status:'running',progress:0.3,error:null,result:null,created_at:now,updated_at:now}]});await page.goto('/');
- await expect(page.getByRole('button',{name:'Hàng đợi'})).toBeVisible();await page.waitForTimeout(300);
+ await expect(page.getByRole('button',{name:'Hàng đợi (1)'})).toBeVisible();
  const asked:string[]=[];page.once('dialog',d=>{asked.push(d.message());void d.dismiss();});
  await page.evaluate(()=>(window as any).__fire('tauri://close-requested',null));
  await expect.poll(()=>asked.length).toBe(1);expect(asked[0]).toContain('Đang chạy 1 việc');expect(await commands(page,'plugin:window|destroy')).toHaveLength(0);

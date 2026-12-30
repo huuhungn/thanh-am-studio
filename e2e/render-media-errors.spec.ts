@@ -21,9 +21,9 @@ const mock=()=>{
    case 'plugin:dialog|save':return 'C:/Xuất/bản-xuất.wav';
    default:return null;}}};
 };
-const MEDIA='Không đọc được một tệp audio của dự án (take hoặc nhạc nền đã tách) nên chưa xuất được. Hãy tạo lại take bị lỗi hoặc tách lại nhạc nền rồi xuất lại.';
+const MEDIA='Không đọc được một tệp âm thanh của dự án (bản đọc hoặc nhạc nền đã tách) nên chưa lưu được. Hãy tạo lại giọng cho đoạn bị lỗi hoặc tách lại nhạc nền rồi lưu lại.';
 const STT='Không đọc được âm thanh trong tệp này: tệp bị hỏng, không có âm thanh hoặc ghép từ các phần khác tần số lấy mẫu hay số kênh. Nếu tệp vẫn nghe được trong trình phát, hãy chuyển sang WAV rồi thử lại.';
-// Exports, then lets the render fail with `error`.
+// Saves the audio, then lets the render fail with `error`.
 const failRender=async(page:Page,error:string)=>{
  await page.addInitScript(mock);await page.goto('/');await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 2'})).toBeVisible();
@@ -37,7 +37,7 @@ for(const error of ['INVALID_MEDIA: Audio duration is unavailable.','NO_AUDIO: T
  test(`a render that failed with ${error.split(':')[0]} says which audio could not be read, in the alert and in the queue row`,async({page})=>{
   await failRender(page,error);
   const alert=page.getByRole('alert');
-  await expect(alert.locator('p')).toHaveText(`Lưu âm thanh không thành công: ${MEDIA}`,{timeout:10000});
+  await expect(alert.locator('p')).toHaveText(`Chưa lưu được âm thanh: ${MEDIA}`,{timeout:10000});
   await expect(alert).not.toContainText('INVALID_MEDIA');await expect(alert).not.toContainText('NO_AUDIO');await expect(alert).not.toContainText('ghép từ các phần khác tần số');
   await queue(page);
   const row=page.locator('.job-row',{hasText:'Lưu âm thanh'}).locator('.job-error');
@@ -47,7 +47,7 @@ for(const error of ['INVALID_MEDIA: Audio duration is unavailable.','NO_AUDIO: T
 
 test('other render errors keep their text, and a failed transcription with INVALID_MEDIA keeps the decode sentence',async({page})=>{
  await failRender(page,'WORKER_ERROR: disk full');
- await expect(page.getByRole('alert').locator('p')).toHaveText('Lưu âm thanh không thành công: WORKER_ERROR: disk full',{timeout:10000});
+ await expect(page.getByRole('alert').locator('p')).toHaveText('Chưa lưu được âm thanh: WORKER_ERROR: disk full',{timeout:10000});
  await queue(page);
  await expect(page.locator('.job-row',{hasText:'Lưu âm thanh'}).locator('.job-error')).toHaveText('WORKER_ERROR: disk full');
  await expect(page.locator('.job-row',{hasText:'Chép lời'}).locator('.job-error')).toHaveText(STT);

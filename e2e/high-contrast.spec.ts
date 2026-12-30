@@ -1,7 +1,7 @@
 import {test,expect,type Page} from '@playwright/test';
 import {readFileSync} from 'node:fs';
-// High contrast (B2): the 4th theme button sets data-theme=dark plus data-contrast=more, from the first frame when it is the stored choice. The sweep reads the computed colours of
-// every page: text 7:1, borders, focus ring, bars and stripes 3:1, the eight speaker colours 7:1 on black and on their tint and 10 apart (CIEDE2000). Forced colors are
+// High contrast (B2): the 4th theme button in the settings sets data-theme=dark plus data-contrast=more, from the first frame when it is the stored choice. The sweep reads the computed colours of
+// every page: text 7:1, borders, focus ring and bars 3:1, the eight speaker colours 7:1 on black and on their tint and 10 apart (CIEDE2000). Forced colors are
 // emulated with Playwright's forcedColors option. Tauri is mocked with the 12-segment fixture plus a transcript, voices, jobs and models, so every page has content.
 const VERSION=JSON.parse(readFileSync('package.json','utf8')).version as string;
 const PROJECT=JSON.parse(readFileSync('e2e/fixtures/script-12.json','utf8'));
@@ -36,7 +36,9 @@ const start=async(page:Page,d:{stored?:string;width?:number;height?:number;proje
  await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 12'})).toBeAttached();
 };
-const contrastButton=(page:Page)=>page.getByRole('button',{name:'Chuyển giao diện tương phản cao',exact:true});
+const settings=(page:Page)=>page.locator('.topbar').getByRole('button',{name:'Cài đặt',exact:true}).click();
+const choice=(page:Page,name:string)=>page.getByRole('group',{name:'Giao diện'}).getByRole('button',{name,exact:true});
+const contrastButton=(page:Page)=>choice(page,'Tương phản cao');
 const root=(page:Page)=>page.locator('html');
 // Colour maths (WCAG relative luminance, CIEDE2000 on sRGB D65), on [r,g,b] 0-255.
 type RGB=[number,number,number];
@@ -55,7 +57,8 @@ const SWEEP=`(()=>{
  const cv=document.createElement('canvas');cv.width=cv.height=1;const cx=cv.getContext('2d',{willReadFrequently:true});
  const rgba=c=>{cx.clearRect(0,0,1,1);cx.fillStyle='#000';cx.fillStyle=c;cx.fillRect(0,0,1,1);const d=cx.getImageData(0,0,1,1).data;return [d[0],d[1],d[2],d[3]/255];};
  const over=(f,b)=>{const a=f[3]+b[3]*(1-f[3]);return a?[0,1,2].map(i=>(f[i]*f[3]+b[i]*b[3]*(1-f[3]))/a).concat(a):[0,0,0,0];};
- const behind=(el,self)=>{const layers=[];let image=false;for(let e=self?el:el.parentElement;e;e=e.parentElement){const s=getComputedStyle(e);if(s.backgroundImage!=='none')image=true;layers.push(rgba(s.backgroundColor));if(layers.at(-1)[3]===1)break;}
+ // The dock fades in over its first 14 px and is --bg below that, so what starts under the fade is on --bg.
+ const behind=(el,self)=>{const layers=[];let image=false;for(let e=self?el:el.parentElement;e;e=e.parentElement){const s=getComputedStyle(e);if(e.matches('.audio-dock')&&el!==e&&el.getBoundingClientRect().top>=e.getBoundingClientRect().top+14){layers.push(rgba(s.getPropertyValue('--bg')));break;}if(s.backgroundImage!=='none')image=true;layers.push(rgba(s.backgroundColor));if(layers.at(-1)[3]===1)break;}
   let acc=[255,255,255,1];if(layers.at(-1)?.[3]!==1)acc=rgba(getComputedStyle(document.documentElement).backgroundColor);for(const l of layers.reverse())acc=over(l,acc);return {rgb:acc.slice(0,3).map(Math.round),image};};
  const alphaOf=el=>{let a=1;for(let e=el;e;e=e.parentElement)a*=Number(getComputedStyle(e).opacity);return a;};
  const name=el=>el.tagName.toLowerCase()+(el.className&&typeof el.className==='string'?'.'+el.className.trim().split(/\\s+/).join('.'):'');
@@ -67,8 +70,8 @@ const SWEEP=`(()=>{
   text.push({el:name(el)+' "'+n.textContent.trim().slice(0,24)+'"',fg:fg.slice(0,3),bg:b.rgb,image:b.image});}
  for(const el of document.querySelectorAll('input:not([type=hidden]),textarea,select')){if(!shown(el)||off(el))continue;const s=getComputedStyle(el),b=behind(el,true);text.push({el:name(el)+' '+(el.getAttribute('aria-label')||el.name||''),fg:rgba(s.color).slice(0,3),bg:b.rgb,image:b.image});}
  const edges=[];const edge=(el,what,color)=>{if(!shown(el))return;const b=behind(el,false);edges.push({el:name(el)+' '+what,fg:color.slice(0,3),bg:b.rgb});};
- for(const el of document.querySelectorAll('.panel,input:not([type=hidden]):not([type=checkbox]),textarea,select,.audio-dock')){const s=getComputedStyle(el);if(parseFloat(s.borderTopWidth)>0)edge(el,'border',rgba(s.borderTopColor));}
- for(const el of document.querySelectorAll('article.segment,.transcript-row.tr'))edge(el,'stripe',rgba(getComputedStyle(el).borderLeftColor));
+ // A field written into the page itself (a speaker's name, a transcript line) has a transparent border until it is hovered or focused: nothing is drawn, so nothing is measured.
+ for(const el of document.querySelectorAll('input:not([type=hidden]):not([type=checkbox]),textarea,select')){const s=getComputedStyle(el),c=rgba(s.borderTopColor);if(parseFloat(s.borderTopWidth)>0&&c[3]>0)edge(el,'border',c);}
  for(const el of document.querySelectorAll('.waveform i:not(.trimmed)'))edge(el,'bar',rgba(getComputedStyle(el).backgroundColor));
  for(const el of document.querySelectorAll('.trim-handle')){const s=getComputedStyle(el,'::before');edges.push({el:'trim-handle',fg:rgba(s.backgroundColor).slice(0,3),bg:behind(el,false).rgb});}
  return {text,edges};})()`;
@@ -77,46 +80,48 @@ const sweep=(page:Page)=>page.evaluate(SWEEP) as Promise<{text:Measure[];edges:M
 const below=(rows:Measure[],min:number)=>rows.filter(r=>ratio(r.fg,r.bg)<min).map(r=>`${r.el} ${ratio(r.fg,r.bg).toFixed(2)} (${r.fg} on ${r.bg})`);
 // A computed colour as RGB: one-pixel canvas, so system colours and color-mix() resolve the same way as in the sweep.
 const colourOf=(page:Page,css:string)=>page.evaluate(c=>{const x=document.createElement('canvas').getContext('2d')!;x.fillStyle=c;x.fillRect(0,0,1,1);return [...x.getImageData(0,0,1,1).data.slice(0,3)] as [number,number,number];},css);
-const PAGES=['Đọc','Chép lời','Thư viện giọng','Hàng đợi','Dự án','Cài đặt'];
-// "Dự án" is the top-bar button; "Thư viện giọng" is a section of the models page, opened here.
+const PAGES=['Đọc','Chép lời','Thư viện giọng','Hàng đợi','Thư viện','Cài đặt'];
+// "Thư viện giọng" is a section of the settings page and "Hàng đợi" a drawer beside the page; both are opened here.
 const goto=async(page:Page,name:string)=>{
- if(name==='Dự án')await page.locator('.topbar').getByRole('button',{name,exact:true}).click();
- else await page.locator('.topbar').getByRole('button',{name:new RegExp(`^${name==='Thư viện giọng'?'Cài đặt':name}( [(][0-9]+[)])?$`)}).click();
+ const target=name==='Thư viện giọng'?'Cài đặt':name;
+ await page.locator('.topbar').getByRole('button',name==='Hàng đợi'?{name:/^Hàng đợi/}:{name:target,exact:true}).click();
  if(name==='Thư viện giọng')await page.getByText(name,{exact:true}).click();
- await expect(page.getByRole('heading',{level:1})).toBeVisible();
+ if(name==='Hàng đợi')await expect(page.getByRole('complementary',{name})).toBeVisible();
+ else await expect(page.locator('.topbar [aria-current=page]')).toHaveAccessibleName(target);
 };
 
 test('a stored contrast choice is dark plus data-contrast on the root before the first frame',async({page})=>{
+ await page.addInitScript(v=>localStorage.setItem('thanh-am-seen-version',v),VERSION);
  await page.emulateMedia({colorScheme:'light'});
  await page.addInitScript(()=>{localStorage.setItem('thanh-am-theme','contrast');const w=window as unknown as Record<string,unknown>,seen=()=>{const d=document.documentElement.dataset;return `${d.theme??'none'}/${d.contrast??'none'}`;};document.addEventListener('DOMContentLoaded',()=>{w.atLoaded=seen();});const frame=()=>{if(document.body?.querySelector('#root > *'))w.atFirstPaint=seen();else requestAnimationFrame(frame);};requestAnimationFrame(frame);});
  await page.goto('/');await expect(root(page)).toHaveAttribute('data-contrast','more');
  expect(await page.evaluate(()=>{const w=window as unknown as Record<string,unknown>;return [w.atLoaded,w.atFirstPaint];})).toEqual(['dark/more','dark/more']);
- await expect(contrastButton(page)).toHaveAttribute('aria-pressed','true');
+ await settings(page);await expect(contrastButton(page)).toHaveAttribute('aria-pressed','true');
 });
 test('the contrast button sits with the other three, switches the theme, persists, and every other choice clears it',async({page})=>{
- await page.emulateMedia({colorScheme:'light'});await page.goto('/');
- const names=['Chuyển giao diện theo hệ thống','Chuyển giao diện sáng','Chuyển giao diện tối','Chuyển giao diện tương phản cao'];
+ await page.emulateMedia({colorScheme:'light'});await page.goto('/');await settings(page);
+ const names=['Theo hệ thống','Sáng','Tối','Tương phản cao'];
  await expect(page.getByRole('group',{name:'Giao diện'}).getByRole('button')).toHaveCount(4);
  await expect(root(page)).not.toHaveAttribute('data-contrast',/.*/);
  await contrastButton(page).click();
  await expect(root(page)).toHaveAttribute('data-theme','dark');await expect(root(page)).toHaveAttribute('data-contrast','more');
- for(const n of names)await expect(page.getByRole('button',{name:n,exact:true})).toHaveAttribute('aria-pressed',String(n===names[3]));
+ for(const n of names)await expect(choice(page,n)).toHaveAttribute('aria-pressed',String(n===names[3]));
  expect(await page.evaluate(()=>[localStorage.getItem('thanh-am-theme'),getComputedStyle(document.documentElement).getPropertyValue('--ink').trim(),getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()])).toEqual(['contrast','#fff','#000']);
- await page.reload();await expect(root(page)).toHaveAttribute('data-contrast','more');await expect(contrastButton(page)).toHaveAttribute('aria-pressed','true');
- for(const [name,theme] of [['Chuyển giao diện tối','dark'],['Chuyển giao diện sáng','light']] as const){
+ await page.reload();await expect(root(page)).toHaveAttribute('data-contrast','more');await settings(page);await expect(contrastButton(page)).toHaveAttribute('aria-pressed','true');
+ for(const [name,theme] of [['Tối','dark'],['Sáng','light']] as const){
   await contrastButton(page).click();await expect(root(page)).toHaveAttribute('data-contrast','more');
-  await page.getByRole('button',{name,exact:true}).click();await expect(root(page)).toHaveAttribute('data-theme',theme);await expect(root(page)).not.toHaveAttribute('data-contrast',/.*/);
+  await choice(page,name).click();await expect(root(page)).toHaveAttribute('data-theme',theme);await expect(root(page)).not.toHaveAttribute('data-contrast',/.*/);
  }
- await contrastButton(page).click();await page.getByRole('button',{name:'Chuyển giao diện theo hệ thống',exact:true}).click();
+ await contrastButton(page).click();await choice(page,'Theo hệ thống').click();
  await expect(root(page)).toHaveAttribute('data-theme','light');await expect(root(page)).not.toHaveAttribute('data-contrast',/.*/);
  await page.reload();await expect(root(page)).not.toHaveAttribute('data-contrast',/.*/);
 });
-for(const [width,height] of [[456,320],[1000,720],[640,800]])test(`the contrast button is inside the rail and works at ${width}x${height}`,async({page})=>{
- await page.setViewportSize({width,height});await page.goto('/');
+for(const [width,height] of [[456,320],[1000,720],[640,800]])test(`the contrast button is inside the window and works at ${width}x${height}`,async({page})=>{
+ await page.setViewportSize({width,height});await page.goto('/');await settings(page);
  const button=contrastButton(page);await button.scrollIntoViewIfNeeded();
- const rail=await page.locator('.sidebar').boundingBox(),b=await button.boundingBox();expect(b).not.toBeNull();
- expect(b!.x).toBeGreaterThanOrEqual(rail!.x);expect(b!.x+b!.width).toBeLessThanOrEqual(rail!.x+rail!.width);
- expect(await page.locator('.sidebar').evaluate(el=>el.scrollWidth<=el.clientWidth),'no sideways scroll in the rail').toBe(true);
+ const b=await button.boundingBox();expect(b).not.toBeNull();
+ expect(b!.x).toBeGreaterThanOrEqual(0);expect(b!.x+b!.width).toBeLessThanOrEqual(width);
+ expect(await page.locator('.topbar').evaluate(el=>el.scrollWidth<=el.clientWidth),'no sideways scroll in the top bar').toBe(true);
  await button.click();await expect(root(page)).toHaveAttribute('data-contrast','more');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no sideways scroll on the page').toBe(true);
 });
@@ -129,16 +134,16 @@ test('the eight speaker colours keep 7:1 on black and on their tint and stay 10 
  const near=slots.flatMap(i=>slots.filter(j=>j>i).map(j=>({pair:`${i}-${j}`,d:de2000(lab(text[i]),lab(text[j]))}))).filter(p=>p.d<10);
  expect(near,'pairs closer than 10').toEqual([]);
 });
-for(const name of PAGES)test(`high contrast, ${name}: text 7:1, borders, focus ring, bars and stripes 3:1`,async({page})=>{
+for(const name of PAGES)test(`high contrast, ${name}: text 7:1, borders, focus ring and bars 3:1`,async({page})=>{
  await start(page,{stored:'contrast'});await goto(page,name);
  if(name==='Chép lời')await expect(page.locator('.transcript-row')).toHaveCount(4);
  if(name==='Đọc'){await page.locator('article.segment').nth(1).click();await expect(page.locator('.waveform i').first()).toBeAttached();}
  // Pieces that need a failure or a dialog to appear are put in place by hand: the rules under test are class rules, not tied to a parent.
- await page.evaluate(()=>{const host=document.createElement('div');host.id='probe';host.innerHTML='<div class="alert error"><div><strong>Lỗi</strong><p>Không đủ bộ nhớ.</p></div></div><div class="preview-strip">Bản xem trước, chưa có engine.</div><div class="tip-card"><h4>Mẹo</h4><p>Chia đoạn ngắn.</p></div><div class="alert notice"><span>Đã xong.</span></div><span class="take-check warn">Lệch 3 chữ</span> <span class="job-icon failed">!</span> <button class="primary">Tạo</button> <button class="outlined">Hủy</button><div class="busy-indicator" role="status"><span>Đang tạo giọng…</span></div><section class="script-empty"><h2>Mở đầu</h2><p>Dán kịch bản vào đây.</p></section>';document.querySelector('main')!.append(host);});
+ await page.evaluate(()=>{const host=document.createElement('div');host.id='probe';host.innerHTML='<div class="alert error"><div><strong>Lỗi</strong><p>Không đủ bộ nhớ.</p></div></div><div class="preview-strip">Bản xem thử trong trình duyệt.</div><section class="need-model"><div><strong>Giọng đọc</strong><p>Tải một lần, 637 MB.</p><small class="job-progress">40 %</small></div></section><div class="alert notice"><span>Đã xong.</span></div><div class="toast"><span>Đã xóa đoạn 1.</span><button class="quiet">Hoàn tác</button></div><div class="reason-bubble">Đoạn này chưa có chữ</div><p class="row-hint">Chưa tạo giọng được</p><span class="take-check warn">Lệch 3 chữ</span> <span class="job-icon failed">!</span> <button class="primary">Tạo</button> <button class="outlined">Hủy</button><div class="busy-indicator" role="status"><span>Đang tạo giọng…</span></div>';document.querySelector('main')!.append(host);});
  const m=await sweep(page);expect(m.text.length,'text nodes measured').toBeGreaterThan(20);
  expect(m.text.filter(r=>r.image).map(r=>r.el),'text on a gradient or image').toEqual([]);
  expect(below(m.text,7),'text under 7:1').toEqual([]);
- expect(below(m.edges,3),'borders, bars and stripes under 3:1').toEqual([]);
+ expect(below(m.edges,3),'borders and bars under 3:1').toEqual([]);
  if(name==='Đọc'){
   // E2's dialog: a modal panel with a close button, a badge and a restore button per version.
   await page.getByRole('button',{name:'Lịch sử phiên bản',exact:true}).click();await expect(page.getByRole('dialog',{name:'Lịch sử phiên bản'}).getByRole('listitem')).toHaveCount(2);
@@ -146,24 +151,24 @@ for(const name of PAGES)test(`high contrast, ${name}: text 7:1, borders, focus r
   await page.keyboard.press('Escape');await expect(page.getByRole('dialog')).toHaveCount(0);
  }
  await page.keyboard.press('Tab');
- for(const target of [page.getByRole('button',{name:'Chuyển giao diện sáng',exact:true}),page.locator('main button:not(:disabled)').first()]){
+ for(const target of [page.locator('.topbar').getByRole('button',{name:'Cài đặt',exact:true}),page.locator('main button:not(:disabled)').first(),...name==='Hàng đợi'?[page.locator('#queue-drawer button').first()]:[]]){
   await target.focus();
   const ring=await target.evaluate(el=>{const s=getComputedStyle(el);let p=el.parentElement;while(p&&/^rgba\(.*,\s*0\)$|^transparent$/.test(getComputedStyle(p).backgroundColor))p=p.parentElement;return {style:`${s.outlineStyle} ${s.outlineWidth}`,color:s.outlineColor,behind:getComputedStyle(p??document.documentElement).backgroundColor};});
   expect(ring.style,'focus ring').toBe('solid 2px');
   const [c,b]=await Promise.all([colourOf(page,ring.color),colourOf(page,ring.behind)]);expect(ratio(c,b),`focus ring ${ring.color} on ${ring.behind}`).toBeGreaterThanOrEqual(3);
  }
 });
-test('the pressed focus-mode button and the pressed theme button are drawn with an outline in the contrast theme',async({page})=>{
+test('the pressed panel button, the current page and the pressed theme button are drawn with an outline in the contrast theme',async({page})=>{
  await start(page,{stored:'contrast'});
- await page.getByRole('button',{name:'Tùy chọn',exact:true}).click();
- const focus=page.getByRole('button',{name:'Chế độ tập trung',exact:true}),theme=contrastButton(page);
- await focus.click();await page.mouse.move(0,0);await expect(focus).toHaveAttribute('aria-pressed','true');
- for(const [name,button] of [['focus mode',focus],['contrast theme',theme]] as const){
-  const o=await button.evaluate(el=>{const s=getComputedStyle(el);return {style:s.outlineStyle,width:s.outlineWidth,color:s.outlineColor};});
-  expect(o,`${name} pressed outline`).toEqual({style:'solid',width:'2px',color:'rgb(255, 255, 255)'});
- }
- await focus.click();await page.mouse.move(0,0);await expect(focus).toHaveAttribute('aria-pressed','false');
- expect(await focus.evaluate(el=>getComputedStyle(el).outlineStyle),'not pressed: no outline').toBe('none');
+ const panel=page.getByRole('button',{name:'Chỉnh',exact:true}),gear=page.locator('.topbar').getByRole('button',{name:'Cài đặt',exact:true});
+ const outline=(l:ReturnType<Page['locator']>)=>l.evaluate(el=>{const s=getComputedStyle(el);return {style:s.outlineStyle,width:s.outlineWidth,color:s.outlineColor};}),drawn={style:'solid',width:'2px',color:'rgb(255, 255, 255)'};
+ await expect(panel).toHaveAttribute('aria-pressed','true');expect(await outline(panel),'panel open').toEqual(drawn);
+ await panel.click();await page.mouse.move(0,0);await expect(panel).toHaveAttribute('aria-pressed','false');
+ expect((await outline(panel)).style,'not pressed: no outline').toBe('none');
+ expect((await outline(gear)).style,'not the current page: no outline').toBe('none');
+ await settings(page);await page.mouse.move(0,0);
+ expect(await outline(gear),'the settings are the current page').toEqual(drawn); // a grey 1.2:1 fill alone would not tell
+ expect(await outline(contrastButton(page)),'contrast theme pressed').toEqual(drawn);
 });
 test('the heard words of the lit line are underlined in the contrast theme, where heard and unheard text differ by 1.25:1',async({page})=>{
  await start(page,{stored:'contrast',project:false});
@@ -182,10 +187,11 @@ test.describe('forced colors',()=>{
 // Under a Windows contrast theme the app can be on any of its themes; the dark and contrast rules carry more specificity than the forced block, so each is exercised.
 for(const [name,scheme,stored] of [['light, system theme','light',undefined],['dark scheme, stored dark','dark','dark'],['dark scheme, stored contrast','dark','contrast'],['light scheme, stored dark','light','dark'],['light scheme, stored contrast','light','contrast']] as const)test.describe(`forced colors, ${name}`,()=>{
  test.use({forcedColors:'active',colorScheme:scheme});
-  test(`bars, marks, the lit word, stripes, icons, progress and every pressed or selected state use system colours and outlines, ${name}`,async({page})=>{
+  test(`bars, marks, the lit word, icons, figures, progress and every pressed, current or selected state use system colours and outlines, ${name}`,async({page})=>{
   await start(page,{project:false,stored});
   // A blocked control is GrayText at full opacity, not a faded copy of the text colour.
-  const blocked=page.getByRole('button',{name:'Tạo giọng tất cả',exact:true});await expect(blocked).toHaveAttribute('aria-disabled','true');
+  await page.getByRole('button',{name:'Chép lời',exact:true}).click();
+  const blocked=page.getByRole('button',{name:'Chọn tệp để chép lời',exact:true});await expect(blocked).toHaveAttribute('aria-disabled','true');
   expect(await blocked.evaluate(el=>[getComputedStyle(el).color,getComputedStyle(el).opacity])).toEqual([`rgb(${(await colourOf(page,'GrayText')).join(', ')})`,'1']);
   await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
   await expect(page.getByRole('textbox',{name:'Nội dung đoạn 12'})).toBeAttached();
@@ -206,20 +212,24 @@ for(const [name,scheme,stored] of [['light, system theme','light',undefined],['d
   const px=await page.evaluate(async b=>{const img=new Image();img.src='data:image/png;base64,'+b;await img.decode();const c=document.createElement('canvas');c.width=img.width;c.height=img.height;const x=c.getContext('2d')!;x.drawImage(img,0,0);const at=(f:number)=>[...x.getImageData(Math.floor(img.width*f),Math.floor(img.height/2),1,1).data.slice(0,3)];return {fill:at(0.1),track:at(0.9)};},shot);
   expect(px,'progress fill and track').toEqual({fill:highlight,track:await colourOf(page,'Canvas')});
   await page.getByRole('button',{name:'Lịch sử phiên bản',exact:true}).click();await expect(page.getByRole('dialog',{name:'Lịch sử phiên bản'})).toBeVisible();
-  const icons=await page.evaluate(()=>[...document.querySelectorAll('svg')].filter(el=>el.checkVisibility()&&el.getBoundingClientRect().width>0).map(el=>({el:(el.closest('[class]')?.className||'svg')+'',color:getComputedStyle(el).color})));
+  const icons=await page.evaluate(()=>[...document.querySelectorAll('svg')].filter(el=>el.checkVisibility()&&el.getBoundingClientRect().width>0).map(el=>({el:(el.parentElement?.closest('[class]')?.className||'svg')+'',color:getComputedStyle(el).color})));
   const canvas=await colourOf(page,'Canvas'),parse=(c:string)=>c.match(/[\d.]+/g)!.slice(0,3).map(Number) as RGB;
   expect(icons.length,'icons measured').toBeGreaterThan(5);
   expect(icons.filter(i=>ratio(parse(i.color),canvas)<3).map(i=>`${i.el} ${i.color}`),'icons under 3:1 on Canvas').toEqual([]);
   await page.keyboard.press('Escape');await expect(page.getByRole('dialog')).toHaveCount(0);
-  const stripe=await page.locator('article.segment').nth(1).evaluate(el=>getComputedStyle(el).borderLeftColor);expect(stripe,'speaker stripe').toBe(rgb(canvasText));
+  // The figures (the app mark, a voice's rings, the ring of the queue button) are drawn with fill and stroke, which forced colors leave alone, so their own rules must use system colours.
+  const figures=await page.evaluate(()=>[['.mark circle','fill'],['.segment-voice .voice-mark circle:first-child','stroke'],['.segment-voice .voice-mark.ready .core','fill'],['.ring circle+circle','stroke']].flatMap(([sel,prop])=>[...document.querySelectorAll(sel)].slice(0,3).map(el=>({el:`${sel} ${prop}`,color:getComputedStyle(el).getPropertyValue(prop)}))));
+  expect(new Set(figures.map(f=>f.el)).size,'kinds of figure measured').toBe(4);
+  expect(figures.filter(f=>ratio(parse(f.color),canvas)<3).map(f=>`${f.el} ${f.color}`),'figures under 3:1 on Canvas').toEqual([]);
   const outline=(l:ReturnType<Page['locator']>)=>l.evaluate(el=>{const s=getComputedStyle(el);return `${s.outlineStyle} ${s.outlineWidth}`;});
-  await page.getByRole('button',{name:'Tùy chọn',exact:true}).click();
-  const focus=page.getByRole('button',{name:'Chế độ tập trung',exact:true});
-  expect(await outline(focus),'focus mode off').toMatch(/^none /);
-  await focus.click();await page.mouse.move(0,0);await expect(focus).toHaveAttribute('aria-pressed','true');expect(await outline(focus),'focus mode on').toBe('solid 2px');
-  await expect.poll(()=>outline(page.getByRole('button',{name:'Đọc',exact:true})),'current page in the rail').toBe('solid 2px');
-  await expect.poll(()=>outline(page.locator('article.segment.selected')),'selected row').toBe('solid 2px');
-  await page.getByRole('button',{name:'Chuyển giao diện tương phản cao',exact:true}).click();await page.mouse.move(0,0);
-  expect(await outline(page.getByRole('button',{name:'Chuyển giao diện tương phản cao',exact:true})),'pressed theme button').toBe('solid 2px');
+  const panel=page.getByRole('button',{name:'Chỉnh',exact:true}),gear=page.locator('.topbar').getByRole('button',{name:'Cài đặt',exact:true});
+  await expect(panel).toHaveAttribute('aria-pressed','true');expect(await outline(panel),'panel open').toBe('solid 2px');
+  await panel.click();await page.mouse.move(0,0);await expect(panel).toHaveAttribute('aria-pressed','false');expect(await outline(panel),'panel closed').toMatch(/^none /);
+  await expect.poll(()=>outline(page.getByRole('button',{name:'Đọc',exact:true})),'current page in the top bar').toBe('solid 2px');
+  await expect.poll(()=>outline(page.locator('.segment.selected>textarea')),'selected row').toBe('solid 2px');
+  expect(await outline(gear),'not the current page').toMatch(/^none /);
+  await settings(page);await contrastButton(page).click();await page.mouse.move(0,0);
+  expect(await outline(contrastButton(page)),'pressed theme button').toBe('solid 2px');
+  await expect.poll(()=>outline(gear),'the settings as the current page').toBe('solid 2px');
  });
 });
