@@ -95,7 +95,7 @@ fn a_panic_on_item_two_of_three_keeps_item_one_and_reruns_the_rest_on_python(){
 }
 fn an_imported_take_leaves_no_second_copy_in_its_job_folder(){
  let e=setup(json!([{"do":"item","index":0},{"do":"item","index":1},ok(json!({"count":2}))]),json!([]));
- let (jobs,_)=e.tts(2); // "CANCELLED" when the worker is still exiting after its last item
+ let (jobs,r)=e.tts(2);r.unwrap();
  for j in &jobs{
   assert_eq!(fs::read_to_string(j["result"]["path"].as_str().unwrap()).unwrap(),"rust","the take is the asset");
   let left:Vec<_>=fs::read_dir(e.store.root.join("jobs").join(j["id"].as_str().unwrap())).into_iter().flatten().flatten().map(|f|f.file_name()).filter(|n|n!="worker.log").collect();assert!(left.is_empty(),"{left:?}");
@@ -258,7 +258,7 @@ fn a_job_cancelled_and_retried_while_its_batch_runs_stays_queued(){
 }
 fn a_failed_item_keeps_its_reason_when_its_worker_is_stopped_after_the_last_item(){
  let e=setup(json!([{"do":"item","index":0,"error":{"code":"INVALID_TEXT","message":"Văn bản trống."}},{"do":"sleep","ms":1500},ok(json!({"count":1}))]),json!([]));
- let (jobs,r)=e.tts(1);let id=jobs[0]["id"].as_str().unwrap();if let Err(m)=r{e.store.fail(id,&m).unwrap()} // as the queue loop
+ let (jobs,r)=e.tts(1);let id=jobs[0]["id"].as_str().unwrap();assert_eq!(r,Ok(())); // over, not cancelled, though the worker had not left yet
  assert_eq!(e.store.job(id).unwrap()["error"],"INVALID_TEXT: Văn bản trống.");
 }
 fn cancelling_a_job_kills_what_its_worker_started(){

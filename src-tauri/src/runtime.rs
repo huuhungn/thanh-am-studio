@@ -140,7 +140,9 @@ impl Runtime{
   let stdout=child.stdout.take().ok_or("WORKER_STDOUT")?;let(tx,rx)=std::sync::mpsc::channel();thread::spawn(move||{for line in BufReader::new(stdout).lines(){match line{Ok(s)=>{if tx.send(s).is_err(){break}},Err(_)=>break}}});
   loop{
    let all_cancelled=if is_tts{run.pending.iter().all(|&i|s.job(&ids[i]).map(|x|x["status"]=="cancelled").unwrap_or(true))}else{s.job(&id)?["status"]=="cancelled"};
-   if self.shutdown.load(Ordering::Relaxed)||all_cancelled{job.kill();let _=child.kill();let _=child.wait();return Err("CANCELLED".into())}
+   if self.shutdown.load(Ordering::Relaxed)||all_cancelled{job.kill();let _=child.kill();let _=child.wait();
+    // Every segment has its end state and the worker is only unloading: the batch is over, not cancelled.
+    return if is_tts&&run.pending.is_empty(){Ok(run)}else{Err("CANCELLED".into())}}
    while let Ok(line)=rx.try_recv(){if line.len()>8_000_000{run.failure=Some("WORKER_PROTOCOL: oversized event".into());continue}if let Ok(e)=serde_json::from_str::<Value>(&line){if e["id"]!=id.as_str()||e["protocol"]!=1{continue}self.on_event(s,engine,fell_back,&mut run,&e,&id,ids,request,true)}}
    if let Some(exit)=child.try_wait().map_err(|e|e.to_string())?{
     job.kill(); // anything the worker started and left running dies with it, and no stray handle keeps its output open
