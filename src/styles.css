@@ -193,7 +193,7 @@ button.take-check{text-decoration:underline;text-decoration-color:var(--border);
 .job-ring{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
 .job-ring svg{flex:none}
 .job-ring.failed{color:var(--danger)}
-.segment>.row-hint{padding:0 14px 8px;color:var(--danger);font-size:13px}
+.segment>.row-hint{grid-row:5;padding:0 14px 8px;color:var(--danger);font-size:13px}
 .segment:has(.menu-panel:not([hidden])){z-index:24}
 .script-footer{display:flex;align-items:center;gap:8px;max-width:var(--text);margin:0 auto;padding:4px 2px 48px;color:var(--muted);font-size:13px}
 .script-footer>span{margin-left:auto;padding-right:12px;font-variant-numeric:tabular-nums}
