@@ -1259,21 +1259,21 @@ A fix release for the seven open questions of the 1.0.30 audit (`work\round-1.0.
 
 Evidence: the host logs `r31-*.txt` in the coordinator's `%TEMP%\thanham-host` and the execution log in `work\round-1.0.31\PLAN.md`.
 
-### After v1.0.31, not released: one bad segment no longer fails its batch (2026-12-25)
+### In v1.0.32: one bad segment no longer fails its batch (2026-12-25)
 
 - Up to v1.0.31 a segment with no readable text (a lone "♪"), or with more than 600 characters without a space, ended the whole request, so all of up to
   32 queued segments failed, and failed again when retried together. Both workers now report such an item alone and read the others.
 - A first job the desktop could not turn into an item (missing text, voice or consent) failed the batch too; it now fails alone.
 - Two such items are in `worker-rs/parity/tts/items.json`, so the parity run compares both workers on them.
 
-### After v1.0.31, not released: a retried job, and saving over a file (2026-12-25)
+### In v1.0.32: a retried job, and saving over a file (2026-12-25)
 
 - A segment cancelled and retried while its batch still ran ended as failed with `INVALID_JOB_STATE`; it now stays queued and runs next. A failed
   segment keeps its own reason when the batch is stopped afterwards, where `CANCELLED` replaced it.
 - Saving over an existing file (audio, text, diagnostics) writes a new file beside it first, so a full disk no longer destroys the old one. A file
   another program has open is refused with a plain message (`FILE_IN_USE`); one opened for shared writing used to be overwritten.
 
-### After v1.0.31, not released: fixes from a read-only review (2026-12-25)
+### In v1.0.32: fixes from a read-only review (2026-12-25)
 
 - Prompts (`src/App.tsx`): up to v1.0.31 the desktop app never asked before it deleted a project, dropped unsaved edits on a reload, or closed with a
   running job or a failed save. The dialog plugin replaces `window.confirm` with an async one, whose Promise counted as "yes", and its command was not
@@ -1294,7 +1294,7 @@ Evidence: the host logs `r31-*.txt` in the coordinator's `%TEMP%\thanham-host` a
   - SRT and VTT exports leave out blank lines inside a row, which ended the cue early.
   - A dictionary key in decomposed Unicode matches.
 
-### After v1.0.31, not released: takes that read older words (2026-12-25)
+### In v1.0.32: takes that read older words (2026-12-25)
 
 - After an edit, a split or a merge the old take stays selected, by design. Its row now shows "Take đọc lời cũ", and the audio export and the TTS
   subtitle export ask before they use such a take. Nothing is deselected or removed.
@@ -1302,7 +1302,7 @@ Evidence: the host logs `r31-*.txt` in the coordinator's `%TEMP%\thanham-host` a
   too, unless their job is gone. Punctuation and pause marks do not count; symbols, a minus and the marks inside a number do. A new dictionary entry or a changed text rule does: a take of `1.500.000đ`
   made by v1.0.31, which read it digit by digit, is marked.
 
-### After v1.0.31, not released: M4B audiobooks (2026-12-30)
+### In v1.0.32: M4B audiobooks (2026-12-30)
 
 - The export formats add M4B: one AAC file with the project name as title and the chapters of the script (`audiobook` in `src/domain.ts`). It
   cannot be combined with one file per chapter or with the subtitle timeline. No cover and no author.
@@ -1312,7 +1312,7 @@ Evidence: the host logs `r31-*.txt` in the coordinator's `%TEMP%\thanham-host` a
   per-chapter files. The older Nero chapter list in the same file holds at most 255 chapters; the chapter track holds all of them.
 - Not checked in an audiobook player (only with ffprobe).
 
-### After v1.0.31, not released: the take self-check runs natively (2026-12-30)
+### In v1.0.32: the take self-check runs natively (2026-12-30)
 
 A `tts` job whose takes are checked now stays on the Rust worker: after each take it listens back with the CTranslate2 engine that
 `stt` already uses (Whisper Small, `vi`, beam 5, word times, no VAD) and compares the words as `compare_words` of `worker/main.py`
@@ -1320,6 +1320,20 @@ does. Before, one checked take sent its whole batch to Python. An engine that do
 so the desktop reruns it on Python; a missing or damaged Whisper model is reported with the take, as before. The word comparison is
 tested against 518 results recorded from Python, and the `stt` parity job runs seeded checked takes in both workers and compares
 every event and file. Still on Python: cloned references in M4A, AAC, WMA or video files, music separation, and every rerun.
+
+### v1.0.32 release (built by `.github/workflows/release.yml` from tag `v1.0.32` at `e282af2`)
+
+Published on 2026-12-30. The sections "In v1.0.32" above describe the changes; #387 to #395 hold the details.
+
+| Check | Result |
+|---|---|
+| Tests | CI green on the exact head of each PR; the release PR (#396, `44d953a`) has the same tree as the tag. CI on `main` at the tag is green. Dry run of `release.yml` on that head: 52770788772; tag run: 52775686879 |
+| Installer SHA-256 | `df0741a67eb780fb71d4d1c9eb1298d787536ed3988f8e4bd75b93c3bcf34305` (220,211,955 bytes). `sha256sum -c` OK on the draft assets |
+| Update feed | the anonymous `/releases/latest/download/latest.json` is identical to the draft asset (SHA-256 `dec609ce...b7ae`) and names 1.0.32; the anonymous installer URL answers (HTTP 206 to a one-byte range request) |
+| Maintainer's PC, update from the published 1.0.31 | the draft installer with `/P /UPDATE /R`: exit 0 in 53 s, one uninstall entry (1.0.32), the app reopened, worker `ready:true`, FFmpeg runs, no startup or Application errors, data folder kept |
+| Maintainer's PC, uninstall and fresh install | `uninstall.exe /S`: folder and entry gone, data folder kept. Fresh `/S`: exit 0 in 27 s, the same checks passed |
+| Installed native worker with real models | a batch of three takes with the self-check: every take was heard by Whisper Small (word error rate 0 on two; on the third the amount and unit, read out in words, count as differences). "Lục Minh." took 0.8 s, so it was not doubled. An M4B of the takes has the title and both chapters (FFmpeg) |
+| Not run | Windows Sandbox, the packaged desktop harness (its new M4B step included), an M4B in an audiobook player, and listening to the voices |
 
 ## Not verified / known gaps
 
