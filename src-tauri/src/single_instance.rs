@@ -18,7 +18,7 @@ pub enum Running {
  Unresponsive,
 }
 
-const MESSAGE:&str="Thanh Âm Studio đang chạy nhưng không phản hồi. Hãy đợi một chút rồi mở lại, hoặc đóng nó trong Task Manager.";
+const MESSAGE:&str="Vang đang chạy nhưng không phản hồi. Hãy đợi một chút rồi mở lại, hoặc đóng nó trong Task Manager.";
 
 fn wide(s:&str)->Vec<u16>{s.encode_utf16().chain([0]).collect()}
 

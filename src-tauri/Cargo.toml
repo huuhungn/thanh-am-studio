@@ -1,12 +1,12 @@
 [package]
-name = "thanh-am-studio"
-version = "1.0.32"
+name = "vang"
+version = "2.0.0"
 description = "Local-first Vietnamese speech studio"
 edition = "2021"
 license = "Apache-2.0"
 
 [lib]
-name = "thanh_am_studio"
+name = "vang"
 crate-type = ["rlib"]
 
 [build-dependencies]

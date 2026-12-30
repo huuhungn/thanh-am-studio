@@ -1,5 +1,5 @@
 use miniz_oxide::deflate::compress_to_vec;
-use thanh_am_studio::docx::{docx_text, MAX_DOCUMENT_XML, MAX_TEXT};
+use vang::docx::{docx_text, MAX_DOCUMENT_XML, MAX_TEXT};
 
 const NS: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main""#;
 

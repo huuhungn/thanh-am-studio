@@ -61,6 +61,6 @@ pub fn fallback_count(root:&Path)->usize{
 /// The text of `export_diagnostics`: settings and both logs, for a bug report.
 pub fn diagnostics(root:&Path,settings:&Value)->String{
  let log=|f:&str|fs::read_to_string(root.join(f)).ok().filter(|t|!t.trim().is_empty()).unwrap_or_else(||"(empty)\n".into());
- format!("Thanh Âm Studio {} diagnostics, {}\ncpu: {}\n\n== settings ==\n{}\n\n== {FALLBACKS} ==\n{}\n== {CHANGES} ==\n{}\n== {STARTUP_LOG} ==\n{}",
+ format!("Vang {} diagnostics, {}\ncpu: {}\n\n== settings ==\n{}\n\n== {FALLBACKS} ==\n{}\n== {CHANGES} ==\n{}\n== {STARTUP_LOG} ==\n{}",
   env!("CARGO_PKG_VERSION"),chrono::Utc::now().to_rfc3339(),cpu(),serde_json::to_string_pretty(settings).unwrap_or_default(),log(FALLBACKS),log(CHANGES),log(STARTUP_LOG))
 }

@@ -3,7 +3,7 @@
 //! (so the file is built with `harness = false` and runs its tests from `main`).
 use serde_json::{json,Value};
 use std::{fs,io::{BufRead,Write},path::{Path,PathBuf},sync::Arc,thread,time::Duration};
-use thanh_am_studio::{engine,runtime::Runtime,store::Store};
+use vang::{engine,runtime::Runtime,store::Store};
 
 // ---- the fake worker -------------------------------------------------------------------------------------------------------------
 fn emit(id:&Value,mut e:Value){e["protocol"]=json!(1);e["id"]=id.clone();println!("{e}");let _=std::io::stdout().flush();}
@@ -104,7 +104,7 @@ fn an_imported_take_leaves_no_second_copy_in_its_job_folder(){
  let old=e.store.root.join("jobs/old");fs::create_dir_all(&old).unwrap();
  let damaged=jobs[1]["result"]["path"].as_str().unwrap().replace(".wav",".mp3");let _=fs::write(&damaged,"rusT"); // the asset of copy.mp3, broken at the same length
  for (name,bytes) in [("copy.wav","rust"),("copy.mp3","rust"),("other.wav","not imported"),("worker.log","rust")]{fs::write(old.join(name),bytes).unwrap();}
- thanh_am_studio::runtime::remove_imported_copies(&e.store.root);
+ vang::runtime::remove_imported_copies(&e.store.root);
  assert_eq!(["copy.wav","copy.mp3","other.wav","worker.log"].map(|n|old.join(n).exists()),[false,true,true,true]);
  e.store.import_asset(&old.join("copy.mp3")).unwrap();assert_eq!(fs::read_to_string(&damaged).unwrap(),"rust","importing the good bytes again repairs the asset");
  assert!(Path::new(jobs[0]["result"]["path"].as_str().unwrap()).is_file());
@@ -193,13 +193,13 @@ fn a_separation_with_a_missing_pack_file_fails_at_job_start_without_running_pyth
  let e=setup(json!([]),json!([ok(json!({"done":"python"}))]));
  let wav=e.dir.path().join("in.wav");fs::write(&wav,b"RIFF0000WAVE").unwrap();let a=e.store.import_asset(&wav).unwrap();
  let separate=||{e.store.enqueue("separate",None,json!({"asset_id":a["id"]})).unwrap();let job=e.store.claim_next().unwrap().unwrap();e.rt.execute(&e.store,&[job]).unwrap_err()};
- assert_eq!(separate(),thanh_am_studio::pack::NOT_READY);
+ assert_eq!(separate(),vang::pack::NOT_READY);
  // Installed at the pinned revision, so the Model page shows it, but a file of its manifest is gone.
  let models=e.dir.path().join("res/worker/models.json");fs::write(&models,json!({"models":[{"id":"separation-runtime","revision":"r1"}]}).to_string()).unwrap();
  let d=e.store.root.join("models/separation-runtime");fs::create_dir_all(&d).unwrap();let manifest="00  2  gone.pyd\n";fs::write(d.join("MANIFEST.sha256"),manifest).unwrap();
  let sha:String=Sha256::digest(manifest).iter().map(|b|format!("{b:02x}")).collect();
  fs::write(d.join("installed.json"),json!({"model_id":"separation-runtime","revision":"r1","manifest_sha256":sha}).to_string()).unwrap();
- assert!(thanh_am_studio::pack::installed(&e.store.root,&models));
+ assert!(vang::pack::installed(&e.store.root,&models));
  let err=separate();assert!(err.starts_with("MODEL_CHECKSUM")&&err.contains("gone.pyd"),"{err}");
  assert!(e.calls("python").is_empty());
 }
