@@ -240,6 +240,8 @@ class WorkerTests(unittest.TestCase):
         said = {'Giá 1.500.000VND.': 'giá một triệu năm trăm nghìn đồng.', 'Giá 1 triệu 500.000 đồng': 'giá một triệu năm trăm nghìn đồng',
                 'giá 1 triệu 600.000 đồng': 'giá một triệu sáu trăm nghìn đồng'}
         self.assertEqual(worker.compare_words('Giá 1.500.000VND.', 'Giá 1 triệu 500.000 đồng', said.get), (0.0, []))
+        silent = (1.0, [{'expected': 'xin chào', 'heard': '', 'soft': False}])
+        self.assertEqual((worker.compare_words('Xin chào.', ''), worker.compare_words('Xin chào.', '', str)), (silent, silent))
         # One wrong word inside an amount: the span is the whole amount as each side writes it, the rate counts the one word.
         self.assertEqual(worker.compare_words('Giá 1.500.000VND.', 'giá 1 triệu 600.000 đồng', said.get),
                          (0.143, [{'expected': '1 500 000vnd', 'heard': '1 triệu 600 000 đồng', 'soft': False}]))

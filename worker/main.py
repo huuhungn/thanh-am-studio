@@ -146,7 +146,7 @@ def compare_words(expected, heard, speak=None):
     def opcodes(a, b):
         return difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
     def edges(written, said):  # index in `said` -> index in `written`, where a written word starts or ends
-        at = {}
+        at = {len(said): len(written)}  # also when both are empty: a silent take
         for op, a, b, c, d in opcodes(written, said):
             at.update({c + k: a + k for k in range(b - a + 1)} if op == 'equal' else {c: a, d: b})
         return at

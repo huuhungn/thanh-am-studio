@@ -123,6 +123,7 @@ fn merged(word: &str) -> String {
 /// `edges`: for each index in `said`, the index in `written` where a written word starts or ends, if one does.
 fn edges(written: &[String], said: &[String]) -> Vec<Option<usize>> {
     let mut at = vec![None; said.len() + 1];
+    at[said.len()] = Some(written.len()); // also when both are empty: a silent take
     for (equal, a, b, c, d) in opcodes(written, said) {
         if equal {
             (0..=b - a).for_each(|k| at[c + k] = Some(a + k));
