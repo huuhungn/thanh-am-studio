@@ -246,6 +246,7 @@ input[aria-invalid=true]{border-color:var(--danger)}
 /* Dock: play, where you are, keep. */
 .audio-dock{position:sticky;bottom:0;z-index:5;width:100%;padding:8px 0 20px;background:linear-gradient(transparent,var(--bg) 14px)}
 .audio-dock:focus-visible{outline:0}
+.audio-dock:has(.menu-panel:not([hidden])){z-index:24}
 .dock-row{display:flex;align-items:center;gap:18px;max-width:calc(var(--text) + 160px);margin:0 auto}
 .play-button{position:relative;flex:none;width:64px;height:64px;padding:0;background:var(--sound);color:var(--on-sound)}
 .play-button svg{position:relative;z-index:1}
