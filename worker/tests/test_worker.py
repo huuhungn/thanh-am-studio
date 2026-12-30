@@ -268,7 +268,7 @@ class WorkerTests(unittest.TestCase):
         model = mock.Mock()
         model.transcribe.return_value = (iter([SimpleNamespace(text=' Xin chào.', words=[word(' Xin', 0.12), word(' chào.', 0.4104)]),
                                                SimpleNamespace(text=' Bạn khỏe', words=[word(' Bạn', 1.5), word(' khỏe', 1.75)])]), None)
-        with mock.patch.dict(worker._CHECKERS, {Path('m'): model}):
+        with mock.patch.dict(worker._CHECKERS, {Path('m'): model}), mock.patch.object(worker, 'spoken', str):
             result = worker.check_take(Path('take.wav'), 'Xin chào. Bạn khỏe', Path('m'))
         self.assertEqual(model.transcribe.call_args.kwargs['word_timestamps'], True)
         self.assertEqual((result['heard'], result['wer']), ('Xin chào. Bạn khỏe', 0.0))
