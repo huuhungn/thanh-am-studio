@@ -54,15 +54,18 @@ fn reads_on_after_something_left_out_that_never_ends() {
     assert_eq!(text("<p>Một.</p><hr epub:type=\"pagebreak\"><p>Hai.</p><hr epub:type=\"pagebreak\"><p>Ba.</p>"), "Một.\nHai.\nBa.");
     assert_eq!(text("<p>Một.</p><script>if(a<b)c();</script><p>Hai.</p><style>p>a{}</style><p>Ba.</p>"), "Một.\nHai.\nBa.");
     assert_eq!(text("<p><ruby>漢<rt>kan</ruby> một.</p><p>Hai.</p>"), "漢kan một.\nHai.");
+    assert_eq!(text("<p>Một.</p><script src=\"a.js\"><p>Hai.</p>"), "Một.\nHai.");
     assert_eq!(text("<script src=\"a.js\"/><p>Một.</p><script>b()</script><p>Hai.</p>"), "Một.\nHai.");
     let many: String = (0..9).map(|n| format!("<x{n} epub:type=\"pagebreak\">")).collect();
     assert_eq!(epub_text(&epub(&[&format!("<p>A.</p>{many}<p>B.</p>")], &[])), Err("INVALID_EPUB".into()));
 }
 
 #[test]
-fn does_not_search_the_chapter_for_every_empty_script() {
+fn does_not_search_the_chapter_again_for_every_script() {
     let started = std::time::Instant::now();
-    assert_eq!(text(&format!("<p>A.</p>{}<p>B.</p>", "<script/>".repeat(400_000))), "A.\nB.");
+    for script in ["<script/>", "<x:script></x:script>", "<script></x:script>"] {
+        assert_eq!(text(&format!("<p>A.</p>{}<p>B.</p>", script.repeat(100_000))), "A.\nB.");
+    }
     assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
 }
 

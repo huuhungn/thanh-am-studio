@@ -163,12 +163,16 @@ impl Book {
                     let kind = attr(&e, "epub:type").unwrap_or_default();
                     if (SKIPPED.contains(&&*name) || kind.contains("pagebreak")) && !unclosed.iter().any(|u| u == e.local_name().as_ref()) {
                         let (tag, after) = rest.split_at(reader.buffer_position() as usize);
-                        skip = Some((e.local_name().as_ref().to_string(), 1, after));
-                        // code is no markup: a "<" in it opens nothing
-                        if matches!(&*name, "script" | "style") && !tag.ends_with("/>") {
-                            if let Some(end) = after.find(&format!("</{}", e.local_name().as_ref())) {
-                                rest = &after[end..];
-                                reader = lenient(rest);
+                        // code is no markup, a "<" in it opens nothing, so its end is looked for as text
+                        let code = matches!(&*name, "script" | "style") && !tag.ends_with("/>");
+                        match code.then(|| after.find(&format!("</{}", e.name().as_ref()))) {
+                            Some(None) => unclosed.push(e.local_name().as_ref().to_string()),
+                            end => {
+                                skip = Some((e.local_name().as_ref().to_string(), 1, after));
+                                if let Some(end) = end.flatten() {
+                                    rest = &after[end..];
+                                    reader = lenient(rest);
+                                }
                             }
                         }
                     } else if name == "a" {
