@@ -1,4 +1,5 @@
 import {test,expect,type Page} from '@playwright/test';
+test.use({storageState:{cookies:[],origins:[]}});
 // The main path of the app: paste text, press one button, hear it from top to bottom, save it as one file. Tauri is mocked by a small store that behaves like the
 // real one where it matters here: jobs run one after another, a finished one adds a take to the saved project, and only a segment's first take is selected by it.
 const wav=(ms:number)=>{const rate=8000,n=Math.round(rate*ms/1000),b=Buffer.alloc(44+n*2);b.write('RIFF',0);b.writeUInt32LE(36+n*2,4);b.write('WAVEfmt ',8);b.writeUInt32LE(16,16);b.writeUInt16LE(1,20);b.writeUInt16LE(1,22);b.writeUInt32LE(rate,24);b.writeUInt32LE(rate*2,28);b.writeUInt16LE(2,32);b.writeUInt16LE(16,34);b.write('data',36);b.writeUInt32LE(n*2,40);return b;};

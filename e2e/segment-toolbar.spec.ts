@@ -10,7 +10,7 @@ const mock=(o:{project:string;installed:boolean}):void=>{
  w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:()=>1,unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},
   invoke:async(cmd:string,args:any)=>{w.__calls.push(cmd);switch(cmd){
    case 'list_projects':return [{id:project.id,name:project.name,updated_at:project.updated_at,revision:project.revision}];case 'load_project':return ipc(project);
-   case 'list_voices':return [];case 'list_models':return [{id:'vieneu-v3',name:'VieNeu v3 Turbo',engine:'tts',installed:o.installed,revision:'r',license:'Apache-2.0',description:''}];
+   case 'list_voices':return [];case 'list_models':return [{id:'vieneu-v3',name:'Giọng đọc tiếng Việt',engine:'tts',installed:o.installed,revision:'r',license:'Apache-2.0',description:''}];
    case 'list_jobs':return [];case 'get_settings':return {dictionary:{}};
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
    case 'save_project':return {...ipc(args.project),revision:args.project.revision+1};
@@ -25,7 +25,7 @@ const mock=(o:{project:string;installed:boolean}):void=>{
 const open=async(page:Page,o:{width?:number;installed?:boolean;empty?:boolean}={})=>{
  const project=o.empty?JSON.stringify({...JSON.parse(FIXTURE),segments:[]}):FIXTURE;
  await page.setViewportSize({width:o.width??1440,height:900});await page.addInitScript(mock,{project,installed:o.installed??true});await page.goto('/');
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  if(!o.empty)await expect(page.getByRole('textbox',{name:'Nội dung đoạn 12'})).toBeVisible();
 };
 const seg=(page:Page,n:number)=>page.locator('.segment').nth(n-1);
@@ -44,27 +44,27 @@ const ORIGINAL:string[]=JSON.parse(FIXTURE).segments.map((s:{text:string})=>s.te
 test('a segment that is not selected has three tab stops, in the order speaker, toolbar, text',async({page})=>{
  await open(page);
  const stops=await page.evaluate(()=>[...document.querySelectorAll('.segment')[5].querySelectorAll<HTMLElement>('a[href],button,input,select,textarea,[tabindex]')].filter(e=>e.tabIndex>=0&&!(e as HTMLButtonElement).disabled).map(e=>e.getAttribute('aria-label')??e.tagName));
- expect(stops).toEqual(['Nhân vật đoạn 6','Tạo take mới','Nội dung đoạn 6']); // the voice and speed selects are in the inspector now
+ expect(stops).toEqual(['Nhân vật đoạn 6','Tạo bản đọc mới','Nội dung đoạn 6']); // the voice and speed selects are in the inspector now
  await page.getByRole('textbox',{name:'Nhân vật đoạn 6'}).focus();
  // Focusing the row selects it, which adds its emotion bar after the text; the count above is for a row that is not selected.
- for(const next of ['Tạo take mới','Nội dung đoạn 6']){await page.keyboard.press('Tab');expect(await active(page)).toBe(next);}
+ for(const next of ['Tạo bản đọc mới','Nội dung đoạn 6']){await page.keyboard.press('Tab');expect(await active(page)).toBe(next);}
 });
 
 test('a segment with a checked take has four tab stops: speaker, the check, toolbar, text',async({page})=>{
  await open(page);
  for(const n of [2,9]){
   const stops=await page.evaluate(i=>[...document.querySelectorAll('.segment')[i-1].querySelectorAll<HTMLElement>('a[href],button,input,select,textarea,[tabindex]')].filter(e=>e.tabIndex>=0&&!(e as HTMLButtonElement).disabled).map(e=>e.getAttribute('aria-label')??e.textContent),n);
-  expect(stops,`segment ${n}`).toEqual(['Nhân vật đoạn '+n,'Khớp kịch bản','Tạo take mới','Nội dung đoạn '+n]);
+  expect(stops,`segment ${n}`).toEqual(['Nhân vật đoạn '+n,'Khớp với bài','Tạo bản đọc mới','Nội dung đoạn '+n]);
  }
 });
 
 test('the arrow keys, Home and End move inside the toolbar and wrap, and Tab comes back to the item that last had focus',async({page})=>{
  await open(page);
  await page.getByRole('textbox',{name:'Nhân vật đoạn 6'}).focus();await page.keyboard.press('Tab');
- expect(await active(page)).toBe('Tạo take mới');
+ expect(await active(page)).toBe('Tạo bản đọc mới');
  await page.keyboard.press('ArrowRight');expect(await active(page)).toBe('Chi tiết đoạn 6');
- await page.keyboard.press('End');expect(await active(page)).toBe('Thao tác khác cho đoạn 6');await page.keyboard.press('ArrowRight');expect(await active(page)).toBe('Tạo take mới');
- await page.keyboard.press('ArrowLeft');expect(await active(page)).toBe('Thao tác khác cho đoạn 6');await page.keyboard.press('ArrowLeft');expect(await active(page)).toBe('Xóa đoạn');await page.keyboard.press('Home');expect(await active(page)).toBe('Tạo take mới');
+ await page.keyboard.press('End');expect(await active(page)).toBe('Thao tác khác cho đoạn 6');await page.keyboard.press('ArrowRight');expect(await active(page)).toBe('Tạo bản đọc mới');
+ await page.keyboard.press('ArrowLeft');expect(await active(page)).toBe('Thao tác khác cho đoạn 6');await page.keyboard.press('ArrowLeft');expect(await active(page)).toBe('Xóa đoạn');await page.keyboard.press('Home');expect(await active(page)).toBe('Tạo bản đọc mới');
  await page.keyboard.press('ArrowRight');await page.keyboard.press('ArrowRight');expect(await active(page)).toBe('Xóa đoạn');
  await page.keyboard.press('Tab');expect(await active(page)).toBe('Nội dung đoạn 6');
  await page.keyboard.press('Shift+Tab');expect(await active(page)).toBe('Xóa đoạn');
@@ -258,34 +258,34 @@ for(const theme of ['light','dark'])test(`the toolbar's generate text and icons 
 
 // The link is the first focusable element of the page: Shift+Tab from the first nav button lands on it.
 const skipTo=async(page:Page)=>{
- const link=page.getByRole('link',{name:'Bỏ qua đến Xuất audio'});
+ const link=page.getByRole('link',{name:'Bỏ qua đến Lưu âm thanh'});
  expect(await page.evaluate(()=>document.querySelector('a[href],button:not(:disabled),input:not(:disabled),select,textarea,[tabindex]:not([tabindex="-1"])')!.className)).toBe('skip-link');
- await page.getByRole('button',{name:'Tạo giọng đọc',exact:true}).focus();await page.keyboard.press('Shift+Tab');await expect(link).toBeFocused();
+ await page.getByRole('button',{name:'Đọc',exact:true}).focus();await page.keyboard.press('Shift+Tab');await expect(link).toBeFocused();
  return link;
 };
 test('the skip link is the first stop of the page, shows on focus, and moves focus to the export dock',async({page})=>{
  await open(page);
- const link=page.getByRole('link',{name:'Bỏ qua đến Xuất audio'});
+ const link=page.getByRole('link',{name:'Bỏ qua đến Lưu âm thanh'});
  expect(await link.evaluate(l=>l.getBoundingClientRect().bottom)).toBeLessThan(0); // off screen until focused
  await expect(link).toHaveAttribute('href','#audio-dock');await expect(page.locator('section.audio-dock')).toHaveAttribute('id','audio-dock');
  await skipTo(page);expect(await link.evaluate(l=>l.getBoundingClientRect().top)).toBeGreaterThanOrEqual(0);
  await page.keyboard.press('Enter');
- expect(await page.evaluate(()=>{const e=document.activeElement!;return e.matches('section.audio-dock[aria-label="Xuất audio"]');})).toBe(true);
+ expect(await page.evaluate(()=>{const e=document.activeElement!;return e.matches('section.audio-dock[aria-label="Lưu âm thanh"]');})).toBe(true);
 });
 
-test('the skip link reaches the dock in an empty desktop project, where Xuất audio is disabled',async({page})=>{
- await open(page,{empty:true});await expect(page.getByRole('button',{name:'Xuất audio'}).first()).toBeDisabled();
+test('the skip link reaches the dock in an empty desktop project, where Lưu âm thanh is disabled',async({page})=>{
+ await open(page,{empty:true});await expect(page.getByRole('button',{name:'Lưu âm thanh',exact:true}).first()).toBeDisabled();
  await skipTo(page);await page.keyboard.press('Enter');
- expect(await page.evaluate(()=>document.activeElement!.matches('section.audio-dock[aria-label="Xuất audio"]'))).toBe(true);
+ expect(await page.evaluate(()=>document.activeElement!.matches('section.audio-dock[aria-label="Lưu âm thanh"]'))).toBe(true);
 });
 
 test('the skip link reaches the dock in the browser preview',async({page})=>{
  await page.goto('/');await expect(page.getByRole('heading',{name:/Tạo giọng đọc/})).toBeVisible();
- await page.keyboard.press('Tab');await expect(page.getByRole('link',{name:'Bỏ qua đến Xuất audio'})).toBeFocused();await page.keyboard.press('Enter');
- expect(await page.evaluate(()=>document.activeElement!.matches('section.audio-dock[aria-label="Xuất audio"]'))).toBe(true);
+ await page.keyboard.press('Tab');await expect(page.getByRole('link',{name:'Bỏ qua đến Lưu âm thanh'})).toBeFocused();await page.keyboard.press('Enter');
+ expect(await page.evaluate(()=>document.activeElement!.matches('section.audio-dock[aria-label="Lưu âm thanh"]'))).toBe(true);
 });
 
 test('the skip link is only on the page that has the dock',async({page})=>{
- await open(page);await page.getByRole('button',{name:'Model & cài đặt',exact:true}).click();
- await expect(page.getByRole('link',{name:'Bỏ qua đến Xuất audio'})).toHaveCount(0);
+ await open(page);await page.getByRole('button',{name:'Cài đặt',exact:true}).click();
+ await expect(page.getByRole('link',{name:'Bỏ qua đến Lưu âm thanh'})).toHaveCount(0);
 });

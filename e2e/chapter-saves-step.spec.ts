@@ -12,7 +12,7 @@ const mock=(mode:Mode)=>{
  w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:()=>1,unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},
   invoke:async(cmd:string,args:any)=>{w.__calls.push({cmd,args});switch(cmd){
    case 'list_projects':return [project];case 'load_project':return project;case 'list_voices':return [];case 'get_settings':return {dictionary:{}};
-   case 'list_models':return [{id:'vieneu-v3',name:'VieNeu v3 Turbo',engine:'tts',kind:'model',installed:true,revision:'r',license:'',description:''}];
+   case 'list_models':return [{id:'vieneu-v3',name:'Giọng đọc tiếng Việt',engine:'tts',kind:'model',installed:true,revision:'r',license:'',description:''}];
    case 'list_jobs':return [...jobs].reverse();
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,native_worker_ready:true,python_path:null,ffmpeg_path:null,native_worker_path:null,fallback_count:0,total_memory_mb:null,message:''};
    case 'save_project':project={...args.project,revision:args.project.revision+1};localStorage.setItem('mock-project',JSON.stringify(project));return project;
@@ -23,11 +23,11 @@ const mock=(mode:Mode)=>{
 };
 const guide=(page:Page)=>page.locator('.first-run');
 const saved=(page:Page)=>page.evaluate(()=>localStorage.getItem('thanh-am-onboarding-saved'));
-const open=async(page:Page,mode:Mode)=>{await page.addInitScript(mock,mode);await page.goto('/');await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();await page.getByText('Tùy chọn xuất',{exact:true}).click();};
+const open=async(page:Page,mode:Mode)=>{await page.addInitScript(mock,mode);await page.goto('/');await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();await page.getByRole('button',{name:'Tùy chọn lưu',exact:true}).click();};
 // Renders one job per chapter, opens the queue and saves them all into a folder.
 const saveAll=async(page:Page)=>{
- await page.getByRole('checkbox',{name:'Mỗi chương một file'}).check();await page.getByRole('button',{name:'Xuất audio'}).click();
- await page.getByRole('navigation',{name:'Điều hướng chính'}).getByRole('button',{name:/^Hàng đợi/}).click();
+ await page.getByRole('checkbox',{name:'Mỗi chương một tệp'}).check();await page.getByRole('button',{name:'Lưu âm thanh',exact:true}).click();
+ await page.locator('.topbar').getByRole('button',{name:/^Hàng đợi/}).click();
  await page.getByRole('button',{name:'Lưu tất cả chương'}).click();
 };
 

@@ -13,12 +13,12 @@ type Dest=At|'voices'|'jobs'; // the voice library is a section of the models pa
 type W={models:boolean;projects:boolean;jobs:'none'|'done'|'all'};
 const WORLDS={fresh:{models:false,projects:false,jobs:'none'},studio:{models:true,projects:true,jobs:'done'},busy:{models:true,projects:true,jobs:'all'}} satisfies Record<string,W>;
 type WK=keyof typeof WORLDS;
-const LABEL:Record<Dest,string>={tts:'Tạo giọng đọc',stt:'Chép lời',voices:'Thư viện giọng',jobs:'Hàng đợi',projects:'Dự án',models:'Model & cài đặt'};
+const LABEL:Record<Dest,string>={tts:'Đọc',stt:'Chép lời',voices:'Thư viện giọng',jobs:'Hàng đợi',projects:'Dự án',models:'Cài đặt'};
 // Forced jumps pinned at main (PLAN §2 rows :290, :359, :372, :382): the page the user is on after the action. Each owner sets its constant to the page the action started from.
-const AFTER_RENDER='Tạo giọng đọc'; // :290 "Xuất audio" (both setPage calls removed by F2): the user stays where the action started
-const AFTER_CHECKLIST_MODEL='Tạo giọng đọc'; // :359 the checklist's model button ("Tải ngay", F5): downloads in place, the user stays where the action started
-const AFTER_DOWNLOAD='Model & cài đặt'; // :372 "Tải model" and "Kiểm tra lại gói": F1 downloads in place
-const AFTER_PACK_CONSENT='Model & cài đặt'; // :382 "Đồng ý và tải": F1 downloads in place
+const AFTER_RENDER='Đọc'; // :290 "Lưu âm thanh" (both setPage calls removed by F2): the user stays where the action started
+const AFTER_CHECKLIST_MODEL='Đọc'; // :359 the checklist's model button ("Tải ngay", F5): downloads in place, the user stays where the action started
+const AFTER_DOWNLOAD='Cài đặt'; // :372 "Tải gói" and "Kiểm tra lại gói": F1 downloads in place
+const AFTER_PACK_CONSENT='Cài đặt'; // :382 "Đồng ý và tải": F1 downloads in place
 
 const tone=(()=>{const rate=8000,n=rate*4,b=Buffer.alloc(44+n*2);b.write('RIFF',0);b.writeUInt32LE(36+n*2,4);b.write('WAVEfmt ',8);b.writeUInt32LE(16,16);b.writeUInt16LE(1,20);b.writeUInt16LE(1,22);b.writeUInt32LE(rate,24);b.writeUInt32LE(rate*2,28);b.writeUInt16LE(2,32);b.writeUInt16LE(16,34);b.write('data',36);b.writeUInt32LE(n*2,40);for(let i=0;i<n;i++)b.writeInt16LE(Math.round(Math.sin(i/rate*2*Math.PI*440)*9000),44+i*2);return b;})();
 const mock=(o:W)=>{
@@ -40,7 +40,7 @@ const mock=(o:W)=>{
  const job=(id:string,kind:string,status:string,extra:object={})=>({id,kind,project_id:'p1',payload:{},status,progress:status==='succeeded'?1:status==='running'?0.4:0,error:status==='failed'?'Lỗi thử nghiệm':null,result:null,created_at:now,updated_at:now,...extra});
  const jobs:any[]=o.jobs==='none'?[]:[job('j1','tts','succeeded',{payload:{segment_id:'s1',text:'Xin chào làng chài.'},result:{asset_id:'at1'}}),job('j2','stt','succeeded',{payload:{asset_id:'src1',name:'phong-van.wav'},result:{segments:[{start_ms:0,end_ms:2000,text:'Mới.'}]}}),job('j3','render','succeeded',{payload:{name:'Chương 1',format:'wav',batch:'b1',batch_size:1},result:{asset_id:'ar1'}}),...o.jobs==='all'?[job('j4','tts','running',{payload:{segment_id:'s2',text:'y'}}),job('j5','render','queued',{payload:{name:'Bản xuất'}}),job('j6','stt','failed',{payload:{name:'hong.wav'}})]:[]];
  w.__finish=()=>{for(const j of jobs){j.status='succeeded';j.progress=1;j.result=j.result??{asset_id:'x',segments:[{start_ms:0,end_ms:1000,text:'Xong.'}]};}};
- const MODELS=[['vieneu-v3','VieNeu v3 Turbo','tts','model'],['whisper-small','Whisper Small','stt','model'],['whisper-turbo','Whisper Large v3 Turbo','stt','model'],['diarization','Phân biệt người nói','stt','model'],['htdemucs','Tách giọng và nhạc nền','separate','model'],['separation-runtime','Gói chạy tách nhạc nền','runtime','runtime']];
+ const MODELS=[['vieneu-v3','Giọng đọc tiếng Việt','tts','model'],['whisper-small','Chép lời nhanh','stt','model'],['whisper-turbo','Whisper Large v3 Turbo','stt','model'],['diarization','Phân biệt người nói','stt','model'],['htdemucs','Tách giọng và nhạc nền','separate','model'],['separation-runtime','Gói chạy tách nhạc nền','runtime','runtime']];
  w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:(f:unknown)=>{const id=++w.__cb;w['_'+id]=f;return id;},unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},
   invoke:async(cmd:string,args:any)=>{w.__calls.push({cmd,args:ipc(args??{}),t:performance.now()});switch(cmd){
    case 'plugin:event|listen':if(args.event==='tauri://drag-drop')w.__dropId=args.handler;return 1;
@@ -69,7 +69,7 @@ type Role=Parameters<Page['getByRole']>[0];
 // A locator must match one element (strict); F(...) marks the few controls that really repeat.
 type L=[role:Role|'label'|'css'|'text',name:string|RegExp,scope?:string,first?:'first'];
 type Step=L|[L,string]; // a click, or a fill (typing is no click)
-const MANY=new Set(['.segment','.transcript-row','.project-card']);
+const MANY=new Set(['.segment','.transcript-row','.rows .row']);
 const F=(l:L):L=>[l[0],l[1],l[2],'first'];
 const at=(page:Page,[role,name,scope,first]:L):Locator=>{const root=scope?MANY.has(scope)?page.locator(scope).first():page.locator(scope):page;const loc=role==='label'?root.getByLabel(name,{exact:true}):role==='css'?root.locator(name as string):role==='text'?root.getByText(name,{exact:true}):root.getByRole(role,{name,exact:typeof name==='string'||undefined});return first?loc.first():loc;};
 const act=(page:Page,s:Step)=>Array.isArray(s[0])?at(page,s[0] as L).fill(s[1] as string):at(page,s as L).click();
@@ -90,11 +90,11 @@ const open=async(page:Page,world:WK,to:At='tts')=>{
  await page.addInitScript(mock,WORLDS[world]);await page.goto('/');
  if(WORLDS[world].projects){await act(page,NAV('projects'));await act(page,F(['button','Mở dự án']));await expect(at(page,['textbox','Nội dung đoạn 2'])).toBeVisible();}
  if(to!=='tts')await act(page,NAV(to));
- await expect(page.locator('main h1')).toContainText(LABEL[to]);
+ await expect(page.locator('.topbar [aria-current=page]')).toContainText(LABEL[to]);
  await page.evaluate(()=>(window as any).__reset());
 };
 
-const MORE:L=['text','Thêm model'],ADV:L=['text','Nâng cao'],VOICES:L=['text','Thư viện giọng']; // the folds of the models page (C6, S2): one opening click
+const MORE:L=['text','Thêm gói'],ADV:L=['text','Nâng cao'],VOICES:L=['text','Thư viện giọng']; // the folds of the models page (C6, S2): one opening click
 const SEG='.segment',INSP='.inspector',DOCK='#audio-dock',FIRST='.first-run',START='.start-panel',TB='.topbar-actions',STT='.transcript-panel',TIME=F(['css','.transcript-row .tr-time']);
 // On a fresh profile the start panel (S1) stands where the checklists do: they are one click away, behind its "Để sau". TTS_JOB is its first-step card that leads to step 2.
 const LATER:L=['button','Để sau',START],TTS_JOB:L=['button','Đọc văn bản thành giọng nói',START];
@@ -105,18 +105,18 @@ const ROWS:[string,WK,At,Step[],L,Step[]?][]=[
  ['hero: Tùy chọn','fresh','tts',[],['button','Tùy chọn']],
  ['hero: Chế độ tập trung','fresh','tts',[['button','Tùy chọn']],['button','Chế độ tập trung']],
  ['hero: Đọc từ tiếng Anh','fresh','tts',[['button','Tùy chọn']],['checkbox','Đọc từ tiếng Anh']],
- ['hero: Tự kiểm bằng Whisper','fresh','tts',[['button','Tùy chọn']],['checkbox','Tự kiểm bằng Whisper']],
+ ['hero: Tự nghe kiểm','fresh','tts',[['button','Tùy chọn']],['checkbox','Tự nghe kiểm']],
  ['hero: Tạo giọng tất cả','fresh','tts',[],['button','Tạo giọng tất cả']],
- ['script: Nhập TXT / SRT / Word','fresh','tts',[],['button','Nhập TXT / SRT / Word']],
- ['script: Thêm nội dung','fresh','tts',[],['button','Thêm nội dung']],
- ['script: Thêm nội dung, its text box','fresh','tts',[['button','Thêm nội dung']],['textbox','Nội dung cần thêm']],
+ ['script: Mở tệp chữ','fresh','tts',[],['button','Mở tệp chữ']],
+ ['script: Dán nhiều đoạn','fresh','tts',[],['button','Dán nhiều đoạn']],
+ ['script: Dán nhiều đoạn, its text box','fresh','tts',[['button','Dán nhiều đoạn']],['textbox','Nội dung cần thêm']],
  ['empty: Viết đoạn đầu tiên','fresh','tts',[],['button','Viết đoạn đầu tiên','.script-empty']],
- ['empty: Mở dự án mẫu','fresh','tts',[],['button','Mở dự án mẫu','.script-empty']],
+ ['empty: Mở bài mẫu','fresh','tts',[],['button','Mở bài mẫu','.script-empty']],
  ['footer: Thêm đoạn','fresh','tts',[],['button','Thêm đoạn','.script-footer']],
  ['start: Đọc văn bản thành giọng nói','fresh','tts',[],TTS_JOB],
  ['start: Chép lời từ file âm thanh','fresh','tts',[],['button','Chép lời từ file âm thanh',START]],
  ['start: Để sau','fresh','tts',[],LATER],
- ['start: Tải model','fresh','tts',[TTS_JOB],['button','Tải model',START]],
+ ['start: Tải gói','fresh','tts',[TTS_JOB],['button','Tải gói',START]],
  ['start: Xem tất cả model','fresh','tts',[TTS_JOB],['button','Xem tất cả model',START]],
  ['start: Quay lại','fresh','tts',[TTS_JOB],['button','Quay lại',START]],
  ['stt start: Để sau','fresh','stt',[],LATER],
@@ -129,13 +129,13 @@ const ROWS:[string,WK,At,Step[],L,Step[]?][]=[
  ['stt checklist: Chọn cách xuất','fresh','stt',[LATER],['button','Chọn cách xuất',FIRST]],
  ['stt checklist: Ẩn hướng dẫn','fresh','stt',[LATER],['button','Ẩn hướng dẫn',FIRST]],
  ['inspector: Từ điển phát âm','fresh','tts',[],['button','Từ điển phát âm',INSP]],
- ...(['textbox:Từ gốc','textbox:Cách đọc','button:Thêm cách đọc','button:Nhập CSV','button:Xuất CSV'] as const).map(s=>{const [role,name]=s.split(':');return [`inspector dictionary: ${name}`,'fresh','tts',[['button','Từ điển phát âm',INSP]],[role as Role,name,INSP]] as [string,WK,At,Step[],L];}),
+ ...(['textbox:Từ gốc','textbox:Cách đọc','button:Thêm cách đọc','button:Nhập CSV','button:Lưu CSV'] as const).map(s=>{const [role,name]=s.split(':');return [`inspector dictionary: ${name}`,'fresh','tts',[['button','Từ điển phát âm',INSP]],[role as Role,name,INSP]] as [string,WK,At,Step[],L];}),
  ['inspector dictionary: Xóa TPHCM','studio','tts',[['button','Từ điển phát âm',INSP]],['button','Xóa TPHCM',INSP]],
- ['dock: Nghe thử đoạn','fresh','tts',[],['button','Nghe thử đoạn',DOCK]],
- ['dock: Định dạng audio','fresh','tts',[],['combobox','Định dạng audio',DOCK]],
- ['dock: Chuẩn hóa','fresh','tts',[['text','Tùy chọn xuất',DOCK]],['checkbox','Chuẩn hóa',DOCK]],
- ['dock: Xuất audio','fresh','tts',[],['button','Xuất audio',DOCK]],
- ['dock: SRT','fresh','tts',[['text','Tùy chọn xuất',DOCK]],['button','SRT',DOCK]],
+ ['dock: Nghe từ đoạn','fresh','tts',[],['button','Nghe từ đoạn',DOCK]],
+ ['dock: Định dạng âm thanh','fresh','tts',[],['combobox','Định dạng âm thanh',DOCK]],
+ ['dock: Chuẩn hóa','fresh','tts',[['button','Tùy chọn lưu',DOCK]],['checkbox','Chuẩn hóa',DOCK]],
+ ['dock: Lưu âm thanh','fresh','tts',[],['button','Lưu âm thanh',DOCK]],
+ ['dock: SRT','fresh','tts',[['button','Tùy chọn lưu',DOCK]],['button','SRT',DOCK]],
  // TTS page with a project: top bar, one segment, the inspector, the dock.
  ['top bar: Hoàn tác','studio','tts',[],['button','Hoàn tác (Ctrl+Z)',TB]],
  ['top bar: Làm lại','studio','tts',[],['button','Làm lại (Ctrl+Shift+Z)',TB]],
@@ -145,38 +145,38 @@ const ROWS:[string,WK,At,Step[],L,Step[]?][]=[
  ['segment: Nhân vật','studio','tts',[],['textbox','Nhân vật đoạn 1',SEG]],
  ['segment: Thao tác khác cho đoạn 1','studio','tts',[],['button','Thao tác khác cho đoạn 1',SEG]],
  ...(['Chia đoạn tại con trỏ','Chèn khoảng nghỉ 0,5 giây tại con trỏ','Gộp với đoạn sau','Đưa đoạn lên','Đưa đoạn xuống'] as const).map(n=>[`segment: ${n}`,'studio','tts',[['button','Thao tác khác cho đoạn 1',SEG]],['menuitem',n,SEG]] as [string,WK,At,Step[],L]),
- ...(['Xóa đoạn','Tạo take mới','Chi tiết đoạn 1'] as const).map(n=>[`segment: ${n}`,'studio','tts',[],['button',n,SEG]] as [string,WK,At,Step[],L]),
+ ...(['Xóa đoạn','Tạo bản đọc mới','Chi tiết đoạn 1'] as const).map(n=>[`segment: ${n}`,'studio','tts',[],['button',n,SEG]] as [string,WK,At,Step[],L]),
  ['segment: Thở dài','studio','tts',[],['button','Thở dài',SEG]],
  ['inspector: Giọng đoạn','studio','tts',[],['combobox','Giọng đoạn 1',INSP]],
  ['inspector: Thêm giọng…','studio','tts',[],['button','Thêm giọng…',INSP]],
  ['inspector: Tốc độ','studio','tts',[],['combobox','Tốc độ đọc đoạn 1',INSP]],
- ['inspector: Take đang sử dụng','studio','tts',[],['combobox',/^Take đang sử dụng/,INSP]],
+ ['inspector: Bản đọc đang dùng','studio','tts',[],['combobox',/^Bản đọc đang dùng/,INSP]],
  ['inspector: Chương','studio','tts',[['text','Chỉnh âm',INSP]],['textbox','Chương',INSP]],
  ...(['Nghỉ sau (ms)','Âm lượng (dB)','Cắt đầu (ms)','Cắt cuối (ms)','To dần (ms)','Nhỏ dần (ms)'] as const).map(n=>[`inspector: ${n}`,'studio','tts',[['text','Chỉnh âm',INSP]],['label',n,INSP]] as [string,WK,At,Step[],L]),
  ['inspector: Văn bản sau chuẩn hóa','studio','tts',[],['text','Văn bản sau chuẩn hóa',INSP]],
  ['inspector: Phân vai, giọng','studio','tts',[],['combobox','Giọng của Người dẫn',INSP]],
  ['inspector: Phân vai, nghe mẫu','studio','tts',[],['button','Nghe mẫu giọng của Người dẫn',INSP]],
- ['dock: Theo mốc phụ đề','studio','tts',[['text','Tùy chọn xuất',DOCK]],['checkbox','Theo mốc phụ đề',DOCK]],
- ['dock: Giữ nhạc nền','studio','tts',[['text','Tùy chọn xuất',DOCK]],['checkbox','Giữ nhạc nền',DOCK],[['text','Tùy chọn xuất',DOCK],['checkbox','Theo mốc phụ đề',DOCK],['text','Tùy chọn xuất',DOCK]]], // state: subtitle timing is on and the group is closed again
- ['dock: Mỗi chương một file','studio','tts',[['text','Tùy chọn xuất',DOCK]],['checkbox','Mỗi chương một file',DOCK]],
- ['dock: take strip','studio','tts',[],['toolbar','So sánh take',DOCK]],
- ['dock: Dùng take này','studio','tts',[['button',/^Take 2/,DOCK]],['button','Dùng take này',DOCK]],
+ ['dock: Theo mốc phụ đề','studio','tts',[['button','Tùy chọn lưu',DOCK]],['checkbox','Theo mốc phụ đề',DOCK]],
+ ['dock: Giữ nhạc nền','studio','tts',[['button','Tùy chọn lưu',DOCK]],['checkbox','Giữ nhạc nền',DOCK],[['button','Tùy chọn lưu',DOCK],['checkbox','Theo mốc phụ đề',DOCK],['button','Tùy chọn lưu',DOCK]]], // state: subtitle timing is on and the group is closed again
+ ['dock: Mỗi chương một tệp','studio','tts',[['button','Tùy chọn lưu',DOCK]],['checkbox','Mỗi chương một tệp',DOCK]],
+ ['dock: take strip','studio','tts',[],['toolbar','So sánh bản đọc',DOCK]],
+ ['dock: Dùng bản này','studio','tts',[['button',/^Take 2/,DOCK]],['button','Dùng bản này',DOCK]],
  ['dock: waveform Cắt đầu','studio','tts',[],['slider','Cắt đầu',DOCK]],
  ['dock: waveform Cắt cuối','studio','tts',[],['slider','Cắt cuối',DOCK]],
  // STT page: a transcript with a source audio, two speakers and a suspect row.
- ['stt: Model STT','studio','stt',[],['combobox','Model STT']],
- ['stt: Ngôn ngữ STT','studio','stt',[],['combobox','Ngôn ngữ STT']],
+ ['stt: Độ chính xác chép lời','studio','stt',[],['combobox','Độ chính xác chép lời']],
+ ['stt: Ngôn ngữ chép lời','studio','stt',[],['combobox','Ngôn ngữ chép lời']],
  ['stt: Phân biệt người nói','studio','stt',[],['checkbox','Phân biệt người nói']],
  ['stt: Số người nói','studio','stt',[],['combobox','Số người nói']],
- ['stt: Chọn tệp & chép lời','studio','stt',[],['button','Chọn tệp & chép lời']],
+ ['stt: Chọn tệp để chép lời','studio','stt',[],['button','Chọn tệp để chép lời']],
  ['stt: Thêm dòng','studio','stt',[],['button','Thêm dòng',STT]],
- ['stt: Thành kịch bản','studio','stt',[],['button','Thành kịch bản',STT]],
+ ['stt: Đọc bản này','studio','stt',[],['button','Đọc bản này',STT]],
  ['stt: search','studio','stt',[],['textbox','Tìm trong bản chép lời']],
  ['stt: dòng đáng ngờ','studio','stt',[],['button',/^\d+ dòng đáng ngờ$/,STT]],
  ['stt: Thay bằng','studio','stt',[[['textbox','Tìm trong bản chép lời'],'Xin chào']],['textbox','Thay bằng']],
  ['stt: Thay N chỗ','studio','stt',[[['textbox','Tìm trong bản chép lời'],'Xin chào']],['button',/^Thay \d+ chỗ/]],
- ['stt: Xuất…','studio','stt',[],['button','Xuất…',STT]],
- ...(['TXT','SRT','VTT'] as const).map(n=>[`stt: ${n}`,'studio','stt',[['button','Xuất…',STT]],['menuitem',n,STT]] as [string,WK,At,Step[],L]),
+ ['stt: Lưu…','studio','stt',[],['button','Lưu…',STT]],
+ ...(['TXT','SRT','VTT'] as const).map(n=>[`stt: ${n}`,'studio','stt',[['button','Lưu…',STT]],['menuitem',n,STT]] as [string,WK,At,Step[],L]),
  ['stt: source audio player','studio','stt',[],['css','.source-player audio']],
  ['stt: Tốc độ nghe','studio','stt',[],['combobox','Tốc độ nghe']],
  ['stt: Theo lời khi phát','studio','stt',[],['button','Theo lời khi phát']],
@@ -192,33 +192,33 @@ const ROWS:[string,WK,At,Step[],L,Step[]?][]=[
  ['stt row: Chia đoạn','studio','stt',[],['button','Chia đoạn tại giữa số từ','.transcript-row']],
  ['stt row: Xóa dòng','studio','stt',[],['button','Xóa dòng','.transcript-row']],
  ['stt row: Gộp sau','studio','stt',[],['button','Gộp sau','.transcript-row']],
- ['stt: Tạo dự án TTS từ transcript','studio','stt',[],['button','Tạo dự án TTS từ transcript']],
+ ['stt: Đọc bản này (2)','studio','stt',[],['button','Đọc bản này']],
  // Voices, queue, projects, models.
- ['voices: Tên hiển thị','studio','models',[VOICES],['label','Tên hiển thị']],
- ['voices: Chọn mẫu audio','studio','models',[VOICES],['button','Chọn mẫu audio']],
+ ['voices: Tên giọng','studio','models',[VOICES],['label','Tên giọng']],
+ ['voices: Chọn tệp mẫu','studio','models',[VOICES],['button','Chọn tệp mẫu']],
  ['voices: Nghe mẫu đã làm sạch','studio','models',[VOICES],['button','Nghe mẫu đã làm sạch']],
- ['voices: consent','studio','models',[VOICES],['checkbox','Tôi có quyền sử dụng và tạo giọng từ mẫu audio này.']],
- ['voices: Lưu mẫu giọng','studio','models',[VOICES],['button','Lưu mẫu giọng']],
+ ['voices: consent','studio','models',[VOICES],['checkbox','Tôi có quyền dùng giọng trong tệp này.']],
+ ['voices: Thêm giọng','studio','models',[VOICES],['button','Thêm giọng']],
  ['jobs: Làm mới','busy','tts',[QUEUE],['button','Làm mới',DRAWER]],
  ['jobs: Lưu tất cả chương','busy','tts',[QUEUE],['button','Lưu tất cả chương',DRAWER]],
  ['jobs: Hủy','busy','tts',[QUEUE],F(['button','Hủy',DRAWER])],
  ['jobs: Thử lại','busy','tts',[QUEUE],['button','Thử lại',DRAWER]],
- ['jobs: Áp dụng transcript','busy','tts',[QUEUE],['button','Áp dụng transcript',DRAWER]],
+ ['jobs: Dùng bản chép lời','busy','tts',[QUEUE],['button','Dùng bản chép lời',DRAWER]],
  ['jobs: Mở take','busy','tts',[QUEUE],['button','Mở take',DRAWER]],
- ['jobs: Lưu audio','busy','tts',[QUEUE],['button','Lưu audio',DRAWER]],
+ ['jobs: Lưu tệp','busy','tts',[QUEUE],['button','Lưu tệp',DRAWER]],
  ['jobs: Đóng hàng đợi','busy','tts',[QUEUE],['button','Đóng hàng đợi',DRAWER]],
- ['projects: Tên dự án mới','studio','projects',[],['label','Tên dự án mới']],
- ['projects: Tạo dự án','studio','projects',[],['button','Tạo dự án']],
- ['projects: Mở dự án','studio','projects',[],['button','Mở dự án','.project-card']],
- ['projects: Xóa dự án','studio','projects',[],['button','Xóa dự án Dự án thử','.project-card']],
- ['projects: Mở dự án mẫu','fresh','projects',[],['button','Mở dự án mẫu','.empty']],
- ['models: Tải model','fresh','models',[],F(['button','Tải model'])],
- ['models: Tải gói','fresh','models',[MORE],['button','Tải gói']],
+ ['projects: Tên dự án','studio','projects',[],['label','Tên dự án']],
+ ['projects: Tạo dự án','studio','projects',[],['button','Dự án mới']],
+ ['projects: Mở dự án','studio','projects',[],['button','Mở dự án','.rows .row']],
+ ['projects: Xóa dự án','studio','projects',[],['button','Xóa dự án Dự án thử','.rows .row']],
+ ['projects: Mở bài mẫu','fresh','projects',[],['button','Mở bài mẫu','.empty']],
+ ['models: Tải gói','fresh','models',[],F(['button','Tải gói'])],
+ ['models: Tải gói trong Thêm gói','fresh','models',[MORE],['button','Tải gói']],
  ['models: Đã tải','studio','models',[],F(['button','Đã tải'])],
  ['models: Kiểm tra lại gói','studio','models',[],['button','Kiểm tra lại gói']], // an installed pack sits in the main grid
  ['models: Nâng cao','studio','models',[ADV],['combobox',/^Đọc văn bản/]],
  ['models: Xuất nhật ký chẩn đoán','studio','models',[ADV],['button','Xuất nhật ký chẩn đoán']],
- ...(['textbox:Từ gốc','textbox:Cách đọc','button:Thêm cách đọc','button:Nhập CSV','button:Xuất CSV'] as const).map(s=>{const [role,name]=s.split(':');return [`models dictionary: ${name}`,'studio','models',[],[role as Role,name,'.app-dictionary']] as [string,WK,At,Step[],L];}),
+ ...(['textbox:Từ gốc','textbox:Cách đọc','button:Thêm cách đọc','button:Nhập CSV','button:Lưu CSV'] as const).map(s=>{const [role,name]=s.split(':');return [`models dictionary: ${name}`,'studio','models',[],[role as Role,name,'.app-dictionary']] as [string,WK,At,Step[],L];}),
  ['models dictionary: Xóa UBND','studio','models',[],['button','Xóa UBND','.app-dictionary']],
  ['models: Tự kiểm tra và tải bản mới','studio','models',[],['checkbox','Tự kiểm tra và tải bản mới']],
  ['models: Kiểm tra ngay','studio','models',[],['button','Kiểm tra ngay']],
@@ -234,11 +234,11 @@ for(const [id,world,page,path,target,state] of ROWS)test(`reach ${page} | ${id}`
  expect(clicks(path)+1,'the opening clicks plus the click that uses the control: at most 2 (PLAN §2, criterion 5)').toBeLessThanOrEqual(2);
 });
 // The button is for takes that are not loaded yet, so it needs a job that finished while an unsaved edit (its save fails) holds the automatic reload back: no click to reach it.
-test('reach tts | inspector: Tải lại để nhận take mới',async({page:p})=>{
+test('reach tts | inspector: Tải lại',async({page:p})=>{
  await open(p,'busy');
  await p.evaluate(()=>{const w=window as any,orig=w.__TAURI_INTERNALS__.invoke;w.__TAURI_INTERNALS__.invoke=async(c:string,a:any)=>{if(c!=='save_project')return orig(c,a);w.__calls.push({cmd:c,args:a});throw 'WORKER_ERROR: disk full';};});
  await act(p,[['textbox','Nội dung đoạn 1'],'Xin chào lại.']);await p.evaluate(()=>(window as any).__finish());
- await expect(at(p,['button','Tải lại để nhận take mới',INSP])).toBeVisible();
+ await expect(at(p,['button','Tải lại',INSP])).toBeVisible();
  expect(await read(p,()=>(window as any).__clicks as number),'trusted clicks on the path').toBe(0);
 });
 test('only the "Giữ nhạc nền" row sets a state up before its counted clicks',()=>{expect(ROWS.filter(r=>r[5]).map(r=>r[0])).toEqual(['dock: Giữ nhạc nền']);});
@@ -248,7 +248,7 @@ for(const from of ['tts','models'] as const)for(const to of Object.keys(LABEL) a
  await open(page,'studio',from);
  for(const s of PAGE_PATH[to])await act(page,s);
  if(to==='jobs')await expect(page.locator(DRAWER)).toBeVisible(); // the queue opens on the page the user is on, which stays
- await expect(page.locator('main h1')).toContainText(to==='jobs'?H1[from]:H1[to]);
+ await expect(page.locator('.topbar [aria-current=page]')).toContainText(to==='jobs'?H1[from]:H1[to]);
  if(to==='voices')await expect(page.locator('details.mc-voices')).toHaveAttribute('open','');
  const n=await read(page,()=>(window as any).__clicks as number);
  expect(n).toBe(clicks(PAGE_PATH[to]));expect(n).toBeLessThanOrEqual(2);
@@ -263,14 +263,14 @@ const queued=(kind:string)=>async(p:Page)=>{await expect.poll(async()=>(await ca
 const downloads=(want:object[])=>async(p:Page)=>{await expect.poll(async()=>(await calls(p,'download_model')).map(c=>c.args)).toEqual(want);};
 const CHECKLIST_MODEL_DOWNLOADS:object[]=[{id:'vieneu-v3'}]; // :359 "Tải ngay" downloads in place (main: the button only navigated)
 const SCENARIOS:[id:string,world:WK,from:At,run:(p:Page)=>Promise<unknown>,lands:string,native?:true,effect?:(p:Page)=>Promise<unknown>][]=[
- [':114 openDemo ("Mở dự án mẫu" on an empty Projects page)','fresh','projects',p=>act(p,['button','Mở dự án mẫu','.empty']),LABEL.tts],
+ [':114 openDemo ("Mở bài mẫu" on an empty Projects page)','fresh','projects',p=>act(p,['button','Mở bài mẫu','.empty']),LABEL.tts],
  [':226 drop a script file','studio','models',drop('C:/x/kich-ban.txt'),LABEL.tts,true],
  [':226 drop an audio file','studio','tts',drop('C:/x/phong-van.wav'),LABEL.stt,true],
- [':244 newProject ("Tạo dự án")','studio','projects',p=>act(p,['button','Tạo dự án']),LABEL.tts],
+ [':244 newProject ("Tạo dự án")','studio','projects',p=>act(p,['button','Dự án mới']),LABEL.tts],
  [':269 restoreVersion ("Khôi phục")','studio','stt',async p=>{await act(p,['button','Lịch sử phiên bản',TB]);await act(p,['button',/^Khôi phục trạng thái lúc/,'[role=dialog]']);},LABEL.tts],
- [':281 applyTranscript ("Áp dụng transcript" in the queue drawer)','studio','tts',async p=>{await act(p,QUEUE);await act(p,['button','Áp dụng transcript',DRAWER]);},LABEL.stt],
- [':290 render ("Xuất audio")','studio','tts',p=>act(p,['button','Xuất audio',DOCK]),AFTER_RENDER,undefined,queued('render')],
- [':290 render per chapter ("Mỗi chương một file", "Xuất audio")','studio','tts',async p=>{await act(p,['text','Tùy chọn xuất',DOCK]);await act(p,['checkbox','Mỗi chương một file',DOCK]);await act(p,['button','Xuất audio',DOCK]);},AFTER_RENDER,undefined,queued('render')],
+ [':281 applyTranscript ("Dùng bản chép lời" in the queue drawer)','studio','tts',async p=>{await act(p,QUEUE);await act(p,['button','Dùng bản chép lời',DRAWER]);},LABEL.stt],
+ [':290 render ("Lưu âm thanh")','studio','tts',p=>act(p,['button','Lưu âm thanh',DOCK]),AFTER_RENDER,undefined,queued('render')],
+ [':290 render per chapter ("Mỗi chương một tệp", "Lưu âm thanh")','studio','tts',async p=>{await act(p,['button','Tùy chọn lưu',DOCK]);await act(p,['checkbox','Mỗi chương một tệp',DOCK]);await act(p,['button','Lưu âm thanh',DOCK]);},AFTER_RENDER,undefined,queued('render')],
  ...(['tts','stt','projects'] as const).map(to=>[`:353 ${to==='projects'?'top bar':'sidebar'} to ${LABEL[to]}`,'studio','models',p=>act(p,NAV(to)),LABEL[to]] as [string,WK,At,(p:Page)=>Promise<unknown>,string]),
  [':353 sidebar "Hàng đợi" opens the queue drawer, the page stays','studio','models',p=>act(p,QUEUE),LABEL.models,undefined,p=>expect(p.locator(DRAWER)).toBeVisible()],
  [':329 "Thêm giọng…" next to the voice select','studio','tts',p=>act(p,['button','Thêm giọng…',INSP]),LABEL.models],
@@ -278,16 +278,16 @@ const SCENARIOS:[id:string,world:WK,from:At,run:(p:Page)=>Promise<unknown>,lands
  [':359 checklist model button ("Tải ngay")','fresh','tts',async p=>{await act(p,LATER);await act(p,['button','Tải ngay',FIRST]);},AFTER_CHECKLIST_MODEL,undefined,downloads(CHECKLIST_MODEL_DOWNLOADS)],
  [':359 STT checklist model button ("Tải ngay")','fresh','stt',async p=>{await act(p,LATER);await act(p,['button','Tải ngay',FIRST]);},LABEL.stt,undefined,downloads([{id:'whisper-small'}])],
  [':359 start panel job pick ("Chép lời từ file âm thanh")','fresh','tts',p=>act(p,['button','Chép lời từ file âm thanh',START]),LABEL.stt],
- [':359 start panel "Tải model" (downloads in place)','fresh','tts',async p=>{await act(p,TTS_JOB);await act(p,['button','Tải model',START]);},LABEL.tts,undefined,downloads([{id:'vieneu-v3'}])],
+ [':359 start panel "Tải gói" (downloads in place)','fresh','tts',async p=>{await act(p,TTS_JOB);await act(p,['button','Tải gói',START]);},LABEL.tts,undefined,downloads([{id:'vieneu-v3'}])],
  [':359 start panel "Xem tất cả model"','fresh','tts',async p=>{await act(p,TTS_JOB);await act(p,['button','Xem tất cả model',START]);},LABEL.models],
- [':366 "Thành kịch bản"','studio','stt',p=>act(p,['button','Thành kịch bản',STT]),LABEL.tts],
- [':368 "Tạo dự án TTS từ transcript"','studio','stt',p=>act(p,['button','Tạo dự án TTS từ transcript']),LABEL.tts],
+ [':366 "Đọc bản này"','studio','stt',p=>act(p,['button','Đọc bản này',STT]),LABEL.tts],
+ [':368 "Đọc bản này"','studio','stt',p=>act(p,['button','Đọc bản này']),LABEL.tts],
  [':370 "Mở take" in the queue drawer','studio','stt',async p=>{await act(p,QUEUE);await act(p,['button','Mở take',DRAWER]);},LABEL.tts],
- [':371 "Mở dự án"','studio','projects',p=>act(p,['button','Mở dự án','.project-card']),LABEL.tts],
- [':372 download ("Tải model")','fresh','models',p=>act(p,F(['button','Tải model'])),AFTER_DOWNLOAD,undefined,downloads([{id:'vieneu-v3'}])],
+ [':371 "Mở dự án"','studio','projects',p=>act(p,['button','Mở dự án','.rows .row']),LABEL.tts],
+ [':372 download ("Tải gói")','fresh','models',p=>act(p,F(['button','Tải gói'])),AFTER_DOWNLOAD,undefined,downloads([{id:'vieneu-v3'}])],
  [':372 download ("Kiểm tra lại gói")','studio','models',async p=>{await act(p,['button','Kiểm tra lại gói']);},AFTER_DOWNLOAD,undefined,downloads([{id:'separation-runtime'}])],
  [':382 pack consent ("Đồng ý và tải")','fresh','models',async p=>{await act(p,MORE);await act(p,['button','Tải gói']);await act(p,['button','Đồng ý và tải','[role=dialog]']);},AFTER_PACK_CONSENT,undefined,downloads([{id:'separation-runtime',licenseAccepted:true}])],
- ...(['Đi tới Tạo giọng đọc','Thêm đoạn mới','Bật chế độ tập trung','Tạo giọng tất cả','Tạo giọng đoạn đang chọn','Hiện hướng dẫn bắt đầu'] as const).map(n=>[`:383 palette "${n}"`,'studio','stt',paletteOption(n),n==='Hiện hướng dẫn bắt đầu'?LABEL.stt:LABEL.tts] as [string,WK,At,(p:Page)=>Promise<unknown>,string]),
+ ...(['Đi tới Tạo giọng đọc','Thêm đoạn','Bật chế độ tập trung','Tạo giọng tất cả','Tạo giọng đoạn đang chọn','Hiện hướng dẫn bắt đầu'] as const).map(n=>[`:383 palette "${n}"`,'studio','stt',paletteOption(n),n==='Hiện hướng dẫn bắt đầu'?LABEL.stt:LABEL.tts] as [string,WK,At,(p:Page)=>Promise<unknown>,string]),
  [':383 palette "Đi tới Hàng đợi" opens the queue drawer, the page stays','studio','stt',paletteOption('Đi tới Hàng đợi'),LABEL.stt,undefined,p=>expect(p.locator(DRAWER)).toBeVisible()],
  [':384 quick open (Ctrl+P, a project)','studio','stt',async p=>{await p.keyboard.press('Control+p');await p.getByRole('dialog',{name:'Mở nhanh dự án'}).getByRole('option',{name:'Dự án khác',exact:true}).click();},LABEL.tts],
 ];
@@ -363,7 +363,7 @@ test('Alt+ArrowUp and Alt+ArrowDown move a segment',async({page})=>{
 });
 test('the segment toolbar and the take strip move focus with the arrow keys, Home and End',async({page})=>{
  await open(page,'studio');
- const first=at(page,['button','Tạo take mới',SEG]);await first.focus();
+ const first=at(page,['button','Tạo bản đọc mới',SEG]);await first.focus();
  await page.keyboard.press('ArrowRight');await expect(at(page,['button','Chi tiết đoạn 1',SEG])).toBeFocused();
  await page.keyboard.press('End');await expect(at(page,['button','Thao tác khác cho đoạn 1',SEG])).toBeFocused();
  await page.keyboard.press('Home');await expect(first).toBeFocused();

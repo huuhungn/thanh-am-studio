@@ -25,7 +25,7 @@ const mock=(d:Setup)=>{
   if(kind==='tts'){const p=store.find(x=>x.id===j.project_id),s=p.segments.find((x:any)=>x.id===j.payload.segment_id);s.takes.push({id:'t1',asset_id:'at1',path:'/t1.wav',duration_ms:2000,sample_rate:24000,created_at:now});s.selected_take_id='t1';p.revision++;j.result={asset_id:'at1'};}
   if(kind==='render')j.result={asset_id:'ar1'};
   if(kind==='stt')j.result={segments:[{start_ms:0,end_ms:2000,text:'Xin chào làng chài.'}]};}};
- const MODELS=[['vieneu-v3','VieNeu v3 Turbo','tts'],['whisper-small','Whisper Small','stt'],['whisper-turbo','Whisper Large v3 Turbo','stt'],['diarization','Phân biệt người nói','stt']];
+ const MODELS=[['vieneu-v3','Giọng đọc tiếng Việt','tts'],['whisper-small','Chép lời nhanh','stt'],['whisper-turbo','Whisper Large v3 Turbo','stt'],['diarization','Phân biệt người nói','stt']];
  w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:()=>1,unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},
   invoke:async(cmd:string,args:any)=>{w.__calls.push({cmd,args:ipc(args??{})});switch(cmd){
    case 'list_projects':return store.map(p=>({id:p.id,name:p.name,updated_at:p.updated_at,revision:p.revision}));
@@ -66,17 +66,17 @@ test('text to a saved audio file takes 4 clicks from a fresh start, with no page
  await ttsCard(page).click(); // 1
  await expect(heading(page,2)).toHaveAccessibleName('Bước 2/3 Chọn model');await expect(heading(page,2)).toBeFocused();
  await expect(panel(page)).toContainText('Model tải trong lúc bạn tiếp tục.');
- await expect(panel(page).locator('.model-card')).toHaveCount(1);await expect(panel(page).locator('.model-card h3')).toHaveText('VieNeu v3 Turbo');
- await panel(page).getByRole('button',{name:'Tải model',exact:true}).click(); // 2
+ await expect(panel(page).locator('.model-card')).toHaveCount(1);await expect(panel(page).locator('.model-card h3')).toHaveText('Giọng đọc tiếng Việt');
+ await panel(page).getByRole('button',{name:'Tải gói',exact:true}).click(); // 2
  await expect.poll(()=>calls(page,'download_model')).toEqual([{id:'vieneu-v3'}]);
  // The strip shows the download while the page is already usable: the first segment is there and its text box has the focus.
  const text=page.getByRole('textbox',{name:'Nội dung đoạn 1'});await expect(text).toBeFocused();
- await expect(heading(page,2)).toHaveAccessibleName('Bước 2/3 Đang tải VieNeu v3 Turbo…');await expect(panel(page).locator('progress')).toHaveJSProperty('value',0.4);
+ await expect(heading(page,2)).toHaveAccessibleName('Bước 2/3 Đang tải Giọng đọc tiếng Việt…');await expect(panel(page).locator('progress')).toHaveJSProperty('value',0.4);
  await expect(panel(page).getByRole('button',{name:'Để sau',exact:true})).toBeVisible();
  await page.keyboard.type('Xin chào làng chài.');await expect(text).toHaveValue('Xin chào làng chài.'); // typing is no click
  expect(await stored(page),'the pick at step 2 writes nothing').toBeNull();
  await finish(page,'model_download');
- await expect(heading(page,3)).toHaveAccessibleName('Bước 3/3 Đã tải xong VieNeu v3 Turbo.',{timeout:10000});
+ await expect(heading(page,3)).toHaveAccessibleName('Bước 3/3 Đã tải xong Giọng đọc tiếng Việt.',{timeout:10000});
  await expect.poll(()=>stored(page)).toBe('done');
  await expect(text,'step 3 does not take the focus from the text being typed').toBeFocused();
  await expect(checklist(page)).toBeVisible(); // the checklist takes over
@@ -85,7 +85,7 @@ test('text to a saved audio file takes 4 clicks from a fresh start, with no page
  await nextPoll(page);await finish(page,'tts');
  await expect(page.locator('#audio-dock')).toContainText('Take 1',{timeout:10000});
  await expect(heading(page,3),'the first segment made a project, and the panel stays for the session').toBeVisible();
- await page.locator('#audio-dock').getByRole('button',{name:'Xuất audio',exact:true}).click(); // 4, then the native save dialog
+ await page.locator('#audio-dock').getByRole('button',{name:'Lưu âm thanh',exact:true}).click(); // 4, then the native save dialog
  await expect.poll(()=>kinds(page)).toEqual(['tts','render']);
  await nextPoll(page);await finish(page,'render');
  await expect.poll(()=>calls(page,'export_asset'),{timeout:10000}).toEqual([{assetId:'ar1',path:'C:/x/ban.wav'}]);
@@ -97,17 +97,17 @@ test('an audio file to its transcript takes 3 clicks from a fresh start, and onl
  await open(page);
  await expect(sttCard(page)).toHaveAccessibleDescription('Chọn file ghi âm hoặc video, nhận bản chép lời.');
  await sttCard(page).click(); // 1
- await expect(page.locator('main h1')).toContainText('Chép lời');
+ await expect(page.locator('.topbar [aria-current=page]')).toContainText('Chép lời');
  await expect(heading(page,2)).toHaveAccessibleName('Bước 2/3 Chọn model');await expect(heading(page,2)).toBeFocused();
- await expect(panel(page).locator('.model-card h3')).toHaveText(['Whisper Small']);
- await panel(page).getByRole('button',{name:'Tải model',exact:true}).click(); // 2
+ await expect(panel(page).locator('.model-card h3')).toHaveText(['Chép lời nhanh']);
+ await panel(page).getByRole('button',{name:'Tải gói',exact:true}).click(); // 2
  await expect.poll(()=>calls(page,'download_model')).toEqual([{id:'whisper-small'}]);
- const pick=page.locator('.stt-import').getByRole('button',{name:'Chọn tệp & chép lời',exact:true});
- await expect(pick).toBeFocused();await expect(pick).toHaveAttribute('aria-disabled','true');await expect(pick).toHaveAccessibleDescription('Đang tải Whisper Small…');
+ const pick=page.locator('.stt-import').getByRole('button',{name:'Chọn tệp để chép lời',exact:true});
+ await expect(pick).toBeFocused();await expect(pick).toHaveAttribute('aria-disabled','true');await expect(pick).toHaveAccessibleDescription('Đang tải Chép lời nhanh…');
  await expect(panel(page).locator('progress')).toHaveJSProperty('value',0.4);
  expect(await stored(page)).toBeNull();
  await finish(page,'model_download');
- await expect(heading(page,3)).toHaveAccessibleName('Bước 3/3 Đã tải xong Whisper Small.',{timeout:10000});
+ await expect(heading(page,3)).toHaveAccessibleName('Bước 3/3 Đã tải xong Chép lời nhanh.',{timeout:10000});
  await expect(pick).not.toHaveAttribute('aria-disabled','true');await expect(pick).toBeFocused();
  await expect.poll(()=>stored(page)).toBe('done');
  await pick.click(); // 3, then the native open dialog
@@ -115,7 +115,7 @@ test('an audio file to its transcript takes 3 clicks from a fresh start, and onl
  await nextPoll(page);await finish(page,'stt');
  await expect(page.locator('.transcript-row'),'the finished transcription fills the empty transcript with no click').toHaveCount(1,{timeout:10000});
  expect(await clicks(page),'in-app clicks from launch to the transcript').toBe(3);
- expect(await pageLog(page),'one page change, asked for by the job pick').toEqual([{from:'Tạo giọng đọc',to:'Chép lời',input:'click'}]);
+ expect(await pageLog(page),'one page change, asked for by the job pick').toEqual([{from:'Đọc',to:'Chép lời',input:'click'}]);
 });
 
 test('each step heading takes the focus: after the pick, Back, the palette, and at step 3 when the focus was in the panel',async({page})=>{
@@ -125,7 +125,7 @@ test('each step heading takes the focus: after the pick, Back, the palette, and 
  await expect(heading(page,1)).toHaveAccessibleName('Bước 1/3 Bạn muốn làm gì trước?');await expect(heading(page,1)).toBeFocused();
  await page.keyboard.press('Control+k');await page.getByRole('dialog',{name:'Bảng lệnh'}).getByRole('option',{name:'Hiện hướng dẫn bắt đầu'}).click();
  await expect(heading(page,1)).toBeFocused();
- await sttCard(page).click();await panel(page).getByRole('button',{name:'Tải model',exact:true}).click();
+ await sttCard(page).click();await panel(page).getByRole('button',{name:'Tải gói',exact:true}).click();
  const later=panel(page).getByRole('button',{name:'Để sau',exact:true});await expect(heading(page,2)).toContainText('Đang tải');await later.focus();
  await finish(page,'model_download');
  await expect(heading(page,3)).toBeFocused({timeout:10000});
@@ -134,7 +134,7 @@ test('each step heading takes the focus: after the pick, Back, the palette, and 
 for(const at of ['1','2','2 strip','3'] as const)test(`"Later" at step ${at} hides only the start panel, and the panel stays away after a reload`,async({page})=>{
  await open(page);
  if(at!=='1')await ttsCard(page).click();
- if(at==='2 strip'||at==='3'){await panel(page).getByRole('button',{name:'Tải model',exact:true}).click();await expect(panel(page).locator('progress')).toHaveCount(1);}
+ if(at==='2 strip'||at==='3'){await panel(page).getByRole('button',{name:'Tải gói',exact:true}).click();await expect(panel(page).locator('progress')).toHaveCount(1);}
  if(at==='3'){await finish(page,'model_download');await expect(heading(page,3)).toBeVisible({timeout:10000});}
  await panel(page).getByRole('button',{name:'Để sau',exact:true}).click();
  await expect(panel(page)).toHaveCount(0);
@@ -147,7 +147,7 @@ for(const at of ['1','2','2 strip','3'] as const)test(`"Later" at step ${at} hid
 
 test('a relaunch while the picked starter model downloads resumes the strip at step 2, even when its first segment made a project',async({page})=>{
  await open(page,{download:'vieneu-v3',project:true});
- await expect(heading(page,2)).toHaveAccessibleName('Bước 2/3 Đang tải VieNeu v3 Turbo…');
+ await expect(heading(page,2)).toHaveAccessibleName('Bước 2/3 Đang tải Giọng đọc tiếng Việt…');
  await expect(panel(page).locator('progress')).toHaveJSProperty('value',0.4);
  await expect(checklist(page)).toHaveCount(0);expect(await stored(page)).toBeNull();
  await finish(page,'model_download');
@@ -156,14 +156,14 @@ test('a relaunch while the picked starter model downloads resumes the strip at s
 
 test('a relaunch that interrupted the picked starter download resumes at step 2 with "Tải tiếp", which retries that job and shows the progress',async({page})=>{
  await open(page,{interrupted:'vieneu-v3',project:true});
- await expect(heading(page,2)).toHaveAccessibleName('Bước 2/3 Tải VieNeu v3 Turbo bị gián đoạn.');
+ await expect(heading(page,2)).toHaveAccessibleName('Bước 2/3 Tải Giọng đọc tiếng Việt bị gián đoạn.');
  await expect(panel(page).getByRole('button',{name:'Tải tiếp',exact:true})).toBeVisible();
  await expect(panel(page).locator('progress')).toHaveCount(0);await expect(checklist(page)).toHaveCount(0);expect(await stored(page)).toBeNull();
  await nextPoll(page);await page.waitForTimeout(300);expect(await calls(page,'retry_job'),'no retry without a click').toEqual([]);
  await panel(page).getByRole('button',{name:'Tải tiếp',exact:true}).click();
  expect(await calls(page,'retry_job')).toEqual([{id:'j0'}]);
  await expect(panel(page).getByText('Đang chờ…')).toBeVisible();await expect(panel(page).locator('progress')).toHaveCount(0);
- await expect(heading(page,2)).toHaveAccessibleName('Bước 2/3 Đang tải VieNeu v3 Turbo…');await expect(heading(page,2),'the focus stays in the panel when the button goes').toBeFocused();await expect(panel(page).getByRole('button',{name:'Tải tiếp'})).toHaveCount(0);
+ await expect(heading(page,2)).toHaveAccessibleName('Bước 2/3 Đang tải Giọng đọc tiếng Việt…');await expect(heading(page,2),'the focus stays in the panel when the button goes').toBeFocused();await expect(panel(page).getByRole('button',{name:'Tải tiếp'})).toHaveCount(0);
  await finish(page,'model_download');
  await expect(heading(page,3)).toBeVisible({timeout:10000});
 });
@@ -171,11 +171,11 @@ test('a relaunch that interrupted the picked starter download resumes at step 2 
 test('an interrupted download older than a failed one is not offered again: a download that fails later goes back to the cards',async({page})=>{
  await open(page,{interrupted:'vieneu-v3',failedAfter:'vieneu-v3'});
  await expect(heading(page,1)).toBeVisible();
- await ttsCard(page).click();await panel(page).getByRole('button',{name:'Tải model',exact:true}).click();
- await expect(heading(page,2)).toHaveAccessibleName('Bước 2/3 Đang tải VieNeu v3 Turbo…');
+ await ttsCard(page).click();await panel(page).getByRole('button',{name:'Tải gói',exact:true}).click();
+ await expect(heading(page,2)).toHaveAccessibleName('Bước 2/3 Đang tải Giọng đọc tiếng Việt…');
  await page.evaluate(()=>{for(const j of (window as any).__jobs)if(j.status==='running'){j.status='failed';j.error='x';}});
  await expect(heading(page,2)).toHaveAccessibleName('Bước 2/3 Chọn model',{timeout:10000});
- await expect(panel(page).getByRole('button',{name:'Tải tiếp'})).toHaveCount(0);await expect(panel(page).getByRole('button',{name:'Tải model',exact:true})).toBeVisible();
+ await expect(panel(page).getByRole('button',{name:'Tải tiếp'})).toHaveCount(0);await expect(panel(page).getByRole('button',{name:'Tải gói',exact:true})).toBeVisible();
  expect(await calls(page,'retry_job'),'no retry for the old job').toEqual([]);
 });
 
@@ -187,21 +187,21 @@ for(const d of [{stored:'hidden'},{stored:'done'},{project:true},{installed:['vi
 // "See all models" leads to the Models page; a starter model downloaded there still moves the panel on, and its step-2 card cannot start a second download.
 const viaModelsPage=async(page:Page)=>{
  await open(page);await sttCard(page).click();await panel(page).getByRole('button',{name:'Xem tất cả model',exact:true}).click();
- await expect(page.locator('main h1')).toContainText('Model & cài đặt');
- await page.locator('article',{has:page.getByRole('heading',{name:'Whisper Small',exact:true})}).getByRole('button',{name:'Tải model',exact:true}).click();
+ await expect(page.locator('.topbar [aria-current=page]')).toContainText('Cài đặt');
+ await page.locator('article',{has:page.getByRole('heading',{name:'Chép lời nhanh',exact:true})}).getByRole('button',{name:'Tải gói',exact:true}).click();
  await expect.poll(()=>calls(page,'download_model')).toEqual([{id:'whisper-small'}]);
 };
-const gotoStt=(page:Page)=>page.getByRole('navigation',{name:'Điều hướng chính'}).getByRole('button',{name:/^Chép lời/}).click();
+const gotoStt=(page:Page)=>page.locator('.topbar').getByRole('button',{name:/^Chép lời/}).click();
 test('"See all models" leaves the focus on the page content, not on the body',async({page})=>{
  await open(page);await sttCard(page).click();await panel(page).getByRole('button',{name:'Xem tất cả model',exact:true}).click();
- await expect(page.locator('main h1')).toContainText('Model & cài đặt');
+ await expect(page.locator('.topbar [aria-current=page]')).toContainText('Cài đặt');
  await expect(page.locator('main')).toBeFocused();
 });
 test('a starter model downloaded from the Models page after "See all models" still moves the panel to step 3',async({page})=>{
  await viaModelsPage(page);
  await finish(page,'model_download');await nextPoll(page);
  await gotoStt(page);
- await expect(heading(page,3)).toHaveAccessibleName('Bước 3/3 Đã tải xong Whisper Small.',{timeout:10000});
+ await expect(heading(page,3)).toHaveAccessibleName('Bước 3/3 Đã tải xong Chép lời nhanh.',{timeout:10000});
  await expect(checklist(page)).toBeVisible();await expect.poll(()=>stored(page)).toBe('done');
  expect(await calls(page,'download_model'),'one download').toEqual([{id:'whisper-small'}]);
 });
@@ -220,7 +220,7 @@ test('after a palette reopen, a hidden checklist of the picked job comes back on
  await page.keyboard.press('Control+k');await page.getByRole('dialog',{name:'Bảng lệnh'}).getByRole('option',{name:'Hiện hướng dẫn bắt đầu'}).click();
  await sttCard(page).click();await expect(heading(page,2)).toHaveAccessibleName('Bước 2/3 Chọn model');
  await expect(checklist(page),'no checklist under the step-2 cards').toHaveCount(0);
- await panel(page).getByRole('button',{name:'Tải model',exact:true}).click();await expect(panel(page).locator('progress')).toHaveCount(1);
+ await panel(page).getByRole('button',{name:'Tải gói',exact:true}).click();await expect(panel(page).locator('progress')).toHaveCount(1);
  await expect(checklist(page),'no checklist under the step-2 strip').toHaveCount(0);
  await finish(page,'model_download');
  await expect(heading(page,3)).toBeVisible({timeout:10000});await expect(checklist(page)).toBeVisible();

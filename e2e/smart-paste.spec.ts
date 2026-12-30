@@ -2,7 +2,7 @@ import {test,expect} from '@playwright/test';
 import type {Locator,Page} from '@playwright/test';
 // Pastes go through synthetic events: a ClipboardEvent carrying text/plain. It returns false when the app prevented the browser's own paste.
 const paste=(target:Locator,text:string)=>target.evaluate((el,text)=>{const dt=new DataTransfer();dt.setData('text/plain',text);return el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}));},text);
-const dialog=(page:Page)=>page.getByRole('dialog',{name:'Thêm nội dung'}),dashBox=(page:Page)=>dialog(page).getByRole('checkbox',{name:'Tách dòng “Tên - lời” thành lời nhân vật'});
+const dialog=(page:Page)=>page.getByRole('dialog',{name:'Dán nhiều đoạn'}),dashBox=(page:Page)=>dialog(page).getByRole('checkbox',{name:'Tách dòng “Tên - lời” thành lời nhân vật'});
 const status=(page:Page)=>dialog(page).getByRole('region',{name:'Xem trước'}).getByRole('status');
 const seg=(page:Page,n:number)=>page.getByRole('textbox',{name:`Nội dung đoạn ${n}`}),who=(page:Page,n:number)=>page.getByRole('textbox',{name:`Nhân vật đoạn ${n}`});
 const withSegment=async(page:Page,text:string)=>{await page.goto('/');await page.getByRole('button',{name:'Viết đoạn đầu tiên'}).click();await seg(page,1).fill(text);};
@@ -27,7 +27,7 @@ test('"Dán nguyên văn" puts the pasted text at the caret of the segment it wa
  await expect(seg(page,1)).toHaveValue(`Đầu. ${CAST} Cuối.`);await expect(seg(page,2)).toHaveCount(0);
 });
 test('opened from the toolbar, dash lines stay one speaker unless ticked, and Add gives the 1.0.22 segments',async({page})=>{
- await page.goto('/');await page.getByRole('button',{name:'Thêm nội dung',exact:true}).click();
+ await page.goto('/');await page.getByRole('button',{name:'Dán nhiều đoạn',exact:true}).click();
  await dialog(page).getByRole('textbox',{name:'Nội dung cần thêm'}).fill('Mai - Chào\nHùng - Ừ');
  await expect(dashBox(page)).not.toBeChecked();await expect(status(page)).toHaveText('Sẽ thêm 2 đoạn · 1 nhân vật');await expect(dialog(page).getByRole('listitem')).toHaveText(['Người dẫn: Mai - Chào','Người dẫn: Hùng - Ừ']);
  await dashBox(page).check();await expect(status(page)).toHaveText('Sẽ thêm 2 đoạn · 2 nhân vật');await expect(dialog(page).getByRole('listitem')).toHaveText(['Mai: Chào','Hùng: Ừ']);
@@ -47,7 +47,7 @@ test('a paste outside a field on the empty script opens the dialog prefilled; th
  await expect(dialog(page).getByRole('textbox',{name:'Nội dung cần thêm'})).toHaveValue('Mai - Chào\nHùng - Ừ');await expect(dashBox(page)).toBeChecked();await expect(status(page)).toHaveText('Sẽ thêm 2 đoạn · 2 nhân vật');
  await expect(dialog(page).getByRole('button',{name:/^Dán nguyên văn/})).toHaveCount(0);
  await page.keyboard.press('Escape');await expect(dialog(page)).toHaveCount(0);
- await page.getByRole('button',{name:'Thêm nội dung',exact:true}).click();await expect(dashBox(page)).not.toBeChecked();await expect(status(page)).toHaveText('Sẽ thêm 2 đoạn · 1 nhân vật');
+ await page.getByRole('button',{name:'Dán nhiều đoạn',exact:true}).click();await expect(dashBox(page)).not.toBeChecked();await expect(status(page)).toHaveText('Sẽ thêm 2 đoạn · 1 nhân vật');
  await dialog(page).getByRole('button',{name:'Thêm 2 đoạn vào kịch bản'}).click();await expect(seg(page,2)).toHaveValue('Hùng - Ừ');
  expect(await paste(page.locator('body'),'Mai - Chào\nHùng - Ừ')).toBe(true);await expect(dialog(page)).toHaveCount(0);
 });
@@ -97,7 +97,7 @@ test('a TXT import with dash lines gives the 1.0.22 segments',async({page})=>{
     case 'plugin:dialog|open':return ['C:/kịch bản.txt'];case 'read_text_file':return 'Mai - Chào\nHùng – Ừ\nMai: Hết.';
     default:return null;}}};
  });
- await page.goto('/');await page.getByRole('button',{name:/Nhập TXT \/ SRT \/ Word/}).click();
+ await page.goto('/');await page.getByRole('button',{name:/Mở tệp chữ| SRT \/ Word/}).click();
  await expect.poll(()=>page.evaluate(()=>{const saves=(window as any).__calls.filter((c:any)=>c.cmd==='save_project');return saves.at(-1)?.args.project.segments.map((s:any)=>[s.speaker,s.text]);})).toEqual([['Người dẫn','Mai - Chào'],['Người dẫn','Hùng – Ừ'],['Người dẫn','Mai: Hết.']]);
  await expect(dialog(page)).toHaveCount(0);
 });

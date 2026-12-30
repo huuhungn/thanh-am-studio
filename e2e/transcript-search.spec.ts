@@ -6,7 +6,7 @@ const row=(i:number,text:string,ms=1000):Row=>({id:'r'+i,start_ms:i*2000,end_ms:
 const seed=async(page:Page,transcript:Row[])=>{
  await page.addInitScript(()=>{const w=window as any;w.__scrolls=[];const s=Element.prototype.scrollIntoView;Element.prototype.scrollIntoView=function(this:Element,arg?:boolean|ScrollIntoViewOptions){w.__scrolls.push(typeof arg==='object'?arg.behavior:arg);return s.call(this,arg);};});
  await page.goto('/');await page.evaluate(([k,t])=>localStorage.setItem(k,JSON.stringify([{id:'p1',name:'Tìm kiếm',updated_at:new Date().toISOString(),revision:1,segments:[],transcript:t,dictionary:{},source_asset_id:null}])),[KEY,transcript] as const);await page.reload();
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();await page.getByRole('button',{name:'Chép lời',exact:true}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();await page.getByRole('button',{name:'Chép lời',exact:true}).click();
  await expect(page.locator('.transcript-row')).toHaveCount(transcript.length);
 };
 const box=(page:Page)=>page.getByLabel('Tìm trong bản chép lời'),count=(page:Page)=>page.locator('.search-count');
@@ -103,6 +103,6 @@ for(const [width,height] of [[1440,900],[800,700],[640,700]])test(`the toolbar k
  const replace=page.getByRole('button',{name:'Thay 13 chỗ (11 chỗ ở dòng đang ẩn)'});await expect(replace).toBeVisible();
  const edges=()=>page.evaluate(()=>{const p=document.querySelector('.transcript-panel')!,pr=p.getBoundingClientRect().right;return {over:[...p.querySelectorAll('.panel-toolbar button')].filter(b=>b.getBoundingClientRect().right>pr+0.5).map(b=>b.textContent),scroll:p.scrollLeft};});
  expect(await edges()).toEqual({over:[],scroll:0});
- const exportMenu=page.getByRole('button',{name:'Xuất…',exact:true});await exportMenu.focus();expect(await edges()).toEqual({over:[],scroll:0});
+ const exportMenu=page.getByRole('button',{name:'Lưu…',exact:true});await exportMenu.focus();expect(await edges()).toEqual({over:[],scroll:0});
  await exportMenu.click();await expect(page.getByRole('menuitem',{name:'VTT',exact:true})).toBeVisible();expect(await edges()).toEqual({over:[],scroll:0}); // the open menu stays inside the panel too
 });

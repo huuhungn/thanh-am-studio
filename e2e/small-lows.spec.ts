@@ -16,14 +16,14 @@ const mock=(o:{path:string})=>{
 const open=async(page:Page,path:string)=>{
  await page.route('**/bad.wav',r=>r.fulfill({body:'this is not audio',contentType:'audio/wav'}));await page.route('**/gone.wav',r=>r.fulfill({status:404,body:''}));
  await page.addInitScript(mock,{path});await page.goto('/');
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 1',exact:true})).toBeVisible();
 };
 
 test('a toast never covers the reason bubble',async({page})=>{
- await page.goto('/');await page.getByRole('button',{name:'Thêm nội dung',exact:true}).click();await page.getByRole('textbox',{name:'Nội dung cần thêm'}).fill('Câu một.\nCâu hai.');await page.getByRole('button',{name:/^Thêm \d+ đoạn vào kịch bản$/}).click();
+ await page.goto('/');await page.getByRole('button',{name:'Dán nhiều đoạn',exact:true}).click();await page.getByRole('textbox',{name:'Nội dung cần thêm'}).fill('Câu một.\nCâu hai.');await page.getByRole('button',{name:/^Thêm \d+ đoạn vào kịch bản$/}).click();
  await page.getByRole('button',{name:'Xóa đoạn',exact:true}).first().click();const toast=page.locator('.toast');await expect(toast).toBeVisible();
- const exportAudio=page.getByRole('button',{name:'Xuất audio',exact:true});await exportAudio.focus();const bubble=page.locator('.reason-bubble');await expect(bubble).toHaveText('Cần bản desktop để xuất audio');
+ const exportAudio=page.getByRole('button',{name:'Lưu âm thanh',exact:true});await exportAudio.focus();const bubble=page.locator('.reason-bubble');await expect(bubble).toHaveText('Cần bản desktop để xuất audio');
  // Lay the toast over the bubble's centre, then ask which of the two is on top there (the bubble lets clicks through, so it is hit-testable only for this check).
  const topmost=await page.evaluate(()=>{
   const b=document.querySelector<HTMLElement>('.reason-bubble')!,t=document.querySelector<HTMLElement>('.toast')!,r=b.getBoundingClientRect();

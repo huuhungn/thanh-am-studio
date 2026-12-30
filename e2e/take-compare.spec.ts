@@ -1,5 +1,5 @@
 import {test,expect,type Page} from '@playwright/test';
-// A/B take compare: the dock lists the takes of the selected segment; each can be auditioned (button or keys 1-9) and "Dùng take này"
+// A/B take compare: the dock lists the takes of the selected segment; each can be auditioned (button or keys 1-9) and "Dùng bản này"
 // makes it the selected one. Tauri is mocked; the takes are real WAVs with different lengths and levels, so the waveform differs per take.
 const tone=(seconds:number,level:number)=>{const rate=8000,n=rate*seconds,b=Buffer.alloc(44+n*2);b.write('RIFF',0);b.writeUInt32LE(36+n*2,4);b.write('WAVEfmt ',8);b.writeUInt32LE(16,16);b.writeUInt16LE(1,20);b.writeUInt16LE(1,22);b.writeUInt32LE(rate,24);b.writeUInt32LE(rate*2,28);b.writeUInt16LE(2,32);b.writeUInt16LE(16,34);b.write('data',36);b.writeUInt32LE(n*2,40);for(let i=0;i<n;i++)b.writeInt16LE(Math.round(Math.sin(i/rate*2*Math.PI*440)*32000*level),44+i*2);return b;};
 // Take 1: 4 s, speech 0.5-3.5 s, level .3 (bars about 27 %).  Take 2: 6 s, speech 1-5 s, level .9 (81 %).  Take 3: 2 s, level .6 (54 %).
@@ -25,11 +25,11 @@ const open=async(page:Page,count=3,width=1440,delay:Record<string,number|'abort'
  await page.setViewportSize({width,height:900});
  await page.route(/\/t[123]\.wav$/,async r=>{const p=new URL(r.request().url()).pathname;if(delay[p])await new Promise(z=>setTimeout(z,delay[p]==='abort'?500:delay[p] as number));if(delay[p]==='abort')return r.abort();await r.fulfill({body:FILES[p],contentType:'audio/wav'});});
  await page.addInitScript(mock,{count,selected:extra.selected===undefined?'t1':extra.selected,fadeIn:extra.fadeIn??0});await page.goto('/');
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();await page.getByText('Chỉnh âm',{exact:true}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();await page.getByText('Chỉnh âm',{exact:true}).click();
  await page.getByRole('heading',{level:1}).click();
 };
-const strip=(page:Page)=>page.getByRole('toolbar',{name:'So sánh take'});
-const use=(page:Page)=>page.getByRole('button',{name:'Dùng take này'});
+const strip=(page:Page)=>page.getByRole('toolbar',{name:'So sánh bản đọc'});
+const use=(page:Page)=>page.getByRole('button',{name:'Dùng bản này'});
 const play=(page:Page)=>page.locator('.play-button');
 const bars=(page:Page)=>page.locator('.waveform i').evaluateAll(l=>l.map(i=>parseFloat((i as HTMLElement).style.height)));
 const loudest=async(page:Page)=>Math.max(...await bars(page));
@@ -47,24 +47,24 @@ test('a segment with one take shows no strip',async({page})=>{await open(page,1)
 
 test('the strip is a toolbar: arrows move focus only, Enter auditions, and Tab leaves it',async({page})=>{
  await open(page);const b=strip(page).getByRole('button');
- await b.nth(0).focus();await page.keyboard.press('ArrowRight');await expect(b.nth(1)).toBeFocused();await expect(play(page)).toHaveAccessibleName('Nghe thử đoạn');await expect(b.nth(1)).toHaveAttribute('aria-pressed','false');
+ await b.nth(0).focus();await page.keyboard.press('ArrowRight');await expect(b.nth(1)).toBeFocused();await expect(play(page)).toHaveAccessibleName('Nghe từ đoạn');await expect(b.nth(1)).toHaveAttribute('aria-pressed','false');
  await page.keyboard.press('End');await expect(b.nth(2)).toBeFocused();await page.keyboard.press('ArrowRight');await expect(b.nth(0)).toBeFocused();await page.keyboard.press('ArrowLeft');await expect(b.nth(2)).toBeFocused();await page.keyboard.press('Home');await expect(b.nth(0)).toBeFocused();
- await page.keyboard.press('ArrowRight');await page.keyboard.press('Enter');await expect(b.nth(1)).toHaveAttribute('aria-pressed','true');await expect(play(page)).toHaveAccessibleName('Dừng nghe thử');
+ await page.keyboard.press('ArrowRight');await page.keyboard.press('Enter');await expect(b.nth(1)).toHaveAttribute('aria-pressed','true');await expect(play(page)).toHaveAccessibleName('Dừng');
  await expect(b.nth(0)).toHaveAttribute('tabindex','-1');await expect(b.nth(1)).toHaveAttribute('tabindex','0');
  await page.keyboard.press('Tab');expect(await page.evaluate(()=>!!document.activeElement?.closest('[role=toolbar]'))).toBe(false); // one tab stop: Tab leaves the strip
 });
 
 test('pressing 2 while take 1 plays keeps playing, shows take 2 and resumes at the same distance into the speech',async({page})=>{
- await open(page);await page.keyboard.press('Space');await expect(play(page)).toHaveAccessibleName('Dừng nghe thử');await expect.poll(()=>starts(page).then(s=>s.length)).toBe(1);
+ await open(page);await page.keyboard.press('Space');await expect(play(page)).toHaveAccessibleName('Dừng');await expect.poll(()=>starts(page).then(s=>s.length)).toBe(1);
  expect(await loudest(page)).toBeLessThan(30);const first=(await starts(page))[0];expect(first.offset).toBeCloseTo(.5,2);
  await page.waitForTimeout(800);await page.keyboard.press('2');
- await expect.poll(()=>starts(page).then(s=>s.length)).toBe(2);await expect(play(page)).toHaveAccessibleName('Dừng nghe thử');
+ await expect.poll(()=>starts(page).then(s=>s.length)).toBe(2);await expect(play(page)).toHaveAccessibleName('Dừng');
  await expect.poll(()=>loudest(page)).toBeGreaterThan(75);
  const [a,b]=await starts(page),key=(await page.evaluate(()=>(window as any).__keys as {at:number}[]))[0];
  // Take 2's speech starts at 1.0 s; the same distance into it as the key press was into take 1's speech.
  expect(Math.abs(b.offset-(1+(key.at-a.at)/1000))).toBeLessThan(.05);expect(b.len).toBe(6);expect(b.duration).toBeCloseTo(4-(b.offset-1),1);
  await expect(strip(page).getByRole('button').nth(1)).toHaveAttribute('aria-pressed','true');await expect(page.locator('.audio-control strong')).toHaveText('Take 2');
- await page.keyboard.press('Space');await expect(play(page)).toHaveAccessibleName('Nghe thử đoạn');await page.waitForTimeout(400);expect((await starts(page)).length).toBe(2);
+ await page.keyboard.press('Space');await expect(play(page)).toHaveAccessibleName('Nghe từ đoạn');await page.waitForTimeout(400);expect((await starts(page)).length).toBe(2);
 });
 
 test('the trimmed bars follow the auditioned take own trim window',async({page})=>{
@@ -84,20 +84,20 @@ test('a late load never starts after a newer press: 2 then 3 starts only take 3'
 });
 
 test('Space then Space again before the take loads starts nothing and leaves the dock idle',async({page})=>{
- await open(page,3,1440,{'/t1.wav':500});await page.keyboard.press('Space');await expect(play(page)).toHaveAccessibleName('Dừng nghe thử');
- await page.keyboard.press('Space');await expect(play(page)).toHaveAccessibleName('Nghe thử đoạn');
- await page.waitForTimeout(1000);expect((await starts(page)).length).toBe(0);await expect(play(page)).toHaveAccessibleName('Nghe thử đoạn');
+ await open(page,3,1440,{'/t1.wav':500});await page.keyboard.press('Space');await expect(play(page)).toHaveAccessibleName('Dừng');
+ await page.keyboard.press('Space');await expect(play(page)).toHaveAccessibleName('Nghe từ đoạn');
+ await page.waitForTimeout(1000);expect((await starts(page)).length).toBe(0);await expect(play(page)).toHaveAccessibleName('Nghe từ đoạn');
 });
 
 test('a replaced take does not flip the dock back to idle when its source ends',async({page})=>{
- await open(page);await page.keyboard.press('3');await expect(play(page)).toHaveAccessibleName('Dừng nghe thử');
+ await open(page);await page.keyboard.press('3');await expect(play(page)).toHaveAccessibleName('Dừng');
  await page.keyboard.press('2');await page.waitForTimeout(2600); // take 3 would have ended after 2 s
- await expect(play(page)).toHaveAccessibleName('Dừng nghe thử');
+ await expect(play(page)).toHaveAccessibleName('Dừng');
 });
 
 test('digit keys are ignored while typing and under a dialog, and "2" in the editor types 2',async({page})=>{
  await open(page);const box=page.getByRole('textbox',{name:'Nội dung đoạn 1'});await box.click();await page.keyboard.press('End');await page.keyboard.press('2');
- await expect(box).toHaveValue('Xin chào.2');expect((await starts(page)).length).toBe(0);await expect(play(page)).toHaveAccessibleName('Nghe thử đoạn');
+ await expect(box).toHaveValue('Xin chào.2');expect((await starts(page)).length).toBe(0);await expect(play(page)).toHaveAccessibleName('Nghe từ đoạn');
  await page.keyboard.press('Control+k');await expect(page.locator('[aria-modal="true"]')).toBeVisible();await page.keyboard.press('Escape');
  await page.getByRole('heading',{level:1}).click();await page.evaluate(()=>{const d=document.createElement('div');d.setAttribute('aria-modal','true');document.body.append(d);});
  await page.keyboard.press('2');await page.waitForTimeout(300);expect((await starts(page)).length).toBe(0);
@@ -106,8 +106,8 @@ test('digit keys are ignored while typing and under a dialog, and "2" in the edi
  await page.keyboard.down('2');await expect.poll(()=>starts(page).then(s=>s.length)).toBe(1);await page.keyboard.down('2');await page.waitForTimeout(300);expect((await starts(page)).length).toBe(1);await page.keyboard.up('2'); // a held key auditions once
 });
 
-test('"Dùng take này" selects the auditioned take with its own trim, and Ctrl+Z restores the previous one',async({page})=>{
- await open(page);const pick=page.getByRole('combobox',{name:'Take đang sử dụng'}),start=page.getByRole('spinbutton',{name:'Cắt đầu (ms)'}),end=page.getByRole('spinbutton',{name:'Cắt cuối (ms)'});
+test('"Dùng bản này" selects the auditioned take with its own trim, and Ctrl+Z restores the previous one',async({page})=>{
+ await open(page);const pick=page.getByRole('combobox',{name:'Bản đọc đang dùng'}),start=page.getByRole('spinbutton',{name:'Cắt đầu (ms)'}),end=page.getByRole('spinbutton',{name:'Cắt cuối (ms)'});
  await expect(pick).toHaveValue('t1');await expect(start).toHaveValue('500');
  await strip(page).getByRole('button').nth(1).click();await expect(use(page)).toBeVisible();
  await expect(pick).toHaveValue('t1'); // auditioning alone changes nothing in the project
@@ -119,7 +119,7 @@ test('"Dùng take này" selects the auditioned take with its own trim, and Ctrl+
 });
 
 test('the inspector select still picks a take through the same path',async({page})=>{
- await open(page);const pick=page.getByRole('combobox',{name:'Take đang sử dụng'});await pick.selectOption('t3');
+ await open(page);const pick=page.getByRole('combobox',{name:'Bản đọc đang dùng'});await pick.selectOption('t3');
  await expect(strip(page).getByRole('button').nth(2).getByText('Đang dùng')).toBeVisible();await expect(page.getByRole('spinbutton',{name:'Cắt đầu (ms)'})).toHaveValue('0');
 });
 
@@ -135,19 +135,19 @@ for(const width of [1440,800,640])test(`the dock fits at ${width} px: no sideway
 test('a superseded load that fails neither stops the dock nor raises an alert',async({page})=>{
  await open(page,3,1440,{'/t2.wav':'abort'});await page.keyboard.press('2');await page.keyboard.press('3');
  await expect.poll(()=>starts(page).then(s=>s.length)).toBe(1);await page.waitForTimeout(900);
- await expect(play(page)).toHaveAccessibleName('Dừng nghe thử');await expect(page.locator('.alert.error')).toHaveCount(0);expect((await starts(page)).length).toBe(1);
+ await expect(play(page)).toHaveAccessibleName('Dừng');await expect(page.locator('.alert.error')).toHaveCount(0);expect((await starts(page)).length).toBe(1);
 });
 
 test('choosing a take in the inspector drops the audition: the strip, the dock and Space follow the chosen take',async({page})=>{
- await open(page);await strip(page).getByRole('button').nth(1).click();await expect(play(page)).toHaveAccessibleName('Dừng nghe thử');await page.getByRole('heading',{level:1}).click();await page.keyboard.press('Space');await expect(play(page)).toHaveAccessibleName('Nghe thử đoạn'); // focus off the strip button, where Space would press it
- await page.getByRole('combobox',{name:'Take đang sử dụng'}).selectOption('t3');
+ await open(page);await strip(page).getByRole('button').nth(1).click();await expect(play(page)).toHaveAccessibleName('Dừng');await page.getByRole('heading',{level:1}).click();await page.keyboard.press('Space');await expect(play(page)).toHaveAccessibleName('Nghe từ đoạn'); // focus off the strip button, where Space would press it
+ await page.getByRole('combobox',{name:'Bản đọc đang dùng'}).selectOption('t3');
  await expect(strip(page).getByRole('button').nth(2)).toHaveAttribute('aria-pressed','true');await expect(strip(page).getByRole('button').nth(1)).toHaveAttribute('aria-pressed','false');
  await expect(use(page)).toHaveCount(0);await expect(page.locator('.audio-control strong')).toHaveText('Take 3');
  await page.getByRole('heading',{level:1}).click();await page.keyboard.press('Space');await expect.poll(()=>starts(page).then(s=>s.length)).toBeGreaterThan(1);expect((await starts(page)).at(-1)!.len).toBe(2);
  await page.keyboard.press('Space');await page.getByRole('heading',{level:1}).click();await page.keyboard.press('Control+z');await expect(page.locator('.audio-control strong')).toHaveText('Take 1');await expect(strip(page).getByRole('button').nth(0)).toHaveAttribute('aria-pressed','true');
 });
 
-test('focus lands on the newly chosen take button after "Dùng take này"',async({page})=>{
+test('focus lands on the newly chosen take button after "Dùng bản này"',async({page})=>{
  await open(page);await strip(page).getByRole('button').nth(1).click();await use(page).focus();await page.keyboard.press('Enter');
  await expect(strip(page).getByRole('button').nth(1)).toBeFocused();await expect(use(page)).toHaveCount(0);
 });

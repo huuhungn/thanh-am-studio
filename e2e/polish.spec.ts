@@ -15,15 +15,15 @@ const mock=()=>{
    case 'plugin:dialog|save':return 'C:\\Users\\a\\Bản xuất\\Từ điển chung.csv';
    case 'save_project':project={...args.project,revision:args.project.revision+1};return project;default:return null;}}};
 };
-const open=async(page:any)=>{await page.route('**/tone.wav',(r:any)=>r.fulfill({body:tone(),contentType:'audio/wav'}));await page.addInitScript(mock);await page.goto('/');await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();};
+const open=async(page:any)=>{await page.route('**/tone.wav',(r:any)=>r.fulfill({body:tone(),contentType:'audio/wav'}));await page.addInitScript(mock);await page.goto('/');await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();};
 
 test('Space plays and stops the selected take on the studio page, but types a space in the editor',async({page})=>{
  await open(page);await page.getByRole('heading',{level:1}).click();
- const play=page.locator('.play-button');await expect(play).toHaveAccessibleName('Nghe thử đoạn');await expect(play).toHaveAttribute('title','Nghe thử đoạn (Space)');
- await page.keyboard.press('Space');await expect(play).toHaveAccessibleName('Dừng nghe thử');
- await page.keyboard.press('Space');await expect(play).toHaveAccessibleName('Nghe thử đoạn');
+ const play=page.locator('.play-button');await expect(play).toHaveAccessibleName('Nghe từ đoạn');await expect(play).toHaveAttribute('title','Nghe từ đoạn (Space)');
+ await page.keyboard.press('Space');await expect(play).toHaveAccessibleName('Dừng');
+ await page.keyboard.press('Space');await expect(play).toHaveAccessibleName('Nghe từ đoạn');
  const box=page.getByRole('textbox',{name:'Nội dung đoạn 1'});await box.click();await page.keyboard.press('End');await page.keyboard.press('Space');
- await expect(box).toHaveValue('Xin chào. ');await expect(play).toHaveAccessibleName('Nghe thử đoạn');
+ await expect(box).toHaveValue('Xin chào. ');await expect(play).toHaveAccessibleName('Nghe từ đoạn');
 });
 
 test('the transcript source can be heard faster or slower without changing the file',async({page})=>{
@@ -34,8 +34,8 @@ test('the transcript source can be heard faster or slower without changing the f
 });
 
 test('a saved file can be shown in Explorer',async({page})=>{
- await open(page);await page.getByRole('button',{name:'Model & cài đặt'}).click();
- await page.locator('.app-dictionary').getByRole('button',{name:'Xuất CSV'}).click();
+ await open(page);await page.getByRole('button',{name:'Cài đặt'}).click();
+ await page.locator('.app-dictionary').getByRole('button',{name:'Lưu CSV'}).click();
  const notice=page.getByRole('status').filter({hasText:'Đã lưu Từ điển chung.csv'});await expect(notice).toBeVisible();
  await notice.getByRole('button',{name:'Mở thư mục'}).click();
  await expect.poll(()=>page.evaluate(()=>(window as any).__calls.filter((c:any)=>c.cmd==='reveal_path').map((c:any)=>c.args))).toEqual([{path:'C:\\Users\\a\\Bản xuất\\Từ điển chung.csv'}]);
@@ -43,25 +43,25 @@ test('a saved file can be shown in Explorer',async({page})=>{
 });
 
 test('closing the saved-file notice with Enter leaves focus on the page, not on nothing',async({page})=>{
- await open(page);await page.getByRole('button',{name:'Model & cài đặt'}).click();
- await page.locator('.app-dictionary').getByRole('button',{name:'Xuất CSV'}).click();
+ await open(page);await page.getByRole('button',{name:'Cài đặt'}).click();
+ await page.locator('.app-dictionary').getByRole('button',{name:'Lưu CSV'}).click();
  const notice=page.getByRole('status').filter({hasText:'Đã lưu Từ điển chung.csv'});await expect(notice).toBeVisible();
  await notice.getByRole('button',{name:'Đóng thông báo đã lưu'}).focus();await page.keyboard.press('Enter');
  await expect(notice).toHaveCount(0);await expect(page.locator('main')).toBeFocused();
 });
 
-test('"Thành kịch bản" puts focus on the first added segment text, and its notice closes with Enter onto the page',async({page})=>{
+test('"Đọc bản này" puts focus on the first added segment text, and its notice closes with Enter onto the page',async({page})=>{
  await open(page);await page.getByRole('button',{name:'Chép lời'}).click();
- await page.getByRole('button',{name:'Thành kịch bản'}).focus();await page.keyboard.press('Enter');
+ await page.getByRole('button',{name:'Đọc bản này'}).focus();await page.keyboard.press('Enter');
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 2'})).toBeFocused(); // the project already has segment 1, so the first added segment is 2
  const notice=page.locator('.alert.notice').filter({hasText:/Đã thêm \d+ đoạn vào kịch bản/});await expect(notice).toBeVisible();
  await notice.getByRole('button',{name:'Đóng thông báo',exact:true}).focus();await page.keyboard.press('Enter');
  await expect(notice).toHaveCount(0);await expect(page.locator('main')).toBeFocused();
 });
 
-test('"Tạo dự án TTS từ transcript" puts focus on the first segment text of the new project',async({page})=>{
+test('"Đọc bản này" puts focus on the first segment text of the new project',async({page})=>{
  await open(page);await page.getByRole('button',{name:'Chép lời'}).click();
- await page.getByRole('button',{name:'Tạo dự án TTS từ transcript'}).focus();await page.keyboard.press('Enter');
- await expect(page.getByRole('heading',{level:1})).toContainText('Tạo giọng đọc');
+ await page.getByRole('button',{name:'Đọc bản này'}).focus();await page.keyboard.press('Enter');
+ await expect(page.getByRole('heading',{level:1})).toContainText('Đọc');
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 1'})).toBeFocused();
 });

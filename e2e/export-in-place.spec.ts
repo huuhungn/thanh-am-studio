@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test';
 import type {Page} from '@playwright/test';
-// Round 1.0.26 F2: "Xuất audio" asks for the file first, queues the render, stays on the page, and saves the file when the render finishes.
+// Round 1.0.26 F2: "Lưu âm thanh" asks for the file first, queues the render, stays on the page, and saves the file when the render finishes.
 // Tauri is mocked: every command is answered and recorded in window.__calls (in call order). A render job stays queued until a test calls
 // window.__finish(), which also gives each job a result like the store does.
 type O={save?:string|null;chapters?:boolean;noTake?:boolean;badTrim?:boolean;seeded?:boolean;exportError?:string};
@@ -27,13 +27,13 @@ const mock=(o:O)=>{
    default:return null;}}};
 };
 const open=async(page:Page,o:O={})=>{
- await page.addInitScript(mock,o);await page.goto('/');await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.addInitScript(mock,o);await page.goto('/');await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 2'})).toBeVisible();
 };
 const calls=(page:Page)=>page.evaluate(()=>(window as any).__calls as {cmd:string;args:any}[]);
 const of=async(page:Page,cmd:string)=>(await calls(page)).filter(c=>c.cmd===cmd).map(c=>c.args);
-const onTts=(page:Page)=>expect(page.locator('main h1')).toContainText('Tạo giọng đọc');
-const exportAudio=(page:Page)=>page.getByRole('button',{name:'Xuất audio'});
+const onTts=(page:Page)=>expect(page.locator('.topbar [aria-current=page]')).toContainText('Đọc');
+const exportAudio=(page:Page)=>page.getByRole('button',{name:'Lưu âm thanh',exact:true});
 const finish=(page:Page)=>page.evaluate(()=>(window as any).__finish());
 const later=(page:Page,fn:'__fail'|'__busy')=>page.evaluate(f=>(window as any)[f](),fn);
 
@@ -80,7 +80,7 @@ test('the file is saved when the render finishes, with the banner and its folder
 test('a render that fails shows the error, saves nothing and stays on the page',async({page})=>{
  await open(page);await exportAudio(page).click();
  await expect.poll(async()=>(await of(page,'enqueue_job')).length).toBe(1);await later(page,'__fail');
- await expect(page.getByRole('alert')).toContainText('Xuất audio không thành công: WORKER_ERROR: disk full',{timeout:15000});
+ await expect(page.getByRole('alert')).toContainText('Lưu âm thanh không thành công: WORKER_ERROR: disk full',{timeout:15000});
  expect(await of(page,'export_asset')).toEqual([]);await expect(page.getByRole('status').filter({hasText:'Đã lưu'})).toHaveCount(0);await onTts(page);
 });
 
@@ -102,20 +102,20 @@ test('a save that fails is reported',async({page})=>{
 test('a save that fails after the render says the export is done and where to save it again',async({page})=>{
  await open(page,{exportError:'Access is denied. (os error 5)'});await exportAudio(page).click();
  await expect.poll(async()=>(await of(page,'enqueue_job')).length).toBe(1);await finish(page);
- await expect(page.getByRole('alert').locator('p')).toHaveText('Đã xuất xong nhưng chưa lưu được tệp (Access is denied. (os error 5)). Dùng “Lưu audio” trong Hàng đợi để lưu lại.',{timeout:15000});
+ await expect(page.getByRole('alert').locator('p')).toHaveText('Đã xuất xong nhưng chưa lưu được tệp (Access is denied. (os error 5)). Dùng “Lưu tệp” trong Hàng đợi để lưu lại.',{timeout:15000});
 });
 
 test('a render from an earlier session is not saved by itself, and the queue still saves it',async({page})=>{
  await open(page,{seeded:true});await page.waitForTimeout(3000);
  expect(await of(page,'export_asset')).toEqual([]);expect(await of(page,'plugin:dialog|save')).toEqual([]);
- await page.getByRole('navigation',{name:'Điều hướng chính'}).getByRole('button',{name:/^Hàng đợi/}).click();
- await page.getByRole('button',{name:'Lưu audio'}).click();
+ await page.locator('.topbar').getByRole('button',{name:/^Hàng đợi/}).click();
+ await page.getByRole('button',{name:'Lưu tệp'}).click();
  await expect.poll(async()=>await of(page,'export_asset')).toEqual([{assetId:'rold',path:'C:\\Xuất\\bản-xuất.wav'}]);
  expect((await of(page,'plugin:dialog|save')).length).toBe(1);
 });
 
 test('one render per chapter is queued without a dialog or a page change, and "Mở hàng đợi" opens the queue drawer',async({page})=>{
- await open(page,{chapters:true});await page.getByText('Tùy chọn xuất',{exact:true}).click();await page.getByRole('checkbox',{name:'Mỗi chương một file'}).check();await exportAudio(page).click();
+ await open(page,{chapters:true});await page.getByRole('button',{name:'Tùy chọn lưu',exact:true}).click();await page.getByRole('checkbox',{name:'Mỗi chương một tệp'}).check();await exportAudio(page).click();
  await expect(page.getByRole('status').filter({hasText:'Đã thêm 2 chương vào hàng đợi xuất.'})).toBeVisible();
  expect((await of(page,'enqueue_job')).map(a=>a.payload.name)).toEqual(['001-P1','002-P2']);
  expect(await of(page,'plugin:dialog|save')).toEqual([]);await onTts(page);

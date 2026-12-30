@@ -18,7 +18,7 @@ const mock=(o:{project:string}):void=>{
    case 'list_projects':return [{id:project.id,name:project.name,updated_at:project.updated_at,revision:project.revision}];case 'load_project':return ipc(project);
    case 'list_voices':return [{id:'v1',name:'Giọng có sẵn',kind:'preset',reference_asset_id:null,consent:true,engine_voice_id:'x'},{id:'v2',name:'Giọng của tôi',kind:'reference',reference_asset_id:'a1',consent:true,engine_voice_id:null}];
    case 'list_jobs':return [job('j1','running',0.4,null),job('j2','failed',0,'Không đủ bộ nhớ'),job('j3','succeeded',1,null)];
-   case 'list_models':return [{id:'vieneu-v3',name:'VieNeu v3 Turbo',engine:'tts',installed:true,revision:'r',license:'Apache-2.0',description:'Giọng đọc tiếng Việt.'},{id:'whisper-small',name:'Whisper Small',engine:'stt',installed:false,revision:'r',license:'MIT',description:'Chép lời.'}];
+   case 'list_models':return [{id:'vieneu-v3',name:'Giọng đọc tiếng Việt',engine:'tts',installed:true,revision:'r',license:'Apache-2.0',description:'Giọng đọc tiếng Việt.'},{id:'whisper-small',name:'Chép lời nhanh',engine:'stt',installed:false,revision:'r',license:'MIT',description:'Chép lời.'}];
    case 'list_project_versions':return [{id:'v1',project_id:project.id,revision:2,state_at:'2026-11-25T08:05:00Z',created_at:'2026-11-25T08:05:00Z',reason:'auto',segments:12,transcript:0,chars:1200,bytes:4096},{id:'v2',project_id:project.id,revision:1,state_at:'2026-11-24T21:40:00Z',created_at:'2026-11-24T21:40:00Z',reason:'before_restore',segments:11,transcript:4,chars:1100,bytes:3900}];
    case 'get_settings':return {dictionary:{'TP.HCM':'thành phố Hồ Chí Minh'}};
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,native_worker_ready:true,python_path:null,ffmpeg_path:null,native_worker_path:null,fallback_count:0,message:''};
@@ -33,7 +33,7 @@ const start=async(page:Page,d:{stored?:string;width?:number;height?:number;proje
  if(d.stored)await page.addInitScript(v=>localStorage.setItem('thanh-am-theme',v),d.stored);
  await page.addInitScript(mock,{project:JSON.stringify(PROJECT)});await page.goto('/');
  if(d.project===false)return;
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 12'})).toBeAttached();
 };
 const contrastButton=(page:Page)=>page.getByRole('button',{name:'Chuyển giao diện tương phản cao',exact:true});
@@ -77,11 +77,11 @@ const sweep=(page:Page)=>page.evaluate(SWEEP) as Promise<{text:Measure[];edges:M
 const below=(rows:Measure[],min:number)=>rows.filter(r=>ratio(r.fg,r.bg)<min).map(r=>`${r.el} ${ratio(r.fg,r.bg).toFixed(2)} (${r.fg} on ${r.bg})`);
 // A computed colour as RGB: one-pixel canvas, so system colours and color-mix() resolve the same way as in the sweep.
 const colourOf=(page:Page,css:string)=>page.evaluate(c=>{const x=document.createElement('canvas').getContext('2d')!;x.fillStyle=c;x.fillRect(0,0,1,1);return [...x.getImageData(0,0,1,1).data.slice(0,3)] as [number,number,number];},css);
-const PAGES=['Tạo giọng đọc','Chép lời','Thư viện giọng','Hàng đợi','Dự án','Model & cài đặt'];
+const PAGES=['Đọc','Chép lời','Thư viện giọng','Hàng đợi','Dự án','Cài đặt'];
 // "Dự án" is the top-bar button; "Thư viện giọng" is a section of the models page, opened here.
 const goto=async(page:Page,name:string)=>{
  if(name==='Dự án')await page.locator('.topbar').getByRole('button',{name,exact:true}).click();
- else await page.getByRole('navigation',{name:'Điều hướng chính'}).getByRole('button',{name:new RegExp(`^${name==='Thư viện giọng'?'Model & cài đặt':name}( [(][0-9]+[)])?$`)}).click();
+ else await page.locator('.topbar').getByRole('button',{name:new RegExp(`^${name==='Thư viện giọng'?'Cài đặt':name}( [(][0-9]+[)])?$`)}).click();
  if(name==='Thư viện giọng')await page.getByText(name,{exact:true}).click();
  await expect(page.getByRole('heading',{level:1})).toBeVisible();
 };
@@ -132,14 +132,14 @@ test('the eight speaker colours keep 7:1 on black and on their tint and stay 10 
 for(const name of PAGES)test(`high contrast, ${name}: text 7:1, borders, focus ring, bars and stripes 3:1`,async({page})=>{
  await start(page,{stored:'contrast'});await goto(page,name);
  if(name==='Chép lời')await expect(page.locator('.transcript-row')).toHaveCount(4);
- if(name==='Tạo giọng đọc'){await page.locator('article.segment').nth(1).click();await expect(page.locator('.waveform i').first()).toBeAttached();}
+ if(name==='Đọc'){await page.locator('article.segment').nth(1).click();await expect(page.locator('.waveform i').first()).toBeAttached();}
  // Pieces that need a failure or a dialog to appear are put in place by hand: the rules under test are class rules, not tied to a parent.
  await page.evaluate(()=>{const host=document.createElement('div');host.id='probe';host.innerHTML='<div class="alert error"><div><strong>Lỗi</strong><p>Không đủ bộ nhớ.</p></div></div><div class="preview-strip">Bản xem trước, chưa có engine.</div><div class="tip-card"><h4>Mẹo</h4><p>Chia đoạn ngắn.</p></div><div class="alert notice"><span>Đã xong.</span></div><span class="take-check warn">Lệch 3 chữ</span> <span class="job-icon failed">!</span> <button class="primary">Tạo</button> <button class="outlined">Hủy</button><div class="busy-indicator" role="status"><span>Đang tạo giọng…</span></div><section class="script-empty"><h2>Mở đầu</h2><p>Dán kịch bản vào đây.</p></section>';document.querySelector('main')!.append(host);});
  const m=await sweep(page);expect(m.text.length,'text nodes measured').toBeGreaterThan(20);
  expect(m.text.filter(r=>r.image).map(r=>r.el),'text on a gradient or image').toEqual([]);
  expect(below(m.text,7),'text under 7:1').toEqual([]);
  expect(below(m.edges,3),'borders, bars and stripes under 3:1').toEqual([]);
- if(name==='Tạo giọng đọc'){
+ if(name==='Đọc'){
   // E2's dialog: a modal panel with a close button, a badge and a restore button per version.
   await page.getByRole('button',{name:'Lịch sử phiên bản',exact:true}).click();await expect(page.getByRole('dialog',{name:'Lịch sử phiên bản'}).getByRole('listitem')).toHaveCount(2);
   const d=await sweep(page);expect(below(d.text,7),'version history: text under 7:1').toEqual([]);expect(below(d.edges,3),'version history: edges under 3:1').toEqual([]);
@@ -187,7 +187,7 @@ for(const [name,scheme,stored] of [['light, system theme','light',undefined],['d
   // A blocked control is GrayText at full opacity, not a faded copy of the text colour.
   const blocked=page.getByRole('button',{name:'Tạo giọng tất cả',exact:true});await expect(blocked).toHaveAttribute('aria-disabled','true');
   expect(await blocked.evaluate(el=>[getComputedStyle(el).color,getComputedStyle(el).opacity])).toEqual([`rgb(${(await colourOf(page,'GrayText')).join(', ')})`,'1']);
-  await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+  await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
   await expect(page.getByRole('textbox',{name:'Nội dung đoạn 12'})).toBeAttached();
   const [canvasText,highlight,highlightText]=await Promise.all(['CanvasText','Highlight','HighlightText'].map(c=>colourOf(page,c))),rgb=(c:number[])=>`rgb(${c.join(', ')})`;
   await page.locator('article.segment').nth(1).click();
@@ -217,7 +217,7 @@ for(const [name,scheme,stored] of [['light, system theme','light',undefined],['d
   const focus=page.getByRole('button',{name:'Chế độ tập trung',exact:true});
   expect(await outline(focus),'focus mode off').toMatch(/^none /);
   await focus.click();await page.mouse.move(0,0);await expect(focus).toHaveAttribute('aria-pressed','true');expect(await outline(focus),'focus mode on').toBe('solid 2px');
-  await expect.poll(()=>outline(page.getByRole('button',{name:'Tạo giọng đọc',exact:true})),'current page in the rail').toBe('solid 2px');
+  await expect.poll(()=>outline(page.getByRole('button',{name:'Đọc',exact:true})),'current page in the rail').toBe('solid 2px');
   await expect.poll(()=>outline(page.locator('article.segment.selected')),'selected row').toBe('solid 2px');
   await page.getByRole('button',{name:'Chuyển giao diện tương phản cao',exact:true}).click();await page.mouse.move(0,0);
   expect(await outline(page.getByRole('button',{name:'Chuyển giao diện tương phản cao',exact:true})),'pressed theme button').toBe('solid 2px');

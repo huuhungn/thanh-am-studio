@@ -1,9 +1,9 @@
 import {test,expect} from '@playwright/test';
 import type {Page} from '@playwright/test';
-// The model cards on "Model & cài đặt": sizes from models.json, RAM per model, one recommendation per task for the machine's memory
-// (runtime_status.total_memory_mb), the four non-starter cards behind "Thêm model" and the processor panel behind "Nâng cao". Tauri is mocked like layout.spec.ts.
+// The model cards on "Cài đặt": sizes from models.json, RAM per model, one recommendation per task for the machine's memory
+// (runtime_status.total_memory_mb), the four non-starter cards behind "Thêm gói" and the processor panel behind "Nâng cao". Tauri is mocked like layout.spec.ts.
 const IDS=['vieneu-v3','whisper-small','whisper-turbo','diarization','htdemucs','separation-runtime'];
-const NAMES:Record<string,string>={'vieneu-v3':'VieNeu v3 Turbo','whisper-small':'Whisper Small','whisper-turbo':'Whisper Large v3 Turbo','diarization':'Phân biệt người nói (pyannote + CAM++)','htdemucs':'Tách giọng và nhạc nền (HTDemucs)','separation-runtime':'Gói chạy tách nhạc nền (Python + PyTorch)'};
+const NAMES:Record<string,string>={'vieneu-v3':'Giọng đọc tiếng Việt','whisper-small':'Chép lời nhanh','whisper-turbo':'Whisper Large v3 Turbo','diarization':'Phân biệt người nói (pyannote + CAM++)','htdemucs':'Tách giọng và nhạc nền','separation-runtime':'Gói chạy tách nhạc nền (Python + PyTorch)'};
 const BADGE={recommended:'Đề xuất cho máy bạn',heavy:'Có thể nặng với máy này'};
 const mock=({total,names,engines,none}:{total:number|null;names:Record<string,string>;engines:Record<string,string>;none:boolean})=>{
  let settings:any={dictionary:{},worker_engines:engines};
@@ -17,8 +17,8 @@ const mock=({total,names,engines,none}:{total:number|null;names:Record<string,st
 };
 const open=async(page:Page,total:number|null,width=1440,height=1000,engines:Record<string,string>={},none=false)=>{
  await page.setViewportSize({width,height});await page.addInitScript(mock,{total,names:NAMES,engines,none});await page.goto('/');
- await page.getByRole('navigation',{name:'Điều hướng chính'}).getByRole('button',{name:'Model & cài đặt',exact:true}).click();await expect(page.locator('.model-card')).toHaveCount(none?0:IDS.length);
- if(!none)await page.getByText('Thêm model',{exact:true}).click(); // opened here so every card is on screen; models-starter.spec.ts covers the closed state
+ await page.getByRole('button',{name:'Cài đặt',exact:true}).click();await expect(page.locator('.model-card')).toHaveCount(none?0:IDS.length);
+ if(!none)await page.getByText('Thêm gói',{exact:true}).click(); // opened here so every card is on screen; models-starter.spec.ts covers the closed state
 };
 const card=(page:Page,id:string)=>page.locator('.model-card').filter({has:page.getByRole('heading',{level:3,name:NAMES[id],exact:true})});
 const fact=(page:Page,id:string,label:string)=>card(page,id).locator('dt',{hasText:label}).locator('xpath=following-sibling::dd[1]');
@@ -29,7 +29,7 @@ test('each card shows its download size and its measured RAM in binary GB, like 
  // 636,939,541 B; 486,212,372 B; 1,621,665,983 B; 34,275,138 B; 84,025,440 B; the pack, 173,988,339 B.
  for(const [id,size] of Object.entries({'vieneu-v3':'637 MB','whisper-small':'486 MB','whisper-turbo':'1,6 GB',diarization:'34 MB',htdemucs:'84 MB','separation-runtime':'174 MB'}))await expect(fact(page,id,'Dung lượng tải'),id).toHaveText(size);
  // MODEL_RAM_MB / 1,024: 2,200; 1,400; 1,900; 600; 1,400 MiB. The pack's job is the HTDemucs card's figure.
- await expect(fact(page,'vieneu-v3','RAM khi chạy')).toHaveText('khoảng 1,5 GBChưa tính Whisper Small khi bật Tự kiểm bằng Whisper');
+ await expect(fact(page,'vieneu-v3','RAM khi chạy')).toHaveText('khoảng 1,5 GBChưa tính Chép lời nhanh khi bật Tự nghe kiểm');
  for(const [id,ram] of Object.entries({'whisper-small':'khoảng 1,4 GB','whisper-turbo':'khoảng 1,9 GB',htdemucs:'khoảng 1,4 GB'}))await expect(fact(page,id,'RAM khi chạy'),id).toHaveText(ram);
  await expect(fact(page,'diarization','RAM khi chạy')).toHaveText('khoảng 0,6 GBCộng thêm vào RAM của model chép lời khi bật tách người nói');
  await expect(fact(page,'separation-runtime','RAM khi chạy')).toHaveText('Đã tính trong thẻ Tách giọng và nhạc nền');
@@ -38,9 +38,9 @@ test('each card shows its download size and its measured RAM in binary GB, like 
 // What modelAdvice says per machine (src/models.test.ts has the rules; the Playwright loader cannot import models.json through src/models.ts).
 const DEFAULT='Chưa đọc được RAM của máy; đây là lựa chọn mặc định.';
 type Pick=[keyof typeof BADGE|null,string|null]; // badge, reason
-const ADVICE:[number|null,Pick,Pick,Pick][]=[ // total, VieNeu, Whisper Small, Whisper Turbo
+const ADVICE:[number|null,Pick,Pick,Pick][]=[ // total, VieNeu, Chép lời nhanh, Chép lời chính xác
  [7910,['recommended','Máy có 7,7 GB RAM, đủ cho model này.'],['recommended','Cần khoảng 1,4 GB RAM, máy có 7,7 GB.'],[null,null]],
- [15760,['recommended','Máy có 15,4 GB RAM, đủ cho model này.'],[null,'Cần cho Tự kiểm bằng Whisper'],['recommended','Máy có 15,4 GB RAM, đủ cho model lớn này.']],
+ [15760,['recommended','Máy có 15,4 GB RAM, đủ cho model này.'],[null,'Cần cho Tự nghe kiểm'],['recommended','Máy có 15,4 GB RAM, đủ cho model lớn này.']],
  [null,['recommended',DEFAULT],['recommended',DEFAULT],[null,null]],
  [3900,['heavy','Cần khoảng 1,5 GB RAM, máy chỉ có 3,8 GB. Đóng bớt ứng dụng khác trước khi đọc.'],['recommended','Cần khoảng 1,4 GB RAM, máy có 3,8 GB.'],[null,null]],
 ];

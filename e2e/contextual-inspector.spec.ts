@@ -13,7 +13,7 @@ const mock=(o:{project:string;live:boolean}):void=>{
  w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:()=>1,unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},
   invoke:async(cmd:string,args:any)=>{w.__calls.push(cmd);switch(cmd){
    case 'list_projects':return [{id:project.id,name:project.name,updated_at:project.updated_at,revision:project.revision}];case 'load_project':return ipc(project);
-   case 'list_voices':return ipc(voices);case 'list_models':return [{id:'vieneu-v3',name:'VieNeu v3 Turbo',engine:'tts',installed:true,revision:'r',license:'Apache-2.0',description:''}];
+   case 'list_voices':return ipc(voices);case 'list_models':return [{id:'vieneu-v3',name:'Giọng đọc tiếng Việt',engine:'tts',installed:true,revision:'r',license:'Apache-2.0',description:''}];
    case 'list_jobs':if(o.live)progress=Math.min(.95,progress+.1);return o.live?[{id:'j1',kind:'tts',project_id:project.id,payload:{segment_id:'s1',text:''},status:'running',progress,error:null,result:null,created_at:'2026-11-20T00:00:00Z',updated_at:'2026-11-20T00:00:00Z'}]:[];case 'get_settings':return ipc(settings);case 'save_settings':settings=ipc(args.settings);return ipc(settings);
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
    case 'save_project':if(w.__holdSave)return new Promise(()=>{});return {...ipc(args.project),revision:args.project.revision+1}; // held: the saved copy has new segment objects, which would rebuild the panel by itself
@@ -32,7 +32,7 @@ const countRenders=():void=>{
 };
 const open=async(page:Page,width=1440,live=false,tuning=true)=>{
  await page.setViewportSize({width,height:900});if(live)await page.addInitScript(countRenders);await page.addInitScript(mock,{project:FIXTURE,live});await page.goto('/');
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 12'})).toBeVisible();
  if(tuning)await page.getByText('Chỉnh âm',{exact:true}).click(); // "Chỉnh âm" holds the fields most of these tests use; the one test about it opens it itself
 };
@@ -76,7 +76,7 @@ test('a voice added while the page is open appears in the inspector, also inside
 test('with no take the inspector says so and shows no take or trim field; with one it shows them',async({page})=>{
  await open(page);const hidden=['Âm lượng (dB)','Cắt đầu (ms)','Cắt cuối (ms)','To dần (ms)','Nhỏ dần (ms)'];
  const note=page.getByText('Chưa có take: bấm Tạo giọng (Ctrl+Enter)',{exact:true});
- const take=page.locator('.inspector').getByRole('combobox',{name:'Take đang sử dụng'});
+ const take=page.locator('.inspector').getByRole('combobox',{name:'Bản đọc đang dùng'});
  await pick(page,3);await expect(note).toBeVisible();await expect(take).toHaveCount(0);
  for(const label of hidden)await expect(page.locator('.inspector').getByLabel(label,{exact:true}),label).toHaveCount(0);
  await expect(page.getByText('Tạo lại không thay thế take đang chọn.')).toHaveCount(0);
@@ -91,7 +91,7 @@ test('inspector shows voice, speed, take; Chỉnh âm holds the same fields and 
  const inspector=page.locator('.inspector'),tuning=inspector.locator('details',{has:page.locator('summary',{hasText:'Chỉnh âm'})});
  const labels=['Chương','Nghỉ sau (ms)','Âm lượng (dB)','Cắt đầu (ms)','Cắt cuối (ms)','To dần (ms)','Nhỏ dần (ms)'];
  await expect(inspector.getByRole('combobox',{name:'Giọng đoạn 6',exact:true})).toBeVisible();await expect(inspector.getByRole('combobox',{name:'Tốc độ đọc đoạn 6',exact:true})).toBeVisible();
- await expect(inspector.getByRole('combobox',{name:'Take đang sử dụng'})).toBeVisible();
+ await expect(inspector.getByRole('combobox',{name:'Bản đọc đang dùng'})).toBeVisible();
  await expect(tuning).toHaveCount(1);await expect(tuning).toHaveJSProperty('open',false); // closed until asked for
  const s=JSON.parse(FIXTURE).segments[5],take=s.takes.find((t:{id:string})=>t.id===s.selected_take_id);
  const expected=[s.chapter??'',s.gap_ms,s.gain_db,s.trim_start_ms,s.trim_end_ms??take.duration_ms,s.fade_in_ms,s.fade_out_ms].map(String); // segment 6's stored values, in the order of the labels
@@ -190,7 +190,7 @@ test('a draft typed for one segment is not carried to the segment selected next'
 
 test('Alt+Down on the inspector\'s selects and take select, inside the row at 800 px, neither moves the segment nor is prevented',async({page})=>{
  await open(page,800);
- for(const [n,names] of [[3,['Giọng đoạn 3','Tốc độ đọc đoạn 3']],[2,['Giọng đoạn 2','Tốc độ đọc đoạn 2','Take đang sử dụng']]] as const){
+ for(const [n,names] of [[3,['Giọng đoạn 3','Tốc độ đọc đoạn 3']],[2,['Giọng đoạn 2','Tốc độ đọc đoạn 2','Bản đọc đang dùng']]] as const){
   await pick(page,n);
   for(const name of names){
    await page.evaluate(()=>{(window as any).__kd=[];});
@@ -264,9 +264,9 @@ test('the aside is named for what it holds: the segment panel beside the script,
 test('the normalized text in the panel follows the app dictionary while it is open',async({page})=>{
  await open(page);await pick(page,3);const word=ORIGINAL[2].split(' ')[0].replace(/[^\p{L}]/gu,'');
  await page.getByText('Văn bản sau chuẩn hóa',{exact:true}).click();await expect(page.locator('.normalization p')).not.toContainText('xyzzy');
- await page.getByRole('button',{name:'Model & cài đặt',exact:true}).click();const d=page.locator('.app-dictionary');
+ await page.getByRole('button',{name:'Cài đặt',exact:true}).click();const d=page.locator('.app-dictionary');
  await d.getByRole('textbox',{name:'Từ gốc'}).fill(word);await d.getByRole('textbox',{name:'Cách đọc'}).fill('xyzzy');await d.getByRole('button',{name:'Thêm cách đọc'}).click();await expect(d.getByText(`${word} → xyzzy`)).toBeVisible();
- await page.getByRole('button',{name:'Tạo giọng đọc',exact:true}).click();
+ await page.getByRole('button',{name:'Đọc',exact:true}).click();
  await expect(page.locator('.normalization p')).toContainText('xyzzy');
 });
 

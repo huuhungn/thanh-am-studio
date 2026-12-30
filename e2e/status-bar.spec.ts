@@ -7,7 +7,7 @@ const mock=(running:boolean|'download')=>{
  const seg={id:'1',text:'Câu 1.',normalized_text:'Câu 1.',voice_id:null,speaker:'Người dẫn',gap_ms:300,takes:[{id:'t1',asset_id:'a1',path:'t1.wav',duration_ms:3000,sample_rate:48000,created_at:now}],selected_take_id:'t1',trim_start_ms:0,trim_end_ms:null,fade_in_ms:0,fade_out_ms:0,gain_db:0};
  const project={id:'p1',name:'Thanh trạng thái',updated_at:now,revision:1,segments:[seg],transcript:[],dictionary:{},source_asset_id:null};
  const job=(id:string,kind:string,status:string,payload:object,progress:number)=>({id,kind,project_id:'p1',payload,status,progress,error:null,result:status==='succeeded'?{asset_id:'r'+id}:null,created_at:now,updated_at:now});
- const models=[{id:'whisper-small',name:'Whisper Small',engine:'whisper',kind:'model',installed:false,revision:'1',license:'MIT',description:''}];
+ const models=[{id:'whisper-small',name:'Chép lời nhanh',engine:'whisper',kind:'model',installed:false,revision:'1',license:'MIT',description:''}];
  const jobs=[job('j1','render','succeeded',{format:'wav',name:'Bản cũ'},1),...(running==='download'?[job('j2','model_download','running',{model_id:'whisper-small'},.4)]:running?[job('j2','render','running',{name:'Chương 1'},.4)]:[])];
  w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:()=>1,unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},
   invoke:async(cmd:string,args:any)=>{switch(cmd){
@@ -19,8 +19,8 @@ const mock=(running:boolean|'download')=>{
    default:return null;}}};
 };
 const open=async(page:Page,running:boolean|'download'=true)=>{
- await page.addInitScript(mock,running);await page.goto('/');await page.getByRole('button',{name:'Dự án',exact:true}).click();
- await page.locator('.project-card',{hasText:'Thanh trạng thái'}).getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.addInitScript(mock,running);await page.goto('/');await page.getByRole('button',{name:'Thư viện',exact:true}).click();
+ await page.locator('.rows .row',{hasText:'Thanh trạng thái'}).locator('.row-open').click();
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 1'})).toBeVisible();
 };
 const bar=(page:Page)=>page.locator('.status-bar');
@@ -34,7 +34,7 @@ test('the running job is shown as one text plus a bar; with nothing running it s
 });
 test('a running model download is named after the catalog entry',async({page})=>{
  await open(page,'download');
- await expect(bar(page)).toHaveText('Đang tải Whisper Small 40%');
+ await expect(bar(page)).toHaveText('Đang tải Chép lời nhanh 40%');
 });
 test('with nothing running the bar says "Sẵn sàng" and has no progress bar',async({page})=>{
  await open(page,false);
@@ -45,7 +45,7 @@ test('a click on the bar opens the queue drawer beside the page',async({page})=>
  await open(page);
  await expect(drawer(page)).toBeHidden();
  await bar(page).click();
- await expect(drawer(page)).toBeVisible();await expect(drawer(page)).toBeFocused();await expect(page.locator('main h1')).toContainText('Tạo giọng đọc');
+ await expect(drawer(page)).toBeVisible();await expect(drawer(page)).toBeFocused();await expect(page.locator('.topbar [aria-current=page]')).toContainText('Đọc');
  await expect(bar(page)).toHaveAttribute('aria-expanded','true');await expect(bar(page)).toBeVisible();
 });
 

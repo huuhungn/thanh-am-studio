@@ -21,7 +21,7 @@ const mock=(o:{jobs:J[];takes?:Record<string,number>})=>{
   invoke:async(cmd:string,args:any)=>{switch(cmd){
    case 'list_projects':return [{id:project.id,name:project.name,updated_at:project.updated_at,revision:project.revision}];case 'load_project':return ipc(project);
    case 'list_voices':return ipc(voices);
-   case 'enqueue_job':if(w.__hold)await new Promise(r=>{w.__release=r;});return null;case 'list_models':return [{id:'vieneu-v3',name:'VieNeu v3 Turbo',engine:'tts',installed:true,revision:'r',license:'Apache-2.0',description:''}];
+   case 'enqueue_job':if(w.__hold)await new Promise(r=>{w.__release=r;});return null;case 'list_models':return [{id:'vieneu-v3',name:'Giọng đọc tiếng Việt',engine:'tts',installed:true,revision:'r',license:'Apache-2.0',description:''}];
    case 'list_jobs':return ipc(jobs);case 'get_settings':return {dictionary:{}};
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
    case 'save_project':return {...ipc(args.project),revision:args.project.revision+1};
@@ -29,7 +29,7 @@ const mock=(o:{jobs:J[];takes?:Record<string,number>})=>{
 };
 const open=async(page:Page,jobs:J[],width=1440,takes:Record<string,number>={})=>{
  await page.setViewportSize({width,height:900});await page.addInitScript(mock,{jobs,takes});await page.goto('/');
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 7'})).toBeVisible();
 };
 const ring=(page:Page,n:number)=>page.locator('.segment').nth(n-1).locator('.job-ring');
@@ -102,7 +102,7 @@ test('the take count pops when a take arrives while the row is on screen, never 
  await open(page,[{segment:'s3',status:'running',progress:0.4}],1440,{s1:1,s2:2});
  await page.waitForTimeout(500);await expect(page.locator('.take-status.pop')).toHaveCount(0);expect(await pops(page)).toEqual([]);
  // Leaving the page and coming back mounts the rows again: still no pop.
- await page.getByRole('button',{name:'Chép lời',exact:true}).click();await page.getByRole('button',{name:/^Tạo giọng đọc/}).click();await expect(page.getByRole('textbox',{name:'Nội dung đoạn 7'})).toBeVisible();await page.waitForTimeout(500);expect(await pops(page)).toEqual([]);
+ await page.getByRole('button',{name:'Chép lời',exact:true}).click();await page.getByRole('button',{name:/^Đọc/}).click();await expect(page.getByRole('textbox',{name:'Nội dung đoạn 7'})).toBeVisible();await page.waitForTimeout(500);expect(await pops(page)).toEqual([]);
  await finish(page,'j0');await expect(page.locator('.segment').nth(2).locator('.take-status.pop')).toHaveCount(1,{timeout:10000});
  expect(await page.locator('.segment').nth(2).locator('.take-status').evaluate(e=>getComputedStyle(e).animationName)).toBe('pop-in');
  await expect(page.locator('.segment').nth(2).locator('.take-status')).toHaveText('1 take');expect(await pops(page)).toEqual(['1 take']);

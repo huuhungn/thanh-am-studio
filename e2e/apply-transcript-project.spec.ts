@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test';
 import type {Page} from '@playwright/test';
-// Round 1.0.29 A2: "Áp dụng transcript" on a finished transcription of another project opens that project and fills its transcript, leaving the open one as it was.
+// Round 1.0.29 A2: "Dùng bản chép lời" on a finished transcription of another project opens that project and fills its transcript, leaving the open one as it was.
 // A job whose project is gone says so and changes nothing. Tauri is mocked; every command is recorded in window.__calls and the stored projects are read back through window.__db.
 const mock=()=>{
  const w=window as any,calls:any[]=[],now='2026-11-29T00:00:00Z';w.isTauri=true;w.__calls=calls;
@@ -20,20 +20,20 @@ const mock=()=>{
    default:return null;}}};
 };
 const open=async(page:Page)=>{
- await page.addInitScript(mock);await page.goto('/');await page.getByRole('button',{name:'Dự án',exact:true}).click();
- await page.locator('.project-card',{hasText:'Dự án B'}).getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.addInitScript(mock);await page.goto('/');await page.getByRole('button',{name:'Thư viện',exact:true}).click();
+ await page.locator('.rows .row',{hasText:'Dự án B'}).locator('.row-open').click();
  await expect.poll(()=>loads(page)).toContain('pB');
- await page.getByRole('navigation',{name:'Điều hướng chính'}).getByRole('button',{name:/^Hàng đợi/}).click();
+ await page.locator('.topbar').getByRole('button',{name:/^Hàng đợi/}).click();
 };
-const apply=(page:Page,name:string)=>page.locator('.job-row',{hasText:name}).getByRole('button',{name:'Áp dụng transcript'}).click();
+const apply=(page:Page,name:string)=>page.locator('.job-row',{hasText:name}).getByRole('button',{name:'Dùng bản chép lời'}).click();
 const stored=(page:Page,id:string)=>page.evaluate(x=>((window as any).__db[x].transcript as {text:string}[]).map(t=>t.text),id);
 const loads=(page:Page)=>page.evaluate(()=>(window as any).__calls.filter((c:any)=>c.cmd==='load_project').map((c:any)=>c.args.id as string));
 
-test('"Áp dụng transcript" on a job of another project opens that project and fills its transcript, leaving the open one alone',async({page})=>{
+test('"Dùng bản chép lời" on a job of another project opens that project and fills its transcript, leaving the open one alone',async({page})=>{
  await open(page);
  await apply(page,'cuoc-hop-a');
  await expect.poll(()=>loads(page)).toContain('pA');
- await expect(page.locator('main h1')).toContainText('Chép lời');
+ await expect(page.locator('.topbar [aria-current=page]')).toContainText('Chép lời');
  const rows=page.getByLabel(/^Lời nói tại/);
  await expect(rows).toHaveCount(2);await expect(rows.nth(0)).toHaveValue('Dòng một');await expect(rows.nth(1)).toHaveValue('Dòng hai');
  await expect.poll(()=>stored(page,'pA')).toEqual(['Dòng một','Dòng hai']);

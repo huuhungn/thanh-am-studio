@@ -1,7 +1,7 @@
 import {test,expect,type Page} from '@playwright/test';
 // "Xóa đoạn" does not select the row it removes: a selected row hands the selection (and focus) to its neighbour, an unselected row leaves the selection and a playing preview alone.
 const addThree=async(page:Page)=>{
- await page.goto('/');await page.getByRole('button',{name:'Thêm nội dung',exact:true}).click();await page.getByRole('textbox',{name:'Nội dung cần thêm'}).fill('Câu một.\nCâu hai.\nCâu ba.');await page.getByRole('button',{name:/^Thêm \d+ đoạn vào kịch bản$/}).click();
+ await page.goto('/');await page.getByRole('button',{name:'Dán nhiều đoạn',exact:true}).click();await page.getByRole('textbox',{name:'Nội dung cần thêm'}).fill('Câu một.\nCâu hai.\nCâu ba.');await page.getByRole('button',{name:/^Thêm \d+ đoạn vào kịch bản$/}).click();
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 3'})).toHaveValue('Câu ba.');
 };
 const del=(page:Page,n:number)=>page.getByRole('button',{name:'Xóa đoạn',exact:true}).nth(n-1).click();
@@ -26,7 +26,7 @@ test('deleting the selected last segment selects and focuses the previous one',a
 });
 
 test('deleting the only segment focuses "Viết đoạn đầu tiên"',async({page})=>{
- await page.goto('/');await page.getByRole('button',{name:'Thêm nội dung',exact:true}).click();await page.getByRole('textbox',{name:'Nội dung cần thêm'}).fill('Câu một.');await page.getByRole('button',{name:/^Thêm \d+ đoạn vào kịch bản$/}).click();
+ await page.goto('/');await page.getByRole('button',{name:'Dán nhiều đoạn',exact:true}).click();await page.getByRole('textbox',{name:'Nội dung cần thêm'}).fill('Câu một.');await page.getByRole('button',{name:/^Thêm \d+ đoạn vào kịch bản$/}).click();
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 1'})).toHaveValue('Câu một.');
  await del(page,1);
  await expect(page.locator('article.segment')).toHaveCount(0);
@@ -70,17 +70,17 @@ const mock=()=>{
 const playing=async(page:Page,sel:number)=>{
  await page.route('**/tone.wav',r=>r.fulfill({body:tone(),contentType:'audio/wav'}));
  await page.addInitScript(mock);await page.goto('/');
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).first().click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').first().click();
  await page.locator('article.segment').nth(sel-1).click();await page.getByRole('heading',{level:1}).click();
  await expect(selectedText(page)).toHaveValue(`Xin chào ${sel}.`);
  await page.keyboard.press('Space');
- const play=page.locator('.play-button');await expect(play).toHaveAccessibleName('Dừng nghe thử');
+ const play=page.locator('.play-button');await expect(play).toHaveAccessibleName('Dừng');
  return play;
 };
 const kept=async(page:Page,play:import('@playwright/test').Locator,sel:number)=>{
  await expect(page.locator('article.segment')).toHaveCount(2);
  await expect(selectedText(page)).toHaveValue(`Xin chào ${sel}.`);
- await expect(play).toHaveAccessibleName('Dừng nghe thử');
+ await expect(play).toHaveAccessibleName('Dừng');
  expect(await page.evaluate(()=>(window as any).__ev as string[])).toEqual(['start']);
 };
 

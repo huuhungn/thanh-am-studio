@@ -13,7 +13,7 @@ const mock=(o:{project:string;installed:boolean}):void=>{
  w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:()=>1,unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},
   invoke:async(cmd:string,args:any)=>{w.__calls.push(cmd);switch(cmd){
    case 'list_projects':return [{id:project.id,name:project.name,updated_at:project.updated_at,revision:project.revision}];case 'load_project':return ipc(project);
-   case 'list_voices':return [];case 'list_models':return [{id:'vieneu-v3',name:'VieNeu v3 Turbo',engine:'tts',installed:o.installed,revision:'r',license:'Apache-2.0',description:''}];
+   case 'list_voices':return [];case 'list_models':return [{id:'vieneu-v3',name:'Giọng đọc tiếng Việt',engine:'tts',installed:o.installed,revision:'r',license:'Apache-2.0',description:''}];
    case 'list_jobs':return [];case 'get_settings':return {dictionary:{}};
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
    case 'save_project':return {...ipc(args.project),revision:args.project.revision+1};
@@ -22,7 +22,7 @@ const mock=(o:{project:string;installed:boolean}):void=>{
  w.__said=[];w.__busy=0;new MutationObserver(l=>{for(const m of l)for(const n of m.addedNodes)if(n instanceof HTMLElement){if(n.parentElement?.matches('.sr-only[aria-live=polite]'))w.__said.push(n.textContent);if(n.classList.contains('busy-indicator'))w.__busy++;}}).observe(document,{childList:true,subtree:true});
 };
 const openProject=async(page:Page,n:number)=>{
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  if(n)await expect(page.getByRole('textbox',{name:`Nội dung đoạn ${n}`,exact:true})).toBeVisible();
 };
 const desktop=async(page:Page,segments:Seg[],o:{installed?:boolean;height?:number}={})=>{
@@ -82,21 +82,21 @@ test('Ctrl+Enter in an empty segment says why, aloud and under the text, again o
 test('with VieNeu missing, Ctrl+Enter gives the model reason, and editing the text clears the hint',async({page})=>{
  await desktop(page,FIXTURE.segments,{installed:false});
  await area(page,3).click();await page.keyboard.press('Control+Enter');
- const text='Chưa tạo giọng được: Tải VieNeu v3 Turbo trong Model & cài đặt để bật',hint=seg(page,3).locator('.row-hint');
+ const text='Chưa tạo giọng được: Tải Giọng đọc tiếng Việt trong Cài đặt để bật',hint=seg(page,3).locator('.row-hint');
  await expect(hint).toHaveText(text);await expect(region(page)).toHaveText(text);
  await page.keyboard.type('x');await expect(hint).toHaveCount(0,{timeout:1000}); // at once, well inside its 4 s: still blocked, but the hint was about the text before the edit
  expect(await calls(page,'enqueue_job')).toBe(0);
 });
 
-for(const theme of ['light','dark'] as const)test(`a focused blocked control shows its reason in a readable bubble that no panel clips: "Đưa đoạn lên" and the dock's "Xuất audio", ${theme}`,async({page})=>{
+for(const theme of ['light','dark'] as const)test(`a focused blocked control shows its reason in a readable bubble that no panel clips: "Đưa đoạn lên" and the dock's "Lưu âm thanh", ${theme}`,async({page})=>{
  await preview(page,theme);
  await seg(page,1).getByRole('button',{name:'Thao tác khác cho đoạn 1',exact:true}).click();
  await seg(page,1).getByRole('menuitem',{name:'Đưa đoạn lên'}).focus();
  await readable(page,'Đây là đoạn đầu tiên','"Đưa đoạn lên" of segment 1');
- const exportAudio=page.getByRole('button',{name:'Xuất audio',exact:true});
+ const exportAudio=page.getByRole('button',{name:'Lưu âm thanh',exact:true});
  await expect(exportAudio).toHaveAttribute('aria-disabled','true');await expect(exportAudio).toHaveAccessibleDescription('Cần bản desktop để xuất audio');
  await exportAudio.focus();
- await readable(page,'Cần bản desktop để xuất audio','"Xuất audio" in the dock');
+ await readable(page,'Cần bản desktop để xuất audio','"Lưu âm thanh" in the dock');
  await exportAudio.blur();await expect(bubble(page)).toHaveCount(0);
 });
 
@@ -149,10 +149,10 @@ test('"Thay N chỗ" with no exact match is focusable and shows its reason',asyn
  await page.keyboard.press('Enter');await expect(page.locator('.transcript-row textarea').first()).toHaveValue('mua cá thu');
 });
 
-test('with no segment the dock\'s SRT and "Xuất audio" keep their names, are focusable, say why and do nothing',async({page})=>{
+test('with no segment the dock\'s SRT and "Lưu âm thanh" keep their names, are focusable, say why and do nothing',async({page})=>{
  await desktop(page,[]);
- const busy=()=>page.evaluate(()=>(window as any).__busy as number);await settle(page);await page.waitForTimeout(500);const before=await busy();await page.getByText('Tùy chọn xuất',{exact:true}).click();
- for(const name of ['SRT','Xuất audio']){
+ const busy=()=>page.evaluate(()=>(window as any).__busy as number);await settle(page);await page.waitForTimeout(500);const before=await busy();await page.getByRole('button',{name:'Tùy chọn lưu',exact:true}).click();
+ for(const name of ['SRT','Lưu âm thanh']){
   const b=page.getByRole('button',{name,exact:true});await expect(b).toHaveAccessibleDescription('Thêm ít nhất một đoạn');await expect(b).toHaveAttribute('title','Thêm ít nhất một đoạn');
   await b.focus();await readable(page,'Thêm ít nhất một đoạn',name);
   await b.click({force:true});await page.keyboard.press('Enter');await page.keyboard.press('Space');

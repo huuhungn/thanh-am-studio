@@ -26,14 +26,14 @@ const open=async(page:Page,width=1440,height=960,lateMs=0)=>{
  await page.setViewportSize({width,height});
  await page.route(/\/s\d+b?\.wav$/,async r=>{const id=new URL(r.request().url()).pathname.slice(1,-4);if(id==='s1'&&lateMs)await new Promise(z=>setTimeout(z,lateMs));return r.fulfill({body:tone(id==='s1b'?.9:.2+.1*Number(id.slice(1))),contentType:'audio/wav'});});
  await page.addInitScript(mock);await page.goto('/');
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();await page.getByText('Chỉnh âm',{exact:true}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();await page.getByText('Chỉnh âm',{exact:true}).click();
  await page.getByRole('heading',{level:1}).click(); // the take keys (1-9) act when focus is not in a field
 };
 const slider=(page:Page,name:'Cắt đầu'|'Cắt cuối')=>page.getByRole('slider',{name,exact:true});
 const field=(page:Page,name:string)=>page.getByRole('spinbutton',{name});
 const undo=(page:Page)=>page.getByRole('button',{name:'Hoàn tác (Ctrl+Z)'});
 const spy=(page:Page)=>page.evaluate(()=>{const w=window as any;return {ctx:w.__ctx as number,decodes:w.__decodes as number,calls:w.__calls as {cmd:string;args:any}[]};});
-const rendered=async(page:Page)=>{await page.getByRole('button',{name:'Xuất audio',exact:true}).click();await expect.poll(async()=>(await spy(page)).calls.some(c=>c.cmd==='enqueue_job')).toBe(true);return (await spy(page)).calls.find(c=>c.cmd==='enqueue_job')!.args;};
+const rendered=async(page:Page)=>{await page.getByRole('button',{name:'Lưu âm thanh',exact:true}).click();await expect.poll(async()=>(await spy(page)).calls.some(c=>c.cmd==='enqueue_job')).toBe(true);return (await spy(page)).calls.find(c=>c.cmd==='enqueue_job')!.args;};
 
 test('the selected take shows its bars about 150 ms after selection without Play, and a quick run through 5 rows decodes only where it stops',async({page})=>{
  await open(page);
@@ -56,7 +56,7 @@ test('the bars are decoded offline: no AudioContext exists before the first Play
  await open(page);
  await expect(page.locator('.waveform i')).toHaveCount(100);
  const before=await spy(page);expect(before.decodes).toBeGreaterThan(0);expect(before.ctx).toBe(0);
- await page.locator('.play-button').click();await expect(page.locator('.play-button')).toHaveAccessibleName('Dừng nghe thử');
+ await page.locator('.play-button').click();await expect(page.locator('.play-button')).toHaveAccessibleName('Dừng');
  await expect.poll(async()=>(await spy(page)).ctx).toBe(1);
 });
 
@@ -140,7 +140,7 @@ test('an auditioned take that is not the selected one shows no handles',async({p
 for(const [width,height] of [[1024,720],[1440,960]])test(`at ${width}x${height} the handles are labelled, reachable, at least 24x38 px, ringed on keyboard focus, AA in both themes, still under reduced motion, and nothing scrolls sideways`,async({page})=>{
  await page.emulateMedia({reducedMotion:'reduce'});
  await open(page,width,height);
- const group=page.getByRole('group',{name:'Cắt take trên dạng sóng'}),start=slider(page,'Cắt đầu'),end=slider(page,'Cắt cuối');
+ const group=page.getByRole('group',{name:'Cắt bản đọc trên dạng sóng'}),start=slider(page,'Cắt đầu'),end=slider(page,'Cắt cuối');
  await expect(group).toBeVisible();
  for(const [s,min,max,now,text] of [[start,'0','3450','500','0,50 giây'],[end,'550','4000','3500','3,50 giây']] as const){
   await expect(s).toHaveAttribute('aria-valuemin',min);await expect(s).toHaveAttribute('aria-valuemax',max);await expect(s).toHaveAttribute('aria-valuenow',now);await expect(s).toHaveAttribute('aria-valuetext',text);
@@ -198,8 +198,8 @@ test('a stored end past the take end keeps the handle inside the waveform and of
  const end=slider(page,'Cắt cuối');await expect(end).toHaveAttribute('aria-valuenow','4000');await expect(end).toHaveAttribute('aria-valuemax','4000');await expect(end).toHaveAttribute('aria-valuetext','4,00 giây');
  const wave=(await page.locator('.waveform').boundingBox())!,b=(await end.boundingBox())!;
  expect(b.x).toBeGreaterThanOrEqual(wave.x-0.5);expect(b.x+b.width).toBeLessThanOrEqual(wave.x+wave.width+0.5);
- const select=page.getByRole('combobox',{name:'Định dạng audio'}),s=(await select.boundingBox())!;
- expect(await page.evaluate(([x,y])=>document.elementFromPoint(x,y)?.closest('select')?.getAttribute('aria-label')??null,[s.x+s.width/2,s.y+s.height/2])).toBe('Định dạng audio');
+ const select=page.getByRole('combobox',{name:'Định dạng âm thanh'}),s=(await select.boundingBox())!;
+ expect(await page.evaluate(([x,y])=>document.elementFromPoint(x,y)?.closest('select')?.getAttribute('aria-label')??null,[s.x+s.width/2,s.y+s.height/2])).toBe('Định dạng âm thanh');
  await select.click({trial:true,timeout:3000});
  await expect(f).toHaveValue('4600'); // stored as typed
 });
@@ -226,7 +226,7 @@ test('a take whose length is 0 shows the bars without handles',async({page})=>{
  await page.addInitScript(()=>{(window as any).__duration=0;}); // runs before the mock, which reads it
  await open(page);
  await expect(page.locator('.waveform i').first()).toBeVisible();
- await expect(page.getByRole('slider')).toHaveCount(0);await expect(page.getByRole('group',{name:'Cắt take trên dạng sóng'})).toHaveCount(0);
+ await expect(page.getByRole('slider')).toHaveCount(0);await expect(page.getByRole('group',{name:'Cắt bản đọc trên dạng sóng'})).toHaveCount(0);
  await expect(page.getByRole('img',{name:'Dạng sóng âm thanh'})).toBeVisible();
 });
 

@@ -10,7 +10,7 @@ const mock=()=>{
  const job=(id:string,kind:string,status:string)=>({id,kind,project_id:'p1',payload:{name:'Làng chài Mũi Né'},status,progress:status==='running'?.4:1,error:status==='failed'?'FFmpeg dừng với mã 1.':null,result:status==='succeeded'?{transcript:[]}:null,created_at:now,updated_at:now});
  const jobs=[job('j1','tts','running'),job('j2','render','failed'),job('j3','stt','succeeded')];
  const voices=[{id:'v1',name:'Giọng kể của Lan',kind:'reference',reference_asset_id:'ra1',consent:true,engine_voice_id:null}];
- const models=[{id:'whisper-small',name:'Whisper Small',engine:'stt',kind:'model',installed:true,revision:'9f8e7d6c5b4a3921',license:'MIT',description:'Chép lời nhanh, nhẹ, chạy tốt trên CPU.'}];
+ const models=[{id:'whisper-small',name:'Chép lời nhanh',engine:'stt',kind:'model',installed:true,revision:'9f8e7d6c5b4a3921',license:'MIT',description:'Chép lời nhanh, nhẹ, chạy tốt trên CPU.'}];
  w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:()=>1,unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},
   invoke:async(cmd:string,args:any)=>{switch(cmd){
    case 'list_projects':return [project];case 'load_project':return project;case 'list_jobs':return jobs;case 'list_voices':return voices;case 'list_models':return models;case 'get_settings':return {dictionary:{}};
@@ -18,21 +18,21 @@ const mock=()=>{
    case 'save_project':project={...args.project,revision:args.project.revision+1};return project;
    default:return null;}}};
 };
-const pages:[string,string][]=[['Tạo giọng đọc','.segment'],['Chép lời','.transcript-row'],['Thư viện giọng','.voice-card'],['Hàng đợi','.job-row'],['Dự án','.project-card'],['Model & cài đặt','.model-card']];
+const pages:[string,string][]=[['Đọc','.segment'],['Chép lời','.transcript-row'],['Thư viện giọng','.voice-card'],['Hàng đợi','.job-row'],['Dự án','.rows .row'],['Cài đặt','.model-card']];
 const open=async(page:Page,width:number,height:number)=>{
  await page.setViewportSize({width,height});await page.addInitScript(mock);await page.goto('/');
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await expect(page.getByRole('textbox',{name:/^Nội dung đoạn/})).toHaveCount(12);await page.getByText('Chỉnh âm',{exact:true}).click(); // the tuning group stays open, so its fields keep the size, border and ellipsis checks they had
 };
 // "Dự án" is the top-bar button; "Thư viện giọng" is a section of the models page (opened once).
 const nav=async(page:Page,name:string)=>{
  if(name==='Dự án')return page.locator('.topbar').getByRole('button',{name,exact:true}).click();
- if(name!=='Thư viện giọng')return page.getByRole('navigation',{name:'Điều hướng chính'}).getByRole('button',{name:new RegExp('^'+name)}).click();
- await nav(page,'Model & cài đặt');const section=page.locator('details.mc-voices');if(!await section.evaluate(d=>(d as HTMLDetailsElement).open))await section.locator('summary').click();
+ if(name!=='Thư viện giọng')return page.locator('.topbar').getByRole('button',{name:new RegExp('^'+name)}).click();
+ await nav(page,'Cài đặt');const section=page.locator('details.mc-voices');if(!await section.evaluate(d=>(d as HTMLDetailsElement).open))await section.locator('summary').click();
 };
 test('the export action stays on screen and the page is the only scroller',async({page})=>{
  await open(page,1280,800);
- const exportAudio=page.getByRole('button',{name:'Xuất audio'}),onScreen=()=>exportAudio.evaluate(b=>{const r=b.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight;});
+ const exportAudio=page.getByRole('button',{name:'Lưu âm thanh',exact:true}),onScreen=()=>exportAudio.evaluate(b=>{const r=b.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight;});
  expect(await onScreen(),'at the top of the page').toBe(true);
  expect(await page.locator('.segment-list').evaluate(l=>l.scrollHeight<=l.clientHeight+1),'the script list does not scroll on its own').toBe(true);
  // The long first segment grows to show all its text instead of scrolling inside the box.
@@ -88,7 +88,7 @@ test('no page scrolls sideways at 800 px',async({page})=>{
 });
 // The queue drawer (S3a): at 1200 px and below it lies over the right side of the page, so the focus stays inside it; Tab past its last control closes it and lands on a control
 // that is in view and not under anything. Above 1200 px it is a column beside the page, which narrows the page instead of covering it.
-const queue=async(page:Page)=>{const drawer=page.getByRole('complementary',{name:'Hàng đợi'});await page.getByRole('navigation',{name:'Điều hướng chính'}).getByRole('button',{name:/^Hàng đợi/}).click();await expect(drawer).toBeVisible();return drawer;};
+const queue=async(page:Page)=>{const drawer=page.getByRole('complementary',{name:'Hàng đợi'});await page.locator('.topbar').getByRole('button',{name:/^Hàng đợi/}).click();await expect(drawer).toBeVisible();return drawer;};
 const sideways=(page:Page)=>page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);
 for(const [width,height] of [[1024,720],[1093,574]])test(`at ${width}x${height} the open queue drawer lies over the page with no sideways scroll and holds the focus, and Tab past its last control closes it onto a visible control`,async({page})=>{
  await open(page,width,height);const drawer=await queue(page);
@@ -109,8 +109,8 @@ test('at 1280x800 the open queue drawer is a column beside the page: no sideways
 });
 test('dialogs fade in, and not when the system asks for reduced motion',async({page})=>{
  await open(page,1280,800);
- await page.getByRole('button',{name:'Thêm nội dung',exact:true}).click();
- const dialog=page.getByRole('dialog',{name:'Thêm nội dung'}),animation=()=>dialog.evaluate(d=>[getComputedStyle(d).animationName,getComputedStyle(d.parentElement!).animationName]);
+ await page.getByRole('button',{name:'Dán nhiều đoạn',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Dán nhiều đoạn'}),animation=()=>dialog.evaluate(d=>[getComputedStyle(d).animationName,getComputedStyle(d.parentElement!).animationName]);
  await expect(dialog).toBeVisible();expect(await animation()).toEqual(['pop-in','fade-in']);
  await page.emulateMedia({reducedMotion:'reduce'});expect(await animation()).toEqual(['none','none']);
 });

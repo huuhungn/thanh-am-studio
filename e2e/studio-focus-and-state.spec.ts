@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test';
 import type {Page} from '@playwright/test';
-// Round 1.0.31 lane A: "Thành kịch bản" focuses the first added segment, the status bar toggles the queue drawer, playback keys and take picks keep an alert, a search does not follow
+// Round 1.0.31 lane A: "Đọc bản này" focuses the first added segment, the status bar toggles the queue drawer, playback keys and take picks keep an alert, a search does not follow
 // the reader into another project, and an export retried from the queue still gets saved. Tauri is mocked as in export-in-place.spec.ts: every command is answered and recorded in
 // window.__calls; a job changes only when a test calls window.__finish() or window.__fail(); retry_job puts a job back to queued under the same id, as the store does.
 type O={segs?:number;rows?:{speaker?:number;text:string}[];failedOld?:boolean};
@@ -31,23 +31,23 @@ const mock=(o:O)=>{
 };
 const open=async(page:Page,o:O={})=>{
  await page.route('**/tone.wav',r=>r.fulfill({body:tone(),contentType:'audio/wav'}));
- await page.addInitScript(mock,o);await page.goto('/');await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.addInitScript(mock,o);await page.goto('/');await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 1'})).toBeVisible();
 };
 const calls=(page:Page)=>page.evaluate(()=>(window as any).__calls as {cmd:string;args:any}[]);
 const of=async(page:Page,cmd:string)=>(await calls(page)).filter(c=>c.cmd===cmd).map(c=>c.args);
 const act=(page:Page,fn:'__finish'|'__fail'|'__busy')=>page.evaluate(f=>(window as any)[f](),fn);
-const exportAudio=(page:Page)=>page.getByRole('button',{name:'Xuất audio'});
-const alert=(page:Page)=>page.getByRole('alert').filter({hasText:'Xuất audio không thành công'});
-const nav=(page:Page)=>page.getByRole('navigation',{name:'Điều hướng chính'});
+const exportAudio=(page:Page)=>page.getByRole('button',{name:'Lưu âm thanh',exact:true});
+const alert=(page:Page)=>page.getByRole('alert').filter({hasText:'Lưu âm thanh không thành công'});
+const nav=(page:Page)=>page.locator('.topbar');
 const queueNav=(page:Page)=>nav(page).getByRole('button',{name:/^Hàng đợi/});
 const bar=(page:Page)=>page.locator('.status-bar');
 const drawer=(page:Page)=>page.getByRole('complementary',{name:'Hàng đợi'});
 
 // Item 1: on a project that already has segments, the first added one takes focus and selection, not the old segment 1.
-test('"Thành kịch bản" on a project with 2 segments focuses and selects the first added segment, 3',async({page})=>{
+test('"Đọc bản này" on a project with 2 segments focuses and selects the first added segment, 3',async({page})=>{
  await open(page,{segs:2,rows:[{speaker:0,text:'Một'},{speaker:1,text:'Hai'}]});await page.getByRole('button',{name:'Chép lời'}).click();
- await page.getByRole('button',{name:'Thành kịch bản'}).focus();await page.keyboard.press('Enter');
+ await page.getByRole('button',{name:'Đọc bản này'}).focus();await page.keyboard.press('Enter');
  await expect(page.locator('.alert.notice').filter({hasText:'Đã thêm 2 đoạn vào kịch bản'})).toBeVisible();
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 3'})).toBeFocused();
  await expect(page.locator('article.segment.selected')).toHaveCount(1);await expect(page.locator('article.segment.selected').getByRole('textbox',{name:'Nội dung đoạn 3'})).toBeVisible();
@@ -69,13 +69,13 @@ test('Space, the 1-9 keys and the take picks keep an export alert, and "Thêm đ
  await expect(alert(page)).toBeVisible({timeout:15000});
  const play=page.locator('.play-button');
  await page.getByRole('heading',{level:1}).click();
- await page.keyboard.press('1');await expect(play).toHaveAccessibleName('Dừng nghe thử');await expect(alert(page),'key 1 starts a take').toBeVisible();
- await page.keyboard.press('Space');await expect(play).toHaveAccessibleName('Nghe thử đoạn');await expect(alert(page),'Space stops it').toBeVisible();
- await page.locator('.take-pick').nth(1).click();await expect(play).toHaveAccessibleName('Dừng nghe thử');await expect(alert(page),'a take pick switches it').toBeVisible();
+ await page.keyboard.press('1');await expect(play).toHaveAccessibleName('Dừng');await expect(alert(page),'key 1 starts a take').toBeVisible();
+ await page.keyboard.press('Space');await expect(play).toHaveAccessibleName('Nghe từ đoạn');await expect(alert(page),'Space stops it').toBeVisible();
+ await page.locator('.take-pick').nth(1).click();await expect(play).toHaveAccessibleName('Dừng');await expect(alert(page),'a take pick switches it').toBeVisible();
  await page.getByRole('button',{name:'Thêm đoạn',exact:true}).click();await expect(page.getByRole('textbox',{name:'Nội dung đoạn 2'})).toBeVisible();await expect(alert(page),'another action clears it').toHaveCount(0);
 });
 
-// Item 5: the path chosen for "Xuất audio" outlives a failed render, so the retried render is saved there.
+// Item 5: the path chosen for "Lưu âm thanh" outlives a failed render, so the retried render is saved there.
 test('a retried export that fails again shows its alert again',async({page})=>{
  await open(page);await exportAudio(page).click();
  await expect.poll(async()=>(await of(page,'enqueue_job')).length).toBe(1);await act(page,'__fail');
@@ -101,7 +101,7 @@ test('a failed export from before this session, retried from the queue, says whe
  await open(page,{failedOld:true});await page.waitForTimeout(3000);expect(await of(page,'export_asset')).toEqual([]);
  await queueNav(page).click();await page.getByRole('button',{name:'Thử lại'}).click();
  await expect.poll(async()=>(await of(page,'retry_job')).length).toBe(1);await act(page,'__finish');
- await expect(page.getByRole('status').filter({hasText:'Đã xuất xong. Dùng “Lưu audio” trong Hàng đợi để lưu tệp.'})).toBeVisible({timeout:15000});
+ await expect(page.getByRole('status').filter({hasText:'Đã xuất xong. Dùng “Lưu tệp” trong Hàng đợi để lưu tệp.'})).toBeVisible({timeout:15000});
  expect(await of(page,'export_asset')).toEqual([]);expect(await of(page,'plugin:dialog|save')).toEqual([]);
 });
 
@@ -110,10 +110,10 @@ test('opening another project clears the search, the replacement text, the hit c
  const KEY='thanh-am-preview-projects-v1',row=(i:number,text:string)=>({id:'r'+i,start_ms:i*2000,end_ms:i*2000+1000,text});
  const proj=(id:string,name:string,at:string)=>({id,name,updated_at:at,revision:1,segments:[],transcript:[row(0,'Mua cá thu tươi.'),row(1,'Cảm ơn các bạn đã xem.'),row(2,'Cảm ơn các bạn đã xem.')],dictionary:{},source_asset_id:null});
  await page.goto('/');await page.evaluate(([k,p])=>localStorage.setItem(k,JSON.stringify(p)),[KEY,[proj('a','Dự án A','2026-11-22T10:00:00Z'),proj('b','Dự án B','2026-11-21T10:00:00Z')]] as const);await page.reload();
- const card=(name:string)=>page.locator('article.project-card').filter({hasText:name}),search=page.getByLabel('Tìm trong bản chép lời'),toggle=page.getByRole('button',{name:/dòng đáng ngờ/});
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await card('Dự án A').getByRole('button',{name:'Mở dự án',exact:true}).click();await page.getByRole('button',{name:'Chép lời',exact:true}).click();
+ const card=(name:string)=>page.locator('article.rows .row').filter({hasText:name}),search=page.getByLabel('Tìm trong bản chép lời'),toggle=page.getByRole('button',{name:/dòng đáng ngờ/});
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await card('Dự án A').locator('.row-open').click();await page.getByRole('button',{name:'Chép lời',exact:true}).click();
  await search.fill('thu');await expect(page.locator('.search-count')).toHaveText('1/1 kết quả');await page.getByLabel('Thay bằng').fill('tôm');await toggle.click();await expect(toggle).toHaveAttribute('aria-pressed','true');
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await card('Dự án B').getByRole('button',{name:'Mở dự án',exact:true}).click();await page.getByRole('button',{name:'Chép lời',exact:true}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await card('Dự án B').locator('.row-open').click();await page.getByRole('button',{name:'Chép lời',exact:true}).click();
  await expect(page.locator('.transcript-row')).toHaveCount(3);
  await expect(search).toHaveValue('');await expect(page.getByLabel('Thay bằng')).toHaveCount(0);await expect(page.locator('.search-count')).toHaveText('');await expect(page.getByText(/\d kết quả/)).toHaveCount(0);
  await expect(toggle).toHaveAttribute('aria-pressed','false');

@@ -1,5 +1,5 @@
 import {test,expect,type Page} from '@playwright/test';
-// Round 1.0.26 C5 (PLAN §6): the transcript toolbar shows one menu button "Xuất…" holding TXT, SRT and VTT (menu items, names unchanged); "Thành kịch bản" stays a button.
+// Round 1.0.26 C5 (PLAN §6): the transcript toolbar shows one menu button "Lưu…" holding TXT, SRT and VTT (menu items, names unchanged); "Đọc bản này" stays a button.
 // Each format saves as before (a save dialog named after the project, then export_text with the path and the text); focus never ends on <body>. Tauri is mocked.
 const ROWS=[{id:'r1',start_ms:0,end_ms:900,text:'Chào chị.'},{id:'r2',start_ms:1000,end_ms:1900,text:'Khỏe không?'}];
 const mock=(o:{rows:string}):void=>{
@@ -16,11 +16,11 @@ const mock=(o:{rows:string}):void=>{
 };
 const open=async(page:Page,rows=ROWS)=>{
  await page.addInitScript(mock,{rows:JSON.stringify(rows)});await page.goto('/');
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();await page.getByRole('button',{name:'Chép lời',exact:true}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();await page.getByRole('button',{name:'Chép lời',exact:true}).click();
  await expect(page.locator('.transcript-panel')).toBeVisible();
 };
 const panel=(page:Page)=>page.locator('.transcript-panel');
-const menu=(page:Page)=>panel(page).getByRole('button',{name:'Xuất…',exact:true});
+const menu=(page:Page)=>panel(page).getByRole('button',{name:'Lưu…',exact:true});
 const item=(page:Page,name:string)=>panel(page).getByRole('menuitem',{name,exact:true});
 const calls=(page:Page,cmd:string)=>page.evaluate(c=>((window as any).__calls as {cmd:string;args:any}[]).filter(x=>x.cmd===c),cmd);
 const onBody=(page:Page)=>page.evaluate(()=>document.activeElement===document.body);
@@ -30,17 +30,17 @@ const EXPECTED={
  vtt:'WEBVTT\n\n00:00:00.000 --> 00:00:00.900\nChào chị.\n\n00:00:01.000 --> 00:00:01.900\nKhỏe không?\n',
 };
 
-test('toolbar shows Xuất… with TXT, SRT and VTT as menu items inside it; Thành kịch bản stays a button',async({page})=>{
+test('toolbar shows Lưu… with TXT, SRT and VTT as menu items inside it; Đọc bản này stays a button',async({page})=>{
  await open(page);
  await expect(menu(page)).toHaveAttribute('aria-haspopup','menu');await expect(menu(page)).toHaveAttribute('aria-expanded','false');
  for(const n of ['TXT','SRT','VTT']){await expect(panel(page).getByRole('button',{name:n,exact:true}),`${n} is no toolbar button`).toHaveCount(0);await expect(item(page,n),`${n} waits inside the closed menu`).toHaveCount(0);}
- await expect(panel(page).getByRole('button',{name:'Thành kịch bản',exact:true})).toBeVisible();
+ await expect(panel(page).getByRole('button',{name:'Đọc bản này',exact:true})).toBeVisible();
  await menu(page).click();await expect(menu(page)).toHaveAttribute('aria-expanded','true');
  expect(await panel(page).getByRole('menuitem').evaluateAll(l=>l.map(i=>i.textContent))).toEqual(['TXT','SRT','VTT']);
  for(const n of ['TXT','SRT','VTT'])await expect(item(page,n)).not.toHaveAttribute('aria-disabled','true');
 });
 
-for(const ext of ['txt','srt','vtt'] as const)test(`${ext.toUpperCase()} saves the transcript as before and focus returns to Xuất…`,async({page})=>{
+for(const ext of ['txt','srt','vtt'] as const)test(`${ext.toUpperCase()} saves the transcript as before and focus returns to Lưu…`,async({page})=>{
  await open(page);
  await menu(page).click();await item(page,ext.toUpperCase()).click();
  await expect.poll(async()=>(await calls(page,'export_text')).length).toBe(1);
@@ -50,7 +50,7 @@ for(const ext of ['txt','srt','vtt'] as const)test(`${ext.toUpperCase()} saves t
  await expect(menu(page)).toBeFocused();expect(await onBody(page)).toBe(false);
 });
 
-test('keyboard: Enter opens on TXT, the arrows and End reach VTT, Enter saves it and focus is back on Xuất…',async({page})=>{
+test('keyboard: Enter opens on TXT, the arrows and End reach VTT, Enter saves it and focus is back on Lưu…',async({page})=>{
  await open(page);
  await menu(page).focus();await page.keyboard.press('Enter');await expect(item(page,'TXT')).toBeFocused();
  await page.keyboard.press('End');await expect(item(page,'VTT')).toBeFocused();

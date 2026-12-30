@@ -11,7 +11,7 @@ const mock=(o:{project:string}):void=>{
  w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:()=>1,unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},
   invoke:async(cmd:string,args:any)=>{switch(cmd){
    case 'list_projects':return [{id:project.id,name:project.name,updated_at:project.updated_at,revision:project.revision}];case 'load_project':return ipc(project);
-   case 'list_voices':case 'list_jobs':return [];case 'list_models':return [{id:'vieneu-v3',name:'VieNeu v3 Turbo',engine:'tts',installed:true,revision:'r',license:'Apache-2.0',description:''}];
+   case 'list_voices':case 'list_jobs':return [];case 'list_models':return [{id:'vieneu-v3',name:'Giọng đọc tiếng Việt',engine:'tts',installed:true,revision:'r',license:'Apache-2.0',description:''}];
    case 'get_settings':return {dictionary:{}};
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,native_worker_ready:true,python_path:null,ffmpeg_path:null,native_worker_path:null,fallback_count:0,message:''};
    case 'save_project':return {...ipc(args.project),revision:args.project.revision+1};
@@ -22,7 +22,7 @@ const open=async(page:Page,d:{width?:number;height?:number;stored?:string;reduce
  if(d.reduce)await page.emulateMedia({reducedMotion:'reduce'});
  if(d.stored)await page.addInitScript(v=>localStorage.setItem('thanh-am-focus',v),d.stored);
  await page.addInitScript(mock,{project:JSON.stringify(PROJECT)});await page.goto('/');
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 12'})).toBeAttached();
 };
 const options=(page:Page)=>page.getByRole('button',{name:'Tùy chọn',exact:true});
@@ -68,7 +68,7 @@ test('Ctrl+Shift+F does nothing in a dialog or on another page',async({page})=>{
  await open(page);
  await page.getByRole('button',{name:'Chép lời',exact:true}).click();
  await page.keyboard.press('Control+Shift+F');expect(await stored(page)).toBeNull();
- await page.getByRole('button',{name:'Tạo giọng đọc',exact:true}).click();
+ await page.getByRole('button',{name:'Đọc',exact:true}).click();
  await expect(await toggle(page)).toHaveAttribute('aria-pressed','false');
  await page.keyboard.press('Control+k');await expect(page.getByRole('dialog',{name:'Bảng lệnh'})).toBeVisible();
  await page.keyboard.press('Control+Shift+F');
@@ -79,10 +79,10 @@ test('Ctrl+Shift+F does nothing in a dialog or on another page',async({page})=>{
 test('the choice is stored in thanh-am-focus and survives a reload',async({page})=>{
  await open(page);
  await (await toggle(page)).click();expect(await stored(page)).toBe('1');
- await page.reload();await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.reload();await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await expect(await toggle(page)).toHaveAttribute('aria-pressed','true');await expect(grid(page)).toHaveClass(/focus-mode/);
  await (await toggle(page)).click();expect(await stored(page)).toBe('0');
- await page.reload();await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.reload();await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await expect(await toggle(page)).toHaveAttribute('aria-pressed','false');
 });
 
@@ -225,6 +225,6 @@ test('the palette command opens the TTS page, where focus mode shows, from any o
  await open(page);
  await page.getByRole('button',{name:'Chép lời',exact:true}).click();await expect(page.getByRole('heading',{level:1})).toContainText('Chép lời');
  await page.keyboard.press('Control+k');await page.getByRole('option',{name:'Bật chế độ tập trung'}).click();
- await expect(page.getByRole('heading',{level:1})).toContainText('Tạo giọng đọc');
+ await expect(page.getByRole('heading',{level:1})).toContainText('Đọc');
  await expect(await toggle(page)).toHaveAttribute('aria-pressed','true');await expect(grid(page)).toHaveClass(/focus-mode/);
 });

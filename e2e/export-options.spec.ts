@@ -1,12 +1,12 @@
 import {test,expect} from '@playwright/test';
 import type {Page} from '@playwright/test';
-// Round 1.0.26 C2: the dock shows the format and "Xuất audio"; the other export options sit in the closed "Tùy chọn xuất" group.
+// Round 1.0.26 C2: the dock shows the format and "Lưu âm thanh"; the other export options sit in the closed "Tùy chọn lưu" group.
 // Tauri is mocked: every command is answered and recorded in window.__calls (in call order).
 const mock=(sep?:boolean)=>{
  const w=window as any,now='2026-11-27T00:00:00Z',calls:any[]=[];w.isTauri=true;w.__calls=calls;
  const take=(id:string)=>({id,asset_id:'a'+id,path:id+'.wav',duration_ms:3000,sample_rate:48000,created_at:now});
  const seg=(i:number)=>({id:String(i),text:'Câu '+i+'.',normalized_text:'Câu '+i+'.',voice_id:null,speaker:'Người dẫn',gap_ms:300,takes:[take('t'+i)],selected_take_id:'t'+i,trim_start_ms:0,trim_end_ms:null,fade_in_ms:0,fade_out_ms:0,gain_db:0,chapter:'P'+i,cue_start_ms:i*2000,cue_end_ms:i*2000+2000});
- const project={id:'p1',name:'Tùy chọn xuất',updated_at:now,revision:1,segments:[seg(1),seg(2)],transcript:[],dictionary:{},source_asset_id:sep?'src':null};
+ const project={id:'p1',name:'Tùy chọn lưu',updated_at:now,revision:1,segments:[seg(1),seg(2)],transcript:[],dictionary:{},source_asset_id:sep?'src':null};
  const jobs:any[]=[];
  w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:()=>1,unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},
   invoke:async(cmd:string,args:any)=>{calls.push({cmd,args:JSON.parse(JSON.stringify(args??{}))});switch(cmd){
@@ -20,17 +20,17 @@ const mock=(sep?:boolean)=>{
    default:return null;}}};
 };
 const open=async(page:Page,sep?:boolean)=>{
- await page.addInitScript(mock,sep);await page.goto('/');await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.addInitScript(mock,sep);await page.goto('/');await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 2'})).toBeVisible();
 };
 const sent=(page:Page)=>page.evaluate(()=>(window as any).__calls.filter((c:any)=>c.cmd==='enqueue_job').map((c:any)=>c.args));
 const dock=(page:Page)=>page.locator('#audio-dock');
-const group=(page:Page)=>dock(page).getByText('Tùy chọn xuất',{exact:true});
-const controls=(page:Page)=>{const d=dock(page);return {normalize:d.getByRole('checkbox',{name:'Chuẩn hóa'}),srt:d.getByRole('button',{name:'SRT',exact:true}),dub:d.getByRole('checkbox',{name:'Theo mốc phụ đề'}),keep:d.getByRole('checkbox',{name:'Giữ nhạc nền'}),chapters:d.getByRole('checkbox',{name:'Mỗi chương một file'})};};
+const group=(page:Page)=>dock(page).getByRole('button',{name:'Tùy chọn lưu',exact:true});
+const controls=(page:Page)=>{const d=dock(page);return {normalize:d.getByRole('checkbox',{name:'Chuẩn hóa'}),srt:d.getByRole('button',{name:'SRT',exact:true}),dub:d.getByRole('checkbox',{name:'Theo mốc phụ đề'}),keep:d.getByRole('checkbox',{name:'Giữ nhạc nền'}),chapters:d.getByRole('checkbox',{name:'Mỗi chương một tệp'})};};
 
-test('dock shows format, Xuất audio, Tùy chọn xuất; options keep values',async({page})=>{
+test('dock shows format, Lưu âm thanh, Tùy chọn lưu; options keep values',async({page})=>{
  await open(page);const d=dock(page),c=controls(page);
- await expect(d.getByRole('combobox',{name:'Định dạng audio'})).toBeVisible();await expect(d.getByRole('button',{name:'Xuất audio'})).toBeVisible();await expect(group(page)).toBeVisible();
+ await expect(d.getByRole('combobox',{name:'Định dạng âm thanh'})).toBeVisible();await expect(d.getByRole('button',{name:'Lưu âm thanh',exact:true})).toBeVisible();await expect(group(page)).toBeVisible();
  for(const el of [c.normalize,c.srt,c.dub,c.chapters])await expect(el).toBeHidden();
  await group(page).click();
  for(const el of [c.normalize,c.srt,c.dub,c.chapters])await expect(el).toBeVisible();
@@ -38,29 +38,29 @@ test('dock shows format, Xuất audio, Tùy chọn xuất; options keep values',
  await c.normalize.uncheck();await c.dub.check();await expect(c.keep).toBeVisible();
  await group(page).click();await expect(c.normalize).toBeHidden();await expect(c.keep).toBeHidden();await expect(d.locator('.dub-stats')).toBeVisible();await group(page).click();
  await expect(c.normalize).not.toBeChecked();await expect(c.dub).toBeChecked();await expect(c.keep).toBeVisible();
- await c.dub.uncheck();await d.getByRole('combobox',{name:'Định dạng audio'}).selectOption({label:'MP3'});await d.getByRole('button',{name:'Xuất audio'}).click();
+ await c.dub.uncheck();await d.getByRole('combobox',{name:'Định dạng âm thanh'}).selectOption({label:'MP3'});await d.getByRole('button',{name:'Lưu âm thanh',exact:true}).click();
  await expect.poll(async()=>(await sent(page)).length).toBe(1);
  const [job]=await sent(page);expect(Object.keys(job.payload).sort()).toEqual(['format','normalize','segments']);expect(job.payload).toMatchObject({format:'mp3',normalize:false});
 });
 
-test('Tùy chọn xuất is closed at first and keeps its state for the session',async({page})=>{
+test('Tùy chọn lưu is closed at first and keeps its state for the session',async({page})=>{
  await open(page);const box=dock(page).locator('details');
  await expect(box).not.toHaveAttribute('open','');await group(page).click();await expect(box).toHaveAttribute('open','');
- await page.getByRole('navigation',{name:'Điều hướng chính'}).getByRole('button',{name:/^Chép lời/}).click();await expect(page.locator('main h1')).toContainText('Chép lời');
- await page.getByRole('navigation',{name:'Điều hướng chính'}).getByRole('button',{name:/^Tạo giọng đọc/}).click();
+ await page.locator('.topbar').getByRole('button',{name:/^Chép lời/}).click();await expect(page.locator('.topbar [aria-current=page]')).toContainText('Chép lời');
+ await page.locator('.topbar').getByRole('button',{name:/^Đọc/}).click();
  await expect(box).toHaveAttribute('open','');await expect(controls(page).normalize).toBeVisible();
 });
 
-test('the queued-chapters notice shows while Tùy chọn xuất is closed',async({page})=>{
+test('the queued-chapters notice shows while Tùy chọn lưu is closed',async({page})=>{
  await open(page);await group(page).click();await controls(page).chapters.check();await group(page).click();
  await expect(dock(page).locator('details')).not.toHaveAttribute('open','');
- await dock(page).getByRole('button',{name:'Xuất audio'}).click();
+ await dock(page).getByRole('button',{name:'Lưu âm thanh',exact:true}).click();
  await expect(page.getByRole('status').filter({hasText:'Đã thêm 2 chương vào hàng đợi xuất.'})).toBeVisible();await expect(page.getByRole('button',{name:'Mở hàng đợi'})).toBeVisible();
 });
 
 test('the per-chapter tooltip points at the Chương field in Chỉnh âm',async({page})=>{
  await open(page);await group(page).click();
- await expect(dock(page).locator('label.check',{hasText:'Mỗi chương một file'})).toHaveAttribute('title',/ô Chương trong Chỉnh âm/);
+ await expect(dock(page).locator('label.check',{hasText:'Mỗi chương một tệp'})).toHaveAttribute('title',/ô Chương trong Chỉnh âm/);
 });
 
 // The dock is sticky and the page keeps 180 px of scroll padding for it (styles.css): an open group must not grow it past that, or focused controls sit under it.
@@ -84,8 +84,8 @@ test('the summary lists the non-default options in on-screen order, open or clos
  await group(page).click();await c.normalize.uncheck();await expect(hint).toHaveText(' · Không chuẩn hóa');
  await c.dub.check();await expect(hint).toHaveText(' · Không chuẩn hóa, Theo mốc phụ đề');
  await group(page).click();await expect(dock(page).locator('details')).not.toHaveAttribute('open','');await expect(hint).toHaveText(' · Không chuẩn hóa, Theo mốc phụ đề');
- await group(page).click();await c.dub.uncheck();await c.chapters.check();await expect(hint).toHaveText(' · Không chuẩn hóa, Mỗi chương một file');
- await c.normalize.check();await expect(hint).toHaveText(' · Mỗi chương một file');
+ await group(page).click();await c.dub.uncheck();await c.chapters.check();await expect(hint).toHaveText(' · Không chuẩn hóa, Mỗi chương một tệp');
+ await c.normalize.check();await expect(hint).toHaveText(' · Mỗi chương một tệp');
  await c.chapters.uncheck();await expect(hint).toHaveCount(0);
 });
 
@@ -108,7 +108,7 @@ for(const [width,height] of [[641,720],[1024,720]] as const)test(`the longest hi
 
 test('closing the queued-chapters notice with Enter leaves focus on the page, not on nothing',async({page})=>{
  await open(page);await group(page).click();await controls(page).chapters.check();await group(page).click();
- await dock(page).getByRole('button',{name:'Xuất audio'}).click();
+ await dock(page).getByRole('button',{name:'Lưu âm thanh',exact:true}).click();
  const notice=page.getByRole('status').filter({hasText:'Đã thêm 2 chương vào hàng đợi xuất.'});await expect(notice).toBeVisible();
  await notice.getByRole('button',{name:'Đóng thông báo hàng đợi'}).focus();await page.keyboard.press('Enter');
  await expect(notice).toHaveCount(0);await expect(page.locator('main')).toBeFocused();

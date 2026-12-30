@@ -5,7 +5,7 @@ import {test,expect,type Page} from '@playwright/test';
 // segment 4's check failed (`error`); segment 5's heard words match none of its script words; segments 6 and 8 have no take; segment 7's checked take plays a text of several lines, with pause and cue marks that the line leaves out (so its raw text would wrap differently).
 const tone=()=>{const rate=8000,n=rate*8,b=Buffer.alloc(44+n*2);b.write('RIFF',0);b.writeUInt32LE(36+n*2,4);b.write('WAVEfmt ',8);b.writeUInt32LE(16,16);b.writeUInt16LE(1,20);b.writeUInt16LE(1,22);b.writeUInt32LE(rate,24);b.writeUInt32LE(rate*2,28);b.writeUInt16LE(2,32);b.writeUInt16LE(16,34);b.write('data',36);b.writeUInt32LE(n*2,40);for(let i=0;i<n;i++)b.writeInt16LE(Math.round(Math.sin(2*Math.PI*440*i/rate)*6000),44+i*2);return b;};
 const ratio=(a:string,b:string)=>{const lum=(c:string)=>{const [r,g,b]=c.match(/[\d.]+/g)!.slice(0,3).map(v=>{const x=Number(v)/255;return x<=0.03928?x/12.92:((x+0.055)/1.055)**2.4;});return 0.2126*r+0.7152*g+0.0722*b;};const [x,y]=[lum(a),lum(b)].sort((p,q)=>q-p);return (x+0.05)/(y+0.05);};
-const HINT='Chữ chạy theo giọng chỉ có ở take tạo khi bật “Tự kiểm bằng Whisper”.';
+const HINT='Chữ chạy theo giọng chỉ có ở take tạo khi bật “Tự nghe kiểm”.';
 const mock=()=>{
  const w=window as any;w.isTauri=true;
  const check=(words:[string,number][])=>({model:'whisper-small',wer:0,heard:'',mismatches:[],words:words.map(([text,start_ms])=>({text,start_ms}))});
@@ -27,7 +27,7 @@ const open=async(page:Page,width=1440,height=1000)=>{
  await page.setViewportSize({width,height});
  await page.route('**/tone.wav',r=>r.fulfill({body:tone(),contentType:'audio/wav'}));
  await page.addInitScript(mock);await page.goto('/');
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await page.getByRole('heading',{level:1}).click(); // the take keys (1-9) act when focus is not in a field
 };
 const play=(page:Page)=>page.locator('.play-button');
@@ -55,21 +55,21 @@ test('the playing take lights its words in order under the segment text: the sec
 
 test('the line disappears when playback stops',async({page})=>{
  await open(page);await play(page).click();await expect(lit(page)).toHaveCount(1);
- await page.getByRole('button',{name:'Dừng nghe thử'}).click();
+ await page.getByRole('button',{name:'Dừng'}).click();
  await expect(page.locator('.karaoke, .karaoke-none')).toHaveCount(0);
 });
 
 test('a take that was never checked shows a one-line hint while it plays, and nothing before or after',async({page})=>{
  await open(page);await row(page,2).click();await expect(page.locator('.karaoke-none')).toHaveCount(0);
- await play(page).click();await expect(play(page)).toHaveAccessibleName('Dừng nghe thử');
+ await play(page).click();await expect(play(page)).toHaveAccessibleName('Dừng');
  const hint=row(page,2).locator('.karaoke-none');await expect(hint).toHaveText(HINT);await expect(hint).toHaveAttribute('aria-hidden','true');await expect(page.locator('.karaoke')).toHaveCount(0);
- await page.getByRole('button',{name:'Dừng nghe thử'}).click();await expect(hint).toHaveCount(0);
+ await page.getByRole('button',{name:'Dừng'}).click();await expect(hint).toHaveCount(0);
 });
 
 // The hint would be wrong for a take that was checked: self-check was on. A failed check, or words that place nowhere in the script, show nothing.
 for(const [n,what] of [[4,'whose check failed'],[5,'whose heard words match none of the script']] as const)test(`a take ${what} shows neither the line nor the hint while it plays`,async({page})=>{
  await open(page);await row(page,n).click();await play(page).click();
- await expect(play(page)).toHaveAccessibleName('Dừng nghe thử');await expect.poll(()=>page.locator('.waveform i.played').count()).toBeGreaterThan(0); // playing, past the decode (the dock draws a take's bars before Play, so only played bars say the take started)
+ await expect(play(page)).toHaveAccessibleName('Dừng');await expect.poll(()=>page.locator('.waveform i.played').count()).toBeGreaterThan(0); // playing, past the decode (the dock draws a take's bars before Play, so only played bars say the take started)
  await page.waitForTimeout(300);await expect(page.locator('.karaoke, .karaoke-none')).toHaveCount(0);
 });
 
@@ -93,7 +93,7 @@ test('stopping clears every 100 ms timer the line and the dock started, also aft
  await open(page);const base=await page.evaluate(()=>(window as any).__live.size);
  await play(page).click();await whenLit(page,'chào');
  await page.keyboard.press('2');await expect(page.locator('.take-pick').nth(1)).toHaveAttribute('aria-pressed','true');await page.waitForTimeout(300);
- await page.getByRole('button',{name:'Dừng nghe thử'}).click();await expect(page.locator('.karaoke')).toHaveCount(0);await page.waitForTimeout(250);
+ await page.getByRole('button',{name:'Dừng'}).click();await expect(page.locator('.karaoke')).toHaveCount(0);await page.waitForTimeout(250);
  expect(await page.evaluate(()=>(window as any).__live.size)).toBe(base);
 });
 
@@ -112,7 +112,7 @@ test('an auditioned take lights its own words',async({page})=>{
 test('selecting another segment removes the line, since the preview stops',async({page})=>{
  await open(page);await play(page).click();await expect(lit(page)).toHaveCount(1);
  await row(page,2).click();
- await expect(play(page)).toHaveAccessibleName('Nghe thử đoạn');await expect(page.locator('.karaoke, .karaoke-none')).toHaveCount(0);
+ await expect(play(page)).toHaveAccessibleName('Nghe từ đoạn');await expect(page.locator('.karaoke, .karaoke-none')).toHaveCount(0);
 });
 
 test('at 800 px the playing row shows the karaoke line above its details panel, and the panel stays after the stop',async({page})=>{
@@ -120,7 +120,7 @@ test('at 800 px the playing row shows the karaoke line above its details panel, 
  const line=row(page,1).locator('.karaoke'),panel=row(page,1).locator('.segment-detail');
  await expect(line).toBeVisible();await expect(panel).toBeVisible();await expect(lit(page)).toHaveCount(1);
  expect((await line.boundingBox())!.y).toBeLessThan((await panel.boundingBox())!.y);
- await page.getByRole('button',{name:'Dừng nghe thử'}).click();await expect(line).toHaveCount(0);await expect(panel).toBeVisible();
+ await page.getByRole('button',{name:'Dừng'}).click();await expect(line).toHaveCount(0);await expect(panel).toBeVisible();
 });
 
 for(const theme of ['light','dark'] as const)test(`in the ${theme} theme the lit word keeps its place and width, every word reads at AA, and nothing scrolls sideways at 1024 or 1440 px`,async({page})=>{
@@ -143,10 +143,10 @@ for(const width of [1440,800])test(`at ${width} px the next row does not move wh
  await open(page,width,900);
  for(const n of [1,2,4,5,7]){
   await row(page,n).click();const before=await top(page,n+1);
-  await play(page).click();await expect(play(page)).toHaveAccessibleName('Dừng nghe thử');
+  await play(page).click();await expect(play(page)).toHaveAccessibleName('Dừng');
   if(n===1||n===7)await expect(lit(page)).toHaveCount(1);else if(n===2)await expect(page.locator('.karaoke-none')).toHaveCount(1);else await expect.poll(()=>page.locator('.waveform i.played').count()).toBeGreaterThan(0);
   expect(await top(page,n+1),`row ${n+1} while row ${n} plays`).toBe(before);
-  await page.getByRole('button',{name:'Dừng nghe thử'}).click();await expect(page.locator('.karaoke, .karaoke-none')).toHaveCount(0);
+  await page.getByRole('button',{name:'Dừng'}).click();await expect(page.locator('.karaoke, .karaoke-none')).toHaveCount(0);
   expect(await top(page,n+1),`row ${n+1} after row ${n} stops`).toBe(before);
  }
 });
@@ -202,18 +202,18 @@ test('while a take plays in an 800-segment script, polls re-render no row (the p
  test.setTimeout(180000);
  await page.route('**/tone.wav',r=>r.fulfill({body:tone(),contentType:'audio/wav'}));
  await page.addInitScript(countRenders);await page.addInitScript(mock800);await page.goto('/');
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  // CSS selectors from here on: computing accessible names over ~70k nodes takes seconds.
  await expect(page.locator('textarea[aria-label="Nội dung đoạn 800"]')).toBeAttached({timeout:90000});
  await expect.poll(()=>page.evaluate(()=>(window as any).__loads),{timeout:30000}).toBe(2);await page.waitForTimeout(2000);
  await page.locator('.play-button').click();
- await expect(page.locator('.play-button[aria-label="Dừng nghe thử"]')).toBeAttached();await expect.poll(()=>page.locator('.waveform i.played').count()).toBeGreaterThan(0); // the take started: the bars alone are drawn before Play
+ await expect(page.locator('.play-button[aria-label="Dừng"]')).toBeAttached();await expect.poll(()=>page.locator('.waveform i.played').count()).toBeGreaterThan(0); // the take started: the bars alone are drawn before Play
  await page.waitForTimeout(500); // the start of playback has landed
  await page.evaluate(()=>{const w=window as any;w.__renders={};w.__app=0;w.__lt=[];w.__grow=true;});
  await page.waitForTimeout(3000); // one or two polls (every 2.5 s)
  const {renders,app,idle}=await page.evaluate(()=>{const w=window as any;return {renders:w.__renders as Record<string,number>,app:w.__app as number,idle:w.__lt as number[]};});
  console.log(`perf: 800 segments while a take plays: idle long tasks (ms) ${idle.join(', ')||'none'}; app renders ${app}; row renders ${JSON.stringify(renders)}`);
- await expect(page.locator('.play-button[aria-label="Dừng nghe thử"]')).toBeAttached(); // still playing
+ await expect(page.locator('.play-button[aria-label="Dừng"]')).toBeAttached(); // still playing
  await expect(page.locator('article.segment').first().locator('.karaoke mark')).toHaveCount(1);
  expect(app,'a poll re-rendered the app (this is how the window is known to hold one)').toBeGreaterThan(0);
  expect(renders,'rows re-rendered while the take played').toEqual({});
@@ -222,5 +222,5 @@ test('while a take plays in an 800-segment script, polls re-render no row (the p
  await page.evaluate(()=>{const w=window as any;w.__holdSave=true;w.__renders={};const t=document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Nội dung đoạn 400"]')!;Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(t,t.value+' x');t.dispatchEvent(new Event('input',{bubbles:true}));});
  await expect(page.locator('textarea[aria-label="Nội dung đoạn 400"]')).toHaveValue(/ x$/);await page.waitForTimeout(300);
  expect(await page.evaluate(()=>(window as any).__renders)).toEqual({s399:expect.any(Number)});
- await expect(page.locator('.play-button[aria-label="Dừng nghe thử"]')).toBeAttached();await expect(page.locator('article.segment').first().locator('.karaoke mark')).toHaveCount(1);
+ await expect(page.locator('.play-button[aria-label="Dừng"]')).toBeAttached();await expect(page.locator('article.segment').first().locator('.karaoke mark')).toHaveCount(1);
 });

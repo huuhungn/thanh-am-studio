@@ -3,10 +3,10 @@ import type {Page} from '@playwright/test';
 // The "Làng chài · dự án mẫu" demo project: opened from the script-empty page, the projects page and the palette.
 // Most tests run in the browser preview (a localStorage store); the desktop tests mock Tauri to watch the commands and to fail a save.
 const NAME='Làng chài · dự án mẫu';
-const nav=(page:Page,label:string)=>(label==='Dự án'?page.locator('.topbar'):page.getByRole('navigation',{name:'Điều hướng chính'})).getByRole('button',{name:label,exact:true}).click(); // Dự án is the top-bar button
+const nav=(page:Page,label:string)=>(label==='Dự án'?page.locator('.topbar'):page.locator('.topbar')).getByRole('button',{name:label,exact:true}).click(); // Dự án is the top-bar button
 const segments=(page:Page)=>page.locator('article.segment');
 const palette=async(page:Page,option:string)=>{await expect(page.getByRole('heading',{level:1})).toBeVisible();await page.keyboard.press('Control+k');await page.getByRole('dialog',{name:'Bảng lệnh'}).getByRole('option',{name:option}).click();};
-const DEMO_COMMAND='Mở dự án mẫu Làng chài';
+const DEMO_COMMAND='Mở bài mẫu Làng chài';
 // failSave: true fails the first save, 'always' every save. preseed: an empty demo project, or 'user' one whose segments were deleted but which keeps the user's transcript and dictionary. delay: ms per command.
 type Setup={failSave?:boolean|'always';preseed?:boolean|'user';delay?:number};
 const mock=(d:Setup&{name:string})=>{
@@ -28,7 +28,7 @@ const desktop=async(page:Page,d:Setup={})=>{await page.addInitScript(mock,{...d,
 
 test('the demo opens from the empty script page in the preview: 8 segments, 2 chapters, the dictionary entry; the transcript page shows 8 rows, a flagged line and the speakers',async({page})=>{
  await page.goto('/');
- await page.getByRole('button',{name:'Mở dự án mẫu'}).click();
+ await page.getByRole('button',{name:'Mở bài mẫu'}).click();
  await expect(segments(page)).toHaveCount(8);await expect(page.locator('.chapter-chip')).toHaveCount(2);
  await page.getByRole('button',{name:'Từ điển phát âm'}).click();await expect(page.locator('.inspector').getByText('HTX → hợp tác xã')).toBeVisible();
  await nav(page,'Chép lời');
@@ -38,31 +38,31 @@ test('the demo opens from the empty script page in the preview: 8 segments, 2 ch
 });
 test('the demo opens from the projects page and from the palette',async({page})=>{
  await page.goto('/');await nav(page,'Dự án');
- await page.locator('.empty').getByRole('button',{name:'Mở dự án mẫu'}).click();
+ await page.locator('.empty').getByRole('button',{name:'Mở bài mẫu'}).click();
  await expect(segments(page)).toHaveCount(8);
  await page.evaluate(()=>localStorage.clear());await page.reload();
  await palette(page,DEMO_COMMAND);await expect(segments(page)).toHaveCount(8);
 });
 test('opening the demo twice leaves one demo project (the preview)',async({page})=>{
  await page.goto('/');await palette(page,DEMO_COMMAND);await expect(segments(page)).toHaveCount(8);
- await nav(page,'Dự án');await expect(page.locator('.project-card').filter({hasText:NAME})).toHaveCount(1);
+ await nav(page,'Dự án');await expect(page.locator('.rows .row').filter({hasText:NAME})).toHaveCount(1);
  await palette(page,DEMO_COMMAND);await expect(segments(page)).toHaveCount(8);
- await nav(page,'Dự án');await expect(page.locator('.project-card')).toHaveCount(1);
+ await nav(page,'Dự án');await expect(page.locator('.rows .row')).toHaveCount(1);
 });
 test('the demo survives a reload',async({page})=>{
  await page.goto('/');await palette(page,DEMO_COMMAND);await expect(segments(page)).toHaveCount(8);
  await page.reload();await nav(page,'Dự án');
- await page.locator('.project-card').filter({hasText:NAME}).getByRole('button',{name:/Mở dự án/}).click();
+ await page.locator('.rows .row').filter({hasText:NAME}).locator('.row-open').click();
  await expect(segments(page)).toHaveCount(8);await expect(page.locator('.chapter-chip')).toHaveCount(2);
 });
 test('an edit to the open project is saved before the demo opens, and is still there when it is reopened',async({page})=>{
  await page.goto('/');await nav(page,'Dự án');
- await page.getByRole('textbox',{name:'Tên dự án mới'}).fill('Dự án A');await page.getByRole('button',{name:'Tạo dự án'}).click();
+ await page.getByRole('textbox',{name:'Tên dự án'}).fill('Dự án A');await page.getByRole('button',{name:'Dự án mới'}).click();
  await page.getByRole('button',{name:'Viết đoạn đầu tiên'}).click();
  const text=page.getByRole('textbox',{name:'Nội dung đoạn 1'});await text.fill('Một đoạn viết dở trước khi mở dự án mẫu.');
  await palette(page,DEMO_COMMAND); // before the 900 ms autosave
  await expect(segments(page)).toHaveCount(8);
- await nav(page,'Dự án');await page.locator('.project-card').filter({hasText:'Dự án A'}).getByRole('button',{name:/Mở dự án/}).click();
+ await nav(page,'Dự án');await page.locator('.rows .row').filter({hasText:'Dự án A'}).locator('.row-open').click();
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 1'})).toHaveValue('Một đoạn viết dở trước khi mở dự án mẫu.');
 });
 test('opening the demo on the desktop sends no job',async({page})=>{
@@ -73,7 +73,7 @@ test('opening the demo on the desktop sends no job',async({page})=>{
 test('the empty card opens the demo, and the checklist, which has no project step, keeps its three steps undone',async({page})=>{
  await page.addInitScript(()=>localStorage.setItem('thanh-am-start','hidden')); // the start panel, which stands where the checklist does on a fresh profile, was put off ("Để sau")
  await desktop(page);
- await page.locator('.script-empty').getByRole('button',{name:'Mở dự án mẫu'}).click();
+ await page.locator('.script-empty').getByRole('button',{name:'Mở bài mẫu'}).click();
  await expect(segments(page)).toHaveCount(8);
  await expect(page.locator('.first-run').getByText('Chưa làm',{exact:true})).toHaveCount(3);await expect(page.locator('.first-run').getByText('Đã xong',{exact:true})).toHaveCount(0);
 });
@@ -93,7 +93,7 @@ test('an empty demo project left by an older failed save is filled, not reopened
 });
 test('a double click on the demo button of the empty card creates one demo project, not two',async({page})=>{
  await desktop(page,{delay:40});
- await page.locator('.script-empty').getByRole('button',{name:'Mở dự án mẫu'}).dblclick();
+ await page.locator('.script-empty').getByRole('button',{name:'Mở bài mẫu'}).dblclick();
  await expect(segments(page)).toHaveCount(8);
  expect(await page.evaluate(()=>(window as any).__names())).toEqual([NAME]);
 });
@@ -107,18 +107,18 @@ test('refilling an empty demo keeps the transcript and the dictionary entries th
 });
 test('the first segment has the focus once the demo is open, from each entry point',async({page})=>{
  const first=()=>page.getByRole('textbox',{name:'Nội dung đoạn 1'});
- await page.goto('/');await page.getByRole('button',{name:'Mở dự án mẫu'}).click();await expect(segments(page)).toHaveCount(8);await expect(first()).toBeFocused();
+ await page.goto('/');await page.getByRole('button',{name:'Mở bài mẫu'}).click();await expect(segments(page)).toHaveCount(8);await expect(first()).toBeFocused();
  await page.evaluate(()=>localStorage.clear());await page.reload();await nav(page,'Dự án');
- await page.locator('.empty').getByRole('button',{name:'Mở dự án mẫu'}).click();await expect(segments(page)).toHaveCount(8);await expect(first()).toBeFocused();
+ await page.locator('.empty').getByRole('button',{name:'Mở bài mẫu'}).click();await expect(segments(page)).toHaveCount(8);await expect(first()).toBeFocused();
 });
 test('the first segment has the focus after the empty card opens the demo on the desktop',async({page})=>{
  await desktop(page);
- await page.locator('.script-empty').getByRole('button',{name:'Mở dự án mẫu'}).click();
+ await page.locator('.script-empty').getByRole('button',{name:'Mở bài mẫu'}).click();
  await expect(segments(page)).toHaveCount(8);await expect(page.getByRole('textbox',{name:'Nội dung đoạn 1'})).toBeFocused();
 });
 test('a failed save of the open project stops the demo before it creates anything',async({page})=>{
  await desktop(page,{failSave:'always'});
- await nav(page,'Dự án');await page.getByRole('textbox',{name:'Tên dự án mới'}).fill('Dự án A');await page.getByRole('button',{name:'Tạo dự án'}).click();
+ await nav(page,'Dự án');await page.getByRole('textbox',{name:'Tên dự án'}).fill('Dự án A');await page.getByRole('button',{name:'Dự án mới'}).click();
  await page.getByRole('button',{name:'Viết đoạn đầu tiên'}).click();
  await page.getByRole('textbox',{name:'Nội dung đoạn 1'}).fill('Đoạn chưa lưu được.');
  await palette(page,DEMO_COMMAND);
@@ -128,8 +128,8 @@ test('a failed save of the open project stops the demo before it creates anythin
 });
 for(const width of [800,640])test(`the empty script page and the empty projects page do not scroll sideways at ${width} px`,async({page})=>{
  await page.setViewportSize({width,height:800});await page.goto('/');
- await expect(page.getByRole('button',{name:'Mở dự án mẫu'})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Mở bài mẫu'})).toBeVisible();
  const over=()=>page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);
  expect(await over()).toBeLessThanOrEqual(0);
- await nav(page,'Dự án');await expect(page.locator('.empty').getByRole('button',{name:'Mở dự án mẫu'})).toBeVisible();expect(await over()).toBeLessThanOrEqual(0);
+ await nav(page,'Dự án');await expect(page.locator('.empty').getByRole('button',{name:'Mở bài mẫu'})).toBeVisible();expect(await over()).toBeLessThanOrEqual(0);
 });

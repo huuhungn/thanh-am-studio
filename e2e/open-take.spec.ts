@@ -15,7 +15,7 @@ const mock=(o:{jobs:{id:string;project_id:string;segment_id:string}[]})=>{
    case 'list_projects':return projects.map(p=>({id:p.id,name:p.name,updated_at:now,revision:1}));case 'load_project':return JSON.parse(JSON.stringify(projects.find(p=>p.id===args.id)));
    case 'save_project':return {...args.project,revision:args.project.revision+1};
    case 'list_voices':return [];case 'get_settings':return {dictionary:{}};
-   case 'list_models':return [{id:'htdemucs',name:'Tách giọng và nhạc nền (HTDemucs)',engine:'separation',installed:true,revision:'r',license:'',description:''},{id:'separation-runtime',name:'Gói chạy tách nhạc nền (Python + PyTorch)',engine:'runtime',kind:'runtime',installed:true,revision:'separation-v1',license:'',description:''}];
+   case 'list_models':return [{id:'htdemucs',name:'Tách giọng và nhạc nền',engine:'separation',installed:true,revision:'r',license:'',description:''},{id:'separation-runtime',name:'Gói chạy tách nhạc nền (Python + PyTorch)',engine:'runtime',kind:'runtime',installed:true,revision:'separation-v1',license:'',description:''}];
    case 'list_jobs':return JSON.parse(JSON.stringify([...jobs].reverse()));
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
    case 'get_asset':return {id:args.id,path:`C:\\media\\${args.id}.mp4`,name:'nguồn có nhạc.mp4',duration_ms:null,sample_rate:null};
@@ -23,12 +23,12 @@ const mock=(o:{jobs:{id:string;project_id:string;segment_id:string}[]})=>{
    default:return null;}}};
 };
 const open=async(page:Page,jobs:Parameters<typeof mock>[0]['jobs'])=>{
- await page.addInitScript(mock,{jobs});await page.goto('/');await page.getByRole('button',{name:'Dự án',exact:true}).click();
- await page.locator('.project-card',{hasText:'Dự án một'}).getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.addInitScript(mock,{jobs});await page.goto('/');await page.getByRole('button',{name:'Thư viện',exact:true}).click();
+ await page.locator('.rows .row',{hasText:'Dự án một'}).locator('.row-open').click();
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 1'})).toBeVisible();
 };
 const openTake=async(page:Page)=>{
- await page.getByRole('navigation',{name:'Điều hướng chính'}).getByRole('button',{name:/^Hàng đợi/}).click();
+ await page.locator('.topbar').getByRole('button',{name:/^Hàng đợi/}).click();
  await page.getByRole('complementary',{name:'Hàng đợi'}).getByRole('button',{name:'Mở take'}).click();
 };
 const selected=(page:Page,n:number)=>page.locator('article.segment.selected').getByRole('textbox',{name:`Nội dung đoạn ${n}`});
@@ -55,7 +55,7 @@ test('"Mở take" for the open project keeps the undo history',async({page})=>{
 
 test('"Mở take" for the open project keeps "Giữ nhạc nền" on',async({page})=>{
  await open(page,[{id:'j1',project_id:'p1',segment_id:'3'}]);
- await page.getByText('Tùy chọn xuất',{exact:true}).click();
+ await page.getByRole('button',{name:'Tùy chọn lưu',exact:true}).click();
  await page.getByRole('checkbox',{name:'Theo mốc phụ đề'}).check();
  const keep=page.getByRole('checkbox',{name:'Giữ nhạc nền'});
  await keep.click();await expect(keep).toBeChecked();

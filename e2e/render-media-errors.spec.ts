@@ -25,30 +25,30 @@ const MEDIA='Không đọc được một tệp audio của dự án (take hoặ
 const STT='Không đọc được âm thanh trong tệp này: tệp bị hỏng, không có âm thanh hoặc ghép từ các phần khác tần số lấy mẫu hay số kênh. Nếu tệp vẫn nghe được trong trình phát, hãy chuyển sang WAV rồi thử lại.';
 // Exports, then lets the render fail with `error`.
 const failRender=async(page:Page,error:string)=>{
- await page.addInitScript(mock);await page.goto('/');await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.addInitScript(mock);await page.goto('/');await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 2'})).toBeVisible();
- await page.getByRole('button',{name:'Xuất audio'}).click();
- await expect.poll(()=>page.evaluate(()=>(window as any).__enq as number)).toBe(1);await expect(page.getByRole('button',{name:'Xuất audio'})).toBeEnabled();
+ await page.getByRole('button',{name:'Lưu âm thanh',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>(window as any).__enq as number)).toBe(1);await expect(page.getByRole('button',{name:'Lưu âm thanh',exact:true})).toBeEnabled();
  await page.evaluate(e=>(window as any).__fail(e),error);
 };
-const queue=(page:Page)=>page.getByRole('navigation',{name:'Điều hướng chính'}).getByRole('button',{name:/^Hàng đợi/}).click();
+const queue=(page:Page)=>page.locator('.topbar').getByRole('button',{name:/^Hàng đợi/}).click();
 
 for(const error of ['INVALID_MEDIA: Audio duration is unavailable.','NO_AUDIO: The file has no audio stream.'])
  test(`a render that failed with ${error.split(':')[0]} says which audio could not be read, in the alert and in the queue row`,async({page})=>{
   await failRender(page,error);
   const alert=page.getByRole('alert');
-  await expect(alert.locator('p')).toHaveText(`Xuất audio không thành công: ${MEDIA}`,{timeout:10000});
+  await expect(alert.locator('p')).toHaveText(`Lưu âm thanh không thành công: ${MEDIA}`,{timeout:10000});
   await expect(alert).not.toContainText('INVALID_MEDIA');await expect(alert).not.toContainText('NO_AUDIO');await expect(alert).not.toContainText('ghép từ các phần khác tần số');
   await queue(page);
-  const row=page.locator('.job-row',{hasText:'Xuất audio'}).locator('.job-error');
+  const row=page.locator('.job-row',{hasText:'Lưu âm thanh'}).locator('.job-error');
   await expect(row).toHaveText(MEDIA);await expect(row).toHaveAttribute('title',error);
   await expect(row).not.toContainText('INVALID_MEDIA');await expect(row).not.toContainText('NO_AUDIO');
  });
 
 test('other render errors keep their text, and a failed transcription with INVALID_MEDIA keeps the decode sentence',async({page})=>{
  await failRender(page,'WORKER_ERROR: disk full');
- await expect(page.getByRole('alert').locator('p')).toHaveText('Xuất audio không thành công: WORKER_ERROR: disk full',{timeout:10000});
+ await expect(page.getByRole('alert').locator('p')).toHaveText('Lưu âm thanh không thành công: WORKER_ERROR: disk full',{timeout:10000});
  await queue(page);
- await expect(page.locator('.job-row',{hasText:'Xuất audio'}).locator('.job-error')).toHaveText('WORKER_ERROR: disk full');
+ await expect(page.locator('.job-row',{hasText:'Lưu âm thanh'}).locator('.job-error')).toHaveText('WORKER_ERROR: disk full');
  await expect(page.locator('.job-row',{hasText:'Chép lời'}).locator('.job-error')).toHaveText(STT);
 });

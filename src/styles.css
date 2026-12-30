@@ -315,6 +315,7 @@ input[aria-invalid=true]{border-color:var(--danger)}
 .status.failed{color:var(--danger)}
 .job-actions{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:6px}
 .job-actions:empty{display:none}
+.job-actions>.quiet:first-child{margin-left:-12px}
 .job-actions button{min-height:32px;padding:0 12px;font-size:13px}
 @media(min-width:1201px){.app-shell:has(>.queue-drawer:not([hidden]))>:is(main,.topbar){margin-right:0}.app-shell:has(>.queue-drawer:not([hidden]))>main{padding-right:384px}.app-shell:has(>.queue-drawer:not([hidden])) :is(.toast,.busy-indicator){right:384px}}
 

@@ -16,7 +16,7 @@ const open=async(page:Page)=>{
     case 'enqueue_job':{const job={id:'r'+jobs.length,kind:args.kind,project_id:args.projectId,payload:args.payload,status:'queued',progress:0,error:null,result:null,created_at:new Date().toISOString(),updated_at:new Date().toISOString()};jobs.unshift(job);return job;}
     case 'plugin:dialog|save':return args.options?.defaultPath?.endsWith('.srt')?'C:/x/loi-cu.srt':'C:/x/loi-cu.wav';default:return null;}}};
  });
- await page.goto('/');await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.goto('/');await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 2'})).toHaveValue('Câu số 2.');
 };
 const count=(page:Page,cmd:string)=>page.evaluate(c=>(window as any).__calls.filter((x:any)=>x.cmd===c).length,cmd);
@@ -29,7 +29,7 @@ test('an edited segment shows the badge until its words are back',async({page})=
 });
 test('the audio export asks before it uses a take of older words, and goes on only when accepted',async({page})=>{
  await open(page);await page.getByRole('textbox',{name:'Nội dung đoạn 2'}).fill('Câu số hai đã sửa.');await expect(badge(page)).toHaveCount(1);
- const button=page.getByRole('button',{name:'Xuất audio',exact:true});await button.click();await expect.poll(async()=>(await asked(page)).length).toBe(1);expect((await asked(page))[0]).toContain('Đoạn 2: take đang chọn đọc lời cũ');
+ const button=page.getByRole('button',{name:'Lưu âm thanh',exact:true});await button.click();await expect.poll(async()=>(await asked(page)).length).toBe(1);expect((await asked(page))[0]).toContain('Đoạn 2: take đang chọn đọc lời cũ');
  await expect(button).toBeEnabled();expect(await count(page,'enqueue_job')).toBe(0);
  await accept(page);await button.click();await expect.poll(()=>count(page,'enqueue_job')).toBe(1);expect(await asked(page)).toHaveLength(2);
 });
@@ -41,5 +41,5 @@ test('the subtitle export asks too',async({page})=>{
 });
 test('an export of takes that match asks nothing',async({page})=>{
  await open(page);
- await page.getByRole('button',{name:'Xuất audio',exact:true}).click();await expect.poll(()=>count(page,'enqueue_job')).toBe(1);expect(await asked(page)).toEqual([]);
+ await page.getByRole('button',{name:'Lưu âm thanh',exact:true}).click();await expect.poll(()=>count(page,'enqueue_job')).toBe(1);expect(await asked(page)).toEqual([]);
 });

@@ -13,7 +13,7 @@ const mock=(o:Required<Setup>)=>{
  w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:()=>1,unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},
   invoke:async(cmd:string,args:any)=>{calls.push({cmd,args});switch(cmd){
    case 'list_projects':return [project];case 'load_project':return JSON.parse(JSON.stringify(project));case 'list_voices':return [];case 'get_settings':return {dictionary:o.appDictionary};
-   case 'list_models':return o.model?[{id:'vieneu-v3',name:'VieNeu v3 Turbo',engine:'tts',installed:true,revision:'r',license:'Apache-2.0',description:''}]:[];
+   case 'list_models':return o.model?[{id:'vieneu-v3',name:'Giọng đọc tiếng Việt',engine:'tts',installed:true,revision:'r',license:'Apache-2.0',description:''}]:[];
    case 'list_jobs':return JSON.parse(JSON.stringify(jobs));
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
    case 'save_project':project={...args.project,revision:args.project.revision+1};return project;
@@ -24,7 +24,7 @@ const SETUP:Required<Setup>={text:'Ký tên vào đây.',sent:'Ký tên vào đ�
 const open=async(page:Page,o:Setup={},width=1440)=>{
  await page.setViewportSize({width,height:900});await page.route('**/t1.wav',r=>r.fulfill({body:wav(),contentType:'audio/wav'}));
  await page.addInitScript(mock,{...SETUP,...o});await page.goto('/');
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 1'})).toBeVisible();
 };
 const chip=(page:Page)=>page.locator('.segment .take-check').first();
@@ -44,9 +44,9 @@ test('the chip is a button that opens the dialog with Enter, and the page behind
  expect(await page.locator('main').evaluate(e=>!!e.closest('[inert]'))).toBe(true);
 });
 
-test('an ok chip opens "Khớp kịch bản" with no form, and focus starts on Đóng',async({page})=>{
- await open(page,{mismatches:[],heard:'ký tên vào đây'});await expect(chip(page)).toHaveText('Khớp kịch bản');await chip(page).click();
- await expect(dialog(page).getByRole('heading',{level:3})).toHaveText('Khớp kịch bản');await expect(dialog(page).locator('form')).toHaveCount(0);await expect(dialog(page).getByRole('button',{name:'Đóng'})).toBeFocused();
+test('an ok chip opens "Khớp với bài" with no form, and focus starts on Đóng',async({page})=>{
+ await open(page,{mismatches:[],heard:'ký tên vào đây'});await expect(chip(page)).toHaveText('Khớp với bài');await chip(page).click();
+ await expect(dialog(page).getByRole('heading',{level:3})).toHaveText('Khớp với bài');await expect(dialog(page).locator('form')).toHaveCount(0);await expect(dialog(page).getByRole('button',{name:'Đóng'})).toBeFocused();
 });
 
 test('a segment with a checked take adds one tab stop, the chip; one without adds none',async({page})=>{
@@ -86,7 +86,7 @@ test('adding writes one project dictionary entry, shows an in-dialog Undo that r
  await open(page);await chip(page).click();await valueBox(page).fill('Kí');await addBtn(page).click();
  await expect(dialog(page).getByRole('status')).toHaveText('Đã thêm “Ký” → “Kí” vào từ điển dự án.');
  await expect(keyBox(page)).toBeFocused();await expect(addBtn(page)).toBeDisabled();await expect(form(page)).toContainText('Từ điển đã có mục này');
- await expect(dialog(page)).toContainText('Từ điển chỉ áp dụng cho lần tạo sau. Bấm Tạo take mới rồi nghe lại để kiểm tra cách đọc.');
+ await expect(dialog(page)).toContainText('Từ điển chỉ áp dụng cho lần tạo sau. Bấm Tạo bản đọc mới rồi nghe lại để kiểm tra cách đọc.');
  await dialog(page).getByRole('button',{name:'Hoàn tác'}).click();
  await expect(dialog(page).getByRole('status')).toHaveText('Đã hoàn tác mục “Ký” → “Kí”.');await expect(keyBox(page)).toBeFocused();await expect(dialog(page).getByRole('button',{name:'Hoàn tác'})).toHaveCount(0);
  await expect(dialog(page)).toBeVisible();expect((await calls(page,'enqueue_job')).length).toBe(0);
@@ -130,16 +130,16 @@ test('a dictionary reading is traced back to its entry',async({page})=>{
  await expect(keyBox(page)).toHaveValue('');await expect(form(page)).toContainText('“hợp tác xã” đến từ mục từ điển “HTX”: sửa mục đó trong Từ điển phát âm');
 });
 
-test('Tạo take mới enqueues exactly one job and closes the dialog; it is disabled with the reason when generating is blocked',async({page})=>{
+test('Tạo bản đọc mới enqueues exactly one job and closes the dialog; it is disabled with the reason when generating is blocked',async({page})=>{
  await open(page);await chip(page).click();expect((await calls(page,'enqueue_job')).length).toBe(0);
- await dialog(page).getByRole('button',{name:'Tạo take mới'}).click();await expect(dialog(page)).toHaveCount(0);
+ await dialog(page).getByRole('button',{name:'Tạo bản đọc mới'}).click();await expect(dialog(page)).toHaveCount(0);
  const jobs=await calls(page,'enqueue_job');expect(jobs.length).toBe(1);expect(jobs[0].payload.text).toBe('Ký tên vào đây.');await expect(chip(page)).toBeFocused();
 });
-test('without a voice model Tạo take mới is disabled and says why',async({page})=>{
- await open(page,{model:false});await chip(page).click();const b=dialog(page).getByRole('button',{name:'Tạo take mới'});await expect(b).toBeDisabled();await expect(b).toHaveAttribute('title',/model giọng đọc/);
+test('without a voice model Tạo bản đọc mới is disabled and says why',async({page})=>{
+ await open(page,{model:false});await chip(page).click();const b=dialog(page).getByRole('button',{name:'Tạo bản đọc mới'});await expect(b).toBeDisabled();await expect(b).toHaveAttribute('title',/model giọng đọc/);
 });
-test('without a voice model Tạo take mới is reached by Tab, gives its reason and does nothing',async({page})=>{
- await open(page,{model:false});await chip(page).click();const b=dialog(page).getByRole('button',{name:'Tạo take mới'});
+test('without a voice model Tạo bản đọc mới is reached by Tab, gives its reason and does nothing',async({page})=>{
+ await open(page,{model:false});await chip(page).click();const b=dialog(page).getByRole('button',{name:'Tạo bản đọc mới'});
  await dialog(page).getByRole('button',{name:'Nghe take này'}).focus();await page.keyboard.press('Tab');await expect(b).toBeFocused();
  await expect(b).toHaveAccessibleDescription(/model giọng đọc/);
  await b.click({force:true});await page.keyboard.press('Enter');await page.keyboard.press('Space');
@@ -148,11 +148,11 @@ test('without a voice model Tạo take mới is reached by Tab, gives its reason
 
 test('Nghe take này plays the take',async({page})=>{
  await open(page);await chip(page).click();await dialog(page).getByRole('button',{name:'Nghe take này'}).click();
- await expect(page.locator('.play-button')).toHaveAccessibleName('Dừng nghe thử');
+ await expect(page.locator('.play-button')).toHaveAccessibleName('Dừng');
 });
 
 test('digits typed in the dialog fields are text, not take keys',async({page})=>{
- await open(page);await chip(page).click();await keyBox(page).fill('');await keyBox(page).press('2');await expect(keyBox(page)).toHaveValue('2');await expect(page.locator('.play-button')).toHaveAccessibleName('Nghe thử đoạn');
+ await open(page);await chip(page).click();await keyBox(page).fill('');await keyBox(page).press('2');await expect(keyBox(page)).toHaveValue('2');await expect(page.locator('.play-button')).toHaveAccessibleName('Nghe từ đoạn');
 });
 
 for(const width of [1440,800,640])test(`the dialog fits at ${width} px: no sideways scroll, every control inside it`,async({page})=>{
@@ -163,9 +163,9 @@ for(const width of [1440,800,640])test(`the dialog fits at ${width} px: no sidew
  expect(m.over).toBeLessThanOrEqual(0);expect(m.right).toBeLessThanOrEqual(m.dRight+0.5);expect(m.left).toBeGreaterThanOrEqual(m.dLeft-0.5);expect(m.dRight).toBeLessThanOrEqual(m.vw);expect(m.dLeft).toBeGreaterThanOrEqual(0);expect(m.top).toBeGreaterThanOrEqual(0);expect(m.bottom).toBeLessThanOrEqual(m.vh);
 });
 
-test('a soft mismatch is neither marked nor listed: the dialog agrees with its "Khớp kịch bản" title',async({page})=>{
+test('a soft mismatch is neither marked nor listed: the dialog agrees with its "Khớp với bài" title',async({page})=>{
  await open(page,{text:'Trời hôm nay đẹp.',sent:'Trời hôm nay đẹp.',heard:'chời hôm nay đẹp',mismatches:[{expected:'trời',heard:'chời',soft:true}]});
- await expect(chip(page)).toHaveText('Khớp kịch bản');await chip(page).click();await expect(dialog(page).getByRole('heading',{level:3})).toHaveText('Khớp kịch bản');await expect(dialog(page).locator('.diff-word.miss')).toHaveCount(0);
+ await expect(chip(page)).toHaveText('Khớp với bài');await chip(page).click();await expect(dialog(page).getByRole('heading',{level:3})).toHaveText('Khớp với bài');await expect(dialog(page).locator('.diff-word.miss')).toHaveCount(0);
 });
 
 test('a word heard as something else reads "nghe khác", visibly and for a screen reader',async({page})=>{

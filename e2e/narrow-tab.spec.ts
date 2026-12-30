@@ -6,7 +6,7 @@ import {readFileSync} from 'node:fs';
 // scrollbars, so those cases run at the width left beside WebView2's 15 px scrollbar (806, 668 and 441 px; no media query lies in between).
 // Tauri is mocked; the script is the 12-segment fixture (segments 2, 6 and 9 have a take; segment 1 is selected when the project opens).
 const FIXTURE=JSON.parse(readFileSync('e2e/fixtures/script-12.json','utf8'));
-// Segment 2 with a second take: selected, it shows the take strip ("So sánh take") in the dock, which makes the dock taller.
+// Segment 2 with a second take: selected, it shows the take strip ("So sánh bản đọc") in the dock, which makes the dock taller.
 const COMPARE=JSON.stringify({...FIXTURE,segments:FIXTURE.segments.map((s:any)=>s.id==='s2'?{...s,takes:[...s.takes,{...s.takes[0],id:'s2-t2',asset_id:'a-s2-2',path:'s2-2.wav'}]}:s)});
 const mock=(project:string):void=>{
  const w=window as any;w.isTauri=true;
@@ -15,7 +15,7 @@ const mock=(project:string):void=>{
  w.__TAURI_INTERNALS__={convertFileSrc:(x:string)=>x,transformCallback:()=>1,unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},
   invoke:async(cmd:string,args:any)=>{switch(cmd){
    case 'list_projects':return [{id:p.id,name:p.name,updated_at:p.updated_at,revision:p.revision}];case 'load_project':return ipc(p);
-   case 'list_voices':return [];case 'list_models':return [{id:'vieneu-v3',name:'VieNeu v3 Turbo',engine:'tts',installed:true,revision:'r',license:'Apache-2.0',description:''}];
+   case 'list_voices':return [];case 'list_models':return [{id:'vieneu-v3',name:'Giọng đọc tiếng Việt',engine:'tts',installed:true,revision:'r',license:'Apache-2.0',description:''}];
    case 'list_jobs':return [];case 'get_settings':return {dictionary:{}};
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
    case 'save_project':if(w.__holdSave)return new Promise(()=>{});return {...ipc(args.project),revision:args.project.revision+1}; // held: the app stays busy
@@ -26,7 +26,7 @@ const settle=(page:Page)=>page.evaluate(()=>new Promise<void>(r=>requestAnimatio
 // Opens the project and selects segment 2 by a click on its text (segment 1 is selected by default), so its panel is in its row at these widths.
 const open=async(page:Page,width:number,height:number,project=JSON.stringify(FIXTURE))=>{
  await page.setViewportSize({width,height});await page.addInitScript(mock,project);await page.goto('/');
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await page.getByRole('textbox',{name:'Nội dung đoạn 2',exact:true}).click();await expect(seg(page,2)).toHaveClass(/selected/);
 };
 // The focused control: its name, its segment (1-based, 0 outside the script) and whether it is in a segment panel.
@@ -104,7 +104,7 @@ for(const width of [641,700,800])test(`at ${width}x800 the busy indicator stays 
  expect(b.bottom<=d.top||b.top>=d.bottom,`busy indicator ${Math.round(b.top)}-${Math.round(b.bottom)}, dock ${Math.round(d.top)}-${Math.round(d.bottom)}`).toBe(true);
 });
 
-const PAGES=['Tạo giọng đọc','Chép lời','Thư viện giọng','Hàng đợi','Dự án','Model & cài đặt'];
+const PAGES=['Đọc','Chép lời','Thư viện giọng','Hàng đợi','Dự án','Cài đặt'];
 for(const [width,height,scale] of [[441,320,' (225 %)'],[668,481,' (150 %)'],[806,576,' (125 %)'],[800,720,''],[640,720,''],[1024,720,''],[1440,960,'']] as const)test(`at ${width}x${height}${scale} every rail control can be reached, no page scrolls sideways, and the dock covers no focused segment text`,async({page})=>{
  await open(page,width,height,COMPARE);
  // Tab through the script. Focus scrolls a text field only as far as its caret, which Tab leaves on the first line: that line, once focused
@@ -120,11 +120,11 @@ for(const [width,height,scale] of [[441,320,' (225 %)'],[668,481,' (150 %)'],[80
   expect(r.top>=-1&&r.line<=Math.min(r.h,r.dock)+1,`${r.name}: first line ${r.top}-${r.line}, the dock from ${r.dock} in a ${r.h} px window`).toBe(true);
  }
  expect(seen.size).toBe(12);
- const nav=page.getByRole('navigation',{name:'Điều hướng chính'});
+ const nav=page.locator('.topbar');
  for(const name of PAGES){
   // "Dự án" is the top-bar button; "Thư viện giọng" is a section of the models page.
   if(name==='Dự án')await page.locator('.topbar').getByRole('button',{name,exact:true}).click({timeout:5000});
-  else await nav.getByRole('button',{name:new RegExp(`^${name==='Thư viện giọng'?'Model & cài đặt':name}`)}).click({timeout:5000});
+  else await nav.getByRole('button',{name:new RegExp(`^${name==='Thư viện giọng'?'Cài đặt':name}`)}).click({timeout:5000});
   if(name==='Thư viện giọng')await page.getByText(name,{exact:true}).click({timeout:5000});
   await settle(page);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth),`${name} scrolls sideways by`).toBeLessThanOrEqual(0);

@@ -38,7 +38,7 @@ const open=async(page:Page,o:{broken?:string[];slow?:number}={})=>{
  const wav=tone();
  await page.route('**/*.wav',r=>{const m=/bytes=(\d+)-(\d*)/.exec(r.request().headers().range??'');if(!m)return r.fulfill({body:wav,headers:{'content-type':'audio/wav','accept-ranges':'bytes'}});const a=Number(m[1]),z=m[2]?Number(m[2]):wav.length-1;return r.fulfill({status:206,body:wav.subarray(a,z+1),headers:{'content-type':'audio/wav','accept-ranges':'bytes','content-range':`bytes ${a}-${z}/${wav.length}`}});});
  await page.addInitScript(mock,{broken:o.broken??[],slow:o.slow??0});await page.goto('/');
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).first().click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').first().click();
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 1',exact:true})).toBeVisible();
 };
 const voice=(page:Page)=>page.evaluate(()=>(window as any).__voice as {played:string[];seeks:number[];paused:number[]});
@@ -116,10 +116,10 @@ test('Space on the dock pauses the sample, and the sample stops the dock',async(
  await button.click();await expect(button).toHaveAccessibleName('Dừng mẫu giọng của Người dẫn');
  await page.getByRole('heading',{level:1}).click(); // Space on a button presses it, so the dock's Space needs focus elsewhere
  await page.keyboard.press('Space');
- await expect(dock).toHaveAccessibleName('Dừng nghe thử');await expect.poll(()=>page.evaluate(()=>(window as any).__dock)).toEqual(['start']);
+ await expect(dock).toHaveAccessibleName('Dừng');await expect.poll(()=>page.evaluate(()=>(window as any).__dock)).toEqual(['start']);
  await expect(button).toHaveAccessibleName('Nghe mẫu giọng của Người dẫn');expect((await voice(page)).paused).toHaveLength(1);
  await button.click();
- await expect(dock).toHaveAccessibleName('Nghe thử đoạn');await expect.poll(()=>page.evaluate(()=>(window as any).__dock)).toEqual(['start','stop']);
+ await expect(dock).toHaveAccessibleName('Nghe từ đoạn');await expect.poll(()=>page.evaluate(()=>(window as any).__dock)).toEqual(['start','stop']);
  await expect(button).toHaveAccessibleName('Dừng mẫu giọng của Người dẫn');await expect.poll(async()=>(await voice(page)).played.length).toBe(2);
 });
 
@@ -129,9 +129,9 @@ test('selecting another segment keeps the sample, switching page stops it',async
  await button.click();await expect(button).toHaveAccessibleName('Dừng mẫu giọng của Người dẫn');
  await page.locator('article.segment').nth(1).click();await expect(page.locator('article.segment').nth(1)).toHaveClass(/selected/);
  await expect(button).toHaveAccessibleName('Dừng mẫu giọng của Người dẫn');expect((await voice(page)).paused).toEqual([]);
- await page.getByRole('navigation',{name:'Điều hướng chính'}).getByRole('button',{name:'Model & cài đặt',exact:true}).click();
+ await page.getByRole('button',{name:'Cài đặt',exact:true}).click();
  await expect.poll(async()=>(await voice(page)).paused.length).toBe(1);expect((await voice(page)).paused[0]-1.2,'stopped by the page switch, not after 3 s').toBeLessThan(2.5);
- await page.getByRole('navigation',{name:'Điều hướng chính'}).getByRole('button',{name:'Tạo giọng đọc'}).click();
+ await page.locator('.topbar').getByRole('button',{name:'Đọc'}).click();
  await expect(button).toHaveAccessibleName('Nghe mẫu giọng của Người dẫn');await expect(button).not.toHaveAttribute('aria-pressed');
 });
 
@@ -163,9 +163,9 @@ test('a sample still being looked up when the dock starts plays nothing, and the
  const button=sampleButton(page,'Bà Tư'),dock=page.locator('.play-button');
  await button.click();await expect(button).toHaveAccessibleName('Dừng mẫu giọng của Bà Tư');expect(await resolved(page)).toEqual([]);
  await page.getByRole('heading',{level:1}).click();await page.keyboard.press('Space');
- await expect(dock).toHaveAccessibleName('Dừng nghe thử');await expect(button).toHaveAccessibleName('Nghe mẫu giọng của Bà Tư');
+ await expect(dock).toHaveAccessibleName('Dừng');await expect(button).toHaveAccessibleName('Nghe mẫu giọng của Bà Tư');
  await afterLookup(page,'b-new');
- expect((await voice(page)).played).toEqual([]);await expect(dock).toHaveAccessibleName('Dừng nghe thử');expect(await page.evaluate(()=>(window as any).__dock)).toEqual(['start']);
+ expect((await voice(page)).played).toEqual([]);await expect(dock).toHaveAccessibleName('Dừng');expect(await page.evaluate(()=>(window as any).__dock)).toEqual(['start']);
 });
 
 // Mutant E19: the sample list is memoized on [voices,jobs,project,projects]. A job that finishes in another project changes only `jobs`.
@@ -198,7 +198,7 @@ const drawn=(m:{fg:string;bg:string;page:string;opacity:number})=>{
 };
 for(const theme of ['light','dark'] as const)test(`a focused blocked "Phân vai" sample shows its reason in a readable bubble, ${theme}`,async({page})=>{
  await page.goto('/');await page.evaluate(([p,t])=>{localStorage.setItem('thanh-am-preview-projects-v1',JSON.stringify([p]));localStorage.setItem('thanh-am-theme',t);},[FIXTURE,theme] as const);await page.reload();
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  const button=sampleButton(page,'Cô giáo'),why='Cần bản desktop để nghe mẫu giọng';
  await expect(button).toHaveAttribute('aria-disabled','true');await expect(button).toHaveAccessibleDescription(why);
  await button.focus();await settle(page);

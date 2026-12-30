@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 // The script reads like a document: one paragraph per segment with its speaker as a coloured label in the left margin, in the colours the
 // transcript and "Phân vai" use for the same name. Tauri is mocked; the script is the 12-segment, 4-speaker fixture (segment 1 is selected when it opens).
 const FIXTURE:string=readFileSync('e2e/fixtures/script-12.json','utf8');
-// Two diarized speakers, so "Thành kịch bản" adds "Người 1" and "Người 2".
+// Two diarized speakers, so "Đọc bản này" adds "Người 1" and "Người 2".
 const TRANSCRIPT=[0,1,0,1].map((speaker,i)=>({id:`t${i}`,start_ms:i*4000,end_ms:i*4000+3500,text:`Câu thứ ${i+1} của người nói.`,speaker}));
 const mock=(o:{project:string;transcript:unknown[];slots?:Record<string,number>})=>{
  const w=window as any;w.isTauri=true;w.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:()=>{}};
@@ -12,14 +12,14 @@ const mock=(o:{project:string;transcript:unknown[];slots?:Record<string,number>}
  w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:()=>1,unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},
   invoke:async(cmd:string,args:any)=>{switch(cmd){
    case 'list_projects':return [{id:project.id,name:project.name,updated_at:project.updated_at,revision:project.revision}];case 'load_project':return ipc(project);
-   case 'list_voices':case 'list_jobs':return [];case 'list_models':return [{id:'vieneu-v3',name:'VieNeu v3 Turbo',engine:'tts',installed:true,revision:'r',license:'Apache-2.0',description:''}];
+   case 'list_voices':case 'list_jobs':return [];case 'list_models':return [{id:'vieneu-v3',name:'Giọng đọc tiếng Việt',engine:'tts',installed:true,revision:'r',license:'Apache-2.0',description:''}];
    case 'get_settings':return {dictionary:{}};case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
    case 'save_project':return {...ipc(args.project),revision:args.project.revision+1};case 'get_asset':return {id:'src',path:'goc.wav',name:'goc.wav',duration_ms:20000,sample_rate:48000};
    default:return null;}}};
 };
 const open=async(page:Page,o:{width?:number;height?:number;transcript?:unknown[];slots?:Record<string,number>}={})=>{
  await page.setViewportSize({width:o.width??1440,height:o.height??1000});await page.addInitScript(mock,{project:FIXTURE,transcript:o.transcript??[],slots:o.slots});await page.goto('/');
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 12',exact:true})).toBeVisible();
 };
 const ratio=(a:string,b:string)=>{const lum=(c:string)=>{const [r,g,b]=c.match(/[\d.]+/g)!.slice(0,3).map(v=>{const x=Number(v)/255;return x<=0.03928?x/12.92:((x+0.055)/1.055)**2.4;});return 0.2126*r+0.7152*g+0.0722*b;};const [x,y]=[lum(a),lum(b)].sort((p,q)=>q-p);return (x+0.05)/(y+0.05);};
@@ -53,13 +53,13 @@ for(const theme of ['light','dark'])test(`speaker labels keep AA contrast on the
  expect(index.size).toBeGreaterThanOrEqual(11);expect(index.size).toBeLessThanOrEqual(12);
  expect(await page.evaluate(c=>{const i=document.createElement('i');i.style.color='var(--muted)';document.body.append(i);const v=getComputedStyle(i).color;i.remove();return v===c;},index.color)).toBe(true);
 });
-test('"Người 2" has the same colour in the transcript, in the script after "Thành kịch bản" and in "Phân vai"',async({page})=>{
+test('"Người 2" has the same colour in the transcript, in the script after "Đọc bản này" and in "Phân vai"',async({page})=>{
  // "Người N" takes the transcript's slot N-1 only while it is free, so here the script's four named speakers are stored on slots 4-7.
  await open(page,{transcript:TRANSCRIPT,slots:{'Người dẫn':4,'Bà Tư':5,'Cậu Hai':6,'Cô giáo':7}});
  await page.getByRole('button',{name:'Chép lời',exact:true}).click();
  const row=page.locator('.transcript-row').nth(1);await expect(row.locator('select.speaker-chip')).toHaveValue('1');
  const heard=await paint(row,row.locator('select.speaker-chip'));
- await page.getByRole('button',{name:'Thành kịch bản'}).click();
+ await page.getByRole('button',{name:'Đọc bản này'}).click();
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 16',exact:true})).toBeVisible();
  const script=segment(page,'Người 2');await expect(script.locator('.speaker-input')).toHaveValue('Người 2');
  expect(await paint(script,script.locator('.speaker-input')),'script').toEqual(heard);

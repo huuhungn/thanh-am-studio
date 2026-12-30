@@ -32,7 +32,7 @@ const script800=async(page:import('@playwright/test').Page,live:boolean,narrow=f
  if(narrow)await page.setViewportSize({width:800,height:900}); // at 920 px and below the selected segment's panel is inside its row
  if(focus)await page.addInitScript(()=>localStorage.setItem('thanh-am-focus','1')); // focus mode: the inspector is gone and the text is set in 19 px serif
  await page.addInitScript(mock,{n:800,live});await page.goto('/');
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  // CSS selectors from here on: computing accessible names over ~70k nodes takes seconds.
  await expect(page.locator('textarea[aria-label="Nội dung đoạn 800"]')).toBeAttached({timeout:90000});
  if(focus)await expect(page.locator('.studio-grid.focus-mode')).toBeAttached();
@@ -76,7 +76,7 @@ test('typing in a 1,500-word selected segment stays fast while the normalized te
     default:return null;}}};
   new PerformanceObserver(l=>{for(const e of l.getEntries() as any[])if(e.interactionId)w.__keys.push({id:e.interactionId,ms:e.duration});}).observe({type:'event',durationThreshold:16} as PerformanceObserverInit);
  });
- await page.goto('/');await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.goto('/');await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  const box=page.locator('textarea[aria-label="Nội dung đoạn 1"]');await expect(box).toBeAttached({timeout:30000});await expect(page.locator('.normalization')).not.toHaveAttribute('open');
  await box.click();await page.keyboard.press('Control+End');await page.waitForTimeout(800);await page.evaluate(()=>{(window as any).__keys=[];});
  await page.keyboard.type('abcdefghijklmnopqrst',{delay:80});await expect(box).toHaveValue(/abcdefghijklmnopqrst$/);
@@ -108,7 +108,7 @@ const mockTranscript=(rows:unknown[])=>{
 // With a `query` the search box is filled first and the hits are marked in every matching row.
 const measure=async(context:BrowserContext,rows:{id:string}[],id:string,idle=true,query='')=>{
  const page=await context.newPage();await page.addInitScript(mockTranscript,rows);await page.goto('/');
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();await page.getByRole('button',{name:'Chép lời',exact:true}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();await page.getByRole('button',{name:'Chép lời',exact:true}).click();
  const box=page.locator(`[data-row="${id}"] textarea`);await expect(box).toBeAttached({timeout:90000});
  if(query){await page.locator('input[aria-label="Tìm trong bản chép lời"]').fill(query);await expect(page.locator(`[data-row="${id}"] .match-preview`)).toBeAttached({timeout:90000});await expect(page.getByRole('button',{name:/^Thay \d+ chỗ$/})).toBeVisible();}
  await page.waitForTimeout(2000);

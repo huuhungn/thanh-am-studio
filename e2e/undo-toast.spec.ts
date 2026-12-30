@@ -6,7 +6,7 @@ const seedWithTake=()=>{
  localStorage.setItem('thanh-am-preview-projects-v1',JSON.stringify([{id:'p1',name:'Có audio',updated_at:'2026-01-01T00:00:00Z',revision:0,segments:[seg('s1','Câu một.',[]),seg('s2','Câu hai.',[take])],transcript:[],dictionary:{},source_asset_id:null}]));
 };
 const addTwo=async(page:import('@playwright/test').Page)=>{
- await page.goto('/');await page.getByRole('button',{name:'Thêm nội dung',exact:true}).click();await page.getByRole('textbox',{name:'Nội dung cần thêm'}).fill('Câu một.\nCâu hai.');await page.getByRole('button',{name:/^Thêm \d+ đoạn vào kịch bản$/}).click();
+ await page.goto('/');await page.getByRole('button',{name:'Dán nhiều đoạn',exact:true}).click();await page.getByRole('textbox',{name:'Nội dung cần thêm'}).fill('Câu một.\nCâu hai.');await page.getByRole('button',{name:/^Thêm \d+ đoạn vào kịch bản$/}).click();
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 2'})).toHaveValue('Câu hai.');
 };
 test('deleting a segment happens at once with no dialog, and the toast Undo brings it back',async({page})=>{
@@ -54,7 +54,7 @@ test('the toast respects reduced motion and has a keyboard reachable close butto
 });
 test('merging into a segment that already has audio no longer asks, says what happens to the take, and undoes',async({page})=>{
  let dialogs=0;page.on('dialog',d=>{dialogs++;void d.dismiss();});
- await page.addInitScript(seedWithTake);await page.goto('/');await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.addInitScript(seedWithTake);await page.goto('/');await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 2'})).toHaveValue('Câu hai.');await expect(page.getByText('1 take',{exact:true})).toHaveCount(1);
  await page.getByRole('button',{name:'Thao tác khác cho đoạn 1',exact:true}).click();await page.getByRole('menuitem',{name:'Gộp với đoạn sau'}).click();
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 2'})).toHaveCount(0);await expect(page.getByText('1 take',{exact:true})).toHaveCount(0);
@@ -79,7 +79,7 @@ test('applying a finished transcript over an open one replaces it at once and ca
  });
  await page.goto('/');await page.getByRole('button',{name:'Chép lời',exact:true}).click();await page.getByRole('button',{name:'Thêm dòng'}).click();
  const texts=page.getByLabel(/^Lời nói tại/);await texts.first().fill('Bản cũ');
- await page.getByRole('button',{name:'Hàng đợi',exact:true}).click();await page.getByRole('button',{name:'Áp dụng transcript'}).click();
+ await page.getByRole('button',{name:'Hàng đợi',exact:true}).click();await page.getByRole('button',{name:'Dùng bản chép lời'}).click();
  await expect(texts).toHaveCount(2);await expect(texts.first()).toHaveValue('Bản mới một');
  const toast=page.locator('.toast'),player=page.locator('.source-player');await expect(toast).toContainText('Đã thay transcript');await expect(player).toContainText('B.wav');
  // The source player goes back with the transcript, through the toast, Ctrl+Y and Ctrl+Z alike.
@@ -106,9 +106,9 @@ test('opening a project whose source asset is missing does not keep the source p
     case 'list_jobs':case 'list_voices':case 'list_models':return [];case 'get_settings':return {dictionary:{}};
     case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};default:return null;}}};
  });
- await page.goto('/');await page.getByRole('button',{name:'Dự án',exact:true}).click();
- await page.getByRole('button',{name:'Mở dự án',exact:true}).nth(0).click();await page.getByRole('button',{name:'Chép lời',exact:true}).click();await expect(page.locator('.source-player')).toContainText('cu-A.wav');
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).nth(1).click();await page.getByRole('button',{name:'Chép lời',exact:true}).click();
+ await page.goto('/');await page.getByRole('button',{name:'Thư viện',exact:true}).click();
+ await page.locator('.row-open').nth(0).click();await page.getByRole('button',{name:'Chép lời',exact:true}).click();await expect(page.locator('.source-player')).toContainText('cu-A.wav');
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').nth(1).click();await page.getByRole('button',{name:'Chép lời',exact:true}).click();
  await expect(page.locator('.source-player')).toHaveCount(0);
 });
 test('the toast names Ctrl+Z, and the palette offers Undo while the toast sits inert behind it',async({page})=>{

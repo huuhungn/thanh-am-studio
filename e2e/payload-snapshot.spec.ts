@@ -40,29 +40,29 @@ const canon=(sent:any[])=>{const ids=new Map<string,string>();
  return JSON.stringify(sorted(sent.map(s=>s.args.kind==='clone_preview'&&s.args.payload.version===version?{...s,args:{...s.args,payload:{...s.args.payload,version:'<version>'}}}:s)),null,1)
   .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g,m=>{if(!ids.has(m))ids.set(m,`<uuid ${ids.size+1}>`);return ids.get(m)!;});};
 const open=async(page:Page,patch:object={})=>{
- await page.addInitScript(mock,{...data,project:{...data.project,...patch}});await page.goto('/');await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.addInitScript(mock,{...data,project:{...data.project,...patch}});await page.goto('/');await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 7'})).toBeVisible();
 };
-const go=(page:Page,label:string)=>page.getByRole('navigation',{name:'Điều hướng chính'}).getByRole('button',{name:label,exact:true}).click();
+const go=(page:Page,label:string)=>page.locator('.topbar').getByRole('button',{name:label,exact:true}).click();
 const check=(page:Page,label:string)=>page.getByRole('checkbox',{name:label}).check();
-// "Đọc từ tiếng Anh" and "Tự kiểm bằng Whisper" sit in the hero's "Tùy chọn" panel: open it first (navigation only).
+// "Đọc từ tiếng Anh" and "Tự nghe kiểm" sit in the hero's "Tùy chọn" panel: open it first (navigation only).
 const options=(page:Page)=>page.getByRole('button',{name:'Tùy chọn',exact:true}).click();
-// The dock's "Chuẩn hóa", "Theo mốc phụ đề", "Giữ nhạc nền" and "Mỗi chương một file" sit in its "Tùy chọn xuất" group: open it first (navigation only).
-const exportOptions=(page:Page)=>page.getByText('Tùy chọn xuất',{exact:true}).click();
+// The dock's "Chuẩn hóa", "Theo mốc phụ đề", "Giữ nhạc nền" and "Mỗi chương một tệp" sit in its "Tùy chọn lưu" group: open it first (navigation only).
+const exportOptions=(page:Page)=>page.getByRole('button',{name:'Tùy chọn lưu',exact:true}).click();
 const row=(page:Page,n:number)=>page.locator('article.segment').nth(n-1);
 const pick=async(page:Page,n:number)=>{await row(page,n).locator('.segment-index').click();await expect(row(page,n)).toHaveClass(/selected/);};
 // A number field takes its value on Enter.
 const type=async(page:Page,label:string,value:string)=>{const f=page.getByRole('spinbutton',{name:label,exact:true});await f.fill(value);await f.press('Enter');};
 // What each action shows once it has sent everything it sends.
 const queued=(page:Page)=>expect(page.getByRole('status').filter({hasText:'Đã thêm vào hàng đợi. Audio mới được giữ thành take riêng.'})).toBeVisible();
-const exported=async(page:Page,chapters=false)=>{await page.getByRole('button',{name:'Xuất audio'}).click();
+const exported=async(page:Page,chapters=false)=>{await page.getByRole('button',{name:'Lưu âm thanh',exact:true}).click();
  // The export stays on the page: one render is in the mock's job list (its send is recorded first), or the chapters' notice has come after the last send.
  if(chapters)await expect(page.getByRole('status').filter({hasText:/Đã thêm \d+ chương vào hàng đợi xuất\./})).toBeVisible();
  else await expect.poll(()=>page.evaluate(()=>(window as any).__jobs.filter((j:any)=>j.kind==='render').length)).toBe(1);};
 const generateAll=async(page:Page)=>{await page.getByRole('button',{name:'Tạo giọng tất cả'}).click();await queued(page);};
 const addEntry=async(page:Page,scope:string,key:string,value:string)=>{const d=page.locator(scope);await d.getByRole('textbox',{name:'Từ gốc'}).fill(key);await d.getByRole('textbox',{name:'Cách đọc'}).fill(value);
  await d.getByRole('button',{name:'Thêm cách đọc'}).click();await expect(d.getByText(`${key} → ${value}`)).toBeVisible();};
-const transcribe=async(page:Page)=>{await page.getByRole('button',{name:'Chọn tệp & chép lời'}).click();await expect(page.getByRole('status').filter({hasText:'Đã thêm 1 tệp vào hàng đợi chép lời.'})).toBeVisible();};
+const transcribe=async(page:Page)=>{await page.getByRole('button',{name:'Chọn tệp để chép lời'}).click();await expect(page.getByRole('status').filter({hasText:'Đã thêm 1 tệp vào hàng đợi chép lời.'})).toBeVisible();};
 const NO_SOURCE='"Giữ nhạc nền" in a project without a source: the picked file is separated';
 const scenarios:Record<string,(page:Page)=>Promise<void>>={
  'generate all, "Đọc từ tiếng Anh" off':generateAll,
@@ -83,23 +83,23 @@ const scenarios:Record<string,(page:Page)=>Promise<void>>={
   await exportOptions(page);await check(page,'Theo mốc phụ đề');const keep=page.getByRole('checkbox',{name:'Giữ nhạc nền'});await keep.click();await expect(keep).toBeChecked();
   await expect(page.getByRole('status').filter({hasText:'Đang tách nhạc nền từ phỏng vấn.wav'})).toBeVisible();
  },
- 'export audio, "Mỗi chương một file"':async page=>{await exportOptions(page);await check(page,'Mỗi chương một file');await exported(page,true);},
+ 'export audio, "Mỗi chương một tệp"':async page=>{await exportOptions(page);await check(page,'Mỗi chương một tệp');await exported(page,true);},
  'edit (a): take 2 chosen in the inspector, then export':async page=>{
-  await page.getByRole('combobox',{name:'Take đang sử dụng'}).selectOption('t1b');await exported(page);
+  await page.getByRole('combobox',{name:'Bản đọc đang dùng'}).selectOption('t1b');await exported(page);
  },
- 'edit (b): a row\'s voice and speed changed, then generate with "Tự kiểm bằng Whisper" on':async page=>{
+ 'edit (b): a row\'s voice and speed changed, then generate with "Tự nghe kiểm" on':async page=>{
   await pick(page,3); // the voice and speed selects are in the inspector, which shows the selected segment
-  await page.getByRole('combobox',{name:'Giọng đoạn 3'}).selectOption('v-ref');await page.getByRole('combobox',{name:'Tốc độ đọc đoạn 3'}).selectOption('1.15');await options(page);await check(page,'Tự kiểm bằng Whisper');
-  await row(page,3).getByRole('button',{name:'Tạo take mới'}).click();await queued(page);
+  await page.getByRole('combobox',{name:'Giọng đoạn 3'}).selectOption('v-ref');await page.getByRole('combobox',{name:'Tốc độ đọc đoạn 3'}).selectOption('1.15');await options(page);await check(page,'Tự nghe kiểm');
+  await row(page,3).getByRole('button',{name:'Tạo bản đọc mới'}).click();await queued(page);
  },
  'edit (c): a project dictionary entry added, then generate all':async page=>{
   await page.getByRole('button',{name:'Từ điển phát âm'}).click();await addEntry(page,'.inspector','sách nói','sách đọc thành tiếng');await generateAll(page);
  },
- 'edit (d): a transcript end time edited, "Thành kịch bản", generate, then export by subtitle cues':async page=>{
+ 'edit (d): a transcript end time edited, "Đọc bản này", generate, then export by subtitle cues':async page=>{
   // Rows 1 and 2 share a speaker, so they become one line whose cue ends where row 2 now ends.
   await go(page,'Chép lời');await page.locator('.tr-time').nth(1).click();const end=page.getByRole('textbox',{name:'Kết thúc'});await end.fill('0:05,000');await end.press('Enter');await expect(page.locator('.tr-time').nth(1)).toContainText('– 0:05,000');
-  await page.getByRole('button',{name:'Thành kịch bản'}).click();await expect(page.getByRole('textbox',{name:'Nội dung đoạn 9'})).toBeVisible();
-  for(const n of [8,9]){await row(page,n).getByRole('button',{name:'Tạo giọng'}).click();await expect(row(page,n).getByRole('button',{name:'Tạo take mới'})).toBeVisible();}
+  await page.getByRole('button',{name:'Đọc bản này'}).click();await expect(page.getByRole('textbox',{name:'Nội dung đoạn 9'})).toBeVisible();
+  for(const n of [8,9]){await row(page,n).getByRole('button',{name:'Tạo giọng'}).click();await expect(row(page,n).getByRole('button',{name:'Tạo bản đọc mới'})).toBeVisible();}
   await exportOptions(page);await check(page,'Theo mốc phụ đề');await exported(page);
  },
  'edit (e): every inspector field of a segment, then export as MP3 without "Chuẩn hóa"':async page=>{
@@ -109,7 +109,7 @@ const scenarios:Record<string,(page:Page)=>Promise<void>>={
   for(const [label,value] of [['Nghỉ sau (ms)','750'],['Âm lượng (dB)','-4.5'],['Cắt đầu (ms)','120'],['Cắt cuối (ms)','0'],['To dần (ms)','35'],['Nhỏ dần (ms)','90']])await type(page,label,value);
   await pick(page,4);await page.getByRole('textbox',{name:'Chương',exact:true}).fill(''); // a cleared chapter is null, not ''
   await pick(page,6);await type(page,'Cắt cuối (ms)','1600');
-  await page.getByRole('combobox',{name:'Định dạng audio'}).selectOption({label:'MP3'});await exportOptions(page);await page.getByRole('checkbox',{name:'Chuẩn hóa'}).uncheck();await exported(page);
+  await page.getByRole('combobox',{name:'Định dạng âm thanh'}).selectOption({label:'MP3'});await exportOptions(page);await page.getByRole('checkbox',{name:'Chuẩn hóa'}).uncheck();await exported(page);
  },
  // The caret is not where a split without one would cut (the sentence end nearest the middle, after TP.HCM.).
  'edit (f): split at the caret, merge with the next segment, move down, then generate all and export by subtitle cues':async page=>{
@@ -120,23 +120,23 @@ const scenarios:Record<string,(page:Page)=>Promise<void>>={
   await generateAll(page);await exportOptions(page);await check(page,'Theo mốc phụ đề');await exported(page);
  },
  'stt: model, language, diarization and a speaker range':async page=>{
-  await go(page,'Chép lời');await page.getByRole('combobox',{name:'Model STT'}).selectOption('whisper-turbo');await page.getByRole('combobox',{name:'Ngôn ngữ STT'}).selectOption('auto');
+  await go(page,'Chép lời');await page.getByRole('combobox',{name:'Độ chính xác chép lời'}).selectOption('whisper-turbo');await page.getByRole('combobox',{name:'Ngôn ngữ chép lời'}).selectOption('auto');
   await check(page,'Phân biệt người nói');await page.getByRole('combobox',{name:'Số người nói'}).selectOption('3-4');await transcribe(page);
  },
  'stt: the defaults, without diarization':async page=>{await go(page,'Chép lời');await transcribe(page);},
  'voice library: clone_preview of a picked sample, then save it as a voice':async page=>{
-  await go(page,'Model & cài đặt');await page.getByText('Thư viện giọng',{exact:true}).click();await page.getByRole('button',{name:'Chọn mẫu audio'}).click();await expect(page.getByRole('button',{name:'phỏng vấn.wav'})).toBeVisible();
+  await go(page,'Cài đặt');await page.getByText('Thư viện giọng',{exact:true}).click();await page.getByRole('button',{name:'Chọn tệp mẫu'}).click();await expect(page.getByRole('button',{name:'phỏng vấn.wav'})).toBeVisible();
   await page.getByRole('button',{name:'Nghe mẫu đã làm sạch'}).click();await expect(page.getByRole('button',{name:'Đang chờ hàng đợi…'})).toBeVisible();
-  await page.getByRole('textbox',{name:'Tên hiển thị'}).fill('Giọng phỏng vấn');await check(page,'Tôi có quyền sử dụng và tạo giọng từ mẫu audio này.');
-  await page.getByRole('button',{name:'Lưu mẫu giọng'}).click();await expect(page.getByRole('status').filter({hasText:'Đã lưu mẫu giọng.'})).toBeVisible();
+  await page.getByRole('textbox',{name:'Tên giọng'}).fill('Giọng phỏng vấn');await check(page,'Tôi có quyền dùng giọng trong tệp này.');
+  await page.getByRole('button',{name:'Thêm giọng'}).click();await expect(page.getByRole('status').filter({hasText:'Đã lưu mẫu giọng.'})).toBeVisible();
  },
  'models: the app dictionary gets two entries, then generate all':async page=>{
   // TP.HCM is in the project dictionary too, which wins.
-  await go(page,'Model & cài đặt');await addEntry(page,'.app-dictionary','TP.HCM','tê pê hát xê em');await addEntry(page,'.app-dictionary','weekend','cuối tuần');
-  await go(page,'Tạo giọng đọc');await generateAll(page);
+  await go(page,'Cài đặt');await addEntry(page,'.app-dictionary','TP.HCM','tê pê hát xê em');await addEntry(page,'.app-dictionary','weekend','cuối tuần');
+  await go(page,'Đọc');await generateAll(page);
  },
  'models: "Bộ xử lý" set to Python for TTS, STT, export and the cloned-voice preview':async page=>{
-  await go(page,'Model & cài đặt');await page.getByText('Nâng cao',{exact:true}).click(); // the processor panel is folded away
+  await go(page,'Cài đặt');await page.getByText('Nâng cao',{exact:true}).click(); // the processor panel is folded away
   for(const label of ['Đọc văn bản','Chép lời','Xuất âm thanh','Nghe thử giọng nhân bản']){const s=page.locator('.engine-rows label').filter({hasText:label}).locator('select');await s.selectOption('python');await expect(s).toHaveValue('python');}
  },
 };

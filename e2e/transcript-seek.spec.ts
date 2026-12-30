@@ -23,7 +23,7 @@ const open=async(page:Page,source=true,width=1440)=>{
  await page.setViewportSize({width,height:900});const wav=tone();
  // Range requests are answered, so the player can seek far into the file instead of only inside what it has already buffered.
  await page.route('**/tone.wav',r=>{const m=/bytes=(\d+)-(\d*)/.exec(r.request().headers().range??'');if(!m)return r.fulfill({body:wav,headers:{'content-type':'audio/wav','accept-ranges':'bytes'}});const a=Number(m[1]),z=m[2]?Number(m[2]):wav.length-1;return r.fulfill({status:206,body:wav.subarray(a,z+1),headers:{'content-type':'audio/wav','accept-ranges':'bytes','content-range':`bytes ${a}-${z}/${wav.length}`}});});await page.addInitScript(mock,source);await page.goto('/');
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();await page.getByRole('button',{name:'Chép lời',exact:true}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();await page.getByRole('button',{name:'Chép lời',exact:true}).click();
  await expect(page.locator('.transcript-row')).toHaveCount(ROWS.length);
 };
 const box=(page:Page,id:string)=>page.locator(`[data-row="${id}"] textarea`);
@@ -55,9 +55,9 @@ test('Ctrl+Enter plays from the caret, wherever in the word it is, and is not a 
 test('without a source audio, Ctrl+click and Ctrl+Enter do nothing but say so',async({page})=>{
  await open(page,false);expect(await page.locator('.source-player').count()).toBe(0);
  const x=await thirdWordX(page);
- await box(page,'r2').click({position:{x,y:18},modifiers:['Control']});await expect(page.getByRole('status')).toContainText('Dự án chưa có audio gốc để nghe');
+ await box(page,'r2').click({position:{x,y:18},modifiers:['Control']});await expect(page.getByRole('status')).toContainText('Dự án này chưa có tệp gốc để nghe.');
  await page.getByRole('button',{name:'Đóng thông báo'}).click();await expect(page.getByRole('status')).toHaveCount(0);
- await box(page,'r2').press('Control+Enter');await expect(page.getByRole('status')).toContainText('Dự án chưa có audio gốc để nghe');
+ await box(page,'r2').press('Control+Enter');await expect(page.getByRole('status')).toContainText('Dự án này chưa có tệp gốc để nghe.');
  expect(await seeks(page)).toEqual([]);
 });
 test('the footer tells how to listen from a word',async({page})=>{
@@ -71,7 +71,7 @@ test('the follow-along toggle decides whether the playing row is scrolled to, an
  await playAt(11);await expect(page.locator('.transcript-row[data-row="r2"]')).toHaveAttribute('aria-current','true');await expect.poll(scrolls).toBeGreaterThan(0);
  await follow.click();await expect(follow).toHaveAttribute('aria-pressed','false');expect(await page.evaluate(()=>localStorage.getItem('thanh-am-follow'))).toBe('0');
  const before=await scrolls();await playAt(16);await expect(page.locator('.transcript-row[data-row="r3"]')).toHaveAttribute('aria-current','true');await page.waitForTimeout(300);expect(await scrolls()).toBe(before);
- await page.reload();await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();await page.getByRole('button',{name:'Chép lời',exact:true}).click();
+ await page.reload();await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();await page.getByRole('button',{name:'Chép lời',exact:true}).click();
  await expect(page.getByRole('button',{name:'Theo lời khi phát'})).toHaveAttribute('aria-pressed','false');
  await page.getByRole('button',{name:'Theo lời khi phát'}).click();await expect(page.getByRole('button',{name:'Theo lời khi phát'})).toHaveAttribute('aria-pressed','true');
  const again=await scrolls();await audio.evaluate((a:HTMLAudioElement)=>{Object.defineProperty(a,'paused',{get:()=>false,configurable:true});Object.defineProperty(a,'currentTime',{get:()=>11,configurable:true});a.dispatchEvent(new Event('timeupdate'));});await expect.poll(scrolls).toBeGreaterThan(again);

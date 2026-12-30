@@ -29,7 +29,7 @@ const open=async(page:Page,d:{chapters?:number[];n?:number;width?:number;height?
  await page.setViewportSize({width:d.width??1440,height:d.height??700});
  if(d.reduce)await page.emulateMedia({reducedMotion:'reduce'});
  await page.addInitScript(countRenders);await page.addInitScript(mock,{chapters:d.chapters??[3,13,26],n:d.n??30});await page.goto('/');
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await expect(page.locator('article.segment')).toHaveCount(d.n??30);
 };
 const map=(page:Page)=>page.getByRole('navigation',{name:'Mục lục chương'});
@@ -44,7 +44,7 @@ const landed=async(page:Page,k:number,near=true)=>{
 };
 
 test('the demo project shows a map of its two chapters: one tab stop that the arrows move, and Enter on a chapter selects its first segment and focuses its text',async({page})=>{
- await page.goto('/');await page.getByRole('button',{name:'Mở dự án mẫu'}).click();
+ await page.goto('/');await page.getByRole('button',{name:'Mở bài mẫu'}).click();
  await expect(page.locator('article.segment')).toHaveCount(8);
  await expect(buttons(page)).toHaveText(['Chương 1: Buổi sáng ở bến · 4 đoạn','Chương 2: Chợ sớm · 4 đoạn']);
  await expect(buttons(page).and(page.locator('[tabindex="0"]'))).toHaveCount(1);

@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test';
 import type {Page} from '@playwright/test';
-// 1.0.26 S2: the sidebar lists four pages. "Dự án" is a top-bar button, the voice library is a section of "Model & cài đặt" (2 clicks), and a separate
+// 1.0.26 S2: the sidebar lists four pages. "Dự án" is a top-bar button, the voice library is a section of "Cài đặt" (2 clicks), and a separate
 // "Thêm giọng…" button beside the inspector voice select opens it. The select and its options are unchanged. Tauri is mocked; __clicks counts trusted clicks.
 const mock=()=>{
  const w=window as any;w.isTauri=true;w.__clicks=0;
@@ -16,45 +16,45 @@ const mock=()=>{
    case 'save_project':return {...ipc(args.project),revision:args.project.revision+1};
    default:return null;}}};
 };
-const NAVBAR=(page:Page)=>page.getByRole('navigation',{name:'Điều hướng chính'});
+const NAVBAR=(page:Page)=>page.locator('.topbar');
 const h1=(page:Page)=>page.getByRole('heading',{level:1});
 const clicks=(page:Page)=>page.evaluate(()=>(window as any).__clicks as number);
 const open=async(page:Page)=>{await page.addInitScript(mock);await page.goto('/');await expect(NAVBAR(page)).toBeVisible();};
 const openProject=async(page:Page)=>{
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).first().click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').first().click();
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 1',exact:true})).toBeVisible();
 };
 
 test('the sidebar has four items in visual and tab order, and the active page is marked',async({page})=>{
  await open(page);
  const items=NAVBAR(page).getByRole('button');
- await expect(items).toHaveText(['Tạo giọng đọc','Chép lời','Model & cài đặt','Hàng đợi']);
+ await expect(items).toHaveText(['Đọc','Chép lời','Cài đặt','Hàng đợi']);
  await expect(items.nth(0)).toHaveAttribute('aria-current','page');
  await items.nth(0).focus();
- for(const n of ['Chép lời','Model & cài đặt','Hàng đợi']){await page.keyboard.press('Tab');await expect(page.getByRole('button',{name:n,exact:true})).toBeFocused();}
- await items.nth(2).click();await expect(h1(page)).toContainText('Model & cài đặt');
+ for(const n of ['Chép lời','Cài đặt','Hàng đợi']){await page.keyboard.press('Tab');await expect(page.getByRole('button',{name:n,exact:true})).toBeFocused();}
+ await items.nth(2).click();await expect(h1(page)).toContainText('Cài đặt');
  await expect(items.nth(2)).toHaveAttribute('aria-current','page');await expect(items.nth(0)).not.toHaveAttribute('aria-current','page');
 });
 
 test('the top-bar Dự án button opens the projects page, which stays reachable from any page',async({page})=>{
  await open(page);
- const projects=page.locator('.topbar').getByRole('button',{name:'Dự án',exact:true});
- await expect(NAVBAR(page).getByRole('button',{name:'Dự án'})).toHaveCount(0);
- await projects.click();await expect(h1(page)).toContainText('Dự án');await expect(page.locator('.project-card')).toHaveCount(1);
+ const projects=page.locator('.topbar').getByRole('button',{name:'Thư viện',exact:true});
+ await expect(NAVBAR(page).getByRole('button',{name:'Thư viện'})).toHaveCount(0);
+ await projects.click();await expect(h1(page)).toContainText('Dự án');await expect(page.locator('.rows .row')).toHaveCount(1);
  await expect(projects).toHaveAttribute('aria-current','page');
  await expect(NAVBAR(page).locator('[aria-current=page]')).toHaveCount(0); // no sidebar item stands for it
- for(const n of ['Model & cài đặt']){await NAVBAR(page).getByRole('button',{name:n}).click();await expect(h1(page)).toContainText(n);await projects.click();await expect(h1(page)).toContainText('Dự án');}
+ for(const n of ['Cài đặt']){await NAVBAR(page).getByRole('button',{name:n}).click();await expect(h1(page)).toContainText(n);await projects.click();await expect(h1(page)).toContainText('Dự án');}
  await NAVBAR(page).getByRole('button',{name:'Hàng đợi'}).click();await expect(page.getByRole('complementary',{name:'Hàng đợi'})).toBeVisible();await expect(h1(page)).toContainText('Dự án'); // the queue opens as a drawer on the projects page (S3a)
 });
 
-test('Thư viện giọng is two clicks away: Model & cài đặt, then its section',async({page})=>{
+test('Thư viện giọng is two clicks away: Cài đặt, then its section',async({page})=>{
  await open(page);
- await NAVBAR(page).getByRole('button',{name:'Model & cài đặt',exact:true}).click();
+ await NAVBAR(page).getByRole('button',{name:'Cài đặt',exact:true}).click();
  const section=page.locator('details.mc-voices'),card=section.locator('.voice-card');
  await expect(section.locator('summary')).toHaveText('Thư viện giọng');await expect(section).not.toHaveAttribute('open','');await expect(card.first()).toBeHidden();
  await section.locator('summary').click();
  await expect(card).toHaveCount(3);await expect(card.first()).toBeVisible();
- await expect(page.getByRole('button',{name:'Lưu mẫu giọng',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'Chọn mẫu audio',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Thêm giọng',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'Chọn tệp mẫu',exact:true})).toBeVisible();
  expect(await clicks(page)).toBe(2);
 });
 
@@ -64,7 +64,7 @@ test('the Thêm giọng… button beside the voice select opens the voice librar
  await expect(add).toBeVisible();
  expect(await select.evaluate((s,b)=>s.closest('.field-row')===b.closest('.field-row')&&!!s.closest('.field-row'),await add.elementHandle())).toBe(true);
  await add.click();
- await expect(h1(page)).toContainText('Model & cài đặt');
+ await expect(h1(page)).toContainText('Cài đặt');
  const section=page.locator('details.mc-voices');await expect(section).toHaveAttribute('open','');await expect(section.locator('summary')).toBeFocused();
  await expect(section.locator('.voice-card')).toHaveCount(3);
 });
@@ -77,7 +77,7 @@ test('arrowing through every voice option never changes the page or navigates',a
  const url=page.url();await select.focus();
  for(const key of ['ArrowDown','ArrowDown','ArrowDown','ArrowDown','ArrowUp','ArrowUp','ArrowUp','ArrowUp']){
   await page.keyboard.press(key);
-  await expect(h1(page)).toContainText('Tạo giọng đọc');await expect(page.locator('details.mc-voices')).toHaveCount(0);expect(page.url()).toBe(url);
+  await expect(h1(page)).toContainText('Đọc');await expect(page.locator('details.mc-voices')).toHaveCount(0);expect(page.url()).toBe(url);
  }
  await expect(select).toBeFocused();
 });

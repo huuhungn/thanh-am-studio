@@ -16,7 +16,7 @@ const mock=(rows:[string,string][])=>{
 };
 const open=async(page:import('@playwright/test').Page,rows:[string,string][])=>{
  await page.addInitScript(mock,rows);await page.goto('/');
- await page.getByRole('navigation',{name:'Điều hướng chính'}).getByRole('button',{name:/^Hàng đợi/}).click();
+ await page.locator('.topbar').getByRole('button',{name:/^Hàng đợi/}).click();
  return page.locator('.job-error');
 };
 test('a failed tts job with an English worker message shows the Vietnamese text for its code, not the code',async({page})=>{

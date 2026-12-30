@@ -26,7 +26,7 @@ const install=(page:Page,list:V[],jobs:object[]=[])=>page.addInitScript(([list,j
 },[list,jobs] as const);
 const calls=(page:Page)=>page.evaluate(()=>(window as any).__st.calls as string[]);
 const setSt=(page:Page,patch:Record<string,unknown>)=>page.evaluate(p=>Object.assign((window as any).__st,p),patch);
-const openProject=async(page:Page)=>{await page.goto('/');await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();await expect(page.getByRole('textbox',{name:'Nội dung đoạn 1'})).toHaveValue('Bản hiện tại.');await page.evaluate(()=>{const st=(window as any).__st;st.calls.length=0;st.loaded=0;});};
+const openProject=async(page:Page)=>{await page.goto('/');await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();await expect(page.getByRole('textbox',{name:'Nội dung đoạn 1'})).toHaveValue('Bản hiện tại.');await page.evaluate(()=>{const st=(window as any).__st;st.calls.length=0;st.loaded=0;});};
 const topbar=(page:Page)=>page.getByRole('button',{name:'Lịch sử phiên bản',exact:true}),dialog=(page:Page)=>page.getByRole('dialog',{name:'Lịch sử phiên bản'});
 const restoreButtons=(page:Page)=>dialog(page).getByRole('button',{name:/^Khôi phục trạng thái lúc/});
 const commands=(page:Page)=>page.getByRole('dialog',{name:'Bảng lệnh'}).getByRole('option');

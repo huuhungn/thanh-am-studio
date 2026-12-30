@@ -1,7 +1,7 @@
 import {test,expect,type Page} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 // Round 1.0.26 C1 (PLAN §6), and C3's tests of the kind-`menu` contract through the segment menu (from "Kind menu" on): the TTS hero shows two controls, "Tùy chọn" and "Tạo giọng tất cả". "Tùy chọn" is a disclosure button (aria-expanded, aria-controls, no menu roles,
-// because its items are native checkboxes and a pressed toggle) holding "Chế độ tập trung", "Đọc từ tiếng Anh" and "Tự kiểm bằng Whisper". Tauri is mocked with the 12-segment fixture.
+// because its items are native checkboxes and a pressed toggle) holding "Chế độ tập trung", "Đọc từ tiếng Anh" and "Tự nghe kiểm". Tauri is mocked with the 12-segment fixture.
 const PROJECT=JSON.parse(readFileSync('e2e/fixtures/script-12.json','utf8'));
 const mock=(o:{project:string;whisper:boolean}):void=>{
  const w=window as any;w.isTauri=true;w.__clicks=0;w.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:()=>{}};
@@ -11,7 +11,7 @@ const mock=(o:{project:string;whisper:boolean}):void=>{
   invoke:async(cmd:string,args:any)=>{switch(cmd){
    case 'list_projects':return [{id:project.id,name:project.name,updated_at:project.updated_at,revision:project.revision}];case 'load_project':return ipc(project);
    case 'list_voices':case 'list_jobs':return [];
-   case 'list_models':return [{id:'vieneu-v3',name:'VieNeu v3 Turbo',engine:'tts',kind:'model',installed:true,revision:'r',license:'Apache-2.0',description:''},{id:'whisper-small',name:'Whisper Small',engine:'stt',kind:'model',installed:o.whisper,revision:'r',license:'MIT',description:''}];
+   case 'list_models':return [{id:'vieneu-v3',name:'Giọng đọc tiếng Việt',engine:'tts',kind:'model',installed:true,revision:'r',license:'Apache-2.0',description:''},{id:'whisper-small',name:'Chép lời nhanh',engine:'stt',kind:'model',installed:o.whisper,revision:'r',license:'MIT',description:''}];
    case 'get_settings':return {dictionary:{}};
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,native_worker_ready:true,python_path:null,ffmpeg_path:null,native_worker_path:null,fallback_count:0,message:''};
    case 'save_project':return {...ipc(args.project),revision:args.project.revision+1};
@@ -21,7 +21,7 @@ const open=async(page:Page,d:{whisper?:boolean;reduce?:boolean;width?:number}={}
  await page.setViewportSize({width:d.width??1440,height:960});
  if(d.reduce)await page.emulateMedia({reducedMotion:'reduce'});
  await page.addInitScript(mock,{project:JSON.stringify(PROJECT),whisper:d.whisper??true});await page.goto('/');
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 12'})).toBeAttached();
  await page.evaluate(()=>{(window as any).__clicks=0;}); // the scenario starts here, not at the setup clicks
 };
@@ -29,7 +29,7 @@ const hero=(page:Page)=>page.locator('.hero-actions');
 const options=(page:Page)=>hero(page).getByRole('button',{name:'Tùy chọn',exact:true});
 const focusMode=(page:Page)=>page.getByRole('button',{name:'Chế độ tập trung',exact:true});
 const english=(page:Page)=>page.getByRole('checkbox',{name:'Đọc từ tiếng Anh'});
-const whisper=(page:Page)=>page.getByRole('checkbox',{name:'Tự kiểm bằng Whisper'});
+const whisper=(page:Page)=>page.getByRole('checkbox',{name:'Tự nghe kiểm'});
 const clicks=(page:Page)=>page.evaluate(()=>(window as any).__clicks as number);
 const stored=(page:Page,key:string)=>page.evaluate(k=>localStorage.getItem(k),key);
 
@@ -76,7 +76,7 @@ test('titles and disabled states move with the options: Whisper needs its model,
  await options(page).click();
  await expect(focusMode(page)).toHaveAttribute('title','Chế độ tập trung (Ctrl+Shift+F)');
  await expect(page.locator('label.check',{has:english(page)})).toHaveAttribute('title',/^Từ tiếng Anh xen trong câu/);
- await expect(whisper(page)).toBeDisabled();await expect(page.locator('label.check',{has:whisper(page)})).toHaveAttribute('title','Tải Whisper Small trong Model & cài đặt để bật');
+ await expect(whisper(page)).toBeDisabled();await expect(page.locator('label.check',{has:whisper(page)})).toHaveAttribute('title','Tải Chép lời nhanh trong Cài đặt để bật');
  await page.keyboard.press('Control+Shift+F');await expect(focusMode(page)).toHaveAttribute('aria-pressed','true');
  await page.keyboard.press('Escape');await page.keyboard.press('Control+Shift+F'); // closed: the shortcut still works and the option shows it when the panel opens again
  await options(page).click();await expect(focusMode(page)).toHaveAttribute('aria-pressed','false');
@@ -190,7 +190,7 @@ test('menu: ArrowDown opens on the first item and ArrowUp on the last; Home, End
 test('menu: Home and End on the closed button open nothing; the toolbar around it moves along its buttons',async({page})=>{
  await open(page);
  await more(page,6).focus();await page.keyboard.press('Home');
- await expect(row(page,6).getByRole('button',{name:'Tạo take mới',exact:true})).toBeFocused();await expanded(page,6,'false');
+ await expect(row(page,6).getByRole('button',{name:'Tạo bản đọc mới',exact:true})).toBeFocused();await expanded(page,6,'false');
  await page.keyboard.press('End');await expect(more(page,6)).toBeFocused();await expanded(page,6,'false');
  await expect(page.getByRole('menuitem')).toHaveCount(0);
 });

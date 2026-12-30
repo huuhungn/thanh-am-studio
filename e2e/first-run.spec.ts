@@ -20,7 +20,7 @@ const mock=(d:Setup)=>{
   invoke:async(cmd:string,args:any)=>{switch(cmd){
    case 'list_projects':return d.projects?[{id:project.id,name:project.name,updated_at:now,revision:1}]:[];case 'load_project':return project;case 'save_project':return {...args.project,revision:args.project.revision+1};
    case 'list_jobs':return JSON.parse(JSON.stringify(jobs));case 'list_voices':return [];case 'get_settings':return {dictionary:{}};
-   case 'list_models':w.__polls++;return [{id:'vieneu-v3',name:'VieNeu v3 Turbo',engine:'tts',kind:'model',installed,revision:'r',license:'',description:''},{id:'whisper-small',name:'Whisper Small',engine:'stt',kind:'model',installed:whisper,revision:'r',license:'',description:''},{id:'whisper-turbo',name:'Whisper Large v3 Turbo',engine:'stt',kind:'model',installed:false,revision:'r',license:'',description:''}];
+   case 'list_models':w.__polls++;return [{id:'vieneu-v3',name:'Giọng đọc tiếng Việt',engine:'tts',kind:'model',installed,revision:'r',license:'',description:''},{id:'whisper-small',name:'Chép lời nhanh',engine:'stt',kind:'model',installed:whisper,revision:'r',license:'',description:''},{id:'whisper-turbo',name:'Whisper Large v3 Turbo',engine:'stt',kind:'model',installed:false,revision:'r',license:'',description:''}];
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,native_worker_ready:true,python_path:null,ffmpeg_path:null,native_worker_path:null,fallback_count:0,total_memory_mb:null,message:''};
    case 'download_model':{w.__downloads.push(args.id);const j=mk('dl-'+args.id,'model_download','running',{model_id:args.id});jobs.push(j);return j;}
    case 'plugin:dialog|open':if(w.__hold){await new Promise(r=>{w.__release=r;});return null;}return ['C:/x/phong-van.wav'];case 'import_asset':return {id:'a1',path:args.path,name:'phong-van.wav',duration_ms:5000,sample_rate:16000};
@@ -53,15 +53,15 @@ test('a new user sees the three TTS steps to do, with no project step; a step do
  await expect(guide(page)).toBeVisible();
  await expect(guide(page).locator('li')).toHaveCount(3);
  await expect(guide(page).getByText('Chưa làm',{exact:true})).toHaveCount(3);
- await expect(guide(page).getByText('Tải VieNeu v3 Turbo (637 MB)')).toBeVisible();
+ await expect(guide(page).getByText('Tải Giọng đọc tiếng Việt (637 MB)')).toBeVisible();
  await expect(guide(page).getByText('Lưu file audio')).toBeVisible();
  for(const name of ['Tải ngay','Tạo giọng ngay','Xuất ngay'])await expect(guide(page).getByRole('button',{name,exact:true})).toBeVisible();
- await expect(guide(page).getByText('Tạo hoặc mở một dự án')).toHaveCount(0);await expect(guide(page).getByRole('button',{name:'Mở dự án mẫu'})).toHaveCount(0);
+ await expect(guide(page).getByText('Tạo hoặc mở một dự án')).toHaveCount(0);await expect(guide(page).getByRole('button',{name:'Mở bài mẫu'})).toHaveCount(0);
  await expect(notices(page)).toHaveCount(0);
  await page.evaluate(()=>(window as any).__flip());
  await expect(guide(page).getByText('Đã xong',{exact:true})).toHaveCount(1);
  await expect(notices(page)).toHaveCount(1);
- await expect(notices(page)).toContainText('Đã xong bước 1: Tải VieNeu v3 Turbo (637 MB)');
+ await expect(notices(page)).toContainText('Đã xong bước 1: Tải Giọng đọc tiếng Việt (637 MB)');
  await polls(page,await page.evaluate(()=>(window as any).__polls+2)); // later idle polls announce nothing more
  await expect(notices(page)).toHaveCount(1);
  await expect(guide(page).getByText('Chưa làm',{exact:true})).toHaveCount(2);
@@ -98,7 +98,7 @@ test('a finished checklist announces nothing when the model goes missing and com
 test('the last step is still announced as the checklist turns done',async({page})=>{
  await open(page,{installed:false,projects:true,ttsDone:true});await expect(guide(page)).toBeVisible();
  await page.evaluate(()=>(window as any).__flip());
- await expect(notices(page)).toHaveCount(1);await expect(notices(page)).toContainText('Đã xong bước 1: Tải VieNeu v3 Turbo (637 MB)');
+ await expect(notices(page)).toHaveCount(1);await expect(notices(page)).toContainText('Đã xong bước 1: Tải Giọng đọc tiếng Việt (637 MB)');
  await expect(guide(page)).toHaveCount(0);await expect.poll(()=>stored(page)).toBe('done');
 });
 test('a dismissed notice does not come back when the page re-renders',async({page})=>{
@@ -146,7 +146,7 @@ test('step 2 is disabled with its reason until a segment has text',async({page})
 });
 for(const [text,reason] of [['','Đoạn này chưa có nội dung'],['Xin chào làng chài.',null]] as const)test(`step 2 with ${text?'a text':'an empty'} segment`,async({page})=>{
  await open(page,{installed:true,projects:true,ttsDone:false,text});
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 1'})).toBeVisible();
  const generate=guide(page).getByRole('button',{name:'Tạo giọng ngay'});
  await expect(guide(page)).toBeVisible();
@@ -162,11 +162,11 @@ for(const width of [800,640])test(`the checklist does not scroll sideways at ${w
 // The STT page has its own checklist (storage key thanh-am-onboarding-stt), and "Tải ngay" downloads in place on both pages.
 const said=(page:Page)=>page.evaluate(()=>(window as any).__said as string[]);
 const storedStt=(page:Page)=>page.evaluate(()=>localStorage.getItem('thanh-am-onboarding-stt'));
-const sidebar=(page:Page,label:RegExp)=>page.getByRole('navigation',{name:'Điều hướng chính'}).getByRole('button',{name:label});
-const gotoStt=async(page:Page)=>{await sidebar(page,/^Chép lời/).click();await expect(page.locator('main h1')).toContainText('Chép lời');};
+const sidebar=(page:Page,label:RegExp)=>page.locator('.topbar').getByRole('button',{name:label});
+const gotoStt=async(page:Page)=>{await sidebar(page,/^Chép lời/).click();await expect(page.locator('.topbar [aria-current=page]')).toContainText('Chép lời');};
 const sttPage=async(page:Page,d:Setup,openProject=false)=>{
  await open(page,d);
- if(openProject){await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();await expect(page.getByRole('textbox',{name:'Nội dung đoạn 1'})).toBeVisible();}
+ if(openProject){await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();await expect(page.getByRole('textbox',{name:'Nội dung đoạn 1'})).toBeVisible();}
  await gotoStt(page);
 };
 const downloads=(page:Page)=>page.evaluate(()=>(window as any).__downloads as string[]);
@@ -174,16 +174,16 @@ test('the STT page shows its own three steps and the TTS page keeps its own',asy
  await sttPage(page,NONE);
  await expect(guide(page)).toBeVisible();await expect(guide(page).locator('li')).toHaveCount(3);
  await expect(guide(page).getByText('Chưa làm',{exact:true})).toHaveCount(3);
- for(const t of ['Tải Whisper Small (486 MB)','Chọn tệp âm thanh để chép lời','Lưu bản chép lời'])await expect(guide(page).getByText(t)).toBeVisible();
+ for(const t of ['Tải Chép lời nhanh (486 MB)','Chọn tệp âm thanh để chép lời','Lưu bản chép lời'])await expect(guide(page).getByText(t)).toBeVisible();
  for(const name of ['Tải ngay','Chọn tệp ngay','Chọn cách xuất'])await expect(guide(page).getByRole('button',{name,exact:true})).toBeVisible();
  await expect(guide(page).getByText('Tải VieNeu')).toHaveCount(0);
  await sidebar(page,/^Tạo giọng đọc/).click();
- await expect(guide(page).getByText('Tải VieNeu v3 Turbo (637 MB)')).toBeVisible();await expect(guide(page).getByText('Whisper')).toHaveCount(0);
+ await expect(guide(page).getByText('Tải Giọng đọc tiếng Việt (637 MB)')).toBeVisible();await expect(guide(page).getByText('Whisper')).toHaveCount(0);
 });
 test('the STT steps that cannot start yet say why',async({page})=>{
  await sttPage(page,NONE);
  await expect(guide(page).getByRole('button',{name:'Chọn tệp ngay',exact:true})).toBeDisabled();
- await expect(guide(page)).toContainText('Chưa tải model chép lời: tải Whisper Small trong Model & cài đặt.');
+ await expect(guide(page)).toContainText('Chưa tải model chép lời: tải Chép lời nhanh trong Cài đặt.');
  await expect(guide(page).getByRole('button',{name:'Chọn cách xuất',exact:true})).toBeDisabled();
  await expect(guide(page)).toContainText('Chưa có nội dung để xuất');
 });
@@ -191,33 +191,33 @@ test('"Tải ngay" on the TTS page downloads in place, shows the progress and is
  await open(page,NONE);
  await guide(page).getByRole('button',{name:'Tải ngay',exact:true}).click();
  await expect.poll(()=>downloads(page)).toEqual(['vieneu-v3']);
- await expect(page.locator('main h1')).toContainText('Tạo giọng đọc');
+ await expect(page.locator('.topbar [aria-current=page]')).toContainText('Đọc');
  await expect(guide(page).locator('progress')).toHaveJSProperty('value',0.4);
  await expect(guide(page).getByRole('button',{name:'Đang tải…',exact:true})).toHaveAttribute('aria-disabled','true');
  await page.evaluate(()=>(window as any).__finishDownload('vieneu-v3'));
- await expect(notices(page)).toContainText('Đã xong bước 1: Tải VieNeu v3 Turbo (637 MB)',{timeout:10000});
+ await expect(notices(page)).toContainText('Đã xong bước 1: Tải Giọng đọc tiếng Việt (637 MB)',{timeout:10000});
  await expect(guide(page).locator('progress')).toHaveCount(0);
  expect((await said(page)).filter(t=>t.includes('Đã tải xong'))).toEqual([]);
- await expect(page.locator('main h1')).toContainText('Tạo giọng đọc');
+ await expect(page.locator('.topbar [aria-current=page]')).toContainText('Đọc');
 });
 test('"Tải ngay" on the STT page downloads the default Whisper model in place and is announced once, by the step',async({page})=>{
  await sttPage(page,NONE);
  await guide(page).getByRole('button',{name:'Tải ngay',exact:true}).click();
  await expect.poll(()=>downloads(page)).toEqual(['whisper-small']);
- await expect(page.locator('main h1')).toContainText('Chép lời');
+ await expect(page.locator('.topbar [aria-current=page]')).toContainText('Chép lời');
  await expect(guide(page).locator('progress')).toHaveJSProperty('value',0.4);
  await expect(guide(page).getByRole('button',{name:'Đang tải…',exact:true})).toHaveAttribute('aria-disabled','true');
  await page.evaluate(()=>(window as any).__finishDownload('whisper-small'));
- await expect(notices(page)).toContainText('Đã xong bước 1: Tải Whisper Small (486 MB)',{timeout:10000});
+ await expect(notices(page)).toContainText('Đã xong bước 1: Tải Chép lời nhanh (486 MB)',{timeout:10000});
  expect((await said(page)).filter(t=>t.includes('Đã tải xong'))).toEqual([]);
- await expect(page.locator('main h1')).toContainText('Chép lời');
+ await expect(page.locator('.topbar [aria-current=page]')).toContainText('Chép lời');
 });
 test('a Whisper download that ends while the STT page is closed is announced as a download, and the step is silently done when the page opens again',async({page})=>{
  await sttPage(page,NONE);
  await guide(page).getByRole('button',{name:'Tải ngay',exact:true}).click();await expect(guide(page).locator('progress')).toHaveCount(1);
- await sidebar(page,/^Model & cài đặt/).click();await expect(page.locator('main h1')).toContainText('Model & cài đặt');
+ await sidebar(page,/^Cài đặt/).click();await expect(page.locator('.topbar [aria-current=page]')).toContainText('Cài đặt');
  await page.evaluate(()=>(window as any).__finishDownload('whisper-small'));
- await expect.poll(async()=>(await said(page)).includes('Đã tải xong Whisper Small.'),{timeout:10000}).toBe(true);
+ await expect.poll(async()=>(await said(page)).includes('Đã tải xong Chép lời nhanh.'),{timeout:10000}).toBe(true);
  expect((await said(page)).filter(t=>t.startsWith('Đã xong bước'))).toEqual([]);
  await gotoStt(page);
  await expect(guide(page).getByText('Đã xong',{exact:true})).toHaveCount(1);await page.waitForTimeout(300);
@@ -227,17 +227,17 @@ test('the STT step 2 picks a file and is announced when the transcription finish
  await sttPage(page,{installed:false,projects:true,ttsDone:false,whisper:true},true);
  await guide(page).getByRole('button',{name:'Chọn tệp ngay',exact:true}).click();
  await expect.poll(()=>page.evaluate(()=>(window as any).__sent)).toContain('stt');
- await expect(page.locator('main h1')).toContainText('Chép lời');
+ await expect(page.locator('.topbar [aria-current=page]')).toContainText('Chép lời');
  await page.evaluate(()=>(window as any).__finishJob('stt'));
  await expect(notices(page)).toContainText('Đã xong bước 2: Chọn tệp âm thanh để chép lời',{timeout:10000});
 });
 test('the STT step 3 opens the transcript export menu, and saving a file finishes the checklist',async({page})=>{
  await sttPage(page,{installed:false,projects:true,ttsDone:false,whisper:true,sttDone:true,rows:true},true);
  await expect(guide(page).getByText('Đã xong',{exact:true})).toHaveCount(2);
- const trigger=page.locator('.transcript-panel').getByRole('button',{name:'Xuất…',exact:true});
+ const trigger=page.locator('.transcript-panel').getByRole('button',{name:'Lưu…',exact:true});
  await guide(page).getByRole('button',{name:'Chọn cách xuất',exact:true}).click();
  await expect(trigger).toHaveAttribute('aria-expanded','true');
- await expect(page.getByRole('menu',{name:'Xuất…'}).getByRole('menuitem',{name:'TXT',exact:true})).toBeFocused();
+ await expect(page.getByRole('menu',{name:'Lưu…'}).getByRole('menuitem',{name:'TXT',exact:true})).toBeFocused();
  await page.getByRole('menuitem',{name:'TXT',exact:true}).click();
  await expect.poll(()=>page.evaluate(()=>(window as any).__exports)).toEqual(['C:/x/ban.txt']);
  await expect(notices(page)).toContainText('Đã xong bước 3: Lưu bản chép lời',{timeout:10000});
@@ -261,7 +261,7 @@ test('"Ẩn hướng dẫn" hides only its own page\'s checklist, and the palett
  await gotoStt(page);
  await page.keyboard.press('Control+k');
  await page.getByRole('dialog',{name:'Bảng lệnh'}).getByRole('option',{name:'Hiện hướng dẫn bắt đầu'}).click();
- await expect(page.locator('main h1')).toContainText('Chép lời');await expect(guide(page)).toBeVisible();await expect(guide(page).getByText('Tải Whisper Small (486 MB)')).toBeVisible();
+ await expect(page.locator('.topbar [aria-current=page]')).toContainText('Chép lời');await expect(guide(page)).toBeVisible();await expect(guide(page).getByText('Tải Chép lời nhanh (486 MB)')).toBeVisible();
  expect(await storedStt(page)).toBeNull();
 });
 test('a set-up STT user is not shown the STT checklist',async({page})=>{
@@ -271,12 +271,12 @@ test('a set-up STT user is not shown the STT checklist',async({page})=>{
 });
 test('while the app is busy the other steps keep their height and say nothing, their buttons are only disabled',async({page})=>{
  await open(page,{installed:false,projects:true,ttsDone:false,text:'Xin chào làng chài.'});
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 1'})).toBeVisible();
  const items=guide(page).locator('li'),height=(i:number)=>items.nth(i).evaluate(e=>e.getBoundingClientRect().height);
  const model=await height(0),exportStep=await height(2);
  await page.evaluate(()=>{(window as any).__hold=true;});
- await page.getByRole('button',{name:'Nhập TXT / SRT / Word'}).click(); // the file dialog stays open: the app is busy
+ await page.getByRole('button',{name:'Mở tệp chữ'}).click(); // the file dialog stays open: the app is busy
  await expect(guide(page).getByRole('button',{name:'Tải ngay',exact:true})).toBeDisabled();
  expect(await height(0)).toBe(model);expect(await height(2)).toBe(exportStep);
  await expect(items.nth(0)).not.toContainText('Đang xử lý');await expect(items.nth(2)).not.toContainText('Đang xử lý');
@@ -285,7 +285,7 @@ test('while the app is busy the other steps keep their height and say nothing, t
 });
 
 // Focus: a step that finishes under the focus hands it to the next step's button, or to the heading when none can start.
-const openProject=async(page:Page)=>{await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();await expect(page.getByRole('textbox',{name:'Nội dung đoạn 1'})).toBeVisible();};
+const openProject=async(page:Page)=>{await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();await expect(page.getByRole('textbox',{name:'Nội dung đoạn 1'})).toBeVisible();};
 test('A: when the download that "Tải ngay" started finishes, the focus goes to the next step that can start',async({page})=>{
  await open(page,{installed:false,projects:true,ttsDone:false,text:'Xin chào làng chài.'});await openProject(page);
  const button=guide(page).locator('li').first().getByRole('button');await button.focus();await page.keyboard.press('Enter'); // its name turns into Đang tải…
@@ -330,7 +330,7 @@ test('"Xuất ngay" exports in place: the render is queued and the page stays',a
  await open(page,{installed:true,projects:true,ttsDone:true,renderDone:false,text:'Xin chào làng chài.',takes:true});await openProject(page);
  await guide(page).getByRole('button',{name:'Xuất ngay',exact:true}).click();
  await expect.poll(()=>page.evaluate(()=>(window as any).__sent)).toContain('render');
- await expect(page.locator('main h1')).toContainText('Tạo giọng đọc');
+ await expect(page.locator('.topbar [aria-current=page]')).toContainText('Đọc');
 });
 test('hiding the STT checklist moves the focus to the first button of the transcript toolbar',async({page})=>{
  await sttPage(page,NONE);
@@ -343,8 +343,8 @@ test('two models finishing in one poll are both announced, each by its own check
  await gotoStt(page);
  await guide(page).getByRole('button',{name:'Tải ngay',exact:true}).click();await expect(guide(page).locator('progress')).toHaveCount(1);
  await page.evaluate(()=>{const w=window as any;w.__finishDownload('vieneu-v3');w.__finishDownload('whisper-small');});
- await expect(notices(page)).toContainText('Tải Whisper Small (486 MB)',{timeout:10000});
- await expect(notices(page)).toContainText('Tải VieNeu v3 Turbo (637 MB)');
+ await expect(notices(page)).toContainText('Tải Chép lời nhanh (486 MB)',{timeout:10000});
+ await expect(notices(page)).toContainText('Tải Giọng đọc tiếng Việt (637 MB)');
  expect((await said(page)).filter(t=>t.includes('Đã tải xong'))).toEqual([]);
 });
 test('a render that succeeds but whose save fails leaves step 3 not done, with nothing stored or announced',async({page})=>{
@@ -378,7 +378,7 @@ test('a saved audio file keeps step 3 done after a reload',async({page})=>{
  await expect(guide(page)).toBeVisible();await expect(guide(page).getByText('Đã xong',{exact:true})).toHaveCount(1);
  await expect(guide(page).getByRole('button',{name:'Xuất ngay',exact:true})).toHaveCount(0);
 });
-test('the queue "Lưu audio" saves a render again after a failed save and finishes step 3',async({page})=>{
+test('the queue "Lưu tệp" saves a render again after a failed save and finishes step 3',async({page})=>{
  await open(page,{installed:true,projects:true,ttsDone:true,renderDone:false,text:'Xin chào làng chài.',takes:true});await openProject(page);
  await page.evaluate(()=>{(window as any).__exportFail=true;});
  await guide(page).getByRole('button',{name:'Xuất ngay',exact:true}).click();
@@ -386,8 +386,8 @@ test('the queue "Lưu audio" saves a render again after a failed save and finish
  await page.evaluate(()=>(window as any).__finishJob('render'));
  await expect(page.getByRole('alert').filter({hasText:'DISK_FULL'})).toBeVisible({timeout:10000});
  await page.evaluate(()=>{(window as any).__exportFail=false;});
- await page.getByRole('navigation',{name:'Điều hướng chính'}).getByRole('button',{name:/^Hàng đợi/}).click();
- await page.getByRole('complementary',{name:'Hàng đợi'}).getByRole('button',{name:'Lưu audio'}).click();
+ await page.locator('.topbar').getByRole('button',{name:/^Hàng đợi/}).click();
+ await page.getByRole('complementary',{name:'Hàng đợi'}).getByRole('button',{name:'Lưu tệp'}).click();
  await expect.poll(()=>page.evaluate(()=>(window as any).__assets)).toEqual(['C:/x/ban.wav']);
  await expect.poll(()=>page.evaluate(()=>localStorage.getItem('thanh-am-onboarding-saved'))).toBe('1');
  await expect(guide(page)).toHaveCount(0);await expect.poll(()=>stored(page)).toBe('done');
@@ -408,8 +408,8 @@ test('a TTS segment and a model download that finish in one poll are both said t
  await page.waitForTimeout(3500); // both are seen running first, so only a flip counts
  await page.evaluate(()=>{const w=window as any;w.__finishJob('tts');w.__finishDownload('whisper-small');});
  const region=page.locator('.sr-only[aria-live="polite"]');
- await expect(region).toContainText('Đã tạo xong đoạn 1',{timeout:10000});await expect(region).toContainText('Đã tải xong Whisper Small.');
- await expect(region).toHaveText('Đã tạo xong đoạn 1. Đã tải xong Whisper Small.');
+ await expect(region).toContainText('Đã tạo xong đoạn 1',{timeout:10000});await expect(region).toContainText('Đã tải xong Chép lời nhanh.');
+ await expect(region).toHaveText('Đã tạo xong đoạn 1. Đã tải xong Chép lời nhanh.');
 });
 
 // Round 1.0.29: step 2 is busy with its own action, so it says so, keeps the focus and ignores a second press (which used to queue a duplicate), with no "busy with something else" reason.

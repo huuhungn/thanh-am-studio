@@ -1,10 +1,10 @@
 import {test,expect,type Page} from '@playwright/test';
 const KEY='thanh-am-preview-projects-v1';
-const seed=async(page:Page,project:object)=>{await page.goto('/');await page.evaluate(([k,p])=>localStorage.setItem(k,JSON.stringify([p])),[KEY,project] as const);await page.reload();await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();};
+const seed=async(page:Page,project:object)=>{await page.goto('/');await page.evaluate(([k,p])=>localStorage.setItem(k,JSON.stringify([p])),[KEY,project] as const);await page.reload();await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();};
 test('Ctrl+Z in a dialog or a side field undoes that text only, and still undoes the script from the script',async({page})=>{
  await page.goto('/');await page.getByRole('button',{name:'Viết đoạn đầu tiên'}).click();
  const first=page.getByRole('textbox',{name:'Nội dung đoạn 1'});await first.click();await page.keyboard.type('Một hai');await expect(first).toHaveValue('Một hai');await expect(page.getByRole('button',{name:'Đã lưu'})).toBeVisible();
- await page.getByRole('button',{name:'Thêm nội dung',exact:true}).click();const box=page.getByRole('textbox',{name:'Nội dung cần thêm'});await box.click();await page.keyboard.type('ab');
+ await page.getByRole('button',{name:'Dán nhiều đoạn',exact:true}).click();const box=page.getByRole('textbox',{name:'Nội dung cần thêm'});await box.click();await page.keyboard.type('ab');
  // Chromium keeps one native undo stack per page: extra presses must not walk back into the script behind the dialog.
  for(let i=0;i<5;i++)await page.keyboard.press('Control+z');await expect(box).toHaveValue('');await expect(box).toBeFocused();await expect(first).toHaveValue('Một hai');await expect(page.locator('article.segment')).toHaveCount(1);await page.keyboard.press('Escape');
  await page.getByRole('button',{name:'Từ điển phát âm'}).click();const word=page.getByRole('textbox',{name:'Từ gốc'});await word.click();await page.keyboard.type('UBND');
@@ -27,7 +27,7 @@ test('Ctrl+S in a number field saves what is typed there',async({page})=>{
  await expect.poll(()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)!)[0].segments[0].gap_ms,KEY),{timeout:2000}).toBe(777);await expect(gap).toHaveValue('777');
 });
 test('moving focus into a segment selects it, so the inspector follows the keyboard',async({page})=>{
- await page.goto('/');await page.getByRole('button',{name:'Thêm nội dung',exact:true}).click();await page.getByRole('textbox',{name:'Nội dung cần thêm'}).fill('Một.\nHai.\nBa.');await page.getByRole('button',{name:/^Thêm \d+ đoạn vào kịch bản$/}).click();
+ await page.goto('/');await page.getByRole('button',{name:'Dán nhiều đoạn',exact:true}).click();await page.getByRole('textbox',{name:'Nội dung cần thêm'}).fill('Một.\nHai.\nBa.');await page.getByRole('button',{name:/^Thêm \d+ đoạn vào kịch bản$/}).click();
  const segments=page.locator('article.segment');await page.getByRole('textbox',{name:'Nội dung đoạn 2'}).click();await expect(segments.nth(1)).toHaveClass(/selected/);
  await page.getByRole('textbox',{name:'Nội dung đoạn 3'}).focus();await expect(segments.nth(2)).toHaveClass(/selected/);await expect(segments.nth(1)).not.toHaveClass(/selected/);
  // A mouse click on a button of another segment must still act: selecting on mouse focus would move the emotion bar under the pointer.
@@ -37,11 +37,11 @@ test('moving focus into a segment selects it, so the inspector follows the keybo
  expect(await third.evaluate((el:HTMLTextAreaElement)=>el.selectionStart===el.selectionEnd)).toBe(true);
 });
 test('disabled generate and export buttons say why',async({page})=>{
- await page.goto('/');await page.getByText('Tùy chọn xuất',{exact:true}).click();
+ await page.goto('/');await page.getByRole('button',{name:'Tùy chọn lưu',exact:true}).click();
  await expect(page.getByRole('button',{name:'SRT',exact:true})).toHaveAttribute('title','Thêm ít nhất một đoạn');
  await page.getByRole('button',{name:'Viết đoạn đầu tiên'}).click();
  await expect(page.getByRole('button',{name:'Tạo giọng tất cả'})).toHaveAttribute('title','Cần bản desktop để tạo giọng');
- await expect(page.getByRole('button',{name:'Xuất audio'})).toHaveAttribute('title','Cần bản desktop để xuất audio');
+ await expect(page.getByRole('button',{name:'Lưu âm thanh',exact:true})).toHaveAttribute('title','Cần bản desktop để xuất audio');
 });
 test('desktop generation waits for the VieNeu model and says where to get it',async({page})=>{
  await page.addInitScript(()=>{
@@ -50,11 +50,11 @@ test('desktop generation waits for the VieNeu model and says where to get it',as
   const project={id:'p1',name:'Chưa có model',updated_at:new Date().toISOString(),revision:1,segments:[seg('1'),seg('2')],transcript:[],dictionary:{},source_asset_id:null};
   w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:()=>1,unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},
    invoke:async(cmd:string,args:any)=>{switch(cmd){case 'list_projects':return [project];case 'load_project':return project;case 'save_project':return {...args.project,revision:args.project.revision+1};case 'list_jobs':case 'list_voices':return [];case 'get_settings':return {dictionary:{}};
-    case 'enqueue_job':w.__jobs.push(args.payload.segment_id);return {id:'j'+w.__jobs.length};case 'list_models':return [{id:'vieneu-v3',name:'VieNeu v3 Turbo',engine:'tts',installed:w.__voice,revision:'r',license:'Apache-2.0',description:''},{id:'whisper-small',name:'Whisper Small',engine:'stt',installed:true,revision:'r',license:'MIT',description:''}];
+    case 'enqueue_job':w.__jobs.push(args.payload.segment_id);return {id:'j'+w.__jobs.length};case 'list_models':return [{id:'vieneu-v3',name:'Giọng đọc tiếng Việt',engine:'tts',installed:w.__voice,revision:'r',license:'Apache-2.0',description:''},{id:'whisper-small',name:'Chép lời nhanh',engine:'stt',installed:true,revision:'r',license:'MIT',description:''}];
     case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};default:return null;}}};
  });
- await page.goto('/');await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
- const all=page.getByRole('button',{name:'Tạo giọng tất cả'}),one=page.getByRole('button',{name:'Tạo giọng',exact:true}).first(),reason='Tải VieNeu v3 Turbo trong Model & cài đặt để bật';
+ await page.goto('/');await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
+ const all=page.getByRole('button',{name:'Tạo giọng tất cả'}),one=page.getByRole('button',{name:'Tạo giọng',exact:true}).first(),reason='Tải Giọng đọc tiếng Việt trong Cài đặt để bật';
  await expect(all).toBeDisabled();await expect(all).toHaveAttribute('title',reason);await expect(all).toHaveAccessibleDescription(reason);
  await expect(one).toBeDisabled();await expect(one).toHaveAttribute('title',reason);await expect(page.getByText('Chưa có model giọng đọc',{exact:false})).toBeVisible();
  await page.evaluate(()=>{(window as any).__voice=true;});

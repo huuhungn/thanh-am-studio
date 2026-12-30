@@ -14,7 +14,7 @@ const mock=()=>{
 };
 test('a failed job that is not a transcription shows a Vietnamese worker message without its code, and keeps other errors as they are',async({page})=>{
  await page.addInitScript(mock);await page.goto('/');
- await page.getByRole('navigation',{name:'Điều hướng chính'}).getByRole('button',{name:/^Hàng đợi/}).click();
+ await page.locator('.topbar').getByRole('button',{name:/^Hàng đợi/}).click();
  const errors=page.locator('.job-error');
  await expect(errors).toHaveText(['Khoảng nghỉ phải từ 0,05 đến 10 giây.','Không đủ dung lượng: cần khoảng 900 MB trống, còn 100 MB.','WORKER_ERROR: RuntimeError: boom']);
  await expect(errors.first()).toHaveAttribute('title','INVALID_TEXT: Khoảng nghỉ phải từ 0,05 đến 10 giây.');

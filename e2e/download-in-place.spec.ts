@@ -4,8 +4,8 @@ import type {Page} from '@playwright/test';
 // and a desktop notice for a long one while the window is in the background. Tauri is mocked as in job-done-notice.spec.ts: window.__calls records every
 // command, window.__finish(id) ends the running download job (and installs the model), window.__notified records every desktop notification asked for,
 // window.__said every text the live regions (the polite sr-only line and the role=status banner) ever showed (a MutationObserver, so a line that clears itself after 6 s is still caught).
-const NAMES:Record<string,string>={'whisper-small':'Whisper Small','separation-runtime':'Gói chạy tách nhạc nền (Python + PyTorch)'};
-const VIENEU:Record<string,string>={'vieneu-v3':'VieNeu v3 Turbo'};
+const NAMES:Record<string,string>={'whisper-small':'Chép lời nhanh','separation-runtime':'Gói chạy tách nhạc nền (Python + PyTorch)'};
+const VIENEU:Record<string,string>={'vieneu-v3':'Giọng đọc tiếng Việt'};
 const mock=({names,done,installed}:{names:Record<string,string>;done:boolean;installed:string[]})=>{
  const w=window as any;w.isTauri=true;w.__calls=[];w.__jobs=[];w.__notified=[];w.__installed=new Set<string>(installed);w.__focus=false;document.hasFocus=()=>w.__focus;w.__said=[];
  new MutationObserver(()=>{document.querySelectorAll('[aria-live="polite"],[role="status"]').forEach(e=>{const t=(e.textContent??'').trim();if(t&&!w.__said.includes(t))w.__said.push(t);});}).observe(document,{subtree:true,childList:true,characterData:true});
@@ -26,9 +26,9 @@ const mock=({names,done,installed}:{names:Record<string,string>;done:boolean;ins
 };
 const open=async(page:Page,done=false,names=NAMES,installed:string[]=[])=>{
  await page.addInitScript(mock,{names,done,installed});await page.goto('/');
- await page.getByRole('navigation',{name:'Điều hướng chính'}).getByRole('button',{name:'Model & cài đặt',exact:true}).click();
+ await page.getByRole('button',{name:'Cài đặt',exact:true}).click();
  await expect(page.locator('.model-card')).toHaveCount(Object.keys(names).length);
- if(await page.locator('details.mc-more').count())await page.getByText('Thêm model',{exact:true}).click(); // the not-installed non-starter cards sit in this fold; it is absent when everything is installed
+ if(await page.locator('details.mc-more').count())await page.getByText('Thêm gói',{exact:true}).click(); // the not-installed non-starter cards sit in this fold; it is absent when everything is installed
 };
 const ALL={...NAMES,...VIENEU};
 const card=(page:Page,id:string)=>page.locator('.model-card').filter({has:page.getByRole('heading',{level:3,name:ALL[id],exact:true})});
@@ -37,11 +37,11 @@ const finish=(page:Page,id:string)=>page.evaluate(i=>(window as any).__finish(i)
 const fail=(page:Page,id:string)=>page.evaluate(i=>(window as any).__fail(i),id);
 const said=(page:Page)=>page.evaluate(()=>((window as any).__said as string[]));
 const live=(page:Page,text:string)=>page.locator('.sr-only[aria-live="polite"]').filter({hasText:text});
-const stays=async(page:Page)=>{await expect(page.locator('main h1')).toContainText('Model & cài đặt');await expect(page.getByText('Công việc gần đây')).toHaveCount(0);};
+const stays=async(page:Page)=>{await expect(page.locator('.topbar [aria-current=page]')).toContainText('Cài đặt');await expect(page.getByText('Công việc gần đây')).toHaveCount(0);};
 
 test('one click on a model card starts the download, keeps the page, and shows the progress on the card',async({page})=>{
  await open(page);
- await card(page,'whisper-small').getByRole('button',{name:'Tải model',exact:true}).click();
+ await card(page,'whisper-small').getByRole('button',{name:'Tải gói',exact:true}).click();
  await expect.poll(()=>downloads(page)).toEqual([{id:'whisper-small'}]);
  await expect(card(page,'whisper-small').locator('progress')).toHaveJSProperty('value',0.4);
  await expect(card(page,'whisper-small').getByRole('button',{name:'Đang tải…',exact:true})).toBeDisabled();
@@ -51,11 +51,11 @@ test('one click on a model card starts the download, keeps the page, and shows t
 
 test('when the download ends the live region says so, the card reads "Đã tải" and the page is still the same',async({page})=>{
  await open(page);
- await card(page,'whisper-small').getByRole('button',{name:'Tải model',exact:true}).click();
+ await card(page,'whisper-small').getByRole('button',{name:'Tải gói',exact:true}).click();
  await expect(card(page,'whisper-small').locator('progress')).toHaveCount(1);
  await expect(live(page,'Đã tải xong')).toHaveCount(0);
  await finish(page,'whisper-small');
- await expect(live(page,'Đã tải xong Whisper Small.')).toHaveCount(1,{timeout:10000});
+ await expect(live(page,'Đã tải xong Chép lời nhanh.')).toHaveCount(1,{timeout:10000});
  await expect(card(page,'whisper-small').getByRole('button',{name:'Đã tải',exact:true})).toBeDisabled();
  await expect(card(page,'whisper-small').locator('progress')).toHaveCount(0);
  await stays(page);
@@ -72,10 +72,10 @@ test('a download already finished when the app opens is not announced',async({pa
 test('a long download that ends while the window is in the background raises the desktop notice with the model name',async({page})=>{
  test.setTimeout(60000);
  await open(page);
- await card(page,'whisper-small').getByRole('button',{name:'Tải model',exact:true}).click();
+ await card(page,'whisper-small').getByRole('button',{name:'Tải gói',exact:true}).click();
  await expect(card(page,'whisper-small').locator('progress')).toHaveCount(1);
  await finish(page,'whisper-small');
- await expect.poll(()=>page.evaluate(()=>(window as any).__notified),{timeout:10000}).toEqual([{title:'Đã tải model xong',body:'Whisper Small · 1 phút'}]);
+ await expect.poll(()=>page.evaluate(()=>(window as any).__notified),{timeout:10000}).toEqual([{title:'Đã tải model xong',body:'Chép lời nhanh · 1 phút'}]);
 });
 
 test('the separation pack downloads in place after the licence is accepted',async({page})=>{
@@ -93,7 +93,7 @@ test('the separation pack downloads in place after the licence is accepted',asyn
  await stays(page);
 });
 
-test('after Enter on "Tải model" the focus stays on the card button while it downloads',async({page})=>{
+test('after Enter on "Tải gói" the focus stays on the card button while it downloads',async({page})=>{
  await open(page);
  const button=card(page,'whisper-small').locator('button.full');
  await button.focus();await page.keyboard.press('Enter');
@@ -134,18 +134,18 @@ test('the focus follows a fold card to the main grid when its download finishes'
 
 test('a download that fails shows the error on the page and the card offers the download again',async({page})=>{
  await open(page);
- await card(page,'whisper-small').getByRole('button',{name:'Tải model',exact:true}).click();
+ await card(page,'whisper-small').getByRole('button',{name:'Tải gói',exact:true}).click();
  await expect(card(page,'whisper-small').locator('progress')).toHaveCount(1);
  await fail(page,'whisper-small');
- await expect(page.getByRole('alert').filter({hasText:'Tải Whisper Small không thành công: Không đủ dung lượng ổ đĩa'})).toHaveCount(1,{timeout:10000});
- await expect(card(page,'whisper-small').getByRole('button',{name:'Tải model',exact:true})).toBeEnabled();
+ await expect(page.getByRole('alert').filter({hasText:'Tải Chép lời nhanh không thành công: Không đủ dung lượng ổ đĩa'})).toHaveCount(1,{timeout:10000});
+ await expect(card(page,'whisper-small').getByRole('button',{name:'Tải gói',exact:true})).toBeEnabled();
  expect((await said(page)).filter(t=>t.includes('Đã tải xong'))).toEqual([]);
  await stays(page);
 });
 
 test('a first-run VieNeu download is announced once, by the checklist step and not again as a download',async({page})=>{
  await open(page,false,VIENEU);
- await card(page,'vieneu-v3').getByRole('button',{name:'Tải model',exact:true}).click();
+ await card(page,'vieneu-v3').getByRole('button',{name:'Tải gói',exact:true}).click();
  await expect(card(page,'vieneu-v3').locator('progress')).toHaveCount(1);
  await finish(page,'vieneu-v3');
  await expect(card(page,'vieneu-v3').getByRole('button',{name:'Đã tải',exact:true})).toBeVisible({timeout:10000});
@@ -196,24 +196,24 @@ test('a re-check that fails reads "Kiểm tra {name} không thành công: {error
 
 test('a real download still reads "Đang tải…" with a percentage and ends with "Đã tải xong {name}."',async({page})=>{
  await open(page);
- await card(page,'whisper-small').getByRole('button',{name:'Tải model',exact:true}).click();
+ await card(page,'whisper-small').getByRole('button',{name:'Tải gói',exact:true}).click();
  await expect(card(page,'whisper-small').getByRole('button',{name:'Đang tải…',exact:true})).toBeDisabled();
  await expect(card(page,'whisper-small').locator('.job-progress')).toContainText('40 %');
  await finish(page,'whisper-small');
- await expect(live(page,'Đã tải xong Whisper Small.')).toHaveCount(1,{timeout:10000});
+ await expect(live(page,'Đã tải xong Chép lời nhanh.')).toHaveCount(1,{timeout:10000});
 });
 
 test('two announcements from one poll both reach the live region, and a later one replaces them',async({page})=>{
  test.setTimeout(60000);
  await open(page,false,NAMES,['separation-runtime']);
- await card(page,'whisper-small').getByRole('button',{name:'Tải model',exact:true}).click();
+ await card(page,'whisper-small').getByRole('button',{name:'Tải gói',exact:true}).click();
  await expect(card(page,'whisper-small').locator('progress')).toHaveCount(1);
  // a re-check of the pack runs beside the download; both end between two polls
  await page.evaluate(()=>{const w=window as any,t=new Date(Date.now()-60000).toISOString();w.__jobs.push({id:'dl-separation-runtime',kind:'model_download',project_id:null,payload:{model_id:'separation-runtime'},status:'running',progress:0.4,error:null,result:null,created_at:t,updated_at:t});});
  await expect(card(page,'separation-runtime').locator('.job-progress')).toHaveText('Đang kiểm tra…',{timeout:10000});
  await page.evaluate(()=>{const w=window as any;for(const j of w.__jobs){j.status='succeeded';j.progress=1;w.__installed.add(j.payload.model_id);}});
  const region=page.locator('.sr-only[aria-live="polite"]');
- await expect(region).toHaveText(`Đã tải xong Whisper Small. Đã kiểm tra xong ${PACK}.`,{timeout:10000});
+ await expect(region).toHaveText(`Đã tải xong Chép lời nhanh. Đã kiểm tra xong ${PACK}.`,{timeout:10000});
  await card(page,'separation-runtime').getByRole('button',{name:'Kiểm tra lại gói',exact:true}).click();
  await expect(card(page,'separation-runtime').locator('progress')).toHaveCount(1);
  await finish(page,'separation-runtime');
@@ -225,7 +225,7 @@ const polls=(page:Page)=>page.evaluate(()=>(window as any).__calls.filter((x:any
 const pollsAfter=async(page:Page)=>{const n=await polls(page);await expect.poll(()=>polls(page),{timeout:10000}).toBeGreaterThanOrEqual(n+2);}; // two more polls: the first may have been in flight, the second has seen the change
 test('a download whose model is installed before the job ends keeps "Đang tải…" and the percentage on the card',async({page})=>{
  await open(page);
- await card(page,'whisper-small').getByRole('button',{name:'Tải model',exact:true}).click();
+ await card(page,'whisper-small').getByRole('button',{name:'Tải gói',exact:true}).click();
  await expect(card(page,'whisper-small').locator('.job-progress')).toContainText('40 %');
  await page.evaluate(()=>(window as any).__installed.add('whisper-small')); // installed, job still running
  await pollsAfter(page);
@@ -233,7 +233,7 @@ test('a download whose model is installed before the job ends keeps "Đang tải
  await expect(card(page,'whisper-small').locator('.job-progress')).toContainText('40 %');
  await expect(card(page,'whisper-small').getByRole('button',{name:'Đang kiểm tra…'})).toHaveCount(0);
  await finish(page,'whisper-small');
- await expect(live(page,'Đã tải xong Whisper Small.')).toHaveCount(1,{timeout:10000});
+ await expect(live(page,'Đã tải xong Chép lời nhanh.')).toHaveCount(1,{timeout:10000});
 });
 
 test('a re-check of an installed pack keeps "Đang kiểm tra…" over later polls',async({page})=>{
@@ -248,26 +248,26 @@ test('a re-check of an installed pack keeps "Đang kiểm tra…" over later pol
 test('two downloads that fail in one poll show both messages in the alert, a later failure replaces them, and the close button still clears it',async({page})=>{
  test.setTimeout(60000);
  await open(page,false,ALL);
- await card(page,'whisper-small').getByRole('button',{name:'Tải model',exact:true}).click();
+ await card(page,'whisper-small').getByRole('button',{name:'Tải gói',exact:true}).click();
  await expect(card(page,'whisper-small').locator('progress')).toHaveCount(1);
  await page.evaluate(()=>{const w=window as any,t=new Date(Date.now()-60000).toISOString();w.__jobs.push({id:'dl-vieneu-v3',kind:'model_download',project_id:null,payload:{model_id:'vieneu-v3'},status:'running',progress:0.4,error:null,result:null,created_at:t,updated_at:t});});
  await expect(card(page,'vieneu-v3').locator('progress')).toHaveCount(1,{timeout:10000});
  await page.evaluate(()=>{const w=window as any;for(const j of w.__jobs){j.status='failed';j.error='Không đủ dung lượng ổ đĩa';}});
  const alert=page.getByRole('alert');
- await expect(alert).toContainText('Tải VieNeu v3 Turbo không thành công: Không đủ dung lượng ổ đĩa',{timeout:10000});
- await expect(alert).toContainText('Tải Whisper Small không thành công: Không đủ dung lượng ổ đĩa');
+ await expect(alert).toContainText('Tải Giọng đọc tiếng Việt không thành công: Không đủ dung lượng ổ đĩa',{timeout:10000});
+ await expect(alert).toContainText('Tải Chép lời nhanh không thành công: Không đủ dung lượng ổ đĩa');
  // a new job that fails in a later poll replaces the line
  await page.evaluate(()=>{const w=window as any,t=new Date(Date.now()-60000).toISOString();w.__jobs.unshift({id:'dl-again',kind:'model_download',project_id:null,payload:{model_id:'whisper-small'},status:'running',progress:0.4,error:null,result:null,created_at:t,updated_at:t});});
  await expect(card(page,'whisper-small').locator('progress')).toHaveCount(1,{timeout:10000});
  await page.evaluate(()=>{const w=window as any;const j=w.__jobs.find((x:any)=>x.id==='dl-again');j.status='failed';j.error='Mất kết nối mạng';});
  await expect(alert).toHaveText(/Mất kết nối mạng/,{timeout:10000});
- await expect(alert).not.toContainText('Tải VieNeu v3 Turbo');
+ await expect(alert).not.toContainText('Tải Giọng đọc tiếng Việt');
  await alert.getByRole('button',{name:'Đóng lỗi'}).click();
  await expect(alert).toHaveCount(0);
 });
 
 const queueRow=(page:Page)=>page.getByRole('complementary',{name:'Hàng đợi'}).locator('.job-main');
-const openQueue=(page:Page)=>page.getByRole('navigation',{name:'Điều hướng chính'}).getByRole('button',{name:/^Hàng đợi/}).click();
+const openQueue=(page:Page)=>page.locator('.topbar').getByRole('button',{name:/^Hàng đợi/}).click();
 test('a re-check of an installed pack reads "Kiểm tra model" in the queue and raises the "Đã kiểm tra model xong" notice, not the download ones',async({page})=>{
  test.setTimeout(60000);
  await open(page,false,NAMES,['separation-runtime']);
@@ -281,11 +281,11 @@ test('a re-check of an installed pack reads "Kiểm tra model" in the queue and 
  await expect(queueRow(page).locator('strong')).toHaveText('Kiểm tra model');
 });
 
-test('a real download keeps "Tải model" in the queue and "Đang tải {name} 40%" in the status bar',async({page})=>{
+test('a real download keeps "Tải gói" in the queue and "Đang tải {name} 40%" in the status bar',async({page})=>{
  await open(page);
- await card(page,'whisper-small').getByRole('button',{name:'Tải model',exact:true}).click();
+ await card(page,'whisper-small').getByRole('button',{name:'Tải gói',exact:true}).click();
  await expect(card(page,'whisper-small').locator('progress')).toHaveCount(1);
- await expect(page.locator('.status-bar')).toContainText('Đang tải Whisper Small 40%');
+ await expect(page.locator('.status-bar')).toContainText('Đang tải Chép lời nhanh 40%');
  await openQueue(page);
- await expect(queueRow(page).locator('strong')).toHaveText('Tải model');
+ await expect(queueRow(page).locator('strong')).toHaveText('Tải gói');
 });

@@ -22,19 +22,19 @@ const mock=(exportMs:number)=>{
 };
 const tone=()=>{const rate=8000,n=rate*20,b=Buffer.alloc(44+n*2);b.write('RIFF',0);b.writeUInt32LE(36+n*2,4);b.write('WAVEfmt ',8);b.writeUInt32LE(16,16);b.writeUInt16LE(1,20);b.writeUInt16LE(1,22);b.writeUInt32LE(rate,24);b.writeUInt32LE(rate*2,28);b.writeUInt16LE(2,32);b.writeUInt16LE(16,34);b.write('data',36);b.writeUInt32LE(n*2,40);return b;};
 const start=async(page:Page,exportMs=300)=>{await page.addInitScript(mock,exportMs);await page.goto('/');};
-const openProject=async(page:Page)=>{await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();};
+const openProject=async(page:Page)=>{await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();};
 const openTranscript=async(page:Page,audio:boolean)=>{
  await page.route('**/tone.wav',r=>audio?r.fulfill({body:tone(),headers:{'content-type':'audio/wav'}}):r.fulfill({status:415,body:'not audio',headers:{'content-type':'text/plain'}}));
  await start(page);await openProject(page);await page.getByRole('button',{name:'Chép lời',exact:true}).click();await expect(page.locator('.transcript-row')).toHaveCount(2);
 };
 const idle=(page:Page)=>expect(page.locator('.busy-indicator')).toHaveCount(0);
-// "Xuất audio" pressed with Enter, with an export that fails after 1.5 s: room to act while it is busy.
-const exporting=async(page:Page)=>{await start(page,1500);await openProject(page);const b=page.getByRole('button',{name:'Xuất audio',exact:true});await b.focus();await page.keyboard.press('Enter');await expect(b).toBeDisabled();return b;};
+// "Lưu âm thanh" pressed with Enter, with an export that fails after 1.5 s: room to act while it is busy.
+const exporting=async(page:Page)=>{await start(page,1500);await openProject(page);const b=page.getByRole('button',{name:'Lưu âm thanh',exact:true});await b.focus();await page.keyboard.press('Enter');await expect(b).toBeDisabled();return b;};
 const failed=async(page:Page)=>{await expect(page.getByRole('alert')).toContainText('WORKER_ERROR: disk full');await idle(page);await page.waitForTimeout(200);};
 const NOT_AUDIO='Không phát được audio này: tệp không còn hoặc định dạng không được hỗ trợ.';
 
 // Mutation: `el.focus()` without `{preventScroll:true}` scrolls a button the user has scrolled away from back into view.
-test('focus given back to "Xuất audio" does not scroll the page to it',async({page})=>{
+test('focus given back to "Lưu âm thanh" does not scroll the page to it',async({page})=>{
  const button=await exporting(page);
  await page.evaluate(()=>{document.body.style.minHeight='4000px';window.scrollTo(0,2000);});
  const y=await page.evaluate(()=>window.scrollY);expect(y,'the page was scrolled away').toBeGreaterThan(500);
@@ -43,16 +43,16 @@ test('focus given back to "Xuất audio" does not scroll the page to it',async({
  expect(await page.evaluate(()=>window.scrollY)).toBe(y);
 });
 test('a processor select changed with the keyboard gets focus back once its save ends',async({page})=>{
- await start(page);await page.getByRole('navigation',{name:'Điều hướng chính'}).getByRole('button',{name:'Model & cài đặt',exact:true}).click();
+ await start(page);await page.getByRole('button',{name:'Cài đặt',exact:true}).click();
  await page.getByText('Nâng cao',{exact:true}).click();
  const select=page.locator('.engine-rows label').filter({hasText:'Đọc văn bản'}).locator('select');
  await select.focus();await page.keyboard.press('ArrowDown');
  await expect(select).toBeDisabled();await idle(page);await expect(select).toHaveValue('python');await expect(select).toBeEnabled();
  await expect(select).toBeFocused();
 });
-test('"Xuất audio" pressed with Enter gets focus back when the export fails',async({page})=>{
+test('"Lưu âm thanh" pressed with Enter gets focus back when the export fails',async({page})=>{
  await start(page);await openProject(page);
- const button=page.getByRole('button',{name:'Xuất audio',exact:true});
+ const button=page.getByRole('button',{name:'Lưu âm thanh',exact:true});
  await button.focus();await page.keyboard.press('Enter');
  await expect(button).toBeDisabled();await idle(page);await expect(page.getByRole('alert')).toContainText('WORKER_ERROR: disk full');
  await expect(button).toBeFocused();
@@ -70,7 +70,7 @@ test('a pause right after play shows no alert',async({page})=>{
  await expect.poll(()=>page.evaluate(()=>(window as any).__rejected)).toEqual(['AbortError']);
  await page.waitForTimeout(300);await expect(page.getByRole('alert')).toHaveCount(0);
 });
-test('a save started with Ctrl+S while the export is busy does not take the way back from "Xuất audio"',async({page})=>{
+test('a save started with Ctrl+S while the export is busy does not take the way back from "Lưu âm thanh"',async({page})=>{
  const button=await exporting(page);await expect.poll(()=>page.evaluate(()=>document.activeElement===document.body)).toBe(true);
  await page.keyboard.press('Control+s');await failed(page);
  await expect(button).toBeFocused();

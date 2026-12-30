@@ -9,7 +9,7 @@ const mock=(o:{project:string})=>{
  w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:()=>1,unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},
   invoke:async(cmd:string,args:any)=>{switch(cmd){
    case 'list_projects':return [{id:stored.id,name:stored.name,updated_at:stored.updated_at,revision:stored.revision}];case 'load_project':return ipc(stored);
-   case 'list_voices':case 'list_jobs':return [];case 'list_models':return [{id:'vieneu-v3',name:'VieNeu v3 Turbo',engine:'tts',installed:true,revision:'r',license:'Apache-2.0',description:''}];
+   case 'list_voices':case 'list_jobs':return [];case 'list_models':return [{id:'vieneu-v3',name:'Giọng đọc tiếng Việt',engine:'tts',installed:true,revision:'r',license:'Apache-2.0',description:''}];
    case 'get_settings':return {dictionary:{}};case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
    case 'save_project':stored={...ipc(args.project),revision:args.project.revision+1};w.__saved.push(ipc(stored));return ipc(stored);
    default:return null;}}};
@@ -18,7 +18,7 @@ const open=async(page:Page,project:unknown=FIXTURE)=>{
  await page.addInitScript(mock,{project:JSON.stringify(project)});await page.goto('/');await reopen(page);
 };
 const reopen=async(page:Page)=>{
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await expect(page.locator('article.segment').first()).toBeVisible();
 };
 // [speaker name, colour slot] per segment, read from the row's inline `--spk: var(--spk-N)`.

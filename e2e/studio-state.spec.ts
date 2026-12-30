@@ -1,5 +1,5 @@
 import {test,expect,type Page} from '@playwright/test';
-// Round 1.0.30, lane A2: the "Tải lại để nhận take mới" button, the dictionary toggle state, a speaker sample across a project switch, and a row that is not a hit.
+// Round 1.0.30, lane A2: the "Tải lại" button, the dictionary toggle state, a speaker sample across a project switch, and a row that is not a hit.
 // Tauri is mocked as in busy-focus: window.__disk holds both projects, window.__jobs is the queue the poll returns, window.__calls records every command.
 const mock=()=>{
  const w=window as any,now=new Date().toISOString(),ipc=(v:unknown)=>JSON.parse(JSON.stringify(v));w.isTauri=true;w.__calls=[];w.__jobs=[];w.__failSave=false;
@@ -20,11 +20,11 @@ const mock=()=>{
 const tone=()=>{const rate=8000,n=rate*20,b=Buffer.alloc(44+n*2);b.write('RIFF',0);b.writeUInt32LE(36+n*2,4);b.write('WAVEfmt ',8);b.writeUInt32LE(16,16);b.writeUInt16LE(1,20);b.writeUInt16LE(1,22);b.writeUInt32LE(rate,24);b.writeUInt32LE(rate*2,28);b.writeUInt16LE(2,32);b.writeUInt16LE(16,34);b.write('data',36);b.writeUInt32LE(n*2,40);return b;};
 const start=async(page:Page)=>{await page.route('**/tone.wav',r=>r.fulfill({body:tone(),headers:{'content-type':'audio/wav'}}));await page.addInitScript(mock);await page.goto('/');};
 const openProject=async(page:Page,name:string)=>{
- await page.getByRole('button',{name:'Dự án',exact:true}).click();
- await page.locator('.project-card').filter({hasText:name}).getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();
+ await page.locator('.rows .row').filter({hasText:name}).locator('.row-open').click();
 };
 const calls=(page:Page,cmd:string)=>page.evaluate(c=>(window as any).__calls.filter((x:any)=>x.cmd===c).length as number,cmd);
-const reload=(page:Page)=>page.getByRole('button',{name:'Tải lại để nhận take mới',exact:true});
+const reload=(page:Page)=>page.getByRole('button',{name:'Tải lại',exact:true});
 const finishTts=(page:Page)=>page.evaluate(()=>{const now=new Date().toISOString();(window as any).__jobs.push({id:'tts1',kind:'tts',project_id:'p1',payload:{segment_id:'p1a'},status:'succeeded',progress:1,error:null,result:null,created_at:now,updated_at:now});});
 
 // Item 3: the button offers takes that are not loaded yet; it is not a permanent fixture of every project that ever made a take.

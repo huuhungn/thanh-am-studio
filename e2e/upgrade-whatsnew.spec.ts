@@ -12,7 +12,7 @@ const mock=(seen:string)=>{
   invoke:async(cmd:string)=>{switch(cmd){
    case 'list_projects':return [{id:project.id,name:project.name,updated_at:now,revision:1}];case 'load_project':return project;case 'list_jobs':w.__polls++;return [];case 'list_voices':return [];case 'get_settings':return {dictionary:{}};
    // No model is installed: only the project makes this profile not fresh.
-   case 'list_models':return [{id:'vieneu-v3',name:'VieNeu v3 Turbo',engine:'tts',kind:'model',installed:false,revision:'r',license:'',description:''},{id:'whisper-small',name:'Whisper Small',engine:'stt',kind:'model',installed:false,revision:'r',license:'',description:''}];
+   case 'list_models':return [{id:'vieneu-v3',name:'Giọng đọc tiếng Việt',engine:'tts',kind:'model',installed:false,revision:'r',license:'',description:''},{id:'whisper-small',name:'Chép lời nhanh',engine:'stt',kind:'model',installed:false,revision:'r',license:'',description:''}];
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,native_worker_ready:true,python_path:null,ffmpeg_path:null,native_worker_path:null,fallback_count:0,total_memory_mb:null,message:''};
    default:return null;}}};
 };
