@@ -1,8 +1,10 @@
 import {test,expect} from '@playwright/test';
 // Time editor: open a row's "start – end" button, type "Kết thúc" and leave the pair with Tab, which commits both.
 const setEnd=async(page:import('@playwright/test').Page,i:number,value:string)=>{await page.locator('.transcript-row .tr-time').nth(i).click();const end=page.getByLabel('Kết thúc');await end.fill(value);await end.press('Tab');};
+// The empty page starts the first row; the rows' own button adds the others.
+const addRows=async(page:import('@playwright/test').Page,n:number)=>{await page.getByRole('button',{name:'Tự gõ từng dòng'}).click();for(let i=1;i<n;i++)await page.getByRole('button',{name:'Thêm dòng'}).click();await expect(page.locator('.transcript-row')).toHaveCount(n);};
 test('transcript rows that look like Whisper mistakes get a warning chip, a count and a filter, and nothing is changed',async({page})=>{
- await page.goto('/');await page.getByRole('button',{name:'Chép lời',exact:true}).click();for(let i=0;i<4;i++)await page.getByRole('button',{name:'Thêm dòng'}).click();
+ await page.goto('/');await page.getByRole('button',{name:'Chép lời',exact:true}).click();await addRows(page,4);
  const texts=page.getByLabel(/^Lời nói tại/),chips=page.locator('.suspect-chip'),toggle=page.getByRole('button',{name:/dòng đáng ngờ/});
  await texts.nth(0).fill('Cảm ơn các bạn đã xem.');await texts.nth(1).fill('  cảm ơn các bạn đã xem ');await texts.nth(2).fill('Một câu bình thường.');await texts.nth(3).fill('Ừ');
  await expect(toggle).toHaveText('1 dòng đáng ngờ');await expect(chips).toContainText(['Lặp dòng trước']);await expect(chips.first()).toHaveAttribute('title',/giống hệt dòng ngay trước/);
@@ -17,7 +19,7 @@ test('transcript rows that look like Whisper mistakes get a warning chip, a coun
 });
 
 const flagged=async(page:import('@playwright/test').Page)=>{
- await page.goto('/');await page.getByRole('button',{name:'Chép lời',exact:true}).click();for(let i=0;i<4;i++)await page.getByRole('button',{name:'Thêm dòng'}).click();
+ await page.goto('/');await page.getByRole('button',{name:'Chép lời',exact:true}).click();await addRows(page,4);
  const texts=page.getByLabel(/^Lời nói tại/);await texts.nth(0).fill('Cảm ơn các bạn đã xem.');await texts.nth(1).fill('cảm ơn các bạn đã xem');await texts.nth(2).fill('Một câu bình thường.');await texts.nth(3).fill('Ừ');
  await setEnd(page,3,'0:08,000');
  return {texts,chips:page.locator('.suspect-chip'),toggle:page.getByRole('button',{name:/dòng đáng ngờ/})};
@@ -48,7 +50,7 @@ test('the reason is available to assistive technology, not only as a tooltip',as
 });
 
 test('when an edit moves the flag to another row, the filter lifts instead of showing the wrong row',async({page})=>{
- await page.goto('/');await page.getByRole('button',{name:'Chép lời',exact:true}).click();for(let i=0;i<3;i++)await page.getByRole('button',{name:'Thêm dòng'}).click();
+ await page.goto('/');await page.getByRole('button',{name:'Chép lời',exact:true}).click();await addRows(page,3);
  const texts=page.getByLabel(/^Lời nói tại/),toggle=page.getByRole('button',{name:/dòng đáng ngờ/});
  await texts.nth(0).fill('x ơi');await texts.nth(1).fill('x ơi');await texts.nth(2).fill('q ơi');
  await expect(toggle).toHaveText('1 dòng đáng ngờ');await toggle.click();await expect(texts).toHaveCount(1);await expect(toggle).toHaveAttribute('aria-pressed','true');

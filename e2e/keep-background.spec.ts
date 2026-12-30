@@ -8,7 +8,7 @@ const mock=(o:{model:boolean;pack?:boolean;source:string|null;cues?:boolean;jobs
  w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:()=>1,unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},
   invoke:async(cmd:string,args:any)=>{calls.push({cmd,args});switch(cmd){
    case 'list_projects':return [project];case 'load_project':return project;case 'list_voices':return [];case 'get_settings':return {dictionary:{}};
-   case 'list_models':return o.model?[{id:'htdemucs',name:'Tách giọng và nhạc nền',engine:'separation',installed:true,revision:'r',license:'',description:''},{id:'separation-runtime',name:'Gói chạy tách nhạc nền (Python + PyTorch)',engine:'runtime',kind:'runtime',installed:o.pack!==false,revision:'separation-v1',license:'',description:''}]:[];
+   case 'list_models':return [{id:'htdemucs',name:'Tách giọng và nhạc nền',engine:'separation',installed:o.model,revision:'r',license:'',description:''},{id:'separation-runtime',name:'Gói chạy tách nhạc nền (Python + PyTorch)',engine:'runtime',kind:'runtime',installed:o.model&&o.pack!==false,revision:'separation-v1',license:'',description:''}];
    case 'list_jobs':return [...jobs].reverse();
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
    case 'get_asset':return {id:args.id,path:`C:\\media\\${args.id}.mp4`,name:'nguồn có nhạc.mp4',duration_ms:null,sample_rate:null};
@@ -32,19 +32,19 @@ test('without subtitle cues there is no background option',async({page})=>{
  await expect(keep(page)).toHaveCount(0);
 });
 
-test('the option comes with the subtitle timing and is off, pointing to the models page, without the separation model',async({page})=>{
+test('the option comes with the subtitle timing and is off, pointing to the settings page, without the separation model',async({page})=>{
  await open(page,{model:false,source:'src'});
  await expect(keep(page)).toHaveCount(0);
  await page.getByRole('checkbox',{name:'Theo mốc phụ đề'}).check();
  await expect(keep(page)).toBeDisabled();
- await expect(page.locator('label',{has:keep(page)})).toHaveAttribute('title','Tải Tách giọng và nhạc nền trong Cài đặt để bật');
+ await expect(page.locator('label',{has:keep(page)})).toHaveAttribute('title','Cần gói tách nhạc nền: tải Tách giọng và nhạc nền trong Cài đặt');
 });
 
 test('with the HTDemucs weights but without the runtime pack the option is off and says to download the pack',async({page})=>{
  await open(page,{model:true,pack:false,source:'src'});
  await page.getByRole('checkbox',{name:'Theo mốc phụ đề'}).check();
  await expect(keep(page)).toBeDisabled();
- await expect(page.locator('label',{has:keep(page)})).toHaveAttribute('title','Chưa có gói chạy tách nhạc nền. Kết nối mạng rồi bấm Tải.');
+ await expect(page.locator('label',{has:keep(page)})).toHaveAttribute('title','Cần gói tách nhạc nền: tải Bộ chạy tách nhạc nền trong Cài đặt');
 });
 
 test('with a source, checking separates that source without asking for a file',async({page})=>{
@@ -54,7 +54,7 @@ test('with a source, checking separates that source without asking for a file',a
  await keep(page).click();await expect(keep(page)).toBeChecked();
  expect(await calls(page,'enqueue_job')).toEqual([{kind:'separate',projectId:'p1',payload:{asset_id:'src',name:'nguồn có nhạc.mp4'}}]);
  expect(await calls(page,'plugin:dialog|open')).toEqual([]);
- await expect(page.getByRole('status').filter({hasText:'Đang tách nhạc nền từ nguồn có nhạc.mp4: có thể lâu hơn độ dài file và chạy sau các việc khác trong Hàng đợi.'})).toBeVisible();
+ await expect(page.getByRole('status').filter({hasText:'Đang tách nhạc nền từ nguồn có nhạc.mp4: có thể lâu hơn độ dài tệp và chạy sau các việc khác trong Hàng đợi.'})).toBeVisible();
  await page.locator('.topbar').getByRole('button',{name:/^Hàng đợi/}).click();
  await expect(page.locator('article',{hasText:'Tách nhạc nền'})).toContainText('nguồn có nhạc.mp4');
 });
@@ -94,10 +94,10 @@ test('a separation of another file is ignored, and the render refuses to drop th
  expect((await calls(page,'enqueue_job')).map((a:any)=>[a.kind,a.payload.asset_id])).toEqual([['separate','src']]);
  const exportAudio=page.getByRole('button',{name:'Lưu âm thanh',exact:true});
  await exportAudio.click();
- await expect(page.getByRole('alert')).toContainText('Nhạc nền đang được tách. Đợi việc “Tách nhạc nền” trong Hàng đợi xong rồi xuất lại.');
+ await expect(page.getByRole('alert')).toContainText('Nhạc nền đang được tách. Đợi việc “Tách nhạc nền” trong Hàng đợi xong rồi lưu lại.');
  await page.evaluate(()=>Object.assign((window as any).__jobs.at(-1),{status:'cancelled'}));
  await page.getByRole('button',{name:'Đóng lỗi'}).click();await exportAudio.click();
- await expect(page.getByRole('alert')).toContainText('Chưa có nhạc nền tách từ file gốc. Bỏ chọn rồi chọn lại “Giữ nhạc nền” để tách, hoặc bỏ chọn để xuất không kèm nhạc nền.');
+ await expect(page.getByRole('alert')).toContainText('Chưa có nhạc nền tách từ tệp gốc. Bỏ chọn rồi chọn lại “Giữ nhạc nền” để tách, hoặc bỏ chọn để lưu không kèm nhạc nền.');
  expect((await calls(page,'enqueue_job')).filter((a:any)=>a.kind==='render')).toEqual([]);
 });
 
@@ -105,10 +105,13 @@ test('another or a new project starts with the background option off',async({pag
  await open(page,{model:true,source:'src',jobs:[separation('src','succeeded','stem')]});
  await page.getByRole('checkbox',{name:'Theo mốc phụ đề'}).check();
  await keep(page).click();await expect(keep(page)).toBeChecked();
+ const menu=page.getByRole('button',{name:'Tùy chọn lưu',exact:true});
  await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
- await expect(keep(page)).not.toBeChecked();
+ await menu.click();await expect(keep(page)).not.toBeChecked();
  await keep(page).click();await expect(keep(page)).toBeChecked();
  await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.getByRole('button',{name:'Dự án mới'}).click();
- await expect(page.getByRole('textbox',{name:'Nội dung đoạn 1'})).toBeVisible(); // the mock's new project has the same cues
- await expect(keep(page)).not.toBeChecked();
+ // Reading the first words creates the project; the mock's new project has the same cues.
+ await page.getByRole('textbox',{name:'Nội dung cần đọc'}).fill('Chào cả nhà.');await page.keyboard.press('Control+Enter');
+ await expect(page.getByRole('textbox',{name:'Nội dung đoạn 1',exact:true})).toBeVisible();expect(await calls(page,'create_project')).toHaveLength(1);
+ await menu.click();await expect(keep(page)).not.toBeChecked();
 });

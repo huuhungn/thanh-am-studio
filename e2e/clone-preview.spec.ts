@@ -8,7 +8,7 @@ const mock=(o:{voiceModel:boolean;jobs?:any[]})=>{
  w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:()=>1,unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},
   invoke:async(cmd:string,args:any)=>{calls.push({cmd,args});switch(cmd){
    case 'list_projects':case 'list_voices':return [];case 'get_settings':return {dictionary:{}};
-   case 'list_models':return o.voiceModel?[{id:'vieneu-v3',name:'Giọng đọc tiếng Việt',engine:'tts',installed:true,revision:'r',license:'Apache-2.0',description:''}]:[];
+   case 'list_models':return [{id:'vieneu-v3',name:'Giọng đọc tiếng Việt',engine:'tts',installed:o.voiceModel,revision:'r',license:'Apache-2.0',description:''}];
    case 'list_jobs':return structuredClone([...jobs].reverse()); // a copy, as real IPC answers are: setJob edits the stored job in place
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
    case 'plugin:dialog|open':return 'C:\\mẫu giọng.wav';
@@ -30,7 +30,7 @@ test('the cleaned sample is made once in the queue, plays when it is ready, and 
  await voiceLibrary(page);
  const listen=page.getByRole('button',{name:'Nghe mẫu đã làm sạch'});
  await expect(listen).toBeDisabled(); // no sample yet
- await expect(page.getByText('Chỉ dùng 8 giây có âm thanh to và liền mạch nhất của mẫu (nhạc hoặc tiếng ồn to cũng có thể được chọn), đã lọc ồn. Nghe thử: nếu còn nhạc, tiếng ồn hoặc giọng khác, hãy chọn mẫu khác.')).toBeVisible();
+ await expect(page.getByText('Mẫu nên rõ, chỉ một người nói, ít nhạc nền và tiếng ồn. Vang chọn 8 giây to và liền mạch nhất rồi lọc ồn. Nghe lại mẫu đã làm sạch: còn nhạc hay giọng khác thì chọn tệp khác.')).toBeVisible();
  await page.getByRole('button',{name:'Chọn tệp mẫu'}).click();await expect(page.getByRole('button',{name:'mẫu giọng.wav'})).toBeVisible();
  await listen.click(); // no consent needed: nothing is cloned
  expect(await calls(page,'enqueue_job')).toEqual([{kind:'clone_preview',projectId:null,payload:{asset_id:'a1',name:'mẫu giọng.wav',version}}]);
@@ -53,10 +53,10 @@ test('a preview made by another app version is not reused',async({page})=>{
  expect(await page.evaluate(()=>(window as any).__played)).toEqual([]);
 });
 
-test('without the VieNeu model the button is off and says where to get it',async({page})=>{
+test('without the voice pack the button is off and says which pack is missing',async({page})=>{
  await pickSample(page,{voiceModel:false});
  const listen=page.getByRole('button',{name:'Nghe mẫu đã làm sạch'});
- await expect(listen).toBeDisabled();await expect(listen).toHaveAttribute('title','Tải Giọng đọc tiếng Việt trong Cài đặt để bật');
+ await expect(listen).toBeDisabled();await expect(listen).toHaveAttribute('title','Chưa tải gói Giọng đọc tiếng Việt');
 });
 
 test('the waiting button keeps focus while the cleaned sample is made, and says why it is off',async({page})=>{
@@ -75,6 +75,6 @@ test('saving a voice sample gives focus back to its name field',async({page})=>{
  const name=page.getByLabel('Tên giọng'),save=page.getByRole('button',{name:'Thêm giọng'});
  await name.fill('Giọng kể');await page.getByRole('checkbox',{name:'Tôi có quyền dùng giọng trong tệp này.'}).check();
  await save.focus();await page.keyboard.press('Enter');
- await expect(page.getByText('Đã lưu mẫu giọng. Chọn giọng này trong từng đoạn TTS.')).toBeVisible();
+ await expect(page.getByText('Đã thêm giọng của bạn. Bấm tên giọng ở thanh dưới để chọn.')).toBeVisible();
  await expect(name).toBeFocused();await expect(name).toHaveValue('');
 });

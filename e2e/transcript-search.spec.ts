@@ -10,11 +10,12 @@ const seed=async(page:Page,transcript:Row[])=>{
  await expect(page.locator('.transcript-row')).toHaveCount(transcript.length);
 };
 const box=(page:Page)=>page.getByLabel('Tìm trong bản chép lời'),count=(page:Page)=>page.locator('.search-count');
-const inView=(page:Page,id:string)=>page.evaluate(id=>{const l=document.querySelector('.transcript-list')!.getBoundingClientRect(),r=document.querySelector(`[data-row="${id}"]`)!.getBoundingClientRect();return r.top>=l.top-1&&r.bottom<=l.bottom+1;},id);
+// The page itself scrolls: a row is in view when it is between the sticky top bar and the bottom of the window.
+const inView=(page:Page,id:string)=>page.evaluate(id=>{const top=document.querySelector('.topbar')!.getBoundingClientRect().bottom,r=document.querySelector(`[data-row="${id}"]`)!.getBoundingClientRect();return r.top>=top-1&&r.bottom<=innerHeight+1;},id);
 const twelve=()=>Array.from({length:12},(_,i)=>row(i,`Câu số ${i} mua cá thu tươi`));
 
 test('Enter and Shift+Enter step through the hits and wrap, the row scrolls into view, the current hit is marked and focus stays in the box',async({page})=>{
- await page.emulateMedia({reducedMotion:'reduce'});await seed(page,twelve());
+ await page.setViewportSize({width:1280,height:520});await page.emulateMedia({reducedMotion:'reduce'});await seed(page,twelve());expect(await inView(page,'r11'),'the last row starts out of view').toBe(false);
  await box(page).fill('cá thu');await expect(count(page)).toHaveText('1/12 kết quả');await expect(page.locator('mark.current')).toHaveCount(1);await expect(page.locator('[data-row="r0"] mark.current')).toHaveCount(1);
  // Enter that confirms an IME composition is not a request for the next hit.
  await box(page).evaluate(el=>el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',isComposing:true,bubbles:true,cancelable:true})));await expect(count(page)).toHaveText('1/12 kết quả');
@@ -104,5 +105,5 @@ for(const [width,height] of [[1440,900],[800,700],[640,700]])test(`the toolbar k
  const edges=()=>page.evaluate(()=>{const p=document.querySelector('.transcript-panel')!,pr=p.getBoundingClientRect().right;return {over:[...p.querySelectorAll('.panel-toolbar button')].filter(b=>b.getBoundingClientRect().right>pr+0.5).map(b=>b.textContent),scroll:p.scrollLeft};});
  expect(await edges()).toEqual({over:[],scroll:0});
  const exportMenu=page.getByRole('button',{name:'Lưu…',exact:true});await exportMenu.focus();expect(await edges()).toEqual({over:[],scroll:0});
- await exportMenu.click();await expect(page.getByRole('menuitem',{name:'VTT',exact:true})).toBeVisible();expect(await edges()).toEqual({over:[],scroll:0}); // the open menu stays inside the panel too
+ await exportMenu.click();await expect(page.getByRole('menuitem',{name:'Phụ đề web (VTT)',exact:true})).toBeVisible();expect(await edges()).toEqual({over:[],scroll:0}); // the open menu stays inside the panel too
 });

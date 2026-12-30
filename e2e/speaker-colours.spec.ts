@@ -71,7 +71,7 @@ test('undo and redo of a rename give back the stored colours of the snapshot, no
  expect(await slots(page)).toEqual([['Minh',3],['Lan',5]]);
  const name=page.getByRole('textbox',{name:'Nhân vật đoạn 2',exact:true});await name.fill('Hùng');
  expect(await slots(page),'a rename inherits the slot').toEqual([['Minh',3],['Hùng',5]]);
- await page.getByRole('heading',{level:1}).click(); // Ctrl+Z in a name field is the browser's own text undo
+ await page.getByRole('heading',{name:'Phân vai'}).click(); // Ctrl+Z in a name field is the browser's own text undo
  await page.keyboard.press('Control+z');await expect(name).toHaveValue('Lan');
  expect(await slots(page),'after undo').toEqual([['Minh',3],['Lan',5]]);
  await page.keyboard.press('Control+y');await expect(name).toHaveValue('Hùng');
