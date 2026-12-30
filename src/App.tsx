@@ -405,6 +405,7 @@ export default function App(){
    mutate(q=>({...q,segments:q.segments.map(x=>x.id===s.id?{...x,selected_take_id:take.id,...takeTrim(take,x.fade_in_ms+x.fade_out_ms)}:x)}),undefined,true);void saveProject().catch(()=>{});return;
   }
   if(ttsBlock){if(want.length&&!voiceDownloading&&models.length&&(pendingSave||want[0].id===reading))halt(ttsBlock);return;}
+  if(doneTts&&doneTts!==completedTtsRef.current)return; // the take of a job that just ended is still on its way from the store: do not ask for it again
   const now=new Set(jobs.filter(j=>j.kind==='tts'&&j.project_id===p.id&&live(j)).map(j=>`${j.payload.segment_id}\0${readingKey(j.payload.text,j.payload.voice_id,j.payload.speed)}`)),ask:Segment[]=[],outdated:string[]=[];
   for(const s of want){
    const key=keyOf(s),a=asked.current.get(s.id);if(now.has(`${s.id}\0${key}`))continue;

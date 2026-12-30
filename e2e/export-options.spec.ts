@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test';
 import type {Page} from '@playwright/test';
-// Round 1.0.26 C2: the dock shows the format and "Lưu âm thanh"; the other export options sit in the closed "Tùy chọn lưu" group.
+// The dock shows "Lưu âm thanh"; how to save (format, loudness, subtitle timing, one file per chapter, subtitles) is in the "Tùy chọn lưu" panel above it, closed until asked for.
 // Tauri is mocked: every command is answered and recorded in window.__calls (in call order).
 const mock=(sep?:boolean)=>{
  const w=window as any,now='2026-11-27T00:00:00Z',calls:any[]=[];w.isTauri=true;w.__calls=calls;
@@ -26,36 +26,40 @@ const open=async(page:Page,sep?:boolean)=>{
 const sent=(page:Page)=>page.evaluate(()=>(window as any).__calls.filter((c:any)=>c.cmd==='enqueue_job').map((c:any)=>c.args));
 const dock=(page:Page)=>page.locator('#audio-dock');
 const group=(page:Page)=>dock(page).getByRole('button',{name:'Tùy chọn lưu',exact:true});
-const controls=(page:Page)=>{const d=dock(page);return {normalize:d.getByRole('checkbox',{name:'Chuẩn hóa'}),srt:d.getByRole('button',{name:'SRT',exact:true}),dub:d.getByRole('checkbox',{name:'Theo mốc phụ đề'}),keep:d.getByRole('checkbox',{name:'Giữ nhạc nền'}),chapters:d.getByRole('checkbox',{name:'Mỗi chương một tệp'})};};
+const save=(page:Page)=>dock(page).getByRole('button',{name:'Lưu âm thanh',exact:true});
+const controls=(page:Page)=>{const d=dock(page);return {format:d.getByRole('combobox',{name:'Định dạng âm thanh'}),normalize:d.getByRole('checkbox',{name:'Cân âm lượng'}),srt:d.getByRole('button',{name:'Lưu phụ đề (SRT)',exact:true}),dub:d.getByRole('checkbox',{name:'Theo mốc phụ đề'}),keep:d.getByRole('checkbox',{name:'Giữ nhạc nền'}),chapters:d.getByRole('checkbox',{name:'Mỗi chương một tệp'})};};
+const QUEUED='Đang làm 2 tệp, mỗi chương một tệp. Xong thì lưu trong Hàng đợi.';
 
-test('dock shows format, Lưu âm thanh, Tùy chọn lưu; options keep values',async({page})=>{
- await open(page);const d=dock(page),c=controls(page);
- await expect(d.getByRole('combobox',{name:'Định dạng âm thanh'})).toBeVisible();await expect(d.getByRole('button',{name:'Lưu âm thanh',exact:true})).toBeVisible();await expect(group(page)).toBeVisible();
- for(const el of [c.normalize,c.srt,c.dub,c.chapters])await expect(el).toBeHidden();
+test('the dock shows Lưu âm thanh and Tùy chọn lưu; the options keep their values while closed',async({page})=>{
+ await open(page);const c=controls(page);
+ await expect(save(page)).toBeVisible();await expect(group(page)).toBeVisible();
+ for(const el of [c.format,c.normalize,c.srt,c.dub,c.chapters])await expect(el).toBeHidden();
  await group(page).click();
- for(const el of [c.normalize,c.srt,c.dub,c.chapters])await expect(el).toBeVisible();
+ for(const el of [c.format,c.normalize,c.srt,c.dub,c.chapters])await expect(el).toBeVisible();
  await expect(c.normalize).toBeChecked();await expect(c.keep).toHaveCount(0);
- await c.normalize.uncheck();await c.dub.check();await expect(c.keep).toBeVisible();
- await group(page).click();await expect(c.normalize).toBeHidden();await expect(c.keep).toBeHidden();await expect(d.locator('.dub-stats')).toBeVisible();await group(page).click();
+ await c.normalize.uncheck();await c.dub.check();await expect(c.keep).toBeVisible();await expect(dock(page).locator('.dub-stats')).toBeVisible();
+ await group(page).click();await expect(c.normalize).toBeHidden();await expect(c.keep).toBeHidden();await group(page).click();
  await expect(c.normalize).not.toBeChecked();await expect(c.dub).toBeChecked();await expect(c.keep).toBeVisible();
- await c.dub.uncheck();await d.getByRole('combobox',{name:'Định dạng âm thanh'}).selectOption({label:'MP3'});await d.getByRole('button',{name:'Lưu âm thanh',exact:true}).click();
+ await c.dub.uncheck();await c.format.selectOption({label:'WAV'});await save(page).click();
  await expect.poll(async()=>(await sent(page)).length).toBe(1);
- const [job]=await sent(page);expect(Object.keys(job.payload).sort()).toEqual(['format','normalize','segments']);expect(job.payload).toMatchObject({format:'mp3',normalize:false});
+ const [job]=await sent(page);expect(Object.keys(job.payload).sort()).toEqual(['format','normalize','segments']);expect(job.payload).toMatchObject({format:'wav',normalize:false});
 });
 
-test('Tùy chọn lưu is closed at first and keeps its state for the session',async({page})=>{
- await open(page);const box=dock(page).locator('details');
- await expect(box).not.toHaveAttribute('open','');await group(page).click();await expect(box).toHaveAttribute('open','');
+test('Tùy chọn lưu is closed at first, closes with Escape or a click elsewhere, and its choices outlive a page change',async({page})=>{
+ await open(page);const c=controls(page);
+ await expect(group(page)).toHaveAttribute('aria-expanded','false');await group(page).click();await expect(group(page)).toHaveAttribute('aria-expanded','true');
+ await c.normalize.uncheck();await page.keyboard.press('Escape');await expect(group(page)).toHaveAttribute('aria-expanded','false');await expect(group(page)).toBeFocused();
+ await group(page).click();await expect(c.normalize).toBeVisible();await page.getByRole('textbox',{name:'Nội dung đoạn 1'}).click();await expect(c.normalize).toBeHidden();
  await page.locator('.topbar').getByRole('button',{name:/^Chép lời/}).click();await expect(page.locator('.topbar [aria-current=page]')).toContainText('Chép lời');
  await page.locator('.topbar').getByRole('button',{name:/^Đọc/}).click();
- await expect(box).toHaveAttribute('open','');await expect(controls(page).normalize).toBeVisible();
+ await group(page).click();await expect(c.normalize).toBeVisible();await expect(c.normalize).not.toBeChecked();
 });
 
 test('the queued-chapters notice shows while Tùy chọn lưu is closed',async({page})=>{
  await open(page);await group(page).click();await controls(page).chapters.check();await group(page).click();
- await expect(dock(page).locator('details')).not.toHaveAttribute('open','');
- await dock(page).getByRole('button',{name:'Lưu âm thanh',exact:true}).click();
- await expect(page.getByRole('status').filter({hasText:'Đã thêm 2 chương vào hàng đợi xuất.'})).toBeVisible();await expect(page.getByRole('button',{name:'Mở hàng đợi'})).toBeVisible();
+ await expect(group(page)).toHaveAttribute('aria-expanded','false');
+ await save(page).click();
+ await expect(page.getByRole('status').filter({hasText:QUEUED})).toBeVisible();await expect(page.getByRole('button',{name:'Mở hàng đợi'})).toBeVisible();
 });
 
 test('the per-chapter tooltip points at the Chương field in Chỉnh âm',async({page})=>{
@@ -63,53 +67,33 @@ test('the per-chapter tooltip points at the Chương field in Chỉnh âm',async
  await expect(dock(page).locator('label.check',{hasText:'Mỗi chương một tệp'})).toHaveAttribute('title',/ô Chương trong Chỉnh âm/);
 });
 
-// The dock is sticky and the page keeps 180 px of scroll padding for it (styles.css): an open group must not grow it past that, or focused controls sit under it.
-for(const [width,height] of [[1024,720],[800,720],[1440,1000],[640,720]] as const)test(`the open group keeps the dock low and inside the window at ${width} px`,async({page})=>{
- await page.setViewportSize({width,height});await open(page);await group(page).click();await controls(page).dub.check();await expect(controls(page).keep).toBeVisible();
- const m=await page.evaluate(()=>{const d=document.querySelector('#audio-dock')!.getBoundingClientRect(),el=document.documentElement;
-  const right=Math.max(...[...document.querySelectorAll('#audio-dock button,#audio-dock select,#audio-dock label,#audio-dock summary')].map(b=>b.getBoundingClientRect()).filter(r=>r.width>0).map(r=>r.right));
-  return {over:el.scrollWidth-el.clientWidth,right,dockRight:d.right,height:d.height,pad:parseFloat(getComputedStyle(el).scrollPaddingBottom)};});
- expect(m.over).toBeLessThanOrEqual(0);expect(m.right).toBeLessThanOrEqual(m.dockRight+0.5);
- if(width>=800){expect(m.height,'dock height with the group open and subtitle timing on').toBeLessThanOrEqual(185);expect(m.height).toBeLessThanOrEqual(m.pad);}
+// The options open over the page, so the dock stays as low as it was (the page keeps scroll-padding-bottom for it: past that, focused controls would sit under it).
+for(const [width,height] of [[1024,720],[800,720],[1440,1000],[640,720]] as const)test(`the open options stay inside the window and leave the dock as it was at ${width} px`,async({page})=>{
+ await page.setViewportSize({width,height});await open(page,true);const tall=()=>dock(page).evaluate(d=>d.getBoundingClientRect().height),closed=await tall();
+ await group(page).click();await controls(page).dub.check();await controls(page).keep.check();
+ const m=await page.evaluate(()=>{const el=document.documentElement,out=[...document.querySelectorAll('#audio-dock button,#audio-dock select,#audio-dock label,#audio-dock .menu-panel')].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&(r.left<0||r.top<0||r.right>innerWidth||r.bottom>innerHeight);}).map(e=>e.textContent);
+  return {over:el.scrollWidth-el.clientWidth,out,pad:parseFloat(getComputedStyle(el).scrollPaddingBottom)};});
+ expect(m.over).toBeLessThanOrEqual(0);expect(m.out,'controls outside the window').toEqual([]);
+ expect(await tall()).toBe(closed);expect(closed,'dock height').toBeLessThanOrEqual(m.pad);
 });
 
-// Round 1.0.27 C1: the summary names the options that differ from their defaults, whether the group is open or closed.
-test('the summary shows no hint while every option is at its default',async({page})=>{
- await open(page);await expect(dock(page).locator('.summary-hint')).toHaveCount(0);
- await group(page).click();await expect(dock(page).locator('.summary-hint')).toHaveCount(0);
-});
-
-test('the summary lists the non-default options in on-screen order, open or closed',async({page})=>{
- await open(page);const c=controls(page),hint=dock(page).locator('summary .summary-hint');
- await group(page).click();await c.normalize.uncheck();await expect(hint).toHaveText(' · Không chuẩn hóa');
- await c.dub.check();await expect(hint).toHaveText(' · Không chuẩn hóa, Theo mốc phụ đề');
- await group(page).click();await expect(dock(page).locator('details')).not.toHaveAttribute('open','');await expect(hint).toHaveText(' · Không chuẩn hóa, Theo mốc phụ đề');
- await group(page).click();await c.dub.uncheck();await c.chapters.check();await expect(hint).toHaveText(' · Không chuẩn hóa, Mỗi chương một tệp');
- await c.normalize.check();await expect(hint).toHaveText(' · Mỗi chương một tệp');
- await c.chapters.uncheck();await expect(hint).toHaveCount(0);
-});
-
-// The summary keeps one line (white-space:nowrap), so the longest hint must not widen the dock or the page. Per-chapter cannot be on together with subtitle timing, so three options is the most in force.
-for(const [width,height] of [[641,720],[1024,720]] as const)test(`the longest hint keeps the dock and the page inside the window at ${width} px, open and closed`,async({page})=>{
- await page.setViewportSize({width,height});await open(page,true);const c=controls(page);
- await group(page).click();await c.normalize.uncheck();await c.dub.check();await c.keep.check();
- await expect(dock(page).locator('summary .summary-hint')).toHaveText(' · Không chuẩn hóa, Theo mốc phụ đề, Giữ nhạc nền');
- const measure=()=>page.evaluate(()=>{const d=document.querySelector('#audio-dock')!,r=d.getBoundingClientRect(),el=document.documentElement;
-  const right=Math.max(...[...d.querySelectorAll('button,select,label,summary,summary span')].map(b=>b.getBoundingClientRect()).filter(q=>q.width>0).map(q=>q.right));
-  return {over:el.scrollWidth-el.clientWidth,dockOver:d.scrollWidth-d.clientWidth,right,dockRight:r.right,height:r.height,pad:parseFloat(getComputedStyle(el).scrollPaddingBottom)};});
- for(const open of [true,false]){
-  if(!open)await group(page).click();
-  await expect(dock(page).locator('details')).toHaveJSProperty('open',open);
-  const m=await measure();
-  expect(m.over,'page horizontal overflow').toBeLessThanOrEqual(0);expect(m.dockOver,'dock horizontal overflow').toBeLessThanOrEqual(0);expect(m.right).toBeLessThanOrEqual(m.dockRight+0.5);
-  if(width>=800){expect(m.height,'dock height budget').toBeLessThanOrEqual(185);expect(m.height).toBeLessThanOrEqual(m.pad);} // below 800 px the dock wraps to more rows; the existing group test exempts it the same way
- }
+// The save button's tooltip names the format and the options that differ from their defaults, whether the options are open or closed.
+test('the save button names the format and the non-default options in on-screen order, open or closed',async({page})=>{
+ await open(page,true);const c=controls(page),says=(text:string)=>expect(save(page)).toHaveAttribute('title',text);
+ await says('Lưu thành MP3');await group(page).click();await says('Lưu thành MP3');
+ await c.normalize.uncheck();await says('Lưu thành MP3 · Không cân âm lượng');
+ await c.dub.check();await c.format.selectOption('wav');await says('Lưu thành WAV · Không cân âm lượng, Theo mốc phụ đề');
+ await c.keep.check();await says('Lưu thành WAV · Không cân âm lượng, Theo mốc phụ đề, Giữ nhạc nền');
+ await group(page).click();await expect(c.normalize).toBeHidden();await says('Lưu thành WAV · Không cân âm lượng, Theo mốc phụ đề, Giữ nhạc nền');
+ await group(page).click();await c.dub.uncheck();await c.chapters.check();await says('Lưu thành WAV · Không cân âm lượng, Mỗi chương một tệp');
+ await c.normalize.check();await says('Lưu thành WAV · Mỗi chương một tệp');
+ await c.chapters.uncheck();await says('Lưu thành WAV');
 });
 
 test('closing the queued-chapters notice with Enter leaves focus on the page, not on nothing',async({page})=>{
  await open(page);await group(page).click();await controls(page).chapters.check();await group(page).click();
- await dock(page).getByRole('button',{name:'Lưu âm thanh',exact:true}).click();
- const notice=page.getByRole('status').filter({hasText:'Đã thêm 2 chương vào hàng đợi xuất.'});await expect(notice).toBeVisible();
+ await save(page).click();
+ const notice=page.getByRole('status').filter({hasText:QUEUED});await expect(notice).toBeVisible();
  await notice.getByRole('button',{name:'Đóng thông báo hàng đợi'}).focus();await page.keyboard.press('Enter');
  await expect(notice).toHaveCount(0);await expect(page.locator('main')).toBeFocused();
 });
