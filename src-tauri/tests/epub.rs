@@ -63,23 +63,27 @@ fn refuses_more_text_than_a_text_file_may_hold() {
     assert_eq!(epub_text(&epub(&[&page, &page], &[])), Err("TEXT_FILE_TOO_LARGE".into()));
 }
 
-/// The reading order names files by `hrefs`; the zip holds only `a.xhtml`.
-fn order(hrefs: &[String]) -> Result<String, String> {
+/// The reading order names files by `hrefs`, all of them `times` over; the zip holds only `a.xhtml`.
+fn order(hrefs: &[String], times: usize) -> Result<String, String> {
     let items: String = hrefs.iter().enumerate().map(|(i, h)| format!(r#"<item id="c{i}" href="{h}" media-type="application/xhtml+xml"/>"#)).collect();
-    let refs: String = (0..hrefs.len()).map(|i| format!(r#"<itemref idref="c{i}"/>"#)).collect();
+    let refs: String = (0..hrefs.len()).map(|i| format!(r#"<itemref idref="c{i}"/>"#)).collect::<String>().repeat(times);
     let opf = format!("<package><manifest>{items}</manifest><spine>{refs}</spine></package>");
     epub_text(&zip_parts(&[("META-INF/container.xml", CONTAINER, true), ("OEBPS/content.opf", opf.as_bytes(), true), ("OEBPS/a.xhtml", b"<p>A.</p>", true)]))
 }
 
 #[test]
 fn reads_a_file_once_however_often_the_reading_order_names_it() {
-    let again: Vec<String> = (0..50_000).map(|i| format!("a.xhtml#n{i}")).collect();
-    assert_eq!(order(&again), Ok("A.".into()));
+    let parts = |n: usize| (0..n).map(|i| format!("a.xhtml#n{i}")).collect::<Vec<_>>();
+    assert_eq!(order(&parts(9_000), 1), Ok("A.".into()));
+    assert_eq!(order(&[format!("a.xhtml#{}", "n".repeat(1_000_000))], 100_000), Ok("A.".into()));
+    assert_eq!(order(&parts(10_001), 1), Err("TEXT_FILE_TOO_LARGE".into()));
 }
 
 #[test]
 fn does_not_go_over_the_same_spaces_for_every_cell() {
     let started = std::time::Instant::now();
-    assert_eq!(text(&format!("<table><tr>{}{}<td>A</td></tr></table>", " ".repeat(2_000_000), "<td></td>".repeat(100_000))), "A");
+    let (spaces, cells) = (" ".repeat(2_000_000), "<td></td>".repeat(100_000));
+    assert_eq!(text(&format!("<table><tr>{spaces}{cells}<td>A</td></tr></table>")), "A");
+    assert!(text(&format!("<table><tr>{spaces}A{cells}</tr></table>")).starts_with("A,"));
     assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
 }

@@ -81,8 +81,9 @@ Var VangOwned
 
 ; Removes what this app put in the old name's default folder, only when $INSTDIR is neither that folder nor inside it and the
 ; folder holds a part of this app (runtime or worker left by an interrupted removal counts). Two phases: if runtime or worker
-; cannot go, the exe and uninstall.exe stay, so the old entry still works and the next install or uninstall tries again. A file
-; of the user's keeps the folder.
+; cannot go, the exe and uninstall.exe stay, so the old entry still works and the next install tries again. An exe that cannot
+; be written is still open: then nothing is removed, or the app that runs from it would lose its parts. A file of the user's
+; keeps the folder.
 !macro VangRemoveOld name
   !insertmacro VangInside $R6 "$LOCALAPPDATA\${name}"
   ${If} $R6 = 0
@@ -91,14 +92,20 @@ Var VangOwned
     ${OrIf} ${FileExists} "$LOCALAPPDATA\${name}\runtime\*.*"
     ${OrIf} ${FileExists} "$LOCALAPPDATA\${name}\worker\*.*"
       ClearErrors
-      RMDir /r "$LOCALAPPDATA\${name}\runtime"
-      RMDir /r "$LOCALAPPDATA\${name}\worker"
+      ${If} ${FileExists} "$LOCALAPPDATA\${name}\${VANG_OLDEXE}"
+        FileOpen $R6 "$LOCALAPPDATA\${name}\${VANG_OLDEXE}" a
+        FileClose $R6
+      ${EndIf}
       ${IfNot} ${Errors}
-        Delete "$LOCALAPPDATA\${name}\${VANG_OLDEXE}"
-        Delete "$LOCALAPPDATA\${name}\uninstall.exe"
-        Delete "$LOCALAPPDATA\${name}\LICENSE.txt"
-        Delete "$LOCALAPPDATA\${name}\THIRD-PARTY-NOTICES.txt"
-        RMDir "$LOCALAPPDATA\${name}"
+        RMDir /r "$LOCALAPPDATA\${name}\runtime"
+        RMDir /r "$LOCALAPPDATA\${name}\worker"
+        ${IfNot} ${Errors}
+          Delete "$LOCALAPPDATA\${name}\${VANG_OLDEXE}"
+          Delete "$LOCALAPPDATA\${name}\uninstall.exe"
+          Delete "$LOCALAPPDATA\${name}\LICENSE.txt"
+          Delete "$LOCALAPPDATA\${name}\THIRD-PARTY-NOTICES.txt"
+          RMDir "$LOCALAPPDATA\${name}"
+        ${EndIf}
       ${EndIf}
     ${EndIf}
   ${EndIf}
@@ -160,6 +167,32 @@ Var VangOwned
   ${EndIf}
 !macroend
 
+; Points every shortcut in dir that opens the old exe at the new exe and folder (SetShortcutTarget plus the working directory).
+!macro VangRepointLnks dir
+  FindFirst $R0 $R1 "${dir}\*.lnk"
+  ${While} $R1 != ""
+    !insertmacro VangOldLnk "${dir}\$R1"
+    ${If} $R5 = 1
+      !insertmacro ComHlpr_CreateInProcInstance ${CLSID_ShellLink} ${IID_IShellLink} r0 ""
+      ${If} $0 P<> 0
+        ${IUnknown::QueryInterface} $0 '("${IID_IPersistFile}",.r1)'
+        ${If} $1 P<> 0
+          Push "${dir}\$R1"
+          ${IPersistFile::Load} $1 '(s, ${STGM_READWRITE})'
+          ${IShellLink::SetPath} $0 '(w "$INSTDIR\${MAINBINARYNAME}.exe")'
+          ${IShellLink::SetWorkingDirectory} $0 '(w "$INSTDIR")'
+          Push "${dir}\$R1"
+          ${IPersistFile::Save} $1 '(s,1)'
+          ${IUnknown::Release} $1 ""
+        ${EndIf}
+        ${IUnknown::Release} $0 ""
+      ${EndIf}
+    ${EndIf}
+    FindNext $R0 $R1
+  ${EndWhile}
+  FindClose $R0
+!macroend
+
 !macro NSIS_HOOK_PREINSTALL
   System::Store "s"
   ; The newest old install decides the folder: one in a folder of the user's choice is updated there, unless this run was given
@@ -200,35 +233,27 @@ Var VangOwned
   !insertmacro VangSwapLnk "$SMPROGRAMS" "${VANG_OLD2}"
   !insertmacro VangSwapLnk "$DESKTOP" "${VANG_OLD1}"
   !insertmacro VangSwapLnk "$DESKTOP" "${VANG_OLD2}"
-  ; A taskbar pin keeps its file name (either old name, or one Windows numbered); every pin that opens the old exe is pointed at
-  ; the new exe and folder (SetShortcutTarget plus the working directory).
-  FindFirst $R0 $R1 "${VANG_PINS}\*.lnk"
-  ${While} $R1 != ""
-    !insertmacro VangOldLnk "${VANG_PINS}\$R1"
-    ${If} $R5 = 1
-      !insertmacro ComHlpr_CreateInProcInstance ${CLSID_ShellLink} ${IID_IShellLink} r0 ""
-      ${If} $0 P<> 0
-        ${IUnknown::QueryInterface} $0 '("${IID_IPersistFile}",.r1)'
-        ${If} $1 P<> 0
-          Push "${VANG_PINS}\$R1"
-          ${IPersistFile::Load} $1 '(s, ${STGM_READWRITE})'
-          ${IShellLink::SetPath} $0 '(w "$INSTDIR\${MAINBINARYNAME}.exe")'
-          ${IShellLink::SetWorkingDirectory} $0 '(w "$INSTDIR")'
-          Push "${VANG_PINS}\$R1"
-          ${IPersistFile::Save} $1 '(s,1)'
-          ${IUnknown::Release} $1 ""
-        ${EndIf}
-        ${IUnknown::Release} $0 ""
-      ${EndIf}
-    ${EndIf}
-    FindNext $R0 $R1
-  ${EndWhile}
-  FindClose $R0
+  ; A pin, a renamed shortcut or one the user made keeps its file name (Windows also numbers some).
+  !insertmacro VangRepointLnks "${VANG_PINS}"
+  !insertmacro VangRepointLnks "$DESKTOP"
+  !insertmacro VangRepointLnks "$SMPROGRAMS"
+  !insertmacro VangRepointLnks "$SMSTARTUP"
   !insertmacro VangRemoveOld "${VANG_OLD1}"
   !insertmacro VangRemoveOld "${VANG_OLD2}"
   !insertmacro VangDeleteOldKeys "${VANG_OLD1}"
   !insertmacro VangDeleteOldKeys "${VANG_OLD2}"
   System::Store "l"
+!macroend
+
+; What an uninstall does about an old name: the remains of a removed install go. An old install whose exe is there was put back
+; by the user (to return to an earlier version) and is left alone, with its entry and shortcuts.
+!macro VangForgetOld name
+  ${IfNot} ${FileExists} "$LOCALAPPDATA\${name}\${VANG_OLDEXE}"
+    !insertmacro VangRemoveOld "${name}"
+    !insertmacro VangDeleteOldKeys "${name}"
+    !insertmacro VangDeleteOldLnk "$SMPROGRAMS" "${name}"
+    !insertmacro VangDeleteOldLnk "$DESKTOP" "${name}"
+  ${EndIf}
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
@@ -254,14 +279,8 @@ Var VangOwned
       RMDir "$INSTDIR\worker"
       RMDir "$INSTDIR"
     ${EndIf}
-    !insertmacro VangRemoveOld "${VANG_OLD1}"
-    !insertmacro VangRemoveOld "${VANG_OLD2}"
-    !insertmacro VangDeleteOldKeys "${VANG_OLD1}"
-    !insertmacro VangDeleteOldKeys "${VANG_OLD2}"
-    !insertmacro VangDeleteOldLnk "$SMPROGRAMS" "${VANG_OLD1}"
-    !insertmacro VangDeleteOldLnk "$SMPROGRAMS" "${VANG_OLD2}"
-    !insertmacro VangDeleteOldLnk "$DESKTOP" "${VANG_OLD1}"
-    !insertmacro VangDeleteOldLnk "$DESKTOP" "${VANG_OLD2}"
+    !insertmacro VangForgetOld "${VANG_OLD1}"
+    !insertmacro VangForgetOld "${VANG_OLD2}"
     System::Store "l"
   ${EndIf}
 !macroend

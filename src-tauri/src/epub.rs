@@ -67,6 +67,11 @@ fn resolve(base: &str, href: &str) -> String {
     out.join("/")
 }
 
+/// Adds to a line that never starts with a space, so that asking whether it is empty costs nothing.
+fn push(line: &mut String, text: &str) {
+    line.push_str(if line.is_empty() { text.trim_start() } else { text });
+}
+
 #[derive(Default)]
 struct Book {
     out: String,
@@ -110,7 +115,7 @@ impl Book {
             macro_rules! end_line {
                 () => {{
                     let title = heading.is_some_and(|h| h <= 2 || titles == 0 || self.titled);
-                    if title && !line.trim().is_empty() {
+                    if title && !line.is_empty() {
                         titles += 1;
                     }
                     self.end_line(&mut line, title)?;
@@ -139,9 +144,7 @@ impl Book {
                     } else if name == "a" {
                         link = attr(&e, "href").filter(|h| h.contains('#')).map(|_| line.len());
                     } else if matches!(&*name, "td" | "th") {
-                        if line.trim().is_empty() {
-                            line.clear(); // so the next cell does not go over the same spaces again
-                        } else {
+                        if !line.is_empty() {
                             line.push_str(", ");
                         }
                     } else if !INLINE.contains(&&*name) {
@@ -165,11 +168,11 @@ impl Book {
                         }
                     }
                 }
-                Event::Text(t) => line.push_str(&t),
-                Event::CData(t) => line.push_str(&t),
+                Event::Text(t) => push(&mut line, &t),
+                Event::CData(t) => push(&mut line, &t),
                 Event::GeneralRef(r) => match r.resolve_char_ref() {
-                    Ok(Some(c)) => line.push(c),
-                    _ => line.push_str(resolve_html5_entity(&r).unwrap_or(" ")),
+                    Ok(Some(c)) => push(&mut line, c.encode_utf8(&mut [0; 4])),
+                    _ => push(&mut line, resolve_html5_entity(&r).unwrap_or(" ")),
                 },
                 _ => {}
             }
@@ -207,16 +210,20 @@ pub fn epub_text(zip: &[u8]) -> Result<String, String> {
             }
         })?;
     }
-    let (mut book, mut read, mut seen) = (Book::default(), 0, HashSet::new());
-    for path in spine.iter().filter_map(|id| items.get(id)).map(|href| resolve(&package, href)) {
+    let (mut book, mut read, mut listed, mut seen) = (Book::default(), 0, HashSet::new(), HashSet::new());
+    for (id, href) in spine.iter().filter_map(|id| items.get_key_value(id)) {
+        if !listed.insert(id) {
+            continue;
+        }
+        if listed.len() > MAX_CHAPTERS {
+            return Err(TOO_LARGE.into());
+        }
+        let path = resolve(&package, href);
         if locked.contains(&path) {
             return Err("EPUB_LOCKED".into());
         }
         if !seen.insert(path.clone()) {
             continue; // a book lists each file once
-        }
-        if seen.len() > MAX_CHAPTERS {
-            return Err(TOO_LARGE.into());
         }
         let xhtml = file(zip, &path)?.ok_or(INVALID)?;
         read += xhtml.len();

@@ -2,7 +2,7 @@
 
 The installer ships the app, the worker, a private CPython 3.11.18 runtime with the locked CPU
 inference closure (`worker/requirements-base.lock`; no PyTorch or Demucs) and a
-pinned LGPL FFmpeg build. Models are not shipped; users download them in **Model & cài đặt** (pinned
+pinned LGPL FFmpeg build. Models are not shipped; users download them in **Cài đặt** (pinned
 revisions and digests in `worker/models.json`). Background separation runs on a separate **runtime pack**
 (Python + PyTorch 2.15.0+cpu + Demucs 4.1.0, `worker/requirements-separation.lock`) that the app downloads on
 demand from this repository's `pack-separation-v<N>` prerelease (see "Separation runtime pack" below).
@@ -16,10 +16,14 @@ The hooks in `src-tauri/installer-hooks.nsh` move an install of either old name,
 chose is updated there (its old exe goes); the old default folders `%LOCALAPPDATA%\Thanh Am Studio` and
 `%LOCALAPPDATA%\Thanh Âm Studio` lose only what the app put there (`runtime`, `worker`, the exe, `uninstall.exe` and the two
 licence files), so a user's file keeps them; an old uninstall entry and location key go once that install is gone or reused;
-old Start Menu and Desktop shortcuts are replaced, and every taskbar pin that opens an old exe is pointed at the new one (the
-pin keeps its file name). Uninstall also removes the `__pycache__` folders Python writes under `runtime\python` and `worker`.
+old Start Menu and Desktop shortcuts are replaced, and every other shortcut that opens an old exe (taskbar pins, renamed ones, the
+Startup folder) is pointed at the new one and keeps its file name. An old exe that is still open when the removal starts leaves that
+install whole for the next run. Uninstall also removes the `__pycache__` folders Python writes under `runtime\python` and `worker`.
 Two entries stay when the new install goes to a third folder over a custom old one, or inside an old default folder; both use
 the same projects and models, so uninstall the old one without deleting app data.
+
+To go back to 1.0.x: uninstall Vang and keep the app data, then run the 1.0.32 installer. Vang's uninstaller leaves an old install
+whose exe is there alone. Projects saved by 2.0.0 open in 1.0.32, which ignores the fields it does not know.
 
 Installed 1.0.x copies read `latest.json` from the old repository address, which GitHub redirects to `huuhungn/vang` for as long
 as no repository takes the old name again: **never create `huuhungn/thanh-am-studio`**. The separation pack pinned in
@@ -56,7 +60,7 @@ workflow error cannot burn a version tag (tags are never moved; `v1.0.17` was bu
 ## Separation runtime pack
 
 Background separation needs PyTorch and Demucs (about 450 MB installed), so they are not in the installer: the
-app downloads a pack, `separation-runtime` in **Model & cài đặt**, once. Its pin (url, size, SHA-256, manifest
+app downloads a pack, `separation-runtime` in **Cài đặt**, once. Its pin (url, size, SHA-256, manifest
 SHA-256) is in `worker/models.json`; `release.yml` stops when the pin is still the placeholder or the asset's size
 differs.
 

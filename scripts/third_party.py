@@ -197,14 +197,20 @@ for name, version, license_, purl, files in [
 add('runtime', 'ONNX Runtime (onnxruntime.dll in sherpa_onnx/lib and Scripts, from sherpa-onnx-core)', '1.28.2', 'MIT', 'pkg:generic/onnxruntime@1.28.2',
     [site / 'onnxruntime' / 'LICENSE', site / 'onnxruntime' / 'ThirdPartyNotices.txt'])
 
+# The sample of each built-in voice in the app (public/voices) was spoken by the model the app downloads.
+voice = next(m for m in json.loads((ROOT / 'worker/models.json').read_text(encoding='utf-8'))['models'] if m['id'] == 'vieneu-v3')
+source = voice['artifacts'][0]
+add('app', 'Voice samples (public/voices, made with VieNeu v3 Turbo)', source['revision'], voice['license'], f"pkg:huggingface/{source['repo']}@{source['revision']}",
+    [ROOT / 'LICENSE'], f"Audio made with https://huggingface.co/{source['repo']}, whose licence is the Apache License 2.0:\n\n")
+
 if no_text: sys.exit('no licence text for: ' + '; '.join(no_text) + ' (add it to NO_LICENSE_FILE)')
 bom = {'bomFormat': 'CycloneDX', 'specVersion': '1.5', 'version': 1,
        'metadata': {'component': {'type': 'application', 'name': 'Vang', 'version': app_version, 'licenses': [{'expression': 'Apache-2.0'}]}},
        'components': components}
 (out / 'sbom.cdx.json').write_text(json.dumps(bom, ensure_ascii=False, indent=1), encoding='utf-8')
 (out / 'THIRD-PARTY-NOTICES.txt').write_text(
-    'Vang bundles the following third-party components. Models and voices are downloaded by the user\n'
-    'from their pinned upstream repositories and keep their own licenses (see worker/models.json).\n\n' + '\n\n'.join(notices), encoding='utf-8')
+    'Vang bundles the following third-party components. Models are downloaded by the user from their\n'
+    'pinned upstream repositories and keep their own licenses (see worker/models.json).\n\n' + '\n\n'.join(notices), encoding='utf-8')
 named = [(c['name'], c['version'], c['licenses'][0].get('expression') or c['licenses'][0]['license']['name']) for c in components]
 flag = [f'{name} {version} [{lic}]' for name, version, lic in named if re.search(r'GPL|NOASSERTION|AGPL|SSPL|proprietary|unknown', lic, re.I)]
 print(f"{len(components)} components; review: " + '; '.join(flag))
