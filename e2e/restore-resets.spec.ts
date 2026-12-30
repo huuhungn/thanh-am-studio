@@ -23,11 +23,12 @@ const mock=()=>{
    case 'plugin:dialog|save':return 'C:/x/ban-xuat.wav';default:return null;}}};
 };
 const keep=(page:Page)=>page.getByRole('checkbox',{name:'Giữ nhạc nền'});
+const saveOptions=(page:Page)=>page.getByRole('button',{name:'Tùy chọn lưu',exact:true}).click();
 const activeRows=(page:Page)=>page.locator('.transcript-row.active');
 // With the project open: dub and background on, and the first transcript row highlighted.
 const prepare=async(page:Page)=>{
  await page.addInitScript(mock);await page.goto('/');await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
- await page.getByRole('button',{name:'Tùy chọn lưu',exact:true}).click();await page.getByRole('checkbox',{name:'Theo mốc phụ đề'}).check();await keep(page).click();await expect(keep(page)).toBeChecked();
+ await saveOptions(page);await page.getByRole('checkbox',{name:'Theo mốc phụ đề'}).check();await keep(page).click();await expect(keep(page)).toBeChecked();
  await page.getByRole('button',{name:'Chép lời',exact:true}).click();await page.locator('.transcript-row').first().locator('.tr-time').focus();await expect(activeRows(page)).toHaveCount(1);
  await page.getByRole('button',{name:'Đọc',exact:true}).click();
 };
@@ -39,7 +40,7 @@ const unloadedTake=async(page:Page)=>{
  await expect(page.getByRole('button',{name:'Tải lại'})).toBeVisible();
 };
 const replaced=async(page:Page)=>{
- await expect(keep(page)).not.toBeChecked();
+ await saveOptions(page);await expect(keep(page)).not.toBeChecked();
  await page.getByRole('button',{name:'Lưu âm thanh',exact:true}).click();
  await expect.poll(()=>page.evaluate(()=>(window as any).__calls.filter((c:any)=>c.cmd==='enqueue_job').length)).toBe(1);
  const job=await page.evaluate(()=>(window as any).__calls.find((c:any)=>c.cmd==='enqueue_job').args);
@@ -66,7 +67,7 @@ test('reloading from disk with a different source clears the background choice a
 
 // The normal case: the source is unchanged, so the stem still fits and the export keeps the background.
 const kept=async(page:Page)=>{
- await expect(keep(page)).toBeChecked();
+ await saveOptions(page);await expect(keep(page)).toBeChecked();
  await page.getByRole('button',{name:'Lưu âm thanh',exact:true}).click();
  await expect.poll(()=>page.evaluate(()=>(window as any).__calls.filter((c:any)=>c.cmd==='enqueue_job').length)).toBe(1);
  const job=await page.evaluate(()=>(window as any).__calls.find((c:any)=>c.cmd==='enqueue_job').args);

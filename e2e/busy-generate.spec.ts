@@ -6,7 +6,8 @@ const mock=()=>{
  const w=window as any,calls:any[]=[],later=(ms:number)=>new Promise(r=>setTimeout(r,ms));w.isTauri=true;w.__calls=calls;w.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:()=>{}};
  const check={model:'whisper-small',wer:.2,heard:'kí tên vào đây',mismatches:[{expected:'ký',heard:'kí',soft:false}],words:[{text:'kí',start_ms:0},{text:'tên',start_ms:300}]};
  const take={id:'t1',asset_id:'a1',path:'/t1.wav',duration_ms:1000,sample_rate:8000,created_at:'2026-11-26T00:00:00Z',check};
- const project={id:'p1',name:'Bận',updated_at:'2026-11-26T00:00:00Z',revision:1,segments:[{id:'1',text:'Ký tên vào đây.',normalized_text:'Ký tên vào đây.',voice_id:null,speaker:'Người dẫn',gap_ms:300,takes:[take],selected_take_id:'t1',trim_start_ms:0,trim_end_ms:null,fade_in_ms:0,fade_out_ms:0,gain_db:0}],transcript:[],dictionary:{},source_asset_id:null};
+ const seg=(id:string,takes:any[])=>({id,text:'Ký tên vào đây.',normalized_text:'Ký tên vào đây.',voice_id:null,speaker:'Người dẫn',gap_ms:300,takes,selected_take_id:takes[0]?.id??null,trim_start_ms:0,trim_end_ms:null,fade_in_ms:0,fade_out_ms:0,gain_db:0});
+ const project={id:'p1',name:'Bận',updated_at:'2026-11-26T00:00:00Z',revision:1,segments:[seg('1',[take]),seg('2',[])],transcript:[],dictionary:{},source_asset_id:null}; // "Tạo giọng tất cả" makes only what is missing: segment 2
  w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:()=>1,unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},
   invoke:async(cmd:string,args:any)=>{calls.push({cmd,args});switch(cmd){
    case 'list_projects':return [project];case 'load_project':return JSON.parse(JSON.stringify(project));case 'list_voices':case 'list_jobs':return [];case 'get_settings':return {dictionary:{}};
@@ -29,9 +30,9 @@ test('"Tạo giọng tất cả" is natively disabled while it is busy: a double
  await expect(all).toBeDisabled();await expect(all).not.toHaveAttribute('aria-disabled','true');
  await expect(all).toBeEnabled();expect(await enqueued(page)).toBe(1);
 });
-test('"Tạo bản đọc mới" in the take dialog is natively disabled while it is busy: a double click queues one job',async({page})=>{
+test('"Tạo lại giọng" in the take dialog is natively disabled while it is busy: a double click queues one job',async({page})=>{
  await open(page);await page.locator('.segment .take-check').first().click();
- const again=page.getByRole('dialog').getByRole('button',{name:'Tạo bản đọc mới'});
+ const again=page.getByRole('dialog').getByRole('button',{name:'Tạo lại giọng'});
  await expect(again).toBeEnabled();await again.dblclick();
  await expect(again).toBeDisabled();await expect(again).not.toHaveAttribute('aria-disabled','true');
  await expect(page.getByRole('dialog')).toHaveCount(0);expect(await enqueued(page)).toBe(1);

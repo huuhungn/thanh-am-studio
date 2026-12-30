@@ -1,5 +1,5 @@
 import {test,expect,type Page} from '@playwright/test';
-// Round 1.0.30, lane A2: the "Tải lại" button, the dictionary toggle state, a speaker sample across a project switch, and a row that is not a hit.
+// Round 1.0.30, lane A2: the "Tải lại" button, the dictionary's open state, a speaker sample across a project switch, and a row that is not a hit.
 // Tauri is mocked as in busy-focus: window.__disk holds both projects, window.__jobs is the queue the poll returns, window.__calls records every command.
 const mock=()=>{
  const w=window as any,now=new Date().toISOString(),ipc=(v:unknown)=>JSON.parse(JSON.stringify(v));w.isTauri=true;w.__calls=[];w.__jobs=[];w.__failSave=false;
@@ -47,13 +47,13 @@ test('with unsaved edits the automatic reload waits, the button is shown, and us
  await expect(text).toHaveValue('Câu p1a.');await expect(reload(page)).toHaveCount(0);
 });
 
-// Item 4: the toggle says whether the editor under it is open.
-test('"Từ điển phát âm" reports its state with aria-expanded',async({page})=>{
+// Item 4: the toggle says whether the editor under it is open (a native details does), and the editor is there only then.
+test('"Từ điển phát âm" reports its state as an open or closed details',async({page})=>{
  await start(page);await openProject(page,'Dự án A');
- const toggle=page.locator('.inspector').getByRole('button',{name:'Từ điển phát âm',exact:true});
- await expect(toggle).toHaveAttribute('aria-expanded','false');
- await toggle.click();await expect(toggle).toHaveAttribute('aria-expanded','true');
- await toggle.click();await expect(toggle).toHaveAttribute('aria-expanded','false');
+ const toggle=page.locator('.inspector summary',{hasText:/^Từ điển phát âm$/}),details=page.locator('.inspector details',{has:page.locator('summary',{hasText:/^Từ điển phát âm$/})}),word=page.locator('.inspector').getByRole('textbox',{name:'Từ gốc'});
+ await expect(details).toHaveJSProperty('open',false);await expect(word).toBeHidden();
+ await toggle.click();await expect(details).toHaveJSProperty('open',true);await expect(word).toBeVisible();
+ await toggle.click();await expect(details).toHaveJSProperty('open',false);await expect(word).toBeHidden();
 });
 
 // Item 5: a sample that is playing when another project is opened must not leave the new project's "Người 1" reading "Dừng mẫu".

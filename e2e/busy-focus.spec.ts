@@ -31,7 +31,7 @@ const idle=(page:Page)=>expect(page.locator('.busy-indicator')).toHaveCount(0);
 // "Lưu âm thanh" pressed with Enter, with an export that fails after 1.5 s: room to act while it is busy.
 const exporting=async(page:Page)=>{await start(page,1500);await openProject(page);const b=page.getByRole('button',{name:'Lưu âm thanh',exact:true});await b.focus();await page.keyboard.press('Enter');await expect(b).toBeDisabled();return b;};
 const failed=async(page:Page)=>{await expect(page.getByRole('alert')).toContainText('WORKER_ERROR: disk full');await idle(page);await page.waitForTimeout(200);};
-const NOT_AUDIO='Không phát được audio này: tệp không còn hoặc định dạng không được hỗ trợ.';
+const NOT_AUDIO='Không phát được âm thanh này: tệp không còn hoặc định dạng không được hỗ trợ.';
 
 // Mutation: `el.focus()` without `{preventScroll:true}` scrolls a button the user has scrolled away from back into view.
 test('focus given back to "Lưu âm thanh" does not scroll the page to it',async({page})=>{
@@ -45,7 +45,7 @@ test('focus given back to "Lưu âm thanh" does not scroll the page to it',async
 test('a processor select changed with the keyboard gets focus back once its save ends',async({page})=>{
  await start(page);await page.getByRole('button',{name:'Cài đặt',exact:true}).click();
  await page.getByText('Nâng cao',{exact:true}).click();
- const select=page.locator('.engine-rows label').filter({hasText:'Đọc văn bản'}).locator('select');
+ const select=page.locator('.engine-rows label').filter({hasText:/^Đọc/}).locator('select');
  await select.focus();await page.keyboard.press('ArrowDown');
  await expect(select).toBeDisabled();await idle(page);await expect(select).toHaveValue('python');await expect(select).toBeEnabled();
  await expect(select).toBeFocused();
@@ -80,7 +80,7 @@ test('a field the user focuses while the export is busy keeps focus when it ends
  await failed(page);await expect(text).toBeFocused();
 });
 test('a click while the export is busy leaves focus where the user put it',async({page})=>{
- const button=await exporting(page);await page.locator('.page-heading h1').click();
+ const button=await exporting(page);await page.getByRole('heading',{name:'Cách đọc',exact:true}).click();
  expect(await page.evaluate(()=>document.activeElement===document.body)).toBe(true);
  await failed(page);await expect(button).not.toBeFocused();expect(await page.evaluate(()=>document.activeElement===document.body)).toBe(true);
 });

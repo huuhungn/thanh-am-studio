@@ -46,14 +46,14 @@ for(const [label,value,message,patch] of [
 test('a save the store rejects with INVALID_SEGMENT shows the plain sentence, not the code or Error:',async({page})=>{
  await open(page,{segments:[seg({gain_db:30,takes:[],selected_take_id:null})]});
  await page.locator('textarea[aria-label="Nội dung đoạn 1"]').fill('Câu mới.');
- await expect(page.getByRole('alert').locator('p')).toHaveText(/^Lưu dự án: Có giá trị chỉnh âm ngoài giới hạn nên chưa lưu được\. Hãy kiểm tra lại mục Chỉnh âm\. Dùng /,{timeout:3000});
+ await expect(page.getByRole('alert').locator('p')).toHaveText(/^Lưu dự án: Có giá trị chỉnh âm ngoài giới hạn nên chưa lưu được\. Hãy kiểm tra lại mục Chỉnh âm\. Sao chép chữ đang sửa, rồi bấm “Tải lại” /,{timeout:3000});
 });
 
 // R3
-test('Viết đoạn đầu tiên leaves the focus in the new segment text',async({page})=>{
- await open(page,{segments:[]});
- const first=page.getByRole('button',{name:'Viết đoạn đầu tiên'});await first.focus();await page.keyboard.press('Enter');
- await expect(page.locator('textarea[aria-label="Nội dung đoạn 1"]')).toBeFocused();
+test('Thêm đoạn leaves the focus in the new segment text',async({page})=>{
+ await open(page,{segments:[seg()]});
+ const add=page.getByRole('button',{name:'Thêm đoạn',exact:true});await add.focus();await page.keyboard.press('Enter');
+ await expect(page.locator('textarea[aria-label="Nội dung đoạn 2"]')).toBeFocused();
 });
 
 // R5
@@ -62,7 +62,7 @@ test('a project with a running job has its delete button blocked with the reason
  await start(page,{segments:[seg()],jobs:[job({})]});await page.getByRole('button',{name:'Thư viện',exact:true}).click();
  const del=page.getByRole('button',{name:'Xóa dự án Dự án đầu tiên'});
  await expect(del).toHaveAttribute('aria-disabled','true');
- await expect(del).toHaveAccessibleDescription('Dự án đang có công việc chạy hoặc chờ. Chờ xong hoặc hủy rồi xóa.');
+ await expect(del).toHaveAccessibleDescription('Dự án đang có việc chạy hoặc chờ. Chờ xong hoặc hủy rồi xóa.');
  await del.focus();await page.keyboard.press('Enter');
  await expect(del).toBeFocused();expect(dialogs,'no confirm opened').toBe(0);
  expect((await calls(page)).filter(c=>c.cmd==='delete_project'),'delete_project not called').toHaveLength(0);
@@ -82,7 +82,7 @@ test('Hủy on a job that just finished says so, not "no need to retry", and ref
  const alert=page.getByRole('alert').locator('p');
  await expect(alert).toHaveText('Việc này vừa xong nên không hủy được nữa. Danh sách đã được làm mới.',{timeout:1500});await expect(alert).not.toContainText('thử lại');
  await expect.poll(()=>polls(page),{timeout:1500}).toBeGreaterThan(before);
- await expect(page.locator('.job-row .status')).toHaveText('Hoàn thành',{timeout:1500});
+ await expect(page.locator('.job-row .status')).toHaveText('Xong',{timeout:1500});
 });
 
 // R10

@@ -120,13 +120,13 @@ test('with a queued or running job of the project every Khôi phục says why it
  await page.keyboard.press('Escape');await setSt(page,{jobs:[tts('running','other')]});await topbar(page).click();await expect(restoreButtons(page).first()).not.toHaveAttribute('aria-disabled','true');
  await page.keyboard.press('Escape');await setSt(page,{jobs:[tts('queued')]});await topbar(page).click();await expect(restoreButtons(page).first()).toHaveAttribute('aria-disabled','true');
 });
-test('the selected segment stays selected when it still exists, else the first one is; a project with no segments puts focus on "Viết đoạn đầu tiên"',async({page})=>{
+test('the selected segment stays selected when it still exists, else the first one is; a project with no segments puts focus in the empty page\'s box',async({page})=>{
  await install(page,versions());await openProject(page);
  const rows=page.locator('article.segment');
  await page.getByRole('textbox',{name:'Nội dung đoạn 2'}).click();await expect(rows.nth(1)).toHaveClass(/selected/);
  await topbar(page).click();await restoreButtons(page).first().click();await expect(first(page)).toHaveValue('Bản cũ một.');await expect(rows).toHaveCount(2);await expect(rows.nth(1)).toHaveClass(/selected/);
  await topbar(page).click();await restoreButtons(page).nth(1).click();await expect(first(page)).toHaveValue('Chỉ còn một đoạn khác.');await expect(rows).toHaveCount(1);await expect(rows.first()).toHaveClass(/selected/);
- await topbar(page).click();await restoreButtons(page).nth(3).click();await expect(page.getByRole('button',{name:'Viết đoạn đầu tiên'})).toBeFocused();
+ await topbar(page).click();await restoreButtons(page).nth(3).click();await expect(page.getByRole('textbox',{name:'Nội dung cần đọc'})).toBeFocused();
 });
 test('fits a 456 x 320 window: no sideways scroll, every row reachable',async({page})=>{
  await page.setViewportSize({width:456,height:320});
@@ -136,7 +136,7 @@ test('fits a 456 x 320 window: no sideways scroll, every row reachable',async({p
  await restoreButtons(page).last().scrollIntoViewIfNeeded();await expect(restoreButtons(page).last()).toBeInViewport();
 });
 test('the browser preview has no version history button or palette command',async({page})=>{
- await page.goto('/');await page.getByRole('button',{name:'Viết đoạn đầu tiên'}).click();await expect(page.getByRole('textbox',{name:'Nội dung đoạn 1'})).toBeVisible();
+ await page.goto('/');await page.getByRole('textbox',{name:'Nội dung cần đọc'}).fill('Câu một.');await page.getByRole('button',{name:'Thêm vào bài'}).click();await expect(page.getByRole('textbox',{name:'Nội dung đoạn 1'})).toBeVisible();
  await expect(topbar(page)).toHaveCount(0);
  await page.keyboard.press('Control+k');await expect(page.getByRole('dialog',{name:'Bảng lệnh'})).toBeVisible();await page.getByRole('combobox',{name:'Gõ để tìm lệnh'}).fill('lich su');
  await expect(commands(page)).toHaveCount(0);
