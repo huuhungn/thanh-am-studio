@@ -1,6 +1,6 @@
 import {describe,it,expect} from 'vitest';
 import {fileName,titleFrom,jsonEqual,matchWords,audiobook,chapterFileName,chapterGroups,dubPlan,dubSummary,dubOverruns,takeTrim,progressLabel,jobProgressLabel,taskbarProgress,parseSubtitles,exportSubtitles,normalizeText,splitText,splitTranscript,mergeTranscript,clipDuration,validateRecipe,ttsTranscript,makeSegment,splitSegment,mergeSegments,restoreSnapshot,addTranscriptRow,validRange,replaceInTranscript,searchParts,suspiciousRows,rowAt,spokenText,insertAtCursor,checkSummary,normalizedParts,transcriptToScript,barState,speakerSlots,scriptChunks,seconds,timestamp} from './domain';
-import {fuzzyRank} from './domain';
+import {fuzzyRank,hasWords} from './domain';
 import type {Project,Take} from './types';
 describe('subtitle and text contracts',()=>{
  it('reads BOM SRT and multiline Vietnamese',()=>{expect(parseSubtitles('\uFEFF1\r\n00:00:01,250 --> 00:00:03,500\r\nXin chào\r\nViệt Nam\r\n')).toMatchObject([{start_ms:1250,end_ms:3500,text:'Xin chào\nViệt Nam'}]);});
@@ -356,6 +356,7 @@ describe('chapters',()=>{
   expect(scriptChunks('Lan nói: Đi thôi.\nMinh đáp: Ừ.',{cast:false}).map(c=>c.text)).toEqual(['Lan nói: Đi thôi.','Minh đáp: Ừ.']);
  });
  it('keeps chapter markers, pause marks and emotion cues away from the footnote and superscript rules',()=>{const t='[P1] Mở đầu[nghỉ 1s]xong.[cười] Rồi[nghi 2s]đi[pause 2s]về[thở dài] ừ[hắng giọng].[1]';expect(normalizeText(t,{})).toBe('[P1] Mở đầu[nghỉ 1s]xong.[cười] Rồi[nghi 2s]đi[pause 2s]về[thở dài] ừ[hắng giọng].');expect(normalizeText('[nghỉ 1s]¹ [cười]²',{})).toBe('[nghỉ 1s] [cười]');expect(scriptChunks('[P1] Chương một[1]')).toEqual([{speaker:'Người dẫn',text:'Chương một[1]',chapter:'P1'}]);});
+ it('drops lines of marks alone, which the engine makes no sound of',()=>{for(const t of ['❦','◆ ◆ ◆','•','—','…','**','# ◆','?!'])expect(scriptChunks(`Hết cảnh.\n${t}\nCảnh mới.`).map(c=>c.text)).toEqual(['Hết cảnh.','Cảnh mới.']);expect(scriptChunks('Năm\n5\n[nghỉ]').map(c=>c.text).join(' ')).toMatch(/5.*nghỉ/s);expect(['…','','❦ —','a','5','ạ'].map(hasWords)).toEqual([false,false,false,true,true,true]);});
  it('does not speak lines that are only a scene break',()=>{for(const t of ['***','* * *','⁂','---','- - -','___','  ***  ']){expect(normalizeText(`Hết cảnh.\n${t}\nCảnh mới.`,{})).toBe('Hết cảnh.\n\nCảnh mới.');expect(scriptChunks(`Hết cảnh.\n${t}\nCảnh mới.`)).toEqual([{speaker:'Người dẫn',text:'Hết cảnh.'},{speaker:'Người dẫn',text:'Cảnh mới.'}]);}expect(normalizeText('3.5*2 = 7 và *nghiêng* --- dài',{})).toBe('3.5*2 = 7 và nghiêng --- dài');expect(scriptChunks('[P2]\n***\nLời đầu.')).toEqual([{speaker:'Người dẫn',text:'Lời đầu.',chapter:'P2'}]);});
 });
 describe('suspiciousRows',()=>{

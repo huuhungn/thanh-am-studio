@@ -12,7 +12,7 @@ const mock=({voice=true,jobMs=60,fail,askMs=0}:Options)=>{
  const play=AudioBufferSourceNode.prototype.start;AudioBufferSourceNode.prototype.start=function(...at:any[]){played.push(`j${Math.round((this.buffer!.duration*1000-300)/10)}`);return play.apply(this,at as any);}; // job n makes a take of 300+10n ms, so its length says which one sounds
  const pump=()=>{const j=jobs.findLast(x=>x.status==='queued'); // the oldest first, as the store does
   if(!j||jobs.some(x=>x.status==='running'))return;j.status='running';setTimeout(()=>{if(j.status!=='running')return pump();
-  if(j.kind==='tts'){if(fail&&j.payload.text.includes(fail)){j.status='failed';j.error='INVALID_AUDIO';}
+  if(j.kind==='tts'){if(fail&&j.payload.text.includes(fail)||!/[\p{L}\p{N}]/u.test(j.payload.text)){j.status='failed';j.error='INVALID_AUDIO';}
    else{j.status='succeeded';const p=projects.find(x=>x.id===j.project_id),s=p.segments.find((x:any)=>x.id===j.payload.segment_id),t={id:`take-${j.id}`,asset_id:`a-${j.id}`,path:`/tone-${j.id}.wav`,duration_ms:300+10*Number(j.id.slice(1)),sample_rate:8000,created_at:now()};
     j.result={asset_id:t.asset_id};if(s){s.takes.push(t);s.selected_take_id??=t.id;p.revision++;}}}
   else if(j.kind==='model_download'){models.find(m=>m.id===j.payload.model_id)!.installed=true;j.status='succeeded';j.result={};}
@@ -128,6 +128,28 @@ test('opening another project while a save waits gives the save up and says so',
  const save=page.locator('.export-controls button').first();await save.click();await expect(save).toHaveAccessibleName('Thôi lưu');await expect(save,'the button keeps focus when it changes its name').toBeFocused();
  await openFromLibrary(page,/Bài khác/);await expect(page.getByText('Đã thôi lưu âm thanh của dự án trước.')).toBeVisible();await expect(save).toHaveAccessibleName('Lưu âm thanh');
  expect(await db(page,d=>d.saved)).toBeNull();
+});
+
+test('a segment of marks alone is passed by when reading and saving',async({page})=>{
+ await start(page);await read(page,'Câu một.');await expect.poll(()=>db(page,d=>d.played.length),{timeout:15000}).toBe(1);await idle(page);
+ for(const [n,text] of [[2,'❦'],[3,'Câu ba.']] as const){await page.getByRole('button',{name:'Thêm đoạn'}).click();await row(page,n).getByRole('textbox',{name:`Nội dung đoạn ${n}`}).fill(text);}
+ await row(page,1).getByRole('textbox',{name:'Nội dung đoạn 1'}).click();await page.locator('.play-button').click();await expect.poll(()=>db(page,d=>d.played.length),{timeout:15000}).toBe(3);await idle(page);
+ await page.getByRole('button',{name:'Lưu âm thanh'}).click();await expect.poll(()=>db(page,d=>d.saved),{timeout:15000}).not.toBeNull();
+ expect(await db(page,d=>[...d.jobs].reverse().map((j:any)=>j.kind==='tts'?j.payload.text:j.kind))).toEqual(['Câu một.','Câu ba.','render']);await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+const LONG=Array.from({length:20},(_,i)=>`Câu số ${i+1} của một bài dài.`).join('\n\n');
+test('giving up a save takes back the audio nobody has started to make',async({page})=>{
+ await start(page,{jobMs:700});await read(page,LONG);await page.locator('.play-button').click();await page.getByRole('button',{name:'Lưu âm thanh'}).click();await expect.poll(()=>db(page,d=>d.jobs.length)).toBe(20);
+ await page.getByRole('button',{name:'Thôi lưu'}).click();await expect.poll(()=>db(page,d=>d.jobs.filter((j:any)=>j.status==='queued').length)).toBe(0);
+ await expect.poll(()=>db(page,d=>d.jobs.some((j:any)=>j.status==='running'))).toBe(false);expect(await db(page,d=>d.jobs.filter((j:any)=>j.status==='cancelled').length)).toBeGreaterThan(9);await expect(page.getByRole('alert')).toHaveCount(0);
+ await page.getByRole('button',{name:'Lưu âm thanh'}).click();await expect(page.getByRole('button',{name:'Thôi lưu'})).toBeVisible();await expect.poll(()=>db(page,d=>d.jobs.filter((j:any)=>j.status==='queued').length),'the next save asks for them again').toBeGreaterThan(9);
+});
+
+test('words changed while a save is still asking are asked for once, as they are now',async({page})=>{
+ await start(page,{askMs:300});await read(page,LONG);await page.locator('.play-button').click();await page.getByRole('button',{name:'Lưu âm thanh'}).click();await expect(page.getByRole('button',{name:'Thôi lưu'})).toBeVisible();
+ await row(page,20).getByRole('textbox',{name:'Nội dung đoạn 20'}).fill('Câu cuối đã đổi.');await expect.poll(()=>db(page,d=>d.saved),{timeout:30000}).not.toBeNull();
+ const texts=await db(page,d=>d.jobs.map((j:any)=>j.payload.text));expect(texts.filter((t:string)=>t==='Câu cuối đã đổi.')).toHaveLength(1);expect(texts).not.toContain('Câu số 20 của một bài dài.');
 });
 
 test('a new project gives up a waiting save too',async({page})=>{

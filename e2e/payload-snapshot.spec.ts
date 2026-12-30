@@ -102,7 +102,8 @@ const scenarios:Record<string,(page:Page)=>Promise<void>>={
   // Rows 1 and 2 share a speaker, so they become one line whose cue ends where row 2 now ends.
   await go(page,'Chép lời');await page.locator('.tr-time').nth(1).click();const end=page.getByRole('textbox',{name:'Kết thúc'});await end.fill('0:05,000');await end.press('Enter');await expect(page.locator('.tr-time').nth(1)).toHaveAccessibleName(/– 0:05,000$/);
   await page.getByRole('button',{name:'Đọc bản này'}).click();await expect(page.getByRole('textbox',{name:'Nội dung đoạn 9'})).toBeVisible();
-  for(const n of [8,9]){await row(page,n).hover();await row(page,n).getByRole('button',{name:'Tạo giọng'}).click();await expect(row(page,n).getByRole('button',{name:'Tạo bản đọc mới'})).toBeVisible();}
+  // Since 2.0 each speaker gets a voice of their own; the fixture's segments have the default one, so it is chosen for them here.
+  for(const n of [8,9]){await pick(page,n);await page.getByRole('combobox',{name:`Giọng đoạn ${n}`}).selectOption('');await row(page,n).hover();await row(page,n).getByRole('button',{name:'Tạo giọng'}).click();await expect(row(page,n).getByRole('button',{name:'Tạo bản đọc mới'})).toBeVisible();}
   await exportOptions(page);await check(page,'Theo mốc phụ đề');await exported(page);
  },
  'edit (e): every inspector field of a segment, then export as MP3 without "Chuẩn hóa"':async page=>{

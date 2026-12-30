@@ -1,6 +1,6 @@
 import {useDeferredValue,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {Download,Play,RefreshCw} from 'lucide-react';
-import {castLines,jsonEqual,scriptChunks} from './domain';
+import {castLines,hasWords,jsonEqual,scriptChunks} from './domain';
 import {JobProgress} from './ModelCards';
 import {formatBytes,modelSize} from './models';
 import {nest} from './mark';
@@ -21,7 +21,7 @@ export function Start({action,demo,busy,recent,onRead,onFile,onTranscribe,onDemo
  return <section className="start"><svg className="start-figure" viewBox="0 0 100 100" aria-hidden="true">{nest([50,39,28,16.5],135).map((c,i)=><circle key={i} cx={c.x} cy={c.y} r={c.r}/>)}</svg>
   <h2>Cho chữ<br/>vang lên</h2>
   <div className="composer"><textarea id="composer" ref={box} autoFocus aria-label="Nội dung cần đọc" placeholder="Dán hoặc gõ chữ vào đây" value={text} data-untouched={touched?undefined:''} onChange={e=>{setTouched(true);setText(e.target.value);}} onKeyDown={e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();read();}}}/>
-   <div className="composer-foot"><span className="hint" role="status">{chunks.length>1?`${chunks.length} đoạn${speakers>1?` · ${speakers} nhân vật`:''}`:''}</span><ReasonButton className="sound" blocked={text.trim()?null:'Dán hoặc gõ chữ trước đã'} disabled={busy} onClick={read}><Play size={18} fill="currentColor"/>{action}</ReasonButton></div></div>
+   <div className="composer-foot"><span className="hint" role="status">{chunks.length>1?`${chunks.length} đoạn${speakers>1?` · ${speakers} nhân vật`:''}`:''}</span><ReasonButton className="sound" blocked={hasWords(text)?null:'Dán hoặc gõ chữ trước đã'} disabled={busy} onClick={read}><Play size={18} fill="currentColor"/>{action}</ReasonButton></div></div>
   {split.differs&&<label className="check"><input type="checkbox" checked={asCast} onChange={e=>setCast(e.target.checked)}/>Đọc theo vai, không đọc tên ở đầu dòng</label>}
   <div className="start-links"><button className="link" onClick={onFile}>Mở tệp chữ</button><button className="link" onClick={onTranscribe}>Chép lời từ âm thanh</button><button className="link" disabled={busy} onClick={onDemo}>{demo}</button></div>
   {recent.length>0&&<div className="recent"><h3>Gần đây</h3><div className="rows">{recent.map(p=><button key={p.id} className="row-open" aria-label={`Mở ${p.name}`} onClick={e=>onOpen(p.id,e.detail===0)}><strong>{p.name}</strong><small>{new Date(p.updated_at).toLocaleDateString('vi-VN')}</small></button>)}</div></div>}
