@@ -29,7 +29,7 @@ export function Start({action,demo,busy,recent,onRead,onFile,onTranscribe,onDemo
 }
 /** A package this page cannot work without: what it is for, how big it is, and the button that gets it. `job` is its newest download; one that ended early is taken up again from where it stopped. */
 export function NeedModel({id,model,want,then,job,busy,onGet}:{id?:string;model:string;want:string;then:string;job?:Job;busy:boolean;onGet:()=>void}){
- const live=job&&(job.status==='queued'||job.status==='running'),broken=job&&['failed','cancelled','interrupted'].includes(job.status)?job:null,size=modelSize(model);
- return <section className="need-model" aria-label={want}><div><strong>{live?`Đang tải ${want.toLowerCase()}`:broken?'Tải chưa xong':want}</strong><p id={id}>{live?`${then} khi tải xong. Cứ làm việc khác trong lúc chờ.`:broken?'Bấm để tải tiếp phần còn lại.':`Tải một lần${size?`, ${formatBytes(size)}`:''}. Sau đó dùng không cần mạng.`}</p>{live&&<JobProgress job={job}/>}</div>
-  {!live&&<button className="primary" disabled={busy} onClick={onGet}>{broken?<><RefreshCw size={16}/>Tải tiếp</>:<><Download size={16}/>Tải{size?` (${formatBytes(size)})`:''}</>}</button>}</section>;
+ const bar=useRef<HTMLElement>(null),live=job&&(job.status==='queued'||job.status==='running'),broken=job&&['failed','cancelled','interrupted'].includes(job.status)?job:null,size=modelSize(model);
+ return <section ref={bar} tabIndex={-1} className="need-model" aria-label={want}><div><strong>{live?`Đang tải ${want.toLowerCase()}`:broken?'Tải chưa xong':want}</strong><p id={id}>{live?`${then} khi tải xong. Cứ làm việc khác trong lúc chờ.`:broken?'Bấm để tải tiếp phần còn lại.':`Tải một lần${size?`, ${formatBytes(size)}`:''}. Sau đó dùng không cần mạng.`}</p>{live&&<JobProgress job={job}/>}</div>
+  {!live&&<button className="primary" disabled={busy} onClick={()=>{bar.current?.focus({preventScroll:true});onGet();}}>{broken?<><RefreshCw size={16}/>Tải tiếp</>:<><Download size={16}/>Tải{size?` (${formatBytes(size)})`:''}</>}</button>}</section>;
 }
