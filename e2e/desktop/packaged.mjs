@@ -1,5 +1,5 @@
 // Acceptance run against the packaged desktop app (UI -> Rust -> worker -> files).
-// usage: node packaged.mjs <app.exe> <outDir> <phase: full|reopen|turbo|offline|export|clone|dpi|longstt|ux|features|dub|scripts|update|update-seeded|ab|nvda|hc>
+// usage: node packaged.mjs <app.exe> <outDir> <phase: full|reopen|turbo|offline|export|clone|dpi|longstt|ux|features|dub|scripts|shots|update|update-seeded|ab|nvda|hc>
 // Drives the real WebView2 over CDP; native file dialogs are filled by file-dialog.ps1.
 // Outside Windows Sandbox start node with a test profile, so the user's data folder stays untouched: see docs/RELEASE.md, "On a normal PC".
 import {chromium} from 'playwright-core';
@@ -8,10 +8,12 @@ import {existsSync, mkdirSync, writeFileSync, appendFileSync, statSync, copyFile
 import {createHash} from 'node:crypto';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
-import {join, dirname} from 'node:path';
+import {join, dirname, resolve, basename} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-const [exe, out, phase = 'full'] = process.argv.slice(2);
+const [app0, out, phase = 'full'] = process.argv.slice(2);
+let exe = resolve(app0); // the update phase starts the 1.0.x app and goes on with the 2.x one
+const OLD_EXE = 'thanh-am-studio.exe', OLD_NAMES = ['Thanh Am Studio', 'Thanh Âm Studio']; // the app before 2.0.0: its exe, and its product name from 1.0.26 and up to 1.0.25
 const here = dirname(fileURLToPath(import.meta.url));
 mkdirSync(out, {recursive: true});
 // Native dialogs save to a local Unicode folder (sandbox mapped folders are not reliable dialog targets); copies go to out.
@@ -29,24 +31,41 @@ const shot = async (name) => { try { await page?.screenshot({path: join(out, `${
 const domSnippet = () => !page ? Promise.resolve('(no page yet)') : Promise.race([page.evaluate(() => (document.querySelector('[role=dialog]') ?? document.querySelector('main') ?? document.body).outerHTML.replace(/\s+/g, ' ').slice(0, 900)), new Promise((r) => setTimeout(() => r('(the page did not answer within 3 s)'), 3000))]).catch((e) => `(no snippet: ${String(e).split('\n')[0].slice(0, 120)})`);
 const invoke = (cmd, args = {}) => page.evaluate(([c, a]) => window.__TAURI_INTERNALS__.invoke(c, a), [cmd, args]);
 const dialog = (path) => log('dialog ' + execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(here, 'file-dialog.ps1'), '-Path', path], {encoding: 'utf8'}).trim());
-// Three pages are sidebar items, then the queue button (it carries a count badge and opens the queue drawer, not a page); "Dự án" is the top-bar button; "Thư viện giọng" is the section of the models page, opened here.
-// "Hàng đợi" opens the drawer when it is closed; any other name closes it first, as leaving the old queue page did.
+// The nav landmark holds the two work pages; "Thư viện" and "Cài đặt" are top-bar buttons, and so is the queue button (its name carries the number of jobs, and it opens the queue drawer, not a page); "Thư viện giọng" is a section of the settings page, opened here.
+// "Hàng đợi" opens the drawer when it is closed; any other name closes it first.
 const nav = async (name) => {
-  const queue = page.getByRole('navigation', {name: 'Điều hướng chính'}).getByRole('button', {name: /^Hàng đợi/});
+  const queue = page.locator('.topbar-actions').getByRole('button', {name: /^Hàng đợi/});
   if ((await queue.getAttribute('aria-expanded', {timeout: 5000}) === 'true') !== (name === 'Hàng đợi')) await queue.click();
   if (name === 'Hàng đợi') return;
-  if (name === 'Dự án') return page.locator('.topbar').getByRole('button', {name: 'Dự án', exact: true}).click();
-  if (name !== 'Thư viện giọng') return page.getByRole('navigation', {name: 'Điều hướng chính'}).getByRole('button', {name: new RegExp(`^${name}`)}).click();
-  await nav('Model & cài đặt');
+  if (name === 'Thư viện' || name === 'Cài đặt') return page.locator('.topbar').getByRole('button', {name, exact: true}).click();
+  if (name !== 'Thư viện giọng') return page.getByRole('navigation', {name: 'Điều hướng chính'}).getByRole('button', {name, exact: true}).click();
+  await nav('Cài đặt');
   const group = page.locator('details.mc-voices');
-  if (await group.getAttribute('open', {timeout: 5000}) === null) await group.locator('summary').click();
+  if (await group.getAttribute('open', {timeout: 5000}) === null) await group.locator('> summary').click();
 };
-// The focus-mode, English-words and Whisper options sit in the hero's "Tùy chọn" panel, which closes on a click elsewhere or when focus leaves it: open it when it is closed.
-const openOptions = async () => { const button = page.getByRole('button', {name: 'Tùy chọn', exact: true}); if (await button.getAttribute('aria-expanded', {timeout: 5000}) !== 'true') await button.click(); };
-// The dock's "Chuẩn hóa", "Theo mốc phụ đề", "Giữ nhạc nền", "Mỗi chương một file" and SRT sit in its "Tùy chọn xuất" group, which stays open for the session: open it when it is closed.
-const openExportOptions = async () => { const group = page.locator('#audio-dock details'); if (await group.getAttribute('open', {timeout: 5000}) === null) await group.locator('summary').click(); };
-// The models page keeps every card except VieNeu and the recommended Whisper in "Thêm model", which opens by itself while one of them downloads and then stays open for the session: open it when it is closed.
-const openMoreModels = async () => { const group = page.locator('details.mc-more'); if (!(await group.count())) return; if (await group.getAttribute('open', {timeout: 5000}) === null) await group.locator('summary').click(); };
+// "Chỉnh" holds the selected segment's voice, speed and takes, the reading switches and "Tạo giọng tất cả"; the app remembers whether it is open: open it when it is closed.
+const panelButton = () => page.locator('.topbar-actions').getByRole('button', {name: 'Chỉnh', exact: true});
+const openPanel = async () => { if (await panelButton().getAttribute('aria-pressed', {timeout: 5000}) !== 'true') await panelButton().click(); };
+const makeAll = async () => { await openPanel(); await page.getByRole('button', {name: 'Tạo giọng tất cả'}).click(); };
+// Two groups of options close on a click elsewhere or when focus leaves them, so open them when they are closed: the dock's (format, "Cân âm lượng", "Theo mốc phụ đề", "Giữ nhạc nền", "Mỗi chương một tệp", SRT) and the transcribe page's (language, accuracy, speaker count).
+const openGroup = async (button) => { if (await button.getAttribute('aria-expanded', {timeout: 5000}) !== 'true') await button.click(); };
+const openExportOptions = () => openGroup(page.locator('#audio-dock').getByRole('button', {name: 'Tùy chọn lưu', exact: true}));
+const openSttOptions = () => openGroup(page.locator('.transcribe').getByRole('button', {name: 'Tùy chọn', exact: true}));
+const sttModel = async (id) => { await openSttOptions(); await page.getByRole('combobox', {name: 'Độ chính xác chép lời'}).selectOption(id); };
+// The format is remembered and starts as MP3, so every step that saves audio picks its own.
+// The app remembers the format, and M4B switches "Mỗi chương một tệp" and "Theo mốc phụ đề" off: pick a format before ticking either.
+const pickFormat = async (format) => { await openExportOptions(); await page.getByRole('combobox', {name: 'Định dạng âm thanh'}).selectOption(format); };
+const saveAudioAs = async (format) => { await pickFormat(format); await page.getByRole('button', {name: 'Lưu âm thanh', exact: true}).click(); };
+// The start page's one button makes the segments and their takes and reads them aloud; the dock's button then says "Dừng", also while it still waits for a take.
+const readText = async (text) => { await page.getByRole('textbox', {name: 'Nội dung cần đọc'}).fill(text); await page.locator('.composer').getByRole('button', {name: 'Đọc', exact: true}).click(); };
+const playButton = (label) => page.locator(`.play-button[aria-label="${label}"]`), sounding = () => page.locator('.play-button[aria-label="Dừng"]:not(.is-waiting)');
+const stopPlaying = () => playButton('Dừng').click({timeout: 2000}).catch(() => {}); // it may already have ended
+// Opens a project from the library: the one with this name, else the newest.
+const openProject = async (name) => { await nav('Thư viện'); await (name ? page.locator('article.row').getByRole('button', {name: `Mở ${name}`, exact: true}).first() : page.locator('article.row .row-open').first()).click(); };
+const openNewest = async () => { await openProject(); await page.getByRole('textbox', {name: 'Nội dung đoạn 1'}).waitFor(); };
+const modelCard = (id) => page.locator(`article.model-card[data-model="${id}"]`);
+// The settings page keeps every package except the voice and the recommended transcriber in "Thêm gói", which opens by itself while one of them downloads and then stays open for the session: open it when it is closed.
+const openMoreModels = async () => { const group = page.locator('details.mc-more'); if (!(await group.count())) return; if (await group.getAttribute('open', {timeout: 5000}) === null) await group.locator('> summary').click(); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Calls `get` every 500 ms until `ok(its value)` holds and returns that value; for steps that must not touch the page's DOM (a minimised window).
 const until = async (get, ok, ms, what) => {
@@ -86,9 +105,9 @@ async function launch() {
   // The app is single-instance: a launch next to a running one exits at once, so the old one must be gone and its CDP port released first.
   // Only Windows Sandbox kills it, so a developer's running app is never killed; elsewhere a held port is an error.
   const held = () => fetch('http://127.0.0.1:9222/json/version', {signal: AbortSignal.timeout(2000)}).then(() => true, () => false);
-  if (process.env.USERNAME === 'WDAGUtilityAccount') try { execFileSync('taskkill', ['/IM', 'thanh-am-studio.exe', '/T', '/F'], {stdio: 'ignore'}); } catch {}
+  if (process.env.USERNAME === 'WDAGUtilityAccount') for (const name of ['vang.exe', OLD_EXE]) try { execFileSync('taskkill', ['/IM', name, '/T', '/F'], {stdio: 'ignore'}); } catch {}
   for (let i = 0; i < 40 && await held(); i++) await new Promise((r) => setTimeout(r, 500));
-  if (await held()) throw Error('port 9222 still held; another Thanh Âm Studio instance is running');
+  if (await held()) throw Error('port 9222 still held; another instance of the app is running');
   app = spawn(exe, [], {env: {...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9222', THANHAM_E2E_CDP_PORT: '9222'}, stdio: 'ignore'});
   let browser;
   for (let i = 0; i < 120 && !browser; i++) { try { browser = await chromium.connectOverCDP('http://127.0.0.1:9222'); } catch { await new Promise((r) => setTimeout(r, 500)); } }
@@ -115,7 +134,7 @@ const rowCount = () => page.locator('.transcript-row').count();
 const applyStt = async (job, hadRows) => {
   if (hadRows) {
     await nav('Hàng đợi');
-    const apply = page.getByRole('button', {name: 'Áp dụng transcript'});
+    const apply = page.getByRole('button', {name: 'Dùng bản chép lời'});
     const total = await done('stt');
     for (let i = 0; i < 20 && (await apply.count()) < total; i++) await page.waitForTimeout(500);
     await apply.first().click();
@@ -186,8 +205,8 @@ function bestMatch(a, b) {
 async function voiceModel() {
   if ((await invoke('list_models')).find((m) => m.id === 'vieneu-v3')?.installed) return 'already installed';
   const before = await done('model_download');
-  await nav('Model & cài đặt');
-  await page.locator('article', {has: page.getByRole('heading', {name: 'VieNeu v3 Turbo', exact: true})}).getByRole('button', {name: 'Tải model'}).click();
+  await nav('Cài đặt');
+  await modelCard('vieneu-v3').getByRole('button', {name: 'Tải gói'}).click();
   await waitJobs('model_download', before + 1, 20 * 60000);
   return 'downloaded through the UI';
 }
@@ -198,10 +217,10 @@ const PACK = 'separation-runtime', packDir = () => join(process.env.LOCALAPPDATA
 async function separationPack() {
   if ((await invoke('list_models')).find((m) => m.id === PACK)?.installed) return 'already installed';
   const before = await done('model_download');
-  await nav('Model & cài đặt');
+  await nav('Cài đặt');
   await openMoreModels();
-  await page.locator('article', {has: page.getByRole('heading', {name: 'Gói chạy tách nhạc nền (Python + PyTorch)', exact: true})}).getByRole('button', {name: 'Tải gói'}).click();
-  await page.getByRole('dialog', {name: 'Tải gói chạy tách nhạc nền'}).getByRole('button', {name: 'Đồng ý và tải'}).click();
+  await modelCard(PACK).getByRole('button', {name: 'Tải gói'}).click();
+  await page.getByRole('dialog', {name: 'Tải gói tách nhạc nền'}).getByRole('button', {name: 'Đồng ý và tải'}).click();
   await waitJobs('model_download', before + 1, 30 * 60000);
   const record = JSON.parse(readFileSync(join(packDir(), 'installed.json'), 'utf8'));
   if (!record.license_accepted_at) throw Error(`no licence consent recorded: ${JSON.stringify(record)}`);
@@ -214,9 +233,9 @@ async function separationPack() {
 // After a separation: "Kiểm tra lại gói" passes and the pack tree is exactly its manifest (same files, same hashes, nothing new).
 async function packRecheck() {
   const before = await done('model_download');
-  await nav('Model & cài đặt');
+  await nav('Cài đặt');
   await openMoreModels();
-  await page.locator('article', {has: page.getByRole('heading', {name: 'Gói chạy tách nhạc nền (Python + PyTorch)', exact: true})}).getByRole('button', {name: 'Kiểm tra lại gói'}).click();
+  await modelCard(PACK).getByRole('button', {name: 'Kiểm tra lại gói'}).click();
   await waitJobs('model_download', before + 1, 15 * 60000);
   const listed = new Map(readFileSync(join(packDir(), 'MANIFEST.sha256'), 'utf8').split('\n').filter(Boolean).map((l) => { const [, hash, size, rel] = l.match(/^(\w{64}) {2}(\d+) {2}(.+)$/); return [rel, [hash, Number(size)]]; }));
   const files = relFiles(packDir()).filter((f) => f !== 'MANIFEST.sha256' && f !== 'installed.json'), problems = [];
@@ -225,11 +244,12 @@ async function packRecheck() {
   if (problems.length) throw Error(`${problems.length} differences from MANIFEST.sha256, first: ${problems.slice(0, 5).join(' | ')}`);
   return `re-check passed; ${files.length} files equal MANIFEST.sha256`;
 }
+// An empty project opened on the start page. The app names a project after its first words, so one with a name of its own comes from the store.
 async function newProject(prefix) {
   const name = `${prefix} ${Date.now()}`;
-  await nav('Dự án');
-  await page.getByRole('textbox', {name: 'Tên dự án mới'}).fill(name);
-  await page.getByRole('button', {name: 'Tạo dự án'}).click();
+  await invoke('create_project', {name});
+  await openProject(name);
+  await page.getByRole('textbox', {name: 'Nội dung cần đọc'}).waitFor();
   return name;
 }
 // A project in the shape the app saves, for the update, features and hc phases: three Vietnamese segments (two speakers, a chapter on two of them, different gaps), two transcript rows,
@@ -286,7 +306,7 @@ async function exportSteps() {
   let wavMs = 0;
   await step('render and export wav via save dialog', async () => {
     const before = await done('render');
-    await page.getByRole('button', {name: 'Xuất audio', exact: true}).click();
+    await saveAudioAs('wav');
     dialog(wav); // the export asks for the file first; the render saves itself when it finishes
     const [job] = await waitJobs('render', before + 1, 5 * 60000);
     wavMs = job.result.duration_ms;
@@ -296,11 +316,11 @@ async function exportSteps() {
   });
   await step('stt from exported audio and apply', async () => {
     await nav('Chép lời');
-    await page.getByRole('combobox', {name: 'Model STT'}).selectOption('whisper-small');
+    await sttModel('whisper-small');
     const s0 = await done('stt');
     const hadRows = await rowCount();
     const t = Date.now();
-    await page.getByRole('button', {name: 'Chọn tệp & chép lời'}).click();
+    await page.getByRole('button', {name: 'Chọn tệp để chép lời'}).click();
     dialog(wav);
     const [job] = await waitJobs('stt', s0 + 1, 10 * 60000);
     await applyStt(job, hadRows);
@@ -310,8 +330,8 @@ async function exportSteps() {
   });
   await step('export srt via save dialog', async () => {
     const srt = join(saves, `phụ đề ${Date.now()}.srt`);
-    await page.getByRole('button', {name: 'Xuất…', exact: true}).click();
-    await page.getByRole('menuitem', {name: 'SRT', exact: true}).click();
+    await page.getByRole('button', {name: 'Lưu…', exact: true}).click();
+    await page.getByRole('menuitem', {name: 'Phụ đề (SRT)', exact: true}).click();
     dialog(srt);
     for (let i = 0; i < 20 && !existsSync(srt); i++) await page.waitForTimeout(500);
     copyFileSync(srt, join(out, 'phụ đề.srt'));
@@ -324,13 +344,10 @@ async function exportSteps() {
   const files = {};
   for (const [ext, {label, codec, container}] of Object.entries(formats)) {
     await step(`render and export ${ext} via save dialog`, async () => {
-      await nav('Dự án');
-      await page.getByRole('button', {name: 'Mở dự án', exact: true}).first().click();
-      await page.getByRole('textbox', {name: 'Nội dung đoạn 1'}).waitFor();
-      await page.getByRole('combobox', {name: 'Định dạng audio'}).selectOption({label});
+      await openNewest();
       const before = await done('render');
       const file = files[ext] = join(saves, `xuất thử định dạng ${Date.now()}.${ext}`);
-      await page.getByRole('button', {name: 'Xuất audio', exact: true}).click();
+      await saveAudioAs({label});
       dialog(file);
       await waitJobs('render', before + 1, 5 * 60000);
       await saved(file);
@@ -345,9 +362,9 @@ async function exportSteps() {
   }
   await step('stt from the exported m4a', async () => {
     await nav('Chép lời');
-    await page.getByRole('combobox', {name: 'Model STT'}).selectOption('whisper-small');
+    await sttModel('whisper-small');
     const s0 = await done('stt');
-    await page.getByRole('button', {name: 'Chọn tệp & chép lời'}).click();
+    await page.getByRole('button', {name: 'Chọn tệp để chép lời'}).click();
     dialog(files.m4a);
     const [job] = await waitJobs('stt', s0 + 1, 10 * 60000);
     const text = job.result.transcript.map((s) => s.text).join(' ').trim();
@@ -388,11 +405,12 @@ try {
       const bytes = readdirSync(root, {recursive: true}).map((f) => statSync(join(root, f))).reduce((sum, s) => sum + (s.isFile() ? s.size : 0), 0);
       return `ready; installed ${(bytes / 2 ** 20).toFixed(0)} MiB`; // size is information, not a gate
     });
+    await nav('Đọc'); await page.waitForTimeout(400); await shot('start-empty');
     await step('download models via UI', async () => {
-      for (const name of ['VieNeu v3 Turbo', 'Whisper Small']) {
-        await nav('Model & cài đặt');
+      for (const id of ['vieneu-v3', 'whisper-small']) {
+        await nav('Cài đặt');
         await openMoreModels();
-        await page.locator('article', {has: page.getByRole('heading', {name, exact: true})}).getByRole('button', {name: 'Tải model'}).click();
+        await modelCard(id).getByRole('button', {name: 'Tải gói'}).click();
         await page.waitForTimeout(500);
       }
       await shot('downloading');
@@ -400,16 +418,15 @@ try {
       const models = await invoke('list_models');
       if (!['vieneu-v3', 'whisper-small'].every((id) => models.find((m) => m.id === id)?.installed)) throw Error(JSON.stringify(models));
     });
-    await step('tts script and generate', async () => {
-      await page.getByRole('navigation', {name: 'Điều hướng chính'}).getByRole('button').first().click();
-      await page.getByRole('button', {name: 'Thêm nội dung', exact: true}).click();
-      await page.getByRole('textbox', {name: 'Nội dung cần thêm'}).fill(fixture);
-      await page.getByRole('button', {name: /^Thêm \d+ đoạn vào kịch bản$/}).click();
-      await page.getByRole('textbox', {name: 'Nội dung đoạn 2'}).waitFor();
-      await page.waitForTimeout(1500); // autosave
+    await step('text on the start page is generated and read to the end with one press', async () => {
+      await nav('Đọc');
       const t = Date.now();
-      await page.getByRole('button', {name: 'Tạo giọng tất cả'}).click();
-      const jobs = await waitJobs('tts', 2, 10 * 60000);
+      await readText(fixture);
+      const heard = sounding().waitFor({timeout: 10 * 60000}).then(() => Date.now() - t);
+      await page.getByRole('textbox', {name: 'Nội dung đoạn 2'}).waitFor();
+      const jobs = await waitJobs('tts', 2, 10 * 60000), made = Date.now() - t, first = await heard;
+      await playButton('Nghe').waitFor({timeout: 60000}); // the reading ends by itself after the last segment
+      if (await done('tts') !== 2) throw Error(`${await done('tts')} takes made for 2 segments`);
       // The server trims each segment to its first take's speech edges when it selects that take.
       const project = await invoke('load_project', {id: jobs[0].project_id});
       const trims = project.segments.map((s) => {
@@ -418,19 +435,20 @@ try {
           throw Error(`segment trim does not follow the take's speech edges: ${JSON.stringify({trim: [s.trim_start_ms, s.trim_end_ms], take})}`);
         return `${s.trim_start_ms}-${s.trim_end_ms ?? take.duration_ms}`;
       });
-      return `2 segments in ${Date.now() - t} ms, audio ${jobs.map((j) => j.result.duration_ms).join('+')} ms, trimmed to ${trims.join(' and ')} ms`;
+      return `2 segments in ${made} ms, first heard after ${first} ms, audio ${jobs.map((j) => j.result.duration_ms).join('+')} ms, trimmed to ${trims.join(' and ')} ms`;
     });
     await step('takes visible and preview plays', async () => {
-      await page.getByText('1 take').first().waitFor({timeout: 15000});
-      await page.getByRole('button', {name: 'Nghe thử đoạn'}).first().click();
-      await page.getByRole('button', {name: 'Dừng nghe thử'}).waitFor({timeout: 10000});
+      await page.getByText('1 bản đọc', {exact: true}).first().waitFor({timeout: 15000});
+      await playButton('Nghe').click();
+      await sounding().waitFor({timeout: 10000});
       if (await page.getByRole('alert').count()) throw Error(await page.getByRole('alert').innerText());
       await shot('tts-preview');
+      await stopPlaying();
     });
     await step('regenerate keeps old take', async () => {
-      await page.getByRole('button', {name: 'Tạo take mới'}).first().click();
+      await page.getByRole('button', {name: 'Tạo bản đọc mới'}).first().click();
       await waitJobs('tts', 3, 5 * 60000);
-      await page.getByText('2 take').first().waitFor({timeout: 15000});
+      await page.getByText('2 bản đọc', {exact: true}).first().waitFor({timeout: 15000});
     });
     await exportSteps();
     // The shipped .pyc headers stay valid after install (and update); .pyc files Python wrote on this machine are information only.
@@ -445,9 +463,9 @@ try {
   if (phase === 'turbo') {
     await step('download whisper turbo via UI', async () => {
       const before = await done('model_download');
-      await nav('Model & cài đặt');
+      await nav('Cài đặt');
       await openMoreModels();
-      await page.locator('article', {has: page.getByRole('heading', {name: 'Whisper Large v3 Turbo', exact: true})}).getByRole('button', {name: 'Tải model'}).click();
+      await modelCard('whisper-turbo').getByRole('button', {name: 'Tải gói'}).click();
       const t = Date.now();
       await waitJobs('model_download', before + 1, 60 * 60000);
       if (!(await invoke('list_models')).find((m) => m.id === 'whisper-turbo')?.installed) throw Error('whisper-turbo not installed');
@@ -455,12 +473,9 @@ try {
     });
     const mp3 = join(saves, `xuất thử mp3 ${Date.now()}.mp3`);
     await step('render and export mp3 via save dialog', async () => {
-      await nav('Dự án');
-      await page.getByRole('button', {name: 'Mở dự án', exact: true}).first().click();
-      await page.getByRole('textbox', {name: 'Nội dung đoạn 1'}).waitFor();
-      await page.getByRole('combobox', {name: 'Định dạng audio'}).selectOption('mp3');
+      await openNewest();
       const before = await done('render');
-      await page.getByRole('button', {name: 'Xuất audio', exact: true}).click();
+      await saveAudioAs('mp3');
       dialog(mp3);
       const [job] = await waitJobs('render', before + 1, 5 * 60000);
       await saved(mp3);
@@ -472,11 +487,11 @@ try {
     });
     await step('stt with whisper turbo on the mp3 and apply', async () => {
       await nav('Chép lời');
-      await page.getByRole('combobox', {name: 'Model STT'}).selectOption('whisper-turbo');
+      await sttModel('whisper-turbo');
       const s0 = await done('stt');
       const hadRows = await rowCount();
       const t = Date.now();
-      await page.getByRole('button', {name: 'Chọn tệp & chép lời'}).click();
+      await page.getByRole('button', {name: 'Chọn tệp để chép lời'}).click();
       dialog(mp3);
       const jobs = await waitJobs('stt', s0 + 1, 30 * 60000);
       const job = jobs.find((j) => j.payload?.model_id === 'whisper-turbo');
@@ -498,15 +513,23 @@ try {
       const name = `${base} ${Date.now()}`, p = await invoke('create_project', {name});
       p.segments = texts.map((text, i) => ({id: `c${i}`, text, normalized_text: text, voice_id: voice, speaker: 'Người dẫn', gap_ms: 300, takes: [], selected_take_id: null, trim_start_ms: 0, trim_end_ms: null, fade_in_ms: 0, fade_out_ms: 0, gain_db: 0}));
       await invoke('save_project', {project: p});
-      await nav('Dự án');
-      await page.locator('article', {has: page.getByRole('heading', {name, exact: true})}).getByRole('button', {name: 'Mở dự án'}).click();
+      await openProject(name);
       await page.getByRole('textbox', {name: `Nội dung đoạn ${texts.length}`}).waitFor();
       return p.id;
     };
     const generateAll = async (n) => {
       const before = await done('tts');
-      await page.getByRole('button', {name: 'Tạo giọng tất cả'}).click();
+      await makeAll();
       return (await waitJobs('tts', before + n, 15 * 60000)).slice(0, n);
+    };
+    // One speaker reads the whole project, so the voice button of the dock picks for every segment.
+    const pickVoice = async (name) => {
+      await page.locator('.voice-chip').click();
+      const picker = page.getByRole('dialog', {name: 'Chọn giọng'});
+      await picker.locator('.voice-card', {hasText: name}).click();
+      await picker.getByRole('button', {name: 'Xong', exact: true}).click();
+      await page.getByRole('button', {name: `Đổi giọng: ${name}`, exact: true}).waitFor({timeout: 5000});
+      await page.waitForTimeout(1500); // autosave
     };
     await step('reference clip from preset voice', async () => {
       const pid = await project('Mẫu giọng kiểm thử', [refText], 'Trúc Ly');
@@ -520,13 +543,13 @@ try {
     let voiceId;
     await step('register reference voice via UI with consent', async () => {
       await nav('Thư viện giọng');
-      await page.getByRole('textbox', {name: 'Tên hiển thị'}).fill(voiceName);
-      await page.getByRole('button', {name: 'Chọn mẫu audio'}).click();
+      await page.getByRole('textbox', {name: 'Tên giọng'}).fill(voiceName);
+      await page.getByRole('button', {name: 'Chọn tệp mẫu'}).click();
       dialog(ref);
-      await page.getByRole('button', {name: 'Chọn mẫu audio'}).waitFor({state: 'detached', timeout: 30000}); // shows the file name once imported
-      const save = page.getByRole('button', {name: 'Lưu mẫu giọng'});
+      await page.getByRole('button', {name: 'Chọn tệp mẫu'}).waitFor({state: 'detached', timeout: 30000}); // shows the file name once imported
+      const save = page.getByRole('button', {name: 'Thêm giọng', exact: true});
       if (await save.isEnabled()) throw Error('save enabled before consent');
-      await page.getByRole('checkbox', {name: /quyền sử dụng/}).check();
+      await page.getByRole('checkbox', {name: /quyền dùng giọng/}).check();
       await save.click();
       const v = (await invoke('list_voices')).find((x) => x.name === voiceName);
       if (v?.kind !== 'reference' || !v.consent || !v.reference_asset_id) throw Error(JSON.stringify(v));
@@ -541,10 +564,10 @@ try {
       const padded = join(saves, `mẫu có tiếng bíp ${Date.now()}.wav`);
       writeWav(padded, rate, [...lead, ...samples]); copyFileSync(padded, join(clip, 'reference-padded.wav'));
       await nav('Thư viện giọng');
-      await page.getByRole('button', {name: 'Chọn mẫu audio'}).click();
+      await page.getByRole('button', {name: 'Chọn tệp mẫu'}).click();
       dialog(padded);
-      await page.getByRole('button', {name: 'Chọn mẫu audio'}).waitFor({state: 'detached', timeout: 30000});
-      if (!await page.getByText('Chỉ dùng 8 giây có âm thanh to và liền mạch nhất của mẫu (nhạc hoặc tiếng ồn to cũng có thể được chọn), đã lọc ồn.').isVisible()) throw Error('hint not visible');
+      await page.getByRole('button', {name: 'Chọn tệp mẫu'}).waitFor({state: 'detached', timeout: 30000});
+      if (!await page.getByText('Vang chọn 8 giây to và liền mạch nhất rồi lọc ồn.').isVisible()) throw Error('hint not visible');
       const before = await done('clone_preview');
       await page.getByRole('button', {name: 'Nghe mẫu đã làm sạch'}).click();
       const [job] = await waitJobs('clone_preview', before + 1, 10 * 60000);
@@ -559,12 +582,10 @@ try {
     });
     await step('clone 5 sentences and the same with the default voice', async () => {
       const pid = await project('Nhân bản giọng', lines, null);
-      await page.getByRole('combobox', {name: 'Giọng của Người dẫn'}).selectOption({label: voiceName});
-      await page.waitForTimeout(1500); // autosave
+      await pickVoice(voiceName);
       const cloned = await generateAll(5);
       if (!cloned.every((j) => j.payload.reference_asset_id && j.payload.voice_id === voiceId)) throw Error(`not cloned: ${JSON.stringify(cloned.map((j) => j.payload))}`);
-      await page.getByRole('combobox', {name: 'Giọng của Người dẫn'}).selectOption({value: ''});
-      await page.waitForTimeout(1500);
+      await pickVoice('Hải Đăng'); // the engine's default voice
       await generateAll(5);
       const segs = (await invoke('load_project', {id: pid})).segments;
       segs.forEach((s, i) => { copyFileSync(s.takes[0].path, join(clip, `clone-${i + 1}.wav`)); copyFileSync(s.takes[1].path, join(clip, `default-${i + 1}.wav`)); });
@@ -594,16 +615,16 @@ try {
       const audio = join(saves, `bản dài ${Date.now()}${src.slice(src.lastIndexOf('.'))}`);
       copyFileSync(src, audio); // mapped Sandbox folders are not reliable dialog targets
       await nav('Chép lời');
-      await page.getByRole('combobox', {name: 'Model STT'}).selectOption('whisper-small');
+      await sttModel('whisper-small');
       const finished = async () => (await jobsOf('stt')).filter((j) => ['succeeded', 'failed'].includes(j.status));
       const n0 = (await finished()).length, t = Date.now();
-      await page.getByRole('button', {name: 'Chọn tệp & chép lời'}).click();
+      await page.getByRole('button', {name: 'Chọn tệp để chép lời'}).click();
       dialog(audio);
       let peak = 0, job;
       for (;;) {
         const fin = await finished();
         if (fin.length > n0) { job = fin[0]; break; } // list_jobs is newest first
-        const ps = JSON.parse(execFileSync('powershell', ['-NoProfile', '-Command', "@(Get-Process python,thanham-worker -EA SilentlyContinue | Where-Object { $_.Path -like '*thanh*' } | Select-Object WorkingSet64) | ConvertTo-Json -Compress"], {encoding: 'utf8'}) || '[]');
+        const ps = JSON.parse(execFileSync('powershell', ['-NoProfile', '-Command', `@(Get-Process python,thanham-worker -EA SilentlyContinue | Where-Object { $_.Path -like '${dirname(exe)}\\*' } | Select-Object WorkingSet64) | ConvertTo-Json -Compress`], {encoding: 'utf8'}) || '[]');
         peak = Math.max(peak, ...[ps].flat().map((p) => p?.WorkingSet64 ?? 0));
         if (Date.now() - t > 90 * 60000) throw Error('timeout');
         await page.waitForTimeout(5000);
@@ -619,14 +640,16 @@ try {
     });
   }
   if (phase === 'dpi') {
-    // Emulates the logical (CSS px) window a user gets at high Windows scaling: 1080p at 150 % and the
-    // 1024x720 minimum window at 125 %, 4K at 200 %, and a 1366x768 laptop at 125 % (shorter than the minimum).
+    // Emulates the logical (CSS px) window a user gets at high Windows scaling: 1080p at 150 %, a 1024x720 window (the smallest one
+    // before 2.0.0) and the 720x560 minimum window at 125 %, 4K at 200 %, and a 1366x768 laptop at 125 %.
     const cdp = await page.context().newCDPSession(page);
-    const views = [['1080p-150', 1280, 680, 1.5], ['min-125', 1024, 720, 1.25], ['4k-200', 1920, 1040, 2], ['768p-125', 1093, 574, 1.25]];
-    const pages = ['Tạo giọng đọc', 'Chép lời', 'Thư viện giọng', 'Hàng đợi', 'Dự án', 'Model & cài đặt'];
-    await nav('Dự án');
-    await page.getByRole('button', {name: 'Mở dự án', exact: true}).first().click();
-    await page.getByRole('textbox', {name: 'Nội dung đoạn 1'}).waitFor();
+    const views = [['1080p-150', 1280, 680, 1.5], ['1024-125', 1024, 720, 1.25], ['min-125', 720, 560, 1.25], ['4k-200', 1920, 1040, 2], ['768p-125', 1093, 574, 1.25]];
+    const pages = ['Đọc', 'Chép lời', 'Thư viện giọng', 'Hàng đợi', 'Thư viện', 'Cài đặt'];
+    await openNewest();
+    // The test names end in a timestamp; at 720 px the top bar has room for about 20 characters and ends a longer name with an ellipsis, on purpose.
+    const name = page.getByRole('textbox', {name: 'Tên dự án'});
+    await name.fill('Bản tin buổi sáng'); await name.press('Enter');
+    await page.waitForTimeout(1500); // autosave
     const overflow = () => page.evaluate(() => {
       const w = document.documentElement.clientWidth, out = [];
       if (document.documentElement.scrollWidth > w + 1) out.push(`page scrolls horizontally (${document.documentElement.scrollWidth}>${w})`);
@@ -656,33 +679,51 @@ try {
         return sweepPages(name);
       }).catch(() => {}); // recorded as FAIL; keep checking the other sizes
     }
-    // 1.0.24, at the smallest window (1024x720 css px, x1.25): the editor in focus mode, then every page in the high-contrast theme. Both settings persist in the app's storage, so they are put back.
-    const focusButton = () => page.getByRole('button', {name: 'Chế độ tập trung', exact: true}), themeButton = (label) => page.getByRole('button', {name: label, exact: true});
-    const focusOff = async () => { await nav('Tạo giọng đọc'); await openOptions(); if (await focusButton().getAttribute('aria-pressed', {timeout: 5000}) === 'true') await focusButton().click(); await page.keyboard.press('Escape'); };
+    // The editor with "Chỉnh" open (at 920 px and below it sits inside the selected row), at both small windows and the 1080p one, then every page in the high-contrast theme at the smallest window. Both settings persist in the app's storage, so they are put back.
+    const panelWas = await nav('Đọc').then(() => panelButton().getAttribute('aria-pressed', {timeout: 5000})), setPanel = async (on) => { await nav('Đọc'); if (await panelButton().getAttribute('aria-pressed', {timeout: 5000}) !== on) await panelButton().click(); };
+    const theme = async (label) => { await nav('Cài đặt'); await page.getByRole('group', {name: 'Giao diện'}).getByRole('button', {name: label, exact: true}).click(); };
     try {
-      await cdp.send('Emulation.setDeviceMetricsOverride', {width: 1024, height: 720, deviceScaleFactor: 1.25, mobile: false});
-      await step('layout in focus mode (1024x720 css px, x1.25): the editor does not overflow', async () => {
-        await nav('Tạo giọng đọc'); await openOptions();
-        if (await focusButton().getAttribute('aria-pressed', {timeout: 5000}) !== 'true') await focusButton().click();
-        await page.keyboard.press('Escape'); // the panel closes and focus returns to "Tùy chọn"
-        await page.locator('.studio-grid.focus-mode').waitFor({timeout: 5000});
-        await page.waitForTimeout(400);
-        const bad = await overflow();
-        await page.screenshot({path: join(out, 'dpi-focus-mode.png')});
-        if (bad.length) throw Error(`Tạo giọng đọc: ${bad.join('; ')}`);
-        return 'editor clean';
-      }).catch(() => {});
-      await focusOff();
-      await step('layout in the high-contrast theme (1024x720 css px, x1.25): 6 pages do not overflow', async () => {
-        await themeButton('Chuyển giao diện tương phản cao').click();
+      for (const [name, width, height, deviceScaleFactor] of views.slice(0, 3)) {
+        await step(`layout with "Chỉnh" open at ${name} (${width}x${height} css px, x${deviceScaleFactor}): the editor does not overflow`, async () => {
+          await cdp.send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor, mobile: false});
+          await setPanel('true');
+          await page.locator('.segment-detail').waitFor({timeout: 5000});
+          await page.waitForTimeout(400);
+          const bad = await overflow();
+          await page.screenshot({path: join(out, `dpi-panel-${name}.png`)});
+          if (bad.length) throw Error(`Đọc: ${bad.join('; ')}`);
+          return 'editor clean';
+        }).catch(() => {});
+      }
+      await setPanel('false');
+      await step('layout in the high-contrast theme (720x560 css px, x1.25): 6 pages do not overflow', async () => {
+        await cdp.send('Emulation.setDeviceMetricsOverride', {width: 720, height: 560, deviceScaleFactor: 1.25, mobile: false});
+        await theme('Tương phản cao');
         await page.waitForFunction(() => document.documentElement.dataset.contrast === 'more', null, {timeout: 5000});
         return sweepPages('high-contrast');
       }).catch(() => {});
     } finally {
-      await focusOff().catch((e) => log(`dpi cleanup: focus mode not turned off: ${String(e).split('\n')[0]}`));
-      await themeButton('Chuyển giao diện theo hệ thống').click().catch((e) => log(`dpi cleanup: theme not set to system: ${String(e).split('\n')[0]}`));
+      await setPanel(panelWas).catch((e) => log(`dpi cleanup: "Chỉnh" not put back: ${String(e).split('\n')[0]}`));
+      await theme('Theo hệ thống').catch((e) => log(`dpi cleanup: theme not set to system: ${String(e).split('\n')[0]}`));
     }
     await cdp.send('Emulation.clearDeviceMetricsOverride');
+  }
+  if (phase === 'shots') {
+    // Pictures of the real window for a person to look at, light then dark; run it after `full`, whose project has takes and a transcript.
+    const theme = async (label) => { await nav('Cài đặt'); await page.getByRole('group', {name: 'Giao diện'}).getByRole('button', {name: label, exact: true}).click(); await page.mouse.move(0, 0); };
+    await step('pictures of the pages', async () => {
+      await openNewest();
+      try {
+        for (const [label, name] of [['Sáng', 'light'], ['Tối', 'dark']]) {
+          await theme(label); await page.waitForTimeout(400); await shot(`${name}-settings`);
+          for (const [p, file] of [['Đọc', 'project'], ['Chép lời', 'transcribe']]) { await nav(p); await page.mouse.move(0, 0); await page.waitForTimeout(600); await shot(`${name}-${file}`); }
+          if (!await rowCount()) throw Error('the newest project has no transcript rows to show');
+        }
+      } finally { await theme('Theo hệ thống'); }
+      await nav('Thư viện'); await page.getByRole('button', {name: 'Dự án mới', exact: true}).click();
+      await page.getByRole('textbox', {name: 'Nội dung cần đọc'}).waitFor(); await page.waitForTimeout(400); await shot('start-recent');
+      return 'settings, project and transcribe pages in both themes, and the start page with recent projects';
+    });
   }
   if (phase === 'ux') {
     // Drag and drop plus transcript follow-along. The OS drag cannot be driven over CDP, so the page emits
@@ -690,7 +731,7 @@ try {
     // Needs whisper-small installed (run `full` first) and THANHAM_UX_AUDIO, a short Vietnamese speech file.
     const emit = (event, paths) => invoke('plugin:event|emit', {event, payload: {paths, position: {x: 400, y: 300}}});
     await step('drop a script file adds segments', async () => {
-      await nav('Tạo giọng đọc');
+      await nav('Đọc');
       const txt = join(saves, `kéo thả ${Date.now()}.txt`);
       writeFileSync(txt, ['Đoạn thứ nhất được kéo vào cửa sổ.', 'Đoạn thứ hai cũng được thêm như vậy.'].join('\n')); // one segment per line
       const before = await page.getByRole('textbox', {name: /^Nội dung đoạn/}).count();
@@ -707,7 +748,7 @@ try {
       const audio = join(saves, `kéo thả ${Date.now()}${src.slice(src.lastIndexOf('.'))}`);
       copyFileSync(src, audio);
       await nav('Chép lời');
-      await page.getByRole('combobox', {name: 'Model STT'}).selectOption('whisper-small');
+      await sttModel('whisper-small');
       const s0 = await done('stt');
       const hadRows = await rowCount();
       await emit('tauri://drag-drop', [audio]);
@@ -733,45 +774,38 @@ try {
     // (ideally two speakers; diarization labels are checked, not their correctness).
     await step('download diarization model via UI', async () => {
       if ((await invoke('list_models')).find((m) => m.id === 'diarization')?.installed) return 'already installed';
-      await nav('Model & cài đặt');
+      await nav('Cài đặt');
       await openMoreModels();
-      await page.locator('article', {has: page.getByRole('heading', {name: /^Phân biệt người nói/})}).getByRole('button', {name: 'Tải model'}).click();
+      await modelCard('diarization').getByRole('button', {name: 'Tải gói'}).click();
       await waitJobs('model_download', 1 + await done('model_download'), 10 * 60000);
       if (!(await invoke('list_models')).find((m) => m.id === 'diarization')?.installed) throw Error('diarization not installed');
     });
     await step('pause mark, speed and self-check reach a new take', async () => {
-      await nav('Dự án');
-      await page.getByRole('button', {name: 'Mở dự án', exact: true}).first().click();
+      await openNewest();
+      await openPanel();
       const box = page.getByRole('textbox', {name: 'Nội dung đoạn 1'});
-      await box.waitFor();
       await box.click(); await page.keyboard.press('Control+End');
       await page.keyboard.type(' Cứ do it đi.'); // English words go through sea-g2p's English engine in the bundled runtime
       const english = page.getByRole('checkbox', {name: 'Đọc từ tiếng Anh'});
-      await openOptions();
       await english.check();
-      await page.keyboard.press('Escape');
       await page.getByRole('button', {name: 'Thao tác khác cho đoạn 1', exact: true}).click(); // the pause mark is an item of the segment menu since 1.0.26
       await page.getByRole('menuitem', {name: 'Chèn khoảng nghỉ 0,5 giây tại con trỏ', exact: true}).click();
       // Since 1.0.8 the pause button inserts like the emotion buttons: at the end of the text it adds a space after the tag.
       if (!/\[nghỉ 0\.5s\] ?$/.test(await box.inputValue())) throw Error(`pause mark missing: ${await box.inputValue()}`);
-      await box.click(); // the speed select is in the inspector, which shows the selected segment
+      await box.click(); // the speed select is in the panel, which shows the selected segment
       await page.getByRole('combobox', {name: 'Tốc độ đọc đoạn 1'}).selectOption('1.1');
-      const check = page.getByRole('checkbox', {name: 'Tự kiểm bằng Whisper'});
-      await openOptions();
+      const check = page.getByRole('checkbox', {name: 'Tự nghe kiểm'});
       if (!(await check.isChecked())) await check.check();
-      await page.keyboard.press('Escape');
       await page.waitForTimeout(1500); // autosave
       const before = await done('tts');
-      await page.getByRole('button', {name: 'Tạo take mới'}).first().click();
+      await page.getByRole('button', {name: 'Tạo bản đọc mới'}).first().click();
       const [job] = await waitJobs('tts', before + 1, 5 * 60000); // newest first
       if (job.payload.speed !== 1.1) throw Error(`speed not sent: ${JSON.stringify(job.payload)}`);
       if (!job.payload.text.includes('<en>it</en>')) throw Error(`English word not tagged: ${job.payload.text}`);
-      await openOptions();
+      // The words and the speed changed, so the app takes the new take into use by itself.
+      const takes = page.getByRole('combobox', {name: 'Bản đọc đang dùng'}), had = await takes.locator('option').count();
+      await until(async () => [await takes.inputValue(), await takes.locator('option').last().getAttribute('value'), await takes.locator('option').count()], ([now, last, count]) => now === last && count > 1, 15000, `the new take to be in use (${had} takes when the job ended)`);
       await english.uncheck(); // later phases measure takes without it
-      await page.keyboard.press('Escape');
-      const takes = page.getByRole('combobox', {name: 'Take đang sử dụng'}); // a new take does not replace the chosen one
-      await page.waitForTimeout(3000); // the take reaches the project on the next refresh
-      await takes.selectOption({index: (await takes.locator('option').count()) - 1});
       const badge = page.locator('.take-check').first();
       await badge.waitFor({timeout: 15000});
       // Since 1.0.10 the self-check also reports where each heard word starts; TTS subtitles time their cues from these.
@@ -787,11 +821,12 @@ try {
       return `${text.length} characters, BOM removed`;
     });
     await step('waveform shows playback progress', async () => {
-      await page.getByRole('button', {name: 'Nghe thử đoạn'}).first().click();
+      await page.getByRole('textbox', {name: 'Nội dung đoạn 1'}).click(); // the play button reads on from the selected segment
+      await playButton('Nghe').click();
       await page.waitForTimeout(1500);
       const played = await page.locator('.waveform i.played').count(), bars = await page.locator('.waveform i').count();
       await shot('features-waveform');
-      await page.getByRole('button', {name: 'Dừng nghe thử'}).click().catch(() => {}); // may already have ended
+      await stopPlaying();
       if (!played) throw Error(`no played bars of ${bars}`);
       return `${played}/${bars} bars played after 1.5 s`;
     });
@@ -800,20 +835,22 @@ try {
       // Whisper may mishear the first words, so watch until two different words were lit or playback ends (capped at the take's length + 2 s).
       const [recent] = await invoke('list_projects'), project = await invoke('load_project', {id: recent.id}); // newest first: the project the steps above saved
       const seg = project.segments[0], take = seg.takes.find((t) => t.id === seg.selected_take_id), cap = (take?.duration_ms ?? 30000) + 2000;
-      await page.getByRole('button', {name: 'Nghe thử đoạn'}).first().click();
+      await page.getByRole('textbox', {name: 'Nội dung đoạn 1'}).click();
+      await playButton('Nghe').click();
+      // Only the first row counts: the reading goes on to the next segment, whose words are lit as well.
       const seen = await page.evaluate((capMs) => new Promise((done) => {
         const lit = [], words = [], t0 = performance.now();
         const tick = () => {
-          const m = document.querySelector('.karaoke mark'), ms = performance.now() - t0;
+          const row = document.querySelector('article.segment'), m = row.querySelector('.karaoke mark'), ms = performance.now() - t0;
           if (m) { const i = [...m.parentElement.children].indexOf(m); if (lit.at(-1) !== i) { lit.push(i); words.push(m.textContent); } }
-          const playing = document.querySelector('.play-button')?.getAttribute('aria-label') === 'Dừng nghe thử';
-          if (lit.length >= 2 || (!playing && ms > 500) || ms > capMs) done({lit, words, playing, ms: Math.round(ms), line: document.querySelector('.karaoke, .karaoke-none')?.textContent ?? 'no karaoke line'});
+          const playing = document.querySelector('.play-button')?.getAttribute('aria-label') === 'Dừng' && row.classList.contains('selected');
+          if (lit.length >= 2 || (!playing && ms > 500) || ms > capMs) done({lit, words, playing, ms: Math.round(ms), line: row.querySelector('.karaoke')?.textContent ?? 'no karaoke line'});
           else setTimeout(tick, 30);
         };
         tick();
       }), cap);
       if (seen.lit.length) await shot('features-karaoke');
-      await page.getByRole('button', {name: 'Dừng nghe thử'}).click().catch(() => {}); // may already have ended
+      await stopPlaying();
       if (!seen.lit.length) throw Error(`no .karaoke mark while the take played (${seen.ms} ms, cap ${cap} ms): ${seen.line}`);
       if (seen.lit.length < 2) throw Error(`the lit word never moved on from "${seen.words[0]}" (${seen.ms} ms, cap ${cap} ms): ${seen.line}`);
       return `lit "${seen.words[0]}" then "${seen.words[1]}" (word ${seen.lit[0]} to ${seen.lit[1]}) within ${seen.ms} ms, in "${seen.line.slice(0, 120)}"`;
@@ -824,8 +861,9 @@ try {
       const audio = join(saves, `người nói ${Date.now()}${src.slice(src.lastIndexOf('.'))}`);
       copyFileSync(src, audio);
       await nav('Chép lời');
-      await page.getByRole('combobox', {name: 'Model STT'}).selectOption('whisper-small');
+      await sttModel('whisper-small');
       await page.getByRole('checkbox', {name: 'Phân biệt người nói'}).check();
+      await openSttOptions();
       await page.getByRole('combobox', {name: 'Số người nói'}).selectOption('2'); // a known count stops over-splitting
       const s0 = await done('stt');
       const hadRows = await rowCount();
@@ -844,7 +882,7 @@ try {
       const saved = (await invoke('load_project', {id: recent.id})).transcript[0].speaker;
       if (saved !== Number(relabel)) throw Error(`relabel not saved: ${saved} (wanted ${relabel})`);
       await shot('features-speakers');
-      await page.getByRole('button', {name: 'Thành kịch bản'}).click();
+      await page.getByRole('button', {name: 'Đọc bản này', exact: true}).click();
       await page.getByRole('textbox', {name: /^Nội dung đoạn/}).first().waitFor();
       const segs = await page.getByRole('textbox', {name: /^Nội dung đoạn/}).count();
       return `${speakers.length} rows, ${new Set(speakers).size} speakers [${speakers.join('')}], ${chips} chips; script now ${segs} segments`;
@@ -856,8 +894,7 @@ try {
       await invoke('save_project', {project: {...s1, segments: s1.segments.slice(0, 2).map((s, i) => (i ? s : {...s, text: 'Đoạn một đã được sửa sau bản đầu.'}))}});
       const s2 = await invoke('load_project', {id: s1.id}), list = await invoke('list_project_versions', {projectId: s1.id});
       if (list.length !== 1 || list[0].reason !== 'auto' || list[0].state_at !== s1.updated_at) throw Error(`versions ${JSON.stringify(list)}; wanted one auto with state_at ${s1.updated_at}`);
-      await nav('Dự án');
-      await page.locator('article.project-card', {has: page.getByRole('heading', {name: s1.name, exact: true})}).getByRole('button', {name: 'Mở dự án', exact: true}).first().click();
+      await openProject(s1.name);
       const box = page.getByRole('textbox', {name: 'Nội dung đoạn 1'});
       await box.waitFor({timeout: 15000});
       if (await box.inputValue() !== s2.segments[0].text) throw Error(`segment 1 shows "${await box.inputValue()}", not the S2 text`);
@@ -937,8 +974,8 @@ try {
       const exitedAfter = Date.now() - t0;
       if (!await Promise.race([invoke('list_jobs').then(() => true), sleep(5000).then(() => false)])) throw Error('the first instance no longer answers list_jobs after the second launch');
       await sleep(Math.max(0, 15000 - (Date.now() - t0)));
-      const count = execFileSync('tasklist', ['/FI', 'IMAGENAME eq thanh-am-studio.exe', '/NH'], {encoding: 'utf8'}).split(/\r?\n/).filter((l) => l.startsWith('thanh-am-studio.exe')).length;
-      if (count !== 1) throw Error(`${count} thanh-am-studio.exe processes 15 s after the second launch, expected 1`);
+      const name = basename(exe), count = execFileSync('tasklist', ['/FI', `IMAGENAME eq ${name}`, '/NH'], {encoding: 'utf8'}).split(/\r?\n/).filter((l) => l.startsWith(name)).length;
+      if (count !== 1) throw Error(`${count} ${name} processes 15 s after the second launch, expected 1`);
       job = await until(get, (j) => ENDED.includes(j?.status), 20 * 60000, 'the job to end');
       if (job.status !== 'succeeded') throw Error(`the job ended ${job.status}: ${job.error}`);
       return `the second launch exited 0 after ${exitedAfter} ms; one process after 15 s; the job succeeded`;
@@ -955,7 +992,7 @@ try {
       const docx = join(saves, `kịch bản ${Date.now()}.docx`);
       copyFileSync(src, docx);
       const name = await newProject('Kịch bản Word');
-      await page.getByRole('button', {name: /^Nhập TXT \/ SRT/}).click();
+      await page.getByRole('button', {name: 'Mở tệp chữ', exact: true}).click();
       dialog(docx);
       await page.getByRole('textbox', {name: 'Nội dung đoạn 3'}).waitFor({timeout: 15000});
       await page.waitForTimeout(1500); // autosave
@@ -970,12 +1007,13 @@ try {
       await box.click();
       await box.fill('Hôm nay [pause 0.4s] trời đẹp quá.');
       await box.press('End');
-      await page.getByRole('button', {name: 'Thở dài', exact: true}).click();
+      await page.getByRole('button', {name: 'Thao tác khác cho đoạn 2', exact: true}).click();
+      await page.getByRole('menuitem', {name: 'Chèn tiếng thở dài tại con trỏ', exact: true}).click();
       const text = await box.inputValue();
-      if (!/^Hôm nay \[pause 0\.4s\] trời đẹp quá\. ?\[thở dài\] ?$/.test(text)) throw Error(`text after the cue button: "${text}"`);
+      if (!/^Hôm nay \[pause 0\.4s\] trời đẹp quá\. ?\[thở dài\] ?$/.test(text)) throw Error(`text after the cue item: "${text}"`);
       const before = await done('tts');
-      // A segment without a take labels this button "Tạo giọng"; it reads "Tạo take mới" once a take exists.
-      await page.locator('article.segment').nth(1).getByRole('button', {name: /^(Tạo giọng|Tạo take mới)$/}).click();
+      // A segment without a take labels this button "Tạo giọng"; it reads "Tạo bản đọc mới" once a take exists.
+      await page.locator('article.segment').nth(1).getByRole('button', {name: /^(Tạo giọng|Tạo bản đọc mới)$/}).click();
       const [job] = await waitJobs('tts', before + 1, 10 * 60000);
       if (!job.payload.text.includes('[pause 0.4s]') || !job.payload.text.includes('[thở dài]')) throw Error(`sent "${job.payload.text}"`);
       // The longest quiet stretch (frames under 5 % of the take's peak) between the first and the last speech frame.
@@ -988,22 +1026,20 @@ try {
     let chapters;
     await step('one file per chapter from [P1] markers', async () => {
       await newProject('Chương');
-      await page.getByRole('button', {name: 'Thêm nội dung', exact: true}).click();
-      await page.getByRole('textbox', {name: 'Nội dung cần thêm'}).fill('[P1]\nMột hai ba bốn năm.\nSáu bảy tám chín mười.\n[P2] Hết chương một, sang chương hai.');
-      await page.getByRole('button', {name: /^Thêm \d+ đoạn vào kịch bản$/}).click();
-      await page.getByRole('textbox', {name: 'Nội dung đoạn 3'}).waitFor();
-      await page.waitForTimeout(1500); // autosave
       const tts = await done('tts');
-      await page.getByRole('button', {name: 'Tạo giọng tất cả'}).click();
+      // No number words: Whisper may write them as digits, and `features` follows the spoken words of the first segment.
+      await readText('[P1]\nBuổi sáng trời trong và mát.\nMọi người ra đồng từ sớm.\n[P2] Hết chương đầu, sang chương sau.');
+      await page.getByRole('textbox', {name: 'Nội dung đoạn 3'}).waitFor();
       await waitJobs('tts', tts + 3, 10 * 60000);
+      await stopPlaying();
       // The editor picks up new takes on its next job poll (2.5 s) and refuses to export a segment without one before that.
-      const withTake = page.locator('article.segment').getByRole('button', {name: 'Tạo take mới'});
+      const withTake = page.locator('article.segment').getByRole('button', {name: 'Tạo bản đọc mới'});
       for (const end = Date.now() + 30000; (await withTake.count()) < 3 && Date.now() < end;) await page.waitForTimeout(500);
-      await nav('Tạo giọng đọc');
-      await openExportOptions();
-      await page.getByRole('checkbox', {name: 'Mỗi chương một file'}).check();
+      await nav('Đọc');
+      await pickFormat('wav');
+      await page.getByRole('checkbox', {name: 'Mỗi chương một tệp'}).check();
       const before = await done('render');
-      await page.getByRole('button', {name: 'Xuất audio', exact: true}).click();
+      await saveAudioAs('wav');
       const rendered = await waitJobs('render', before + 2, 5 * 60000).catch(async (e) => { throw Error(`${e.message}; alerts: ${JSON.stringify(await page.locator('.alert').allInnerTexts())}`); });
       const jobs = rendered.slice(0, 2).sort((a, b) => a.payload.name.localeCompare(b.payload.name));
       const id = jobs[0].project_id, project = await invoke('load_project', {id});
@@ -1032,10 +1068,9 @@ try {
     });
     await step('m4b via save dialog holds the chapters', async () => {
       await openExportOptions();
-      await page.getByRole('checkbox', {name: 'Mỗi chương một file'}).uncheck(); // M4B is one file and cannot be picked while this is on
-      await page.getByRole('combobox', {name: 'Định dạng audio'}).selectOption({label: 'M4B (sách nói, có chương)'});
+      await page.getByRole('checkbox', {name: 'Mỗi chương một tệp'}).uncheck(); // M4B is one file and cannot be picked while this is on
       const before = await done('render'), file = join(saves, `sách nói hai chương ${Date.now()}.m4b`);
-      await page.getByRole('button', {name: 'Xuất audio', exact: true}).click();
+      await saveAudioAs({label: 'M4B (sách nói, có chương)'});
       dialog(file);
       const [job] = await waitJobs('render', before + 1, 5 * 60000);
       await saved(file);
@@ -1064,7 +1099,7 @@ try {
       const srt = join(saves, `phụ đề nguồn ${Date.now()}.srt`);
       writeFileSync(srt, cues.map(([a, b, text], i) => `${i + 1}\n${stamp(a)} --> ${stamp(b)}\n${text}\n`).join('\n'));
       copyFileSync(srt, join(out, 'phụ đề nguồn.srt'));
-      await page.getByRole('button', {name: 'Nhập TXT / SRT'}).click();
+      await page.getByRole('button', {name: 'Mở tệp chữ', exact: true}).click();
       dialog(srt);
       await page.getByRole('textbox', {name: `Nội dung đoạn ${cues.length}`}).waitFor({timeout: 15000});
       await page.waitForTimeout(1500); // autosave
@@ -1075,11 +1110,12 @@ try {
       return `${got.length} segments with their cues`;
     });
     await step('generate the takes', async () => {
-      await page.getByRole('textbox', {name: 'Nội dung đoạn 2'}).click(); // select segment 2: its speed select is in the inspector
+      await openPanel();
+      await page.getByRole('textbox', {name: 'Nội dung đoạn 2'}).click(); // select segment 2: its speed select is in the panel
       await page.getByRole('combobox', {name: 'Tốc độ đọc đoạn 2'}).selectOption('1.2');
       await page.waitForTimeout(1500); // autosave
       const before = await done('tts');
-      await page.getByRole('button', {name: 'Tạo giọng tất cả'}).click();
+      await makeAll();
       await waitJobs('tts', before + cues.length, 15 * 60000);
       project = await invoke('load_project', {id: project.id});
       const raws = project.segments.map((s) => s.takes.find((t) => t.id === s.selected_take_id)).map((t) => [t.speed ?? 1, Boolean(t.raw_asset_id)]);
@@ -1099,8 +1135,8 @@ try {
     };
     let plan;
     await step('export bar shows the dub plan', async () => {
-      await nav('Tạo giọng đọc');
-      await openExportOptions();
+      await nav('Đọc');
+      await pickFormat('wav');
       await page.getByRole('checkbox', {name: 'Theo mốc phụ đề'}).check();
       plan = spec();
       const sped = plan.filter((p) => p.rate > 1).length, pushed = plan.filter((p) => p.at - p.cue > 5).length;
@@ -1113,11 +1149,11 @@ try {
       return text;
     });
     const render = async (normalize, name, length) => { // length: a longer background runs the output past pad_to_ms
-      await nav('Tạo giọng đọc');
+      await nav('Đọc');
       await openExportOptions();
-      await page.getByRole('checkbox', {name: 'Chuẩn hóa'}).setChecked(normalize);
+      await page.getByRole('checkbox', {name: 'Cân âm lượng'}).setChecked(normalize);
       const before = await done('render');
-      await page.getByRole('button', {name: 'Xuất audio', exact: true}).click();
+      await saveAudioAs('wav');
       dialog(join(saves, `lồng tiếng ${Date.now()}.wav`)); // the export asks for the file first; the render saves itself when it finishes
       const [rendered] = await waitJobs('render', before + 1, 5 * 60000);
       const {payload} = rendered, pad = Math.max(plan.at(-1).end, ...project.segments.map((s) => s.cue_end_ms));
@@ -1155,9 +1191,9 @@ try {
     });
     await step('srt export uses the same places', async () => {
       const srt = join(saves, `phụ đề lồng tiếng ${Date.now()}.srt`);
-      await nav('Tạo giọng đọc');
+      await nav('Đọc');
       await openExportOptions();
-      await page.getByRole('button', {name: 'SRT', exact: true}).first().click();
+      await page.getByRole('button', {name: 'Lưu phụ đề (SRT)', exact: true}).click();
       dialog(srt);
       await saved(srt);
       copyFileSync(srt, join(out, 'phụ đề lồng tiếng.srt'));
@@ -1178,9 +1214,9 @@ try {
     await step('separation model ready', async () => {
       if ((await invoke('list_models')).find((m) => m.id === 'htdemucs')?.installed) return 'already installed';
       const before = await done('model_download');
-      await nav('Model & cài đặt');
+      await nav('Cài đặt');
       await openMoreModels();
-      await page.locator('article', {has: page.getByRole('heading', {name: 'Tách giọng và nhạc nền (HTDemucs)', exact: true})}).getByRole('button', {name: 'Tải model'}).click();
+      await modelCard('htdemucs').getByRole('button', {name: 'Tải gói'}).click();
       await waitJobs('model_download', before + 1, 20 * 60000);
       return 'downloaded through the UI';
     });
@@ -1203,13 +1239,14 @@ try {
       return `${statSync(media).size} bytes, ${a.codec_name} ${a.sample_rate} Hz ${a.channels} ch, ${a.ms} ms`;
     });
     await step('checking "Giữ nhạc nền" picks the source and separates it', async () => {
-      await nav('Tạo giọng đọc');
-      await openExportOptions();
+      await nav('Đọc');
+      await pickFormat('wav');
       await page.getByRole('checkbox', {name: 'Theo mốc phụ đề'}).check();
       const before = await done('separate'), keep = page.getByRole('checkbox', {name: 'Giữ nhạc nền'});
       await keep.click();
       dialog(media); // the project has no source yet, so the file picker opens
       await page.getByRole('status').filter({hasText: 'Đang tách nhạc nền từ'}).waitFor({timeout: 30000});
+      await openExportOptions();
       if (!(await keep.isChecked())) throw Error('the box did not stay checked');
       await shot('dub-keep-background');
       [stem] = await waitJobs('separate', before + 1, 10 * 60000);
@@ -1271,7 +1308,8 @@ try {
     await step('update refuses a package that does not match its signature', async () => {
       for (let i = 0; i < 30 && !served.length; i++) await page.waitForTimeout(500); // the automatic check runs 3 s after start
       await page.waitForTimeout(3000);
-      await nav('Model & cài đặt');
+      // This is still the 1.0.x app, with its own sidebar and page names.
+      await page.getByRole('navigation', {name: 'Điều hướng chính'}).getByRole('button', {name: /^Model & cài đặt/}).click();
       await page.getByRole('button', {name: 'Kiểm tra ngay'}).click({timeout: 120000}); // enabled once the automatic check is over
       const alert = page.getByRole('alert').filter({hasText: 'Không kiểm tra được bản mới'});
       await alert.waitFor({timeout: 120000});
@@ -1282,14 +1320,18 @@ try {
     });
     await step('update downloads, verifies, installs and reopens the signed release, keeping projects', async () => {
       if (!(await invoke('list_projects')).length) await invoke('create_project', {name: 'Giữ qua bản cập nhật'}); // run alone, the phase brings its own project
-      const projects = (await invoke('list_projects')).length, sentinel = join(dirname(exe), 'uninstall.exe'), from = await invoke('plugin:app|version');
+      const projects = (await invoke('list_projects')).length, from = await invoke('plugin:app|version'), old = exe;
+      // The installer moves an install in the default folder of either old name to %LOCALAPPDATA%\Vang and updates one in a chosen folder in place (src-tauri/installer-hooks.nsh).
+      const moved = OLD_NAMES.some((n) => dirname(old).normalize('NFC').toLowerCase() === join(process.env.LOCALAPPDATA, n).toLowerCase());
+      exe = join(moved ? join(process.env.LOCALAPPDATA, 'Vang') : dirname(old), 'vang.exe');
+      const sentinel = join(dirname(exe), 'uninstall.exe');
       rmSync(sentinel, {force: true}); // the installer writes it again near its end (Sandbox only: a failed install would leave no uninstaller)
       // 1.0.15 shipped these and later versions do not; the updater installs without uninstalling, so src-tauri/installer-hooks.nsh deletes them.
-      const site = join(dirname(exe), 'runtime', 'python', 'Lib', 'site-packages');
+      const sites = [...new Set([old, exe])].map((app) => join(dirname(app), 'runtime', 'python', 'Lib', 'site-packages'));
       // The separation packages left the installer in 1.0.17: the hook removes them and their dist-info as well.
       const gone = ['torch', 'demucs', 'julius', 'einops', 'safetensors'];
-      const leftovers = () => [join(site, 'torch', 'lib', 'libiompstubs5md.dll'), join(site, 'ctranslate2', 'cudnn64_9.dll'), ...gone.map((p) => join(site, p)),
-        ...(existsSync(site) ? readdirSync(site).filter((n) => gone.some((p) => n.startsWith(`${p}-`) && n.endsWith('.dist-info'))).map((n) => join(site, n)) : [])].filter((f) => existsSync(f));
+      const leftovers = () => sites.flatMap((site) => [join(site, 'torch', 'lib', 'libiompstubs5md.dll'), join(site, 'ctranslate2', 'cudnn64_9.dll'), ...gone.map((p) => join(site, p)),
+        ...(existsSync(site) ? readdirSync(site).filter((n) => gone.some((p) => n.startsWith(`${p}-`) && n.endsWith('.dist-info'))).map((n) => join(site, n)) : [])]).filter((f) => existsSync(f));
       const before = leftovers().length;
       feed('/good');
       await page.getByRole('button', {name: 'Kiểm tra ngay'}).click();
@@ -1298,17 +1340,18 @@ try {
       await page.getByRole('button', {name: 'Cài ngay và mở lại'}).click();
       await exited;
       // The updater copies the installer to %TEMP%\<app>-<version>-updater-*\ and exits; the next start must remove it.
-      const copies = () => readdirSync(tmpdir()).filter((n) => n.normalize('NFC').startsWith('Thanh Âm Studio-') && n.includes('-updater-'));
+      const copies = () => readdirSync(tmpdir()).filter((n) => OLD_NAMES.some((o) => n.normalize('NFC').startsWith(`${o}-`)) && n.includes('-updater-')); // named by the old app
       const left = copies();
       if (!left.length) throw Error(`no installer copy in ${tmpdir()} to check`);
       for (let i = 0; i < 360 && !existsSync(sentinel); i++) await new Promise((r) => setTimeout(r, 500));
       if (!existsSync(sentinel)) throw Error('installer did not finish within 3 min');
       let reopened = false;
-      for (let i = 0; i < 60 && !reopened; i++) { await new Promise((r) => setTimeout(r, 500)); reopened = execFileSync('tasklist', ['/FI', 'IMAGENAME eq thanh-am-studio.exe', '/NH'], {encoding: 'utf8'}).includes('thanh-am-studio.exe'); }
+      for (let i = 0; i < 60 && !reopened; i++) { await new Promise((r) => setTimeout(r, 500)); reopened = execFileSync('tasklist', ['/FI', 'IMAGENAME eq vang.exe', '/NH'], {encoding: 'utf8'}).includes('vang.exe'); }
       if (!reopened) throw Error('the app did not reopen after the install');
       // Relaunch under the harness so the checks below run in a window it controls.
       await new Promise((r) => setTimeout(r, 5000));
-      try { execFileSync('taskkill', ['/IM', 'thanh-am-studio.exe', '/F'], {stdio: 'ignore'}); } catch {}
+      try { execFileSync('taskkill', ['/IM', 'vang.exe', '/F'], {stdio: 'ignore'}); } catch {}
+      if (existsSync(old)) throw Error(`the old app is still installed: ${old}`);
       await new Promise((r) => setTimeout(r, 2000));
       await launch(); await page.waitForTimeout(2000);
       if (await page.getByText(/Chưa cài được bản/).count()) throw Error('reported a failed install');
@@ -1341,8 +1384,7 @@ try {
       // The first start after an update shows "Có gì mới" over the page, which makes the page inert: read it away first.
       const news = page.getByRole('dialog', {name: 'Có gì mới'});
       if (await news.waitFor({timeout: 5000}).then(() => true, () => false)) await news.getByRole('button', {name: 'Đóng Có gì mới'}).click();
-      await nav('Dự án');
-      await page.locator('article.project-card', {has: page.getByRole('heading', {name: S0.name, exact: true})}).getByRole('button', {name: 'Mở dự án', exact: true}).first().click();
+      await openProject(S0.name);
       const box = page.getByRole('textbox', {name: 'Nội dung đoạn 1'});
       await box.waitFor({timeout: 15000});
       if (await box.inputValue() !== S0.segments[0].text) throw Error(`segment 1 shows "${await box.inputValue()}", not the saved text`);
@@ -1375,13 +1417,13 @@ try {
       if (list.length !== 2 || list[0].reason !== 'before_restore' || list[0].state_at !== edited.updated_at || list[1].reason !== 'auto') throw Error(`versions ${JSON.stringify(list.map((v) => [v.reason, v.revision, v.state_at]))}; wanted before_restore with state_at ${edited.updated_at}, then auto`);
       return `2 versions, newest before_restore with state_at ${list[0].state_at}`;
     });
-    // The popup's identity: an update never rewrites shortcuts, so the app id 1.0.23's installer set must still be the one the toast uses.
+    // The popup's identity: the update replaces the old Start-menu shortcut by one named Vang, and its app id must still be the one the toast uses.
     await step('N7 the Start-menu shortcut carries the app id of the toast', async () => {
       await requireNotify();
       const links = JSON.parse(winps(`$sh = New-Object -ComObject Shell.Application
-$items = @(Get-ChildItem -LiteralPath ([Environment]::GetFolderPath('Programs')) -Recurse -Filter '*.lnk' -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'Thanh*' } | ForEach-Object { [pscustomobject]@{ path = $_.FullName; aumid = $sh.NameSpace($_.DirectoryName).ParseName($_.Name).ExtendedProperty('System.AppUserModel.ID') } })
+$items = @(Get-ChildItem -LiteralPath ([Environment]::GetFolderPath('Programs')) -Recurse -Filter '*.lnk' -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'Thanh*' -or $_.Name -like 'Vang*' } | ForEach-Object { [pscustomobject]@{ path = $_.FullName; aumid = $sh.NameSpace($_.DirectoryName).ParseName($_.Name).ExtendedProperty('System.AppUserModel.ID') } })
 ConvertTo-Json -Compress -InputObject $items`));
-      if (!links.length || links.some((l) => l.aumid !== AUMID)) throw Error(`Start-menu shortcuts: ${JSON.stringify(links)}; wanted every System.AppUserModel.ID = ${AUMID}`);
+      if (!links.length || links.some((l) => basename(l.path) !== 'Vang.lnk' || l.aumid !== AUMID)) throw Error(`Start-menu shortcuts: ${JSON.stringify(links)}; wanted only Vang.lnk with System.AppUserModel.ID = ${AUMID}`);
       return links.map((l) => `${l.path} = ${l.aumid}`).join('; ');
     });
   }
@@ -1405,14 +1447,10 @@ ConvertTo-Json -Compress -InputObject $items`));
       return `${seeded.length} models equal their seed; the separation pack is offered`;
     });
     await step('tts runs on the seeded model without a download', async () => {
-      await page.getByRole('navigation', {name: 'Điều hướng chính'}).getByRole('button').first().click();
-      await page.getByRole('button', {name: 'Thêm nội dung', exact: true}).click();
-      await page.getByRole('textbox', {name: 'Nội dung cần thêm'}).fill(fixture);
-      await page.getByRole('button', {name: /^Thêm \d+ đoạn vào kịch bản$/}).click();
-      await page.getByRole('textbox', {name: 'Nội dung đoạn 2'}).waitFor();
-      await page.waitForTimeout(1500); // autosave
+      await nav('Đọc');
       const before = await done('tts');
-      await page.getByRole('button', {name: 'Tạo giọng tất cả'}).click();
+      await readText(fixture);
+      await page.getByRole('textbox', {name: 'Nội dung đoạn 2'}).waitFor();
       await waitJobs('tts', before + 2, 10 * 60000);
     });
     const asset = await invoke('import_asset', {path: audio});
@@ -1583,24 +1621,20 @@ ConvertTo-Json -Compress -InputObject $items`));
     } finally { await invoke('save_settings', {settings: {...base, worker_engines: base.worker_engines ?? {}}}); } // the user's engine choice; {} when none was saved, since an absent key keeps the last one
   }
   if (phase === 'export') {
-    await nav('Dự án');
-    await page.getByRole('button', {name: 'Mở dự án', exact: true}).first().click();
-    await page.getByRole('textbox', {name: 'Nội dung đoạn 1'}).waitFor();
+    await openNewest();
     await exportSteps();
   }
   if (phase === 'reopen' || phase === 'offline') {
     await step('project persisted after restart', async () => {
-      await nav('Dự án');
-      await page.getByRole('button', {name: 'Mở dự án', exact: true}).first().click();
-      await page.getByRole('textbox', {name: 'Nội dung đoạn 1'}).waitFor();
-      await page.getByText('2 take').first().waitFor({timeout: 10000});
+      await openNewest();
+      await page.getByText('2 bản đọc', {exact: true}).first().waitFor({timeout: 10000});
       return await page.getByRole('textbox', {name: 'Nội dung đoạn 1'}).inputValue();
     });
   }
   if (phase === 'offline') {
     await step('offline tts after preload', async () => {
       const before = await done('tts');
-      await page.getByRole('button', {name: 'Tạo take mới'}).nth(1).click();
+      await page.getByRole('button', {name: 'Tạo bản đọc mới'}).nth(1).click();
       await waitJobs('tts', before + 1, 5 * 60000);
     });
   }
@@ -1611,8 +1645,7 @@ ConvertTo-Json -Compress -InputObject $items`));
     // popup need OS input (nvda.ps1 -Keys), since CDP reaches neither WebView2's host accelerators nor the popup.
     // nvdaStep() never rethrows, so every S-step runs. THANHAM_NVDA_BASELINE=1 runs it on 1.0.22, a release without these fixes
     // (the phase ABORTs on any other version; never set it in a gate run): a failing step marked baselineExpectFail logs
-    // `NOTE expected-fail-1.0.22`, a passing one logs FAIL, and S7b, the print detector's negative control, runs. Needs THANHAM_UX_AUDIO; S6 needs the TTS first-run checklist done (run `full` first: it downloads VieNeu,
-    // generates and exports, the checklist's three steps), since the checklist announces the first take ("Đã xong bước 2") instead of "Đã tạo xong".
+    // `NOTE expected-fail-1.0.22`, a passing one logs FAIL, and S7b, the print detector's negative control, runs. Needs THANHAM_UX_AUDIO.
     const {readNew, speechOf} = await import('./nvdalog.mjs');
     const baseline = process.env.THANHAM_NVDA_BASELINE === '1', nvdaLog = join(out, 'nvda.log'), jsonl = join(out, 'nvda-speech.jsonl');
     const osKeys = (keys) => nvda('-Keys', keys, '-Pid', String(app.pid));
@@ -1706,10 +1739,7 @@ ConvertTo-Json -Compress -InputObject $items`));
         const rows = ['Dòng thứ nhất của bản chép lời', 'Dòng thứ hai nói tiếp câu chuyện', 'Dòng thứ ba kết thúc đoạn nghe'].map((text, i) => ({id: crypto.randomUUID(), start_ms: Math.round(d * i / 3), end_ms: Math.round(d * (i + 1) / 3), text, speaker: null, overlap_speaker: null}));
         await invoke('save_project', {project: {...created, segments: [seg('Lan', 'Xin chào, đây là bài kiểm tra trình đọc màn hình.', 'P1'), seg('Minh', 'Chúng tôi nghe NVDA đọc từng nút.'), seg('Lan', '')], transcript: rows, source_asset_id: asset.id}});
         projectId = created.id;
-        await nav('Dự án');
-        const open = page.locator('article.project-card', {has: page.getByRole('heading', {name: 'NVDA kiểm tra', exact: true})}).getByRole('button', {name: 'Mở dự án', exact: true}).first();
-        await open.waitFor({timeout: 15000});
-        await open.click();
+        await openProject('NVDA kiểm tra');
         await segmentText(3).waitFor();
         return `3 segments, ${rows.length} transcript rows over ${asset.name} (${d} ms)`;
       });
@@ -1723,21 +1753,21 @@ ConvertTo-Json -Compress -InputObject $items`));
       });
       await nvdaStep('S1 skip link', async (r) => {
         r.input = 'CDP: focus the page start, Tab; Enter';
-        await nav('Tạo giọng đọc');
+        await nav('Đọc');
         // Tab from the start of the page: blur() alone would keep Chromium's sequential focus starting point where focus was.
         await page.evaluate(() => { const s = document.querySelector('.app-shell'); s.tabIndex = -1; s.addEventListener('blur', () => s.removeAttribute('tabindex'), {once: true}); s.focus(); });
         await page.waitForTimeout(500);
         mark();
         await page.keyboard.press('Tab');
-        await hear([['Bỏ qua đến Xuất audio', 'link']], 5000);
-        await focusIs('Bỏ qua đến Xuất audio');
+        await hear([['Đến phần nghe và lưu', 'link']], 5000);
+        await focusIs('Đến phần nghe và lưu');
         mark();
         await page.keyboard.press('Enter');
-        await hear(['Xuất audio'], 5000);
-        await focusIs('Xuất audio');
+        await hear(['Nghe và lưu'], 5000);
+        await focusIs('Nghe và lưu');
       });
       await nvdaStep('S2 toolbar', async (r) => {
-        r.input = 'CDP: focus segment 1 textarea, Shift+Tab; ArrowRight x3; Enter; ArrowDown x3; Escape';
+        r.input = 'CDP: focus segment 1 textarea, Shift+Tab; ArrowRight x3; Enter; ArrowDown x4; Escape';
         const more = page.getByRole('button', {name: 'Thao tác khác cho đoạn 1', exact: true});
         await focus(segmentText(1));
         try {
@@ -1754,7 +1784,7 @@ ConvertTo-Json -Compress -InputObject $items`));
           await hear([['Chia đoạn tại con trỏ', 'menu item']], 5000);
           await focusIs('Chia đoạn tại con trỏ');
           mark();
-          for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown');
+          for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown'); // Gộp, khoảng nghỉ, tiếng thở dài, Đưa đoạn lên
           await hear([['Đưa đoạn lên', 'unavailable', 'Đây là đoạn đầu tiên']], 5000); // the first segment cannot move up: the item stays focusable and says why
           // A blocked item's reason is a hidden child, so its text is more than its name: compare the item's own text.
           const now = await page.evaluate(() => { const a = document.activeElement; return [a?.getAttribute('role'), a?.getAttribute('aria-disabled'), [...(a?.childNodes ?? [])].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('')].join('|'); });
@@ -1836,7 +1866,6 @@ ConvertTo-Json -Compress -InputObject $items`));
       });
       await nvdaStep('S6 Đã tạo xong', async (r) => {
         r.input = 'CDP: focus segment 1 textarea, Ctrl+Enter';
-        if (await page.locator('.first-run').count()) throw Error('S6 needs the TTS checklist done (run full first): it would announce the first take as a step instead of "Đã tạo xong"');
         await focus(segmentText(1));
         mark();
         await page.keyboard.press('Control+Enter');
@@ -1875,7 +1904,7 @@ ConvertTo-Json -Compress -InputObject $items`));
       // One Ctrl+P, two verdicts: S7a-print (no print UI: the gate criterion) and S7a-dialog (quick-open).
       await nvdaStep('S7a-print', async (r) => {
         r.input = 'CDP: beforeprint/afterprint/Ctrl+P keydown counters, focus segment 1 textarea; OS ^p';
-        await nav('Tạo giọng đọc');
+        await nav('Đọc');
         await countPrint();
         await focus(segmentText(1));
         const before = windows();
@@ -1914,27 +1943,10 @@ ConvertTo-Json -Compress -InputObject $items`));
         if (fired.length) throw Error(`print UI detected despite a page-level preventDefault: ${fired.join('; ')} (PLAN section 11 Q8)`);
         if (notProven(found)) throw Error(notProven(found));
       });
-      await nvdaStep('S9 focus mode', async (r) => {
-        r.input = 'CDP: focus segment 1 textarea; OS ^+f (Ctrl+Shift+F, U8)';
-        const toggle = page.getByRole('button', {name: 'Chế độ tập trung', exact: true});
-        // aria-pressed is read through the opened panel and Escape closes it again, so focus is set (or checked) after the read
-        const pressedNow = async () => { await openOptions(); const v = await toggle.getAttribute('aria-pressed', {timeout: 5000}); await page.keyboard.press('Escape'); return v; };
-        await nav('Tạo giọng đọc');
-        try {
-          if (await pressedNow() !== 'false') throw Error('focus mode is already on (aria-pressed is not false)');
-          await focus(segmentText(1));
-          mark();
-          osKeys('^+f');
-          await hear(['Đã bật chế độ tập trung'], 5000);
-          if (await pressedNow() !== 'true') throw Error('the announcement was heard but aria-pressed is not true');
-        } finally {
-          if (await pressedNow().catch(() => 'false') === 'true') { await openOptions(); await toggle.click(); await page.keyboard.press('Escape'); } // the preference persists: back to off
-        }
-      }, {baselineExpectFail: true});
       await nvdaStep('S10 version history dialog', async (r) => {
         r.input = 'CDP: focus "Lịch sử phiên bản", Enter; Escape';
         const dialog = page.getByRole('dialog', {name: 'Lịch sử phiên bản'});
-        await nav('Tạo giọng đọc');
+        await nav('Đọc');
         try {
           await focus(page.getByRole('button', {name: 'Lịch sử phiên bản', exact: true}));
           mark();
@@ -1951,33 +1963,33 @@ ConvertTo-Json -Compress -InputObject $items`));
         }
       }, {baselineExpectFail: true});
       await nvdaStep('S11 options disclosure', async (r) => {
-        r.input = 'CDP: focus "Tùy chọn"; Enter; Tab; Escape';
-        const options = page.getByRole('button', {name: 'Tùy chọn', exact: true});
-        await nav('Tạo giọng đọc');
+        r.input = 'CDP: focus "Tùy chọn lưu"; Enter; Tab; Escape';
+        const options = page.locator('#audio-dock').getByRole('button', {name: 'Tùy chọn lưu', exact: true});
+        await nav('Đọc');
         try {
           mark();
           await focus(options);
-          await hear([['Tùy chọn', 'button', 'collapsed']], 5000);
+          await hear([['Tùy chọn lưu', 'button', 'collapsed']], 5000);
           mark();
           await page.keyboard.press('Enter');
           await hear(['expanded'], 5000); // a state change on the focused button is announced without its name
-          await focusIs('Tùy chọn');
+          await focusIs('Tùy chọn lưu');
           mark();
           await page.keyboard.press('Tab');
-          await hear([['Chế độ tập trung', 'toggle button', 'not pressed']], 5000);
-          await focusIs('Chế độ tập trung');
+          await hear([['Định dạng âm thanh', 'combo box']], 5000);
+          await focusIs('Định dạng âm thanh');
           mark();
           await page.keyboard.press('Escape');
-          await hear([['Tùy chọn', 'collapsed']], 5000);
-          await focusIs('Tùy chọn');
+          await hear([['Tùy chọn lưu', 'collapsed']], 5000);
+          await focusIs('Tùy chọn lưu');
         } finally {
           if (await options.getAttribute('aria-expanded', {timeout: 5000}).catch(() => 'false') === 'true') await options.click(); // a failed step must not leave the panel open
         }
       }, {baselineExpectFail: true});
       await nvdaStep('S14 queue drawer', async (r) => {
         r.input = 'CDP: focus "Hàng đợi"; Enter; Escape';
-        const queue = page.getByRole('navigation', {name: 'Điều hướng chính'}).getByRole('button', {name: /^Hàng đợi/});
-        await nav('Tạo giọng đọc');
+        const queue = page.locator('.topbar-actions').getByRole('button', {name: /^Hàng đợi/});
+        await nav('Đọc');
         try {
           mark();
           await focus(queue);
@@ -2009,8 +2021,7 @@ ConvertTo-Json -Compress -InputObject $items`));
     let saved = null, applied = false, note = null, failure = null, detail = null;
     try {
       const project = await seedProject(`Tương phản cao ${Date.now()}`, dialogueCopy());
-      await nav('Dự án');
-      await page.locator('article.project-card', {has: page.getByRole('heading', {name: project.name, exact: true})}).getByRole('button', {name: 'Mở dự án', exact: true}).first().click();
+      await openProject(project.name);
       await page.getByRole('textbox', {name: 'Nội dung đoạn 1'}).waitFor({timeout: 15000});
       await page.locator('article.segment').first().click();
       await page.locator('.waveform i').first().waitFor({state: 'attached', timeout: 15000});

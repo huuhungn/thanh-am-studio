@@ -4,11 +4,11 @@
 import {chromium} from 'playwright-core';
 import {spawn, execSync, execFileSync} from 'node:child_process';
 import {mkdirSync, writeFileSync, appendFileSync, copyFileSync, existsSync, statSync} from 'node:fs';
-import {join, dirname} from 'node:path';
+import {join, dirname, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 // usage: ... [segments] [from-render]: resume an existing gate project at the render step.
-const [exe, out, n = '500', resume] = process.argv.slice(2);
+const [app0, out, n = '500', resume] = process.argv.slice(2), exe = resolve(app0);
 const N = Number(n);
 mkdirSync(out, {recursive: true});
 const log = (m) => { const l = `${new Date().toISOString()} ${m}`; console.log(l); appendFileSync(join(out, 'gate.log'), l + '\n'); };
@@ -18,7 +18,7 @@ const invoke = (c, a = {}) => page.evaluate(([c, a]) => window.__TAURI_INTERNALS
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Fills the native save dialog (the same helper packaged.mjs uses).
 const dialog = (path) => log('dialog ' + execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(dirname(fileURLToPath(import.meta.url)), 'file-dialog.ps1'), '-Path', path], {encoding: 'utf8'}).trim());
-const procs = () => { try { return JSON.parse(execSync(`powershell -NoProfile -Command "Get-Process python,thanham-worker,thanh-am-studio -EA SilentlyContinue | Where-Object { $_.Path -like '*thanh*' -or $_.ProcessName -like 'thanh*' } | Select-Object Id,ProcessName,WorkingSet64 | ConvertTo-Json -Compress"`, {encoding: 'utf8'}) || '[]'); } catch { return []; } };
+const procs = () => { try { return JSON.parse(execSync(`powershell -NoProfile -Command "Get-Process python,thanham-worker,vang -EA SilentlyContinue | Where-Object { $_.Path -like '${dirname(exe)}\\*' } | Select-Object Id,ProcessName,WorkingSet64 | ConvertTo-Json -Compress"`, {encoding: 'utf8'}) || '[]'); } catch { return []; } };
 const peak = {python: 0, app: 0};
 // Per-phase peaks plus a raw per-process timeline (ram.csv) to attribute worker memory to TTS, render or STT.
 let phase = 'tts';
@@ -36,9 +36,9 @@ const sample = () => {
 // Screenshot the queue with a running job in view and log its progress label against the stored job.
 const queueShot = async (name, job) => { try {
   await nav('Hàng đợi');
-  // A TTS batch shows one row with progress and the rest as waiting; STT rows are found by model id.
+  // A TTS batch shows one row with progress and the rest as waiting; STT rows are found by the package's name.
   const rows = page.locator('article').filter({has: page.locator('.job-progress')}).filter({hasNotText: 'Chờ trong lô'});
-  const row = (job.kind === 'stt' ? rows.filter({hasText: job.payload.model_id}) : rows).first();
+  const row = (job.kind === 'stt' ? rows.filter({hasText: 'Chép lời nhanh'}) : rows).first();
   await row.scrollIntoViewIfNeeded();
   const label = await row.locator('.job-progress').textContent();
   await page.screenshot({path: join(out, `queue-${name}.png`)});
@@ -51,7 +51,7 @@ async function launch() {
   // The app is single-instance: next to a running one a launch exits at once and CDP would be served by that other instance, so the port must be free first.
   const held = () => fetch('http://127.0.0.1:9222/json/version', {signal: AbortSignal.timeout(2000)}).then(() => true, () => false);
   for (let i = 0; i < 40 && await held(); i++) await sleep(500);
-  if (await held()) throw Error('port 9222 still held; another Thanh Âm Studio instance is running');
+  if (await held()) throw Error('port 9222 still held; another instance of the app is running');
   app = spawn(exe, [], {env: {...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9222', THANHAM_E2E_CDP_PORT: '9222'}, stdio: 'ignore'});
   browser = undefined;
   for (let i = 0; i < 120 && !browser; i++) { try { browser = await chromium.connectOverCDP('http://127.0.0.1:9222'); } catch { await sleep(500); } }
@@ -61,17 +61,17 @@ async function launch() {
   await page.getByRole('navigation', {name: 'Điều hướng chính'}).waitFor({timeout: 60000});
   return Date.now() - t;
 }
-// Three pages are sidebar items, then the queue button (it carries a count badge and opens the queue drawer, not a page); "Dự án" is the top-bar button; "Thư viện giọng" is the section of the models page, opened here.
-// "Hàng đợi" opens the drawer when it is closed; any other name closes it first, as leaving the old queue page did.
+// The nav landmark holds the two work pages; "Thư viện" and "Cài đặt" are top-bar buttons, and so is the queue button (its name carries the number of jobs, and it opens the queue drawer, not a page); "Thư viện giọng" is a section of the settings page, opened here.
+// "Hàng đợi" opens the drawer when it is closed; any other name closes it first.
 const nav = async (name) => {
-  const queue = page.getByRole('navigation', {name: 'Điều hướng chính'}).getByRole('button', {name: /^Hàng đợi/});
+  const queue = page.locator('.topbar-actions').getByRole('button', {name: /^Hàng đợi/});
   if ((await queue.getAttribute('aria-expanded', {timeout: 5000}) === 'true') !== (name === 'Hàng đợi')) await queue.click();
   if (name === 'Hàng đợi') return;
-  if (name === 'Dự án') return page.locator('.topbar').getByRole('button', {name: 'Dự án', exact: true}).click();
-  if (name !== 'Thư viện giọng') return page.getByRole('navigation', {name: 'Điều hướng chính'}).getByRole('button', {name: new RegExp(`^${name}`)}).click();
-  await nav('Model & cài đặt');
+  if (name === 'Thư viện' || name === 'Cài đặt') return page.locator('.topbar').getByRole('button', {name, exact: true}).click();
+  if (name !== 'Thư viện giọng') return page.getByRole('navigation', {name: 'Điều hướng chính'}).getByRole('button', {name, exact: true}).click();
+  await nav('Cài đặt');
   const group = page.locator('details.mc-voices');
-  if (await group.getAttribute('open', {timeout: 5000}) === null) await group.locator('summary').click();
+  if (await group.getAttribute('open', {timeout: 5000}) === null) await group.locator('> summary').click();
 };
 
 // Original synthetic Vietnamese script, ~35-45 words (~8 s) per segment so 500 segments exceed 60 minutes.
@@ -85,7 +85,9 @@ const script = Array.from({length: N}, (_, i) => `${who[i % who.length]} ${where
 const norm = (s) => s.toLowerCase().normalize('NFC').replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
 const dist = (a, b) => { let prev = Array.from({length: b.length + 1}, (_, j) => j); for (let i = 1; i <= a.length; i++) { const cur = [i]; for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = cur; } return prev[b.length]; };
 // Open this gate's project by name: an earlier gate's project may be listed first.
-const openGate = () => page.locator('article', {has: page.getByRole('heading', {name: `Gate ${N} đoạn`, exact: true})}).getByRole('button', {name: 'Mở dự án'}).click();
+const openGate = () => page.locator('article.row').getByRole('button', {name: `Mở Gate ${N} đoạn`, exact: true}).first().click();
+// A button that opens a group of controls, pressed only when the group is closed.
+const open = async (button, state) => { if (await button.getAttribute(state, {timeout: 5000}) !== 'true') await button.click(); };
 const ttsJobs = async (pid) => (await invoke('list_jobs')).filter((j) => j.kind === 'tts' && j.project_id === pid);
 
 try {
@@ -105,10 +107,11 @@ try {
     p.segments = script.map((text, i) => ({id: `g${i}`, text, normalized_text: text, voice_id: null, speaker: 'Người dẫn', gap_ms: 300, takes: [], selected_take_id: null, trim_start_ms: 0, trim_end_ms: null, fade_in_ms: 0, fade_out_ms: 0, gain_db: 0}));
     p = await invoke('save_project', {project: p});
     pid = p.id;
-    await nav('Dự án');
+    await nav('Thư viện');
     await openGate();
     await page.getByRole('textbox', {name: `Nội dung đoạn ${N}`}).waitFor({timeout: 60000});
     const t0 = Date.now();
+    await open(page.locator('.topbar-actions').getByRole('button', {name: 'Chỉnh', exact: true}), 'aria-pressed');
     await page.getByRole('button', {name: 'Tạo giọng tất cả'}).click();
     log('generation started');
 
@@ -165,13 +168,15 @@ try {
 
   }
   // Open the project in the UI (a restart leaves no project open), then render through the UI.
-  await nav('Dự án');
+  await nav('Thư viện');
   await openGate();
   await page.getByRole('textbox', {name: `Nội dung đoạn ${N}`}).waitFor({timeout: 60000});
   // Full render through the UI.
   phase = 'render';
-  await page.getByRole('navigation', {name: 'Điều hướng chính'}).getByRole('button').first().click();
-  await page.getByRole('button', {name: 'Xuất audio', exact: true}).click();
+  await nav('Đọc');
+  await open(page.locator('#audio-dock').getByRole('button', {name: 'Tùy chọn lưu', exact: true}), 'aria-expanded');
+  await page.getByRole('combobox', {name: 'Định dạng âm thanh'}).selectOption('wav');
+  await page.getByRole('button', {name: 'Lưu âm thanh', exact: true}).click();
   const savedRender = join(out, 'full-render-saved.wav');
   dialog(savedRender); // the export asks for the file first; the render saves itself when it finishes
   const tr = Date.now();
@@ -215,7 +220,7 @@ try {
   app.kill(); await sleep(3000);
   await launch();
   const tl = Date.now();
-  await nav('Dự án');
+  await nav('Thư viện');
   await openGate();
   await page.getByRole('textbox', {name: `Nội dung đoạn ${N}`}).waitFor({timeout: 60000});
   report.reopen_ui_ms = Date.now() - tl;

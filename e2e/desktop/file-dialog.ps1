@@ -51,6 +51,6 @@ public static class Dlg {
 $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
 while ((Get-Date) -lt $deadline) {
     Start-Sleep -Milliseconds 700
-    $r = [Dlg]::Fill($Path, [uint32[]]@(Get-Process thanh-am-studio -ErrorAction SilentlyContinue | ForEach-Object Id)); if ($r) { Write-Output $r; if ($r -like 'filled*') { exit 0 } }
+    $r = [Dlg]::Fill($Path, [uint32[]]@(Get-Process vang -ErrorAction SilentlyContinue | ForEach-Object Id)); if ($r) { Write-Output $r; if ($r -like 'filled*') { exit 0 } }
 }
 throw "File dialog not found within $TimeoutSeconds s"
