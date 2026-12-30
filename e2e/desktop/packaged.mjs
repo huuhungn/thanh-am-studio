@@ -1,6 +1,7 @@
 // Acceptance run against the packaged desktop app (UI -> Rust -> worker -> files).
 // usage: node packaged.mjs <app.exe> <outDir> <phase: full|reopen|turbo|offline|export|clone|dpi|longstt|ux|features|dub|scripts|update|update-seeded|ab|nvda|hc>
 // Drives the real WebView2 over CDP; native file dialogs are filled by file-dialog.ps1.
+// Outside Windows Sandbox start node with a test profile, so the user's data folder stays untouched: see docs/RELEASE.md, "On a normal PC".
 import {chromium} from 'playwright-core';
 import {spawn, execFileSync} from 'node:child_process';
 import {existsSync, mkdirSync, writeFileSync, appendFileSync, statSync, copyFileSync, cpSync, readdirSync, readFileSync, createReadStream, rmSync, openSync, closeSync, readSync} from 'node:fs';
@@ -64,10 +65,13 @@ const winps = (script) => execFileSync('powershell', ['-NoProfile', '-ExecutionP
 const AUMID = 'studio.thanham.desktop';
 // How many toasts Windows keeps in the notification history of this app (what the 1.0.24 smoke proved; the popup itself is not visible to UI Automation).
 const toasts = () => Number(winps(`$null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]\n@([Windows.UI.Notifications.ToastNotificationManager]::History.GetHistory('${AUMID}')).Count`));
+// Jobs an earlier phase left unfinished, failed or interrupted (one that failed half-way): neither their failure nor a late success belongs to this phase.
+let staleJobs;
+const jobsOf = async (kind) => (await invoke('list_jobs')).filter((j) => j.kind === kind && !staleJobs.has(j.id));
 const waitJobs = async (kind, count, timeoutMs) => {
   const end = Date.now() + timeoutMs;
   while (Date.now() < end) {
-    const jobs = (await invoke('list_jobs')).filter((j) => j.kind === kind);
+    const jobs = await jobsOf(kind);
     const failed = jobs.find((j) => ['failed', 'interrupted'].includes(j.status));
     if (failed) throw Error(`${kind} job ${failed.status}: ${failed.error}`);
     const done = jobs.filter((j) => j.status === 'succeeded');
@@ -92,7 +96,9 @@ async function launch() {
   if (app.exitCode !== null) throw Error(`the launched process exited with ${app.exitCode}: CDP is served by another instance`);
   page = browser.contexts()[0].pages()[0];
   await page.getByRole('navigation', {name: 'Điều hướng chính'}).waitFor({timeout: 60000});
-  return Date.now() - started;
+  const ms = Date.now() - started;
+  staleJobs ??= new Set((await invoke('list_jobs')).filter((j) => j.status !== 'succeeded').map((j) => j.id));
+  return ms;
 }
 async function quit() { app.kill(); await new Promise((r) => setTimeout(r, 3000)); }
 
@@ -102,7 +108,7 @@ const saved = async (path) => {
   for (let i = 0; i < 60 && !readable(path); i++) await page.waitForTimeout(500);
   if (!readable(path)) throw Error(existsSync(path) ? `still being written after 30 s: ${path}` : `not saved after 30 s; folder has: ${readdirSync(dirname(path)).join(' | ')}`);
 };
-const done = async (kind) => (await invoke('list_jobs')).filter((j) => j.kind === kind && j.status === 'succeeded').length;
+const done = async (kind) => (await jobsOf(kind)).filter((j) => j.status === 'succeeded').length;
 const rowCount = () => page.locator('.transcript-row').count();
 // A finished transcription fills the transcript by itself only when it was empty at the start (hadRows = rowCount() before the job).
 // Otherwise apply it by hand from the queue; the list refreshes every 2.5 s and the newest job is first.
@@ -280,7 +286,7 @@ async function exportSteps() {
   let wavMs = 0;
   await step('render and export wav via save dialog', async () => {
     const before = await done('render');
-    await page.getByRole('button', {name: 'Xuất audio'}).click();
+    await page.getByRole('button', {name: 'Xuất audio', exact: true}).click();
     dialog(wav); // the export asks for the file first; the render saves itself when it finishes
     const [job] = await waitJobs('render', before + 1, 5 * 60000);
     wavMs = job.result.duration_ms;
@@ -324,7 +330,7 @@ async function exportSteps() {
       await page.getByRole('combobox', {name: 'Định dạng audio'}).selectOption({label});
       const before = await done('render');
       const file = files[ext] = join(saves, `xuất thử định dạng ${Date.now()}.${ext}`);
-      await page.getByRole('button', {name: 'Xuất audio'}).click();
+      await page.getByRole('button', {name: 'Xuất audio', exact: true}).click();
       dialog(file);
       await waitJobs('render', before + 1, 5 * 60000);
       await saved(file);
@@ -454,7 +460,7 @@ try {
       await page.getByRole('textbox', {name: 'Nội dung đoạn 1'}).waitFor();
       await page.getByRole('combobox', {name: 'Định dạng audio'}).selectOption('mp3');
       const before = await done('render');
-      await page.getByRole('button', {name: 'Xuất audio'}).click();
+      await page.getByRole('button', {name: 'Xuất audio', exact: true}).click();
       dialog(mp3);
       const [job] = await waitJobs('render', before + 1, 5 * 60000);
       await saved(mp3);
@@ -487,8 +493,9 @@ try {
     const clip = join(out, 'clone'); mkdirSync(clip, {recursive: true});
     const ref = join(saves, `mẫu giọng ${Date.now()}.wav`);
     const lines = ['Buổi sáng ở Hà Nội thường bắt đầu bằng tiếng rao quen thuộc trên những con phố nhỏ.', 'Hôm nay chúng tôi giới thiệu một cuốn sách mới về lịch sử và văn hóa Việt Nam.', 'Xin vui lòng giữ trật tự và làm theo hướng dẫn của nhân viên trên tàu.', 'Thời tiết cuối tuần này có mưa rào rải rác ở các tỉnh phía Bắc.', 'Cảm ơn các bạn đã lắng nghe, hẹn gặp lại trong chương trình lần sau.'];
-    const project = async (name, texts, voice) => {
-      const p = await invoke('create_project', {name});
+    const voiceName = `Giọng mẫu kiểm thử ${Date.now()}`; // unique, like the project names, so that the phase can run again on the same profile
+    const project = async (base, texts, voice) => {
+      const name = `${base} ${Date.now()}`, p = await invoke('create_project', {name});
       p.segments = texts.map((text, i) => ({id: `c${i}`, text, normalized_text: text, voice_id: voice, speaker: 'Người dẫn', gap_ms: 300, takes: [], selected_take_id: null, trim_start_ms: 0, trim_end_ms: null, fade_in_ms: 0, fade_out_ms: 0, gain_db: 0}));
       await invoke('save_project', {project: p});
       await nav('Dự án');
@@ -513,7 +520,7 @@ try {
     let voiceId;
     await step('register reference voice via UI with consent', async () => {
       await nav('Thư viện giọng');
-      await page.getByRole('textbox', {name: 'Tên hiển thị'}).fill('Giọng mẫu kiểm thử');
+      await page.getByRole('textbox', {name: 'Tên hiển thị'}).fill(voiceName);
       await page.getByRole('button', {name: 'Chọn mẫu audio'}).click();
       dialog(ref);
       await page.getByRole('button', {name: 'Chọn mẫu audio'}).waitFor({state: 'detached', timeout: 30000}); // shows the file name once imported
@@ -521,7 +528,7 @@ try {
       if (await save.isEnabled()) throw Error('save enabled before consent');
       await page.getByRole('checkbox', {name: /quyền sử dụng/}).check();
       await save.click();
-      const v = (await invoke('list_voices')).find((x) => x.name === 'Giọng mẫu kiểm thử');
+      const v = (await invoke('list_voices')).find((x) => x.name === voiceName);
       if (v?.kind !== 'reference' || !v.consent || !v.reference_asset_id) throw Error(JSON.stringify(v));
       voiceId = v.id;
       await shot('clone-voice-library');
@@ -552,7 +559,7 @@ try {
     });
     await step('clone 5 sentences and the same with the default voice', async () => {
       const pid = await project('Nhân bản giọng', lines, null);
-      await page.getByRole('combobox', {name: 'Giọng của Người dẫn'}).selectOption({label: 'Giọng mẫu kiểm thử'});
+      await page.getByRole('combobox', {name: 'Giọng của Người dẫn'}).selectOption({label: voiceName});
       await page.waitForTimeout(1500); // autosave
       const cloned = await generateAll(5);
       if (!cloned.every((j) => j.payload.reference_asset_id && j.payload.voice_id === voiceId)) throw Error(`not cloned: ${JSON.stringify(cloned.map((j) => j.payload))}`);
@@ -588,7 +595,7 @@ try {
       copyFileSync(src, audio); // mapped Sandbox folders are not reliable dialog targets
       await nav('Chép lời');
       await page.getByRole('combobox', {name: 'Model STT'}).selectOption('whisper-small');
-      const finished = async () => (await invoke('list_jobs')).filter((j) => j.kind === 'stt' && ['succeeded', 'failed'].includes(j.status));
+      const finished = async () => (await jobsOf('stt')).filter((j) => ['succeeded', 'failed'].includes(j.status));
       const n0 = (await finished()).length, t = Date.now();
       await page.getByRole('button', {name: 'Chọn tệp & chép lời'}).click();
       dialog(audio);
@@ -729,7 +736,7 @@ try {
       await nav('Model & cài đặt');
       await openMoreModels();
       await page.locator('article', {has: page.getByRole('heading', {name: /^Phân biệt người nói/})}).getByRole('button', {name: 'Tải model'}).click();
-      await waitJobs('model_download', 1 + (await invoke('list_jobs')).filter((j) => j.kind === 'model_download' && j.status === 'succeeded').length, 10 * 60000);
+      await waitJobs('model_download', 1 + await done('model_download'), 10 * 60000);
       if (!(await invoke('list_models')).find((m) => m.id === 'diarization')?.installed) throw Error('diarization not installed');
     });
     await step('pause mark, speed and self-check reach a new take', async () => {
@@ -902,6 +909,7 @@ try {
         // What the page recorded while detached, to tell a missing notice from a harness defect.
         const seen = queued && await page.evaluate(() => window.__calls).then((c) => JSON.stringify(c), () => '(unreadable)');
         const job = queued && await invoke('list_jobs').then((l) => l.find((j) => j.id === queued.id), () => null);
+        if (job && !ENDED.includes(job.status)) await invoke('cancel_job', {id: job.id}).catch(() => {}); // V2 needs the queue free
         throw Error(`${failure.message ?? failure}; job ${job?.status ?? '(unknown)'}, app calls ${seen}`);
       }
       const calls = await page.evaluate(() => window.__calls);
@@ -995,7 +1003,7 @@ try {
       await openExportOptions();
       await page.getByRole('checkbox', {name: 'Mỗi chương một file'}).check();
       const before = await done('render');
-      await page.getByRole('button', {name: 'Xuất audio'}).click();
+      await page.getByRole('button', {name: 'Xuất audio', exact: true}).click();
       const rendered = await waitJobs('render', before + 2, 5 * 60000).catch(async (e) => { throw Error(`${e.message}; alerts: ${JSON.stringify(await page.locator('.alert').allInnerTexts())}`); });
       const jobs = rendered.slice(0, 2).sort((a, b) => a.payload.name.localeCompare(b.payload.name));
       const id = jobs[0].project_id, project = await invoke('load_project', {id});
@@ -1021,6 +1029,25 @@ try {
       const sizes = chapters.map(({name, job}) => [statSync(join(dir, `${name}.wav`)).size, statSync(job.result.path).size]);
       if (first.some((v) => v !== true) || again.some((v) => v !== false) || sizes.some(([a, b]) => a !== b)) throw Error(JSON.stringify({first, again, sizes}));
       return `saved ${first.length}, second pass skipped ${again.length}, sizes ${sizes.map(([a]) => a).join(', ')} bytes`;
+    });
+    await step('m4b via save dialog holds the chapters', async () => {
+      await openExportOptions();
+      await page.getByRole('checkbox', {name: 'Mỗi chương một file'}).uncheck(); // M4B is one file and cannot be picked while this is on
+      await page.getByRole('combobox', {name: 'Định dạng audio'}).selectOption({label: 'M4B (sách nói, có chương)'});
+      const before = await done('render'), file = join(saves, `sách nói hai chương ${Date.now()}.m4b`);
+      await page.getByRole('button', {name: 'Xuất audio', exact: true}).click();
+      dialog(file);
+      const [job] = await waitJobs('render', before + 1, 5 * 60000);
+      await saved(file);
+      copyFileSync(file, join(out, 'sách nói hai chương.m4b'));
+      const probe = JSON.parse(execFileSync(join(dirname(exe), 'runtime', 'ffmpeg', 'ffprobe.exe'), ['-v', 'error', '-show_chapters', '-show_entries', 'format=duration:format_tags=title', '-of', 'json', file], {encoding: 'utf8'}));
+      // The same segments as the per-chapter files, so each chapter is as long as its file and starts where the one before ends.
+      let at = 0;
+      const want = chapters.map(({name, expected}) => ({title: name.replace(/^\d+-/, ''), start: at, end: at += expected}));
+      const got = probe.chapters.map((c) => ({title: c.tags?.title, start: Math.round(c.start_time * 1000), end: Math.round(c.end_time * 1000)}));
+      const off = got.length !== want.length || got.some((c, i) => c.title !== want[i].title || Math.abs(c.start - want[i].start) > 30 || Math.abs(c.end - want[i].end) > 30);
+      if (off || Math.abs(probe.format.duration * 1000 - at) > 50 || !probe.format.tags?.title) throw Error(JSON.stringify({got, want, format: probe.format, payload: job.payload.chapters}));
+      return `"${probe.format.tags.title}", ${got.map((c) => `${c.title} ${c.start}-${c.end} ms`).join(', ')}`;
     });
   }
   if (phase === 'dub') {
@@ -1090,7 +1117,7 @@ try {
       await openExportOptions();
       await page.getByRole('checkbox', {name: 'Chuẩn hóa'}).setChecked(normalize);
       const before = await done('render');
-      await page.getByRole('button', {name: 'Xuất audio'}).click();
+      await page.getByRole('button', {name: 'Xuất audio', exact: true}).click();
       dialog(join(saves, `lồng tiếng ${Date.now()}.wav`)); // the export asks for the file first; the render saves itself when it finishes
       const [rendered] = await waitJobs('render', before + 1, 5 * 60000);
       const {payload} = rendered, pad = Math.max(plan.at(-1).end, ...project.segments.map((s) => s.cue_end_ms));
@@ -1572,7 +1599,7 @@ ConvertTo-Json -Compress -InputObject $items`));
   }
   if (phase === 'offline') {
     await step('offline tts after preload', async () => {
-      const before = (await invoke('list_jobs')).filter((j) => j.kind === 'tts' && j.status === 'succeeded').length;
+      const before = await done('tts');
       await page.getByRole('button', {name: 'Tạo take mới'}).nth(1).click();
       await waitJobs('tts', before + 1, 5 * 60000);
     });

@@ -1,6 +1,7 @@
 param([Parameter(Mandatory)][string]$Path, [int]$TimeoutSeconds = 30)
 # Fills the native Open/Save common dialog without needing keyboard focus: set the file name
 # Edit (inside the file name ComboBox) with WM_SETTEXT, then send IDOK to the dialog.
+# Only a dialog of the app is filled: outside Windows Sandbox another program may have one open.
 $ErrorActionPreference = 'Stop'
 Add-Type @'
 using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
@@ -17,9 +18,9 @@ public static class Dlg {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, StringBuilder l);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   static string Cls(IntPtr h) { var s = new StringBuilder(256); GetClassName(h, s, 256); return s.ToString(); }
-  public static string Fill(string path, uint excludePid) {
+  public static string Fill(string path, uint[] pids) {
     var dialogs = new List<IntPtr>();
-    EnumWindows((h, l) => { uint pid; GetWindowThreadProcessId(h, out pid); if (pid != excludePid && IsWindowVisible(h) && Cls(h) == "#32770") dialogs.Add(h); return true; }, IntPtr.Zero);
+    EnumWindows((h, l) => { uint pid; GetWindowThreadProcessId(h, out pid); if (Array.IndexOf(pids, pid) >= 0 && IsWindowVisible(h) && Cls(h) == "#32770") dialogs.Add(h); return true; }, IntPtr.Zero);
     foreach (var d in dialogs) {
       IntPtr edit = IntPtr.Zero;
       EnumChildWindows(d, (h, l) => { if (Cls(h) == "Edit" && Cls(GetParent(h)) == "ComboBox") { edit = h; return false; } return true; }, IntPtr.Zero);
@@ -50,6 +51,6 @@ public static class Dlg {
 $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
 while ((Get-Date) -lt $deadline) {
     Start-Sleep -Milliseconds 700
-    $r = [Dlg]::Fill($Path, [uint32]$PID); if ($r) { Write-Output $r; if ($r -like 'filled*') { exit 0 } }
+    $r = [Dlg]::Fill($Path, [uint32[]]@(Get-Process thanh-am-studio -ErrorAction SilentlyContinue | ForEach-Object Id)); if ($r) { Write-Output $r; if ($r -like 'filled*') { exit 0 } }
 }
 throw "File dialog not found within $TimeoutSeconds s"
