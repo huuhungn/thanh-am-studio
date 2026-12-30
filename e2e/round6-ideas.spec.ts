@@ -29,8 +29,8 @@ test('a take whose end Whisper heard twice says the voice looped and asks for a 
   localStorage.setItem('thanh-am-preview-projects-v1',JSON.stringify([{id:'p1',name:'Lặp',updated_at:'2026-01-01T00:00:00Z',revision:0,segments:[{id:'s1',text:'Hãy chủ động thay đổi.',normalized_text:'Hãy chủ động thay đổi.',voice_id:null,speaker:'Người dẫn',gap_ms:300,takes:[take],selected_take_id:'t1',trim_start_ms:0,trim_end_ms:null,fade_in_ms:0,fade_out_ms:0,gain_db:0}],transcript:[],dictionary:{},source_asset_id:null}]));
  });
  await page.goto('/');await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
- const chip=page.locator('.segment .take-check');await expect(chip).toHaveText('Giọng lặp lại cuối câu: nên tạo lại');await expect(chip).toHaveAttribute('title',/giọng lặp lại “chủ động thay đổi”\. Bấm “Tạo lại giọng”/);
- await chip.click();await expect(page.getByRole('dialog').getByRole('button',{name:'Tạo lại giọng'})).toBeVisible(); // the button that sentence names
+ const chip=page.locator('.segment .take-check');await expect(chip).toHaveText('Giọng lặp lại cuối câu: nên tạo lại');await expect(chip).toHaveAttribute('title',/giọng lặp lại “chủ động thay đổi”\. Bấm “Tạo bản đọc mới”/);
+ await chip.click();await expect(page.getByRole('dialog').getByRole('button',{name:'Tạo bản đọc mới'})).toBeVisible(); // the button that sentence names
 });
 test('a TXT export of a transcript with speakers reads as turns and comes back as roles through the box of an empty script',async({page})=>{
  await page.addInitScript(()=>{

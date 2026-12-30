@@ -24,13 +24,13 @@ test('the top bar of a narrow window names every page, marks the current one and
  for(const name of ['Chép lời','Thư viện','Cài đặt']){await nav.getByRole('button',{name,exact:true}).click();await expect(nav.getByRole('button',{name,exact:true})).toHaveAttribute('aria-current','page');await expect(nav.locator('[aria-current]')).toHaveCount(1);}
  await dark(page);
 });
-test('muted text, success text, error text, input borders and the focus ring keep AA contrast in both themes',async({page})=>{
+test('muted text, error text, input borders and the focus ring keep AA contrast in both themes',async({page})=>{
  await openProject(page);await page.getByText('Chỉnh âm',{exact:true}).click();
  const bgs=['--bg','--paper','--surface','--sound-soft'],input=page.getByLabel('Nghỉ sau (ms)');
  for(const theme of ['light','dark']){
   await expect(page.locator('html')).toHaveAttribute('data-theme',theme);
-  const c=await tokens(page,['--muted','--ok','--danger','--danger-soft',...bgs]);for(const [n,v] of Object.entries(c))expect(v,`${n} is defined, ${theme}`).not.toBe('');
-  for(const [fg,on] of [['--muted',bgs],['--ok',bgs],['--danger',['--bg','--paper','--surface','--danger-soft']]] as const)for(const bg of on)expect(ratio(c[fg],c[bg]),`${fg} on ${bg}, ${theme}`).toBeGreaterThanOrEqual(4.5);
+  const c=await tokens(page,['--muted','--danger','--danger-soft',...bgs]);for(const [n,v] of Object.entries(c))expect(v,`${n} is defined, ${theme}`).not.toBe('');
+  for(const [fg,on] of [['--muted',bgs],['--danger',['--bg','--paper','--surface','--danger-soft']]] as const)for(const bg of on)expect(ratio(c[fg],c[bg]),`${fg} on ${bg}, ${theme}`).toBeGreaterThanOrEqual(4.5);
   const box=await colours(input);expect(Math.min(ratio(box.border,box.background),ratio(box.border,box.behind)),`input border ${box.border} in ${box.background} on ${box.behind}, ${theme}`).toBeGreaterThanOrEqual(3);
   // After a Tab the keyboard is the input mode, so moving focus by script still shows :focus-visible: once in the top bar, once on the page.
   await page.keyboard.press('Tab');

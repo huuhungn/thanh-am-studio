@@ -285,11 +285,11 @@ test('a re-check of an installed pack reads "Kiểm tra gói" in the queue and r
  await expect(queueRow(page).locator('strong')).toHaveText('Kiểm tra gói');
 });
 
-test('a real download keeps "Tải gói" in the queue and "Đang tải {name} 40%" on the queue button',async({page})=>{
+test('a real download keeps "Tải gói" in the queue and "Đang tải {name} 40 %" on the queue button',async({page})=>{
  await open(page);
  await card(page,'whisper-small').getByRole('button',{name:'Tải gói',exact:true}).click();
  await expect(card(page,'whisper-small').locator('progress')).toHaveCount(1);
- await expect(queueButton(page)).toHaveAccessibleName('Hàng đợi (1): Đang tải Chép lời nhanh 40%');
+ await expect(queueButton(page)).toHaveAccessibleName('Hàng đợi (1): Đang tải Chép lời nhanh 40 %');
  await openQueue(page);
  await expect(queueRow(page).locator('strong')).toHaveText('Tải gói');
 });

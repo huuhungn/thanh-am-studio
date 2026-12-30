@@ -87,7 +87,7 @@ test('adding writes one project dictionary entry, shows an in-dialog Undo that r
  await open(page);await chip(page).click();await valueBox(page).fill('Kí');await addBtn(page).click();
  await expect(dialog(page).getByRole('status')).toHaveText('Đã thêm “Ký” → “Kí” vào từ điển dự án.');
  await expect(keyBox(page)).toBeFocused();await expect(addBtn(page)).toBeDisabled();await expect(form(page)).toContainText('Từ điển đã có mục này');
- await expect(dialog(page)).toContainText('Từ điển chỉ áp dụng cho lần tạo sau. Bấm Tạo lại giọng rồi nghe lại để kiểm tra cách đọc.');
+ await expect(dialog(page)).toContainText('Từ điển chỉ áp dụng cho lần tạo sau. Bấm Tạo bản đọc mới rồi nghe lại để kiểm tra cách đọc.');
  await dialog(page).getByRole('button',{name:'Hoàn tác'}).click();
  await expect(dialog(page).getByRole('status')).toHaveText('Đã hoàn tác mục “Ký” → “Kí”.');await expect(keyBox(page)).toBeFocused();await expect(dialog(page).getByRole('button',{name:'Hoàn tác'})).toHaveCount(0);
  await expect(dialog(page)).toBeVisible();expect((await calls(page,'enqueue_job')).length).toBe(0);
@@ -131,16 +131,16 @@ test('a dictionary reading is traced back to its entry',async({page})=>{
  await expect(keyBox(page)).toHaveValue('');await expect(form(page)).toContainText('“hợp tác xã” đến từ mục từ điển “HTX”: sửa mục đó trong Từ điển phát âm');
 });
 
-test('Tạo lại giọng enqueues exactly one job and closes the dialog; it is disabled with the reason when generating is blocked',async({page})=>{
+test('Tạo bản đọc mới enqueues exactly one job and closes the dialog; it is disabled with the reason when generating is blocked',async({page})=>{
  await open(page);await chip(page).click();expect((await calls(page,'enqueue_job')).length).toBe(0);
- await dialog(page).getByRole('button',{name:'Tạo lại giọng'}).click();await expect(dialog(page)).toHaveCount(0);
+ await dialog(page).getByRole('button',{name:'Tạo bản đọc mới'}).click();await expect(dialog(page)).toHaveCount(0);
  const jobs=await calls(page,'enqueue_job');expect(jobs.length).toBe(1);expect(jobs[0].payload.text).toBe('Ký tên vào đây.');await expect(chip(page)).toBeFocused();
 });
-test('without a voice model Tạo lại giọng is disabled and says why',async({page})=>{
- await open(page,{model:false});await chip(page).click();const b=dialog(page).getByRole('button',{name:'Tạo lại giọng'});await expect(b).toBeDisabled();await expect(b).toHaveAttribute('title',/giọng đọc/);
+test('without a voice model Tạo bản đọc mới is disabled and says why',async({page})=>{
+ await open(page,{model:false});await chip(page).click();const b=dialog(page).getByRole('button',{name:'Tạo bản đọc mới'});await expect(b).toBeDisabled();await expect(b).toHaveAttribute('title',/giọng đọc/);
 });
-test('without a voice model Tạo lại giọng is reached by Tab, gives its reason and does nothing',async({page})=>{
- await open(page,{model:false});await chip(page).click();const b=dialog(page).getByRole('button',{name:'Tạo lại giọng'});
+test('without a voice model Tạo bản đọc mới is reached by Tab, gives its reason and does nothing',async({page})=>{
+ await open(page,{model:false});await chip(page).click();const b=dialog(page).getByRole('button',{name:'Tạo bản đọc mới'});
  await dialog(page).getByRole('button',{name:'Nghe bản này'}).focus();await page.keyboard.press('Tab');await expect(b).toBeFocused();
  await expect(b).toHaveAccessibleDescription(/giọng đọc/);
  await b.click({force:true});await page.keyboard.press('Enter');await page.keyboard.press('Space');

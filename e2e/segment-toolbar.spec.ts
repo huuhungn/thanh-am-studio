@@ -206,7 +206,7 @@ test('a segment menu is not clipped: every item of the last segment is on top, o
 });
 
 for(const width of [456,1024,1440])test(`a segment menu stays inside the window at ${width} px`,async({page})=>{
- await open(page,{width});await more(page,6).click();
+ await open(page,{width});await seg(page,6).hover();await more(page,6).click();
  const box=(await seg(page,6).locator('.menu-panel').boundingBox())!;
  expect(box.x,'left edge').toBeGreaterThanOrEqual(0);expect(box.x+box.width,'right edge').toBeLessThanOrEqual(width);
 });
@@ -252,6 +252,13 @@ for(const width of [1440,800,640])test(`the toolbar fits at ${width} px: no side
   const m=await page.evaluate(i=>{const s=document.querySelectorAll('.segment')[i-1],t=s.querySelector('.segment-toolbar')!.getBoundingClientRect(),r=s.getBoundingClientRect(),d=document.documentElement;return {over:d.scrollWidth-d.clientWidth,left:t.left-r.left,right:r.right-t.right,height:t.height};},n);
   expect(m.over,`segment ${n}`).toBeLessThanOrEqual(0);expect(m.left,`segment ${n} left`).toBeGreaterThanOrEqual(0);expect(m.right,`segment ${n} right`).toBeGreaterThanOrEqual(-0.5);
  }
+});
+
+for(const width of [456,800])test(`at ${width} px pointing at a segment moves nothing, and its buttons stay in their column when it is selected`,async({page})=>{
+ await open(page,{width});await area(page,1).click();const row=seg(page,6),height=async()=>(await row.boundingBox())!.height;
+ await page.mouse.move(2,2);const before=await height();await row.hover();await expect.poll(()=>toolbar(page,6).evaluate(t=>getComputedStyle(t).opacity)).toBe('1');expect(await height()).toBe(before);
+ const button=more(page,6),x=(await button.boundingBox())!.x;await button.click();await expect(row.locator('.menu-panel')).toBeVisible();await expect(row).toHaveClass(/selected/);
+ expect(Math.abs((await button.boundingBox())!.x-x)).toBeLessThanOrEqual(1);
 });
 
 for(const theme of ['light','dark'])test(`the toolbar's icons have AA contrast in ${theme} mode, and so has the skip link`,async({page})=>{

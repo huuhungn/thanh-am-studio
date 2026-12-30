@@ -30,9 +30,9 @@ test('"Tạo giọng tất cả" is natively disabled while it is busy: a double
  await expect(all).toBeDisabled();await expect(all).not.toHaveAttribute('aria-disabled','true');
  await expect(all).toBeEnabled();expect(await enqueued(page)).toBe(1);
 });
-test('"Tạo lại giọng" in the take dialog is natively disabled while it is busy: a double click queues one job',async({page})=>{
+test('"Tạo bản đọc mới" in the take dialog is natively disabled while it is busy: a double click queues one job',async({page})=>{
  await open(page);await page.locator('.segment .take-check').first().click();
- const again=page.getByRole('dialog').getByRole('button',{name:'Tạo lại giọng'});
+ const again=page.getByRole('dialog').getByRole('button',{name:'Tạo bản đọc mới'});
  await expect(again).toBeEnabled();await again.dblclick();
  await expect(again).toBeDisabled();await expect(again).not.toHaveAttribute('aria-disabled','true');
  await expect(page.getByRole('dialog')).toHaveCount(0);expect(await enqueued(page)).toBe(1);

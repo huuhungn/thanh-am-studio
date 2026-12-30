@@ -207,7 +207,7 @@ test('Alt+Down in the text moves the segment at 800 px and the panel goes with i
 const detailButton=(page:Page,n:number)=>seg(page,n).getByRole('button',{name:`Chi tiết đoạn ${n}`,exact:true});
 for(const width of [1440,800])for(const how of ['Enter','click'])test(`"Chi tiết đoạn 5" in the toolbar, by ${how}, moves focus to "Giọng đoạn 5" at ${width} px`,async({page})=>{
  await open(page,width);
- if(how==='click')await detailButton(page,5).click(); // segment 1 is the selected one: the click selects segment 5 first
+ if(how==='click'){await seg(page,5).hover();await detailButton(page,5).click();} // segment 1 is the selected one: the click selects segment 5 first
  else{await area(page,5).focus();await page.keyboard.press('Tab');await page.keyboard.press('ArrowRight');await expect(detailButton(page,5)).toBeFocused();await page.keyboard.press('Enter');}
  await expect(page.getByRole('combobox',{name:'Giọng đoạn 5',exact:true})).toBeFocused();
  await expect(seg(page,5)).toHaveClass(/selected/);await expect(page.locator('.segment-detail h3')).toHaveText('Đoạn 05 · Người dẫn');
@@ -215,7 +215,7 @@ for(const width of [1440,800])for(const how of ['Enter','click'])test(`"Chi ti�
 });
 
 for(const width of [1440,800])test(`Escape in the panel returns focus to the segment's text, which stays selected, at ${width} px`,async({page})=>{
- await open(page,width);await detailButton(page,5).click();await expect(page.getByRole('combobox',{name:'Giọng đoạn 5'})).toBeFocused();
+ await open(page,width);await seg(page,5).hover();await detailButton(page,5).click();await expect(page.getByRole('combobox',{name:'Giọng đoạn 5'})).toBeFocused();
  await page.keyboard.press('Escape');await expect(area(page,5)).toBeFocused();await expect(seg(page,5)).toHaveClass(/selected/);await expect(page.locator('.segment-detail h3')).toHaveText('Đoạn 05 · Người dẫn');
  await expect(seg(page,1)).not.toHaveClass(/selected/);
  await page.getByRole('textbox',{name:'Chương',exact:true}).focus();await page.keyboard.press('Escape');await expect(area(page,5)).toBeFocused(); // any control of the panel
@@ -235,7 +235,7 @@ test('Escape does nothing while an input method is composing',async({page})=>{
 });
 
 test('crossing 920 px with focus in the panel keeps focus on the same control, after committing its draft',async({page})=>{
- await open(page,1000);await detailButton(page,5).click();const voice=()=>page.getByRole('combobox',{name:'Giọng đoạn 5'});await expect(voice()).toBeFocused();
+ await open(page,1000);await seg(page,5).hover();await detailButton(page,5).click();const voice=()=>page.getByRole('combobox',{name:'Giọng đoạn 5'});await expect(voice()).toBeFocused();
  await page.setViewportSize({width:800,height:900});await expect(seg(page,5).locator('.segment-detail')).toHaveCount(1);await expect(voice()).toBeFocused();
  await page.setViewportSize({width:1000,height:900});await expect(page.locator('.inspector .segment-detail')).toHaveCount(1);await expect(voice()).toBeFocused();
  const gap=page.getByLabel('Nghỉ sau (ms)',{exact:true});await gap.click();await gap.fill('1234');

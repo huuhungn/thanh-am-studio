@@ -35,7 +35,7 @@ const hold=(page:Page,gate:'restoreGate'|'loadGate')=>page.evaluate(g=>{const st
 const release=(page:Page,gate:'restoreGate'|'loadGate')=>page.evaluate(g=>(window as any).__st['release_'+g](),gate);
 const first=(page:Page)=>page.getByRole('textbox',{name:'Nội dung đoạn 1'});
 const edit=async(page:Page)=>{await first(page).focus();await page.keyboard.press('End');await page.keyboard.type('!');await expect(page.getByRole('button',{name:'Chưa lưu'})).toBeVisible();};
-const PROJECT_BUSY='PROJECT_BUSY: Dự án đang có công việc chạy hoặc chờ. Chờ xong hoặc hủy rồi khôi phục.',CONFLICT='REVISION_CONFLICT: Dự án đã thay đổi. Hãy tải lại trước khi lưu.';
+const PROJECT_BUSY='PROJECT_BUSY: Dự án đang có việc chạy hoặc chờ. Chờ xong hoặc hủy rồi khôi phục.',CONFLICT='REVISION_CONFLICT: Dự án đã thay đổi. Hãy tải lại trước khi lưu.';
 
 test('opens from the topbar button and from the palette, names itself, lists newest first and closes with Escape back to the button',async({page})=>{
  await install(page,versions());await openProject(page);
@@ -114,7 +114,7 @@ test('a version the store no longer has is reported in the alert',async({page})=
 });
 test('with a queued or running job of the project every Khôi phục says why it is blocked and does nothing; another project\'s job does not block',async({page})=>{
  await install(page,versions(),[tts('running')]);await openProject(page);await topbar(page).click();
- const reason='Dự án đang có công việc chạy hoặc chờ. Chờ xong hoặc hủy rồi khôi phục.';
+ const reason='Dự án đang có việc chạy hoặc chờ. Chờ xong hoặc hủy rồi khôi phục.';
  for(let i=0;i<4;i++){const b=restoreButtons(page).nth(i);await expect(b).toHaveAttribute('aria-disabled','true');await expect(b).toHaveAccessibleDescription(reason);await expect(b).toHaveAttribute('title',reason);}
  await restoreButtons(page).first().click({force:true});await page.waitForTimeout(300);expect(await calls(page)).toEqual([]);await expect(dialog(page)).toBeVisible();
  await page.keyboard.press('Escape');await setSt(page,{jobs:[tts('running','other')]});await topbar(page).click();await expect(restoreButtons(page).first()).not.toHaveAttribute('aria-disabled','true');

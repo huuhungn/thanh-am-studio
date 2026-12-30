@@ -38,7 +38,7 @@ test('someone updating from a version that did not record what they saw still ge
 
 test('a newer release downloads in the background, shows its notes and installs on close',async({page})=>{
  await page.addInitScript(mock,{found:{version:next,notes:'- Sửa lỗi xuất phụ đề\n- Thêm giọng mới',date:null}});await page.goto('/');
- await expect(page.getByText(`Bản ${next} đã tải xong và đã kiểm chữ ký. Vang sẽ cài khi bạn đóng cửa sổ.`)).toBeVisible({timeout:10000});
+ await expect(page.getByText(`Bản ${next} đã tải xong. Vang sẽ cài khi bạn đóng cửa sổ.`)).toBeVisible({timeout:10000});
  await page.getByRole('button',{name:'Có gì mới'}).click();const dialog=page.getByRole('dialog',{name:'Có gì mới'});
  await expect(dialog.getByText('Sửa lỗi xuất phụ đề')).toBeVisible();await expect(dialog.getByText('Thêm giọng mới')).toBeVisible();await dialog.getByRole('button',{name:'Đã hiểu'}).click();
  // Closing the window asks first; "later" closes without installing, "install" runs the installer without reopening the app.
