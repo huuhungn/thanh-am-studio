@@ -155,7 +155,8 @@ main:focus{outline:none}
 .need-model progress::-webkit-progress-bar{background:color-mix(in srgb,var(--ink) 14%,transparent)}
 
 /* Reader */
-html:has(.audio-dock){scroll-padding-bottom:136px;scroll-padding-top:calc(var(--top) + 8px)}
+html{scroll-padding-top:calc(var(--top) + 8px)}
+html:has(.audio-dock){scroll-padding-bottom:136px}
 .studio-grid{flex:1;display:grid;grid-template-columns:minmax(0,1fr);align-content:start}
 .studio-grid.with-panel{grid-template-columns:minmax(0,1fr) 316px;gap:24px}
 .script-panel{min-width:0;container:script/inline-size}
@@ -344,6 +345,7 @@ input[aria-invalid=true]{border-color:var(--danger)}
 .stt-options .menu-panel{left:0;right:auto;padding:10px 6px;transform-origin:0 0}
 .stt-progress{flex:1 0 100%;max-width:460px}
 .stt-progress p{font-size:14px}
+html:has(.source-player){scroll-padding-top:calc(var(--top) + 64px)}
 .source-player{position:sticky;top:var(--top);z-index:4;display:flex;align-items:center;gap:14px;padding:8px 0;background:var(--bg);font-size:14px}
 .source-player>span{display:flex;align-items:center;gap:8px;min-width:0;overflow-wrap:anywhere}
 .source-player audio{flex:1;min-width:200px;height:40px}
@@ -488,7 +490,7 @@ kbd{padding:1px 7px;border-radius:6px;background:var(--surface);font:inherit;fon
 
 /* Windows text size zooms the page, so 1024x720 can be 456x320 CSS px: the bar keeps its two pages and drops words before icons. */
 @media(max-width:1100px){.topbar-actions .quiet:not(.activity)>span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}.topbar-actions .quiet:not(.activity){width:36px;padding:0}.activity span{max-width:110px}}
-@media(max-width:920px){.studio-grid.with-panel{grid-template-columns:minmax(0,1fr)}.inspector{position:static;max-height:none;padding:20px 0;border-left:0;border-top:1px solid var(--border);animation-name:rise}.save-state,.activity span{display:none}.source-player{flex-wrap:wrap}}
+@media(max-width:920px){.studio-grid.with-panel{grid-template-columns:minmax(0,1fr)}.inspector{position:static;max-height:none;padding:20px 0;border-left:0;border-top:1px solid var(--border);animation-name:rise}.save-state,.activity span{display:none}.source-player{flex-wrap:wrap}html:has(.source-player){scroll-padding-top:calc(var(--top) + 112px)}}
 @media(max-width:640px){main{padding:0 14px}.topbar{grid-template-columns:auto auto minmax(0,1fr);padding:0 6px;gap:4px}.topbar h1{display:none}.modes button{padding:0 12px}.start h2{font-size:52px}.dock-row{gap:10px}.dock-time,.voice-chip>span{display:none}.voice-chip{padding:0 8px}.take-strip{padding-left:0}.need-model{flex-wrap:wrap}.diff-form{grid-template-columns:minmax(0,1fr)}.shortcuts dl>div{flex-direction:column;gap:2px}.shortcuts dt{flex:none}.toast{right:12px;max-width:calc(100vw - 24px)}.model-card{grid-template-columns:minmax(0,1fr)}.model-card>:is(button,.model-have){grid-column:1;grid-row:auto;justify-self:start;margin-top:8px}.export-controls{position:static}.export-controls .menu-wrap{position:static}.export-controls .menu-panel{left:0;right:0;min-width:0}}
 @media(max-width:520px){.modes svg{display:none}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.play-button::before{display:none}}
