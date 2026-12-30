@@ -156,7 +156,7 @@ main:focus{outline:none}
 
 /* Reader */
 html{scroll-padding-top:calc(var(--top) + 8px)}
-html:has(.audio-dock){scroll-padding-bottom:136px}
+html:has(.audio-dock){scroll-padding-bottom:184px}
 .studio-grid{flex:1;display:grid;grid-template-columns:minmax(0,1fr);align-content:start}
 .studio-grid.with-panel{grid-template-columns:minmax(0,1fr) 316px;gap:24px}
 .script-panel{min-width:0;container:script/inline-size}
