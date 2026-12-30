@@ -122,23 +122,82 @@ def split_pauses(text):
 CUE_MARK = re.compile(r'\[\s*(?:chuckle|cười|cuoi|sigh|thở dài|tho dai|clear throat|hắng giọng|hang giong)\s*\]', re.IGNORECASE)
 
 
-def words(text):
+def words(text, speak=None):
     # <en>…</en> marks English words for the engine (the app's "read English words" switch); the tags are not spoken.
-    return re.findall(r'\w+', re.sub(r'</?en>', ' ', CUE_MARK.sub(' ', PAUSE_MARK.sub(' ', text))).lower())
+    text = re.sub(r'</?en>', ' ', CUE_MARK.sub(' ', PAUSE_MARK.sub(' ', text)))
+    if speak is None:
+        return re.findall(r'\w+', text.lower())
+    text = re.sub(r'([0-9] ?)kmh\b', r'\1km/h', text, flags=re.IGNORECASE)
+    for w in ('ngày', 'tháng', 'năm'):  # the normaliser drops one of a doubled word before a number word
+        text = re.sub(rf'\b({w}) ({w})\b', r'\1, \2', text, flags=re.IGNORECASE)
+    said = []
+    for w in re.findall(r'\w+', re.sub(r'</?en>', ' ', speak(text)).lower()):
+        same, after = SAME_WORD.get(w, (w, None))
+        said.append(same if after is None or said and said[-1] in after else w)
+    return [w[:-2] + SAME_ENDING.get(w[-2:], w[-2:]) for w in said]
 
 
-def compare_words(expected, heard):
-    """Word error rate of `heard` against `expected` and the differing word spans."""
+# Number words with two spellings or regional forms, and the words they follow in a number (None: any): Whisper writes the number in
+# digits, which are then read out in one of them.
+SAME_WORD = {'ngàn': ('nghìn', None), 'tỉ': ('tỷ', None), 'lẻ': ('linh', ('trăm', 'nghìn', 'triệu', 'tỷ')),
+             'tư': ('bốn', ('mươi', 'tháng', 'thứ', 'quý'))}
+# The two places of the tone mark: hoà/hòa, uỷ/ủy.
+SAME_ENDING = dict(zip('oà oá oả oã oạ oè oé oẻ oẽ oẹ uỳ uý uỷ uỹ uỵ'.split(), 'òa óa ỏa õa ọa òe óe ỏe õe ọe ùy úy ủy ũy ụy'.split()))
+
+
+def compare_words(expected, heard, speak=None):
+    """Word error rate of `heard` against `expected` and the differing word spans.
+
+    `speak` writes a text out as the engine reads it. Both texts are compared in that form, because Whisper writes numbers and
+    units its own way ("1.500.000VND" is heard as "1 triệu 500.000 Việt Nam đồng"); the spans keep the words as written."""
     import difflib
+    def opcodes(a, b):
+        return difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
+    def edges(written, said):  # index in `said` -> index in `written`, where a written word starts or ends
+        def ends(a, b):
+            at = {}
+            for op, i, j, c, d in opcodes(a, b):
+                at.update({c + k: i + k for k in range(j - i + 1)} if op == 'equal' else {c: i, d: j})
+            return at
+        # From both ends: "5 năm" is read "năm năm", and which of them the written word is differs, so no edge is taken between them.
+        n, m, back = len(written), len(said), ends(written[::-1], said[::-1])
+        return {c: a for c, a in ends(written, said).items() if back.get(m - c) == n - a} | {m: n}
     ref, hyp = words(expected), words(heard)
-    spans = []
-    for op, a, b, c, d in difflib.SequenceMatcher(None, ref, hyp, autojunk=False).get_opcodes():
+    ref_said, hyp_said = (words(expected, speak), words(heard, speak)) if speak else (ref, hyp)
+    ref_at, hyp_at = edges(ref, ref_said), edges(hyp, hyp_said)
+    errors, spans, pending, i, j = 0, [], [], 0, 0
+    for op, a, b, c, d in opcodes(ref_said, hyp_said):
         if op != 'equal':
-            # Whisper often confuses initials/finals that merge in southern speech; such spans are reported as soft.
-            soft = b - a == d - c and all(merged(x) == merged(y) for x, y in zip(ref[a:b], hyp[c:d]))
-            spans.append({'expected': ' '.join(ref[a:b]), 'heard': ' '.join(hyp[c:d]), 'soft': soft})
-    errors = sum(max(len(s['expected'].split()), len(s['heard'].split())) for s in spans if not s['soft'])
-    return round(errors / max(len(ref), 1), 3), spans
+            pending.append((ref_said[a:b], hyp_said[c:d]))
+        for p, q in ([(a + k, c + k) for k in range(b - a + 1)] if op == 'equal' else [(b, d)]):
+            if p not in ref_at or q not in hyp_at:
+                continue  # inside a number or a unit: the difference is reported with all of it
+            wanted, got = ref[i:ref_at[p]], hyp[j:hyp_at[q]]
+            if pending and wanted != got:
+                # Whisper often confuses initials/finals that merge in southern speech; such spans are reported as soft.
+                hard = [max(len(x), len(y)) for x, y in pending if len(x) != len(y) or any(merged(v) != merged(w) for v, w in zip(x, y))]
+                errors += sum(hard)
+                n = min(len(wanted), len(got))  # words only missing or only added: report just those
+                if wanted[:n] == got[:n]:
+                    wanted, got = wanted[n:], got[n:]
+                elif wanted[-n:] == got[-n:]:
+                    wanted, got = wanted[:-n], got[:-n]
+                else:  # a number stays whole; plain words around it that are the same do not belong to the difference
+                    while wanted[0] == got[0] and not re.search('[0-9]', got[0]):
+                        wanted, got = wanted[1:], got[1:]
+                    while wanted and got and wanted[-1] == got[-1] and not re.search('[0-9]', got[-1]):
+                        wanted, got = wanted[:-1], got[:-1]
+                spans.append({'expected': ' '.join(wanted), 'heard': ' '.join(got), 'soft': not hard})
+            pending, i, j = [], ref_at[p], hyp_at[q]
+    return round(errors / max(len(ref_said), 1), 3), spans
+
+
+def spoken(text):
+    """`text` as the engine reads it: numbers, units and dates written out."""
+    if not _SPEAKERS:
+        from sea_g2p import Normalizer
+        _SPEAKERS.append(Normalizer())
+    return _SPEAKERS[0].normalize(text)
 
 
 def merged(word):
@@ -147,6 +206,7 @@ def merged(word):
 
 
 _CHECKERS = {}
+_SPEAKERS = []
 
 
 def check_take(path, text, model_dir):
@@ -161,7 +221,7 @@ def check_take(path, text, model_dir):
             condition_on_previous_text=False, word_timestamps=True)
         segments = list(segments)
         heard = ' '.join(s.text.strip() for s in segments)
-        wer, mismatches = compare_words(text, heard)
+        wer, mismatches = compare_words(text, heard, spoken)
         # Where each heard word starts in the take; the app times subtitle cues inside the segment from these.
         timed = [{'text': w.word.strip(), 'start_ms': round(w.start * 1000)} for s in segments for w in s.words or []]
         return {'model': 'whisper-small', 'wer': wer, 'heard': heard, 'mismatches': mismatches, 'words': timed}
