@@ -1,8 +1,8 @@
 import {test,expect} from '@playwright/test';
 import type {Page} from '@playwright/test';
-// Round 1.0.26 S3a: "Hàng đợi" in the sidebar opens the queue as a drawer, never as a page: a column beside the page above 1200 px, an overlay over its right side at 1200 px
+// Round 1.0.26 S3a: "Hàng đợi" in the top bar opens the queue as a drawer, never as a page: a column beside the page above 1200 px, an overlay over its right side at 1200 px
 // and below, which closes when focus or a pointer press goes outside it. Escape inside the drawer closes it and gives focus back to the button; Escape elsewhere leaves it open.
-// The chapter notice ("Đã thêm … chương vào hàng đợi xuất.") clears when the drawer opens, its "Mở hàng đợi" opens the drawer, a repeat is a new status element (read again),
+// The chapter notice ("Đang làm N tệp, mỗi chương một tệp…") clears when the drawer opens, its "Mở hàng đợi" opens the drawer, a repeat is a new status element (read again),
 // an export while the drawer is open shows none, and opening another project clears it. Tauri is mocked as in export-in-place.spec.ts; commands are recorded in window.__calls.
 const mock=()=>{
  const w=window as any,now='2026-11-27T00:00:00Z',calls:any[]=[];w.isTauri=true;w.__calls=calls;
@@ -32,12 +32,12 @@ const open=async(page:Page,project='Xuất tại chỗ')=>{
 };
 const queueButton=(page:Page)=>page.locator('.topbar').getByRole('button',{name:/^Hàng đợi/});
 const drawerOf=(page:Page)=>page.getByRole('complementary',{name:'Hàng đợi'});
-const h1=(page:Page)=>page.locator('main h1');
+const current=(page:Page)=>page.locator('.topbar [aria-current=page]');
 const enqueued=(page:Page)=>page.evaluate(()=>(window as any).__calls.filter((c:any)=>c.cmd==='enqueue_job').length as number);
 const box=async(page:Page,selector:string)=>(await page.locator(selector).boundingBox())!;
 const perChapter=async(page:Page)=>{await page.getByRole('button',{name:'Tùy chọn lưu',exact:true}).click();await page.getByRole('checkbox',{name:'Mỗi chương một tệp'}).check();};
 const exportAudio=(page:Page)=>page.getByRole('button',{name:'Lưu âm thanh',exact:true});
-const notice=(page:Page)=>page.getByRole('status').filter({hasText:'Đã thêm 2 chương vào hàng đợi xuất.'});
+const notice=(page:Page)=>page.getByRole('status').filter({hasText:'Đang làm 2 tệp, mỗi chương một tệp. Xong thì lưu trong Hàng đợi.'});
 
 test('Hàng đợi opens the drawer beside the current page; Escape inside closes it; Escape elsewhere does not',async({page})=>{
  await open(page);const button=queueButton(page),drawer=drawerOf(page);
@@ -45,9 +45,9 @@ test('Hàng đợi opens the drawer beside the current page; Escape inside close
  await button.click();
  await expect(drawer).toBeVisible();await expect(button).toHaveAttribute('aria-expanded','true');
  expect(await button.getAttribute('aria-controls')).toBe(await drawer.getAttribute('id'));
- await expect(drawer).toBeFocused();await expect(h1(page)).toContainText('Đọc'); // the page stays; focus moves into the drawer
+ await expect(drawer).toBeFocused();await expect(current(page)).toHaveAccessibleName('Đọc'); // the page stays; focus moves into the drawer
  await expect(drawer.locator('.job-row')).toHaveCount(2);await expect(drawer.getByRole('button',{name:'Lưu tệp'})).toBeVisible();await expect(drawer.getByRole('button',{name:'Hủy'})).toBeVisible();
- const m=await box(page,'main'),d=await box(page,'#queue-drawer');expect(d.x,'the drawer starts where the page ends').toBeGreaterThanOrEqual(m.x+m.width-1);
+ const d=await box(page,'#queue-drawer');for(const part of ['.script-panel','.inspector','#audio-dock']){const m=await box(page,part);expect(d.x,`the drawer starts where ${part} ends`).toBeGreaterThanOrEqual(m.x+m.width-1);}
  await page.getByRole('textbox',{name:'Nội dung đoạn 1'}).click();await page.keyboard.press('Escape');
  await expect(drawer,'Escape in the script leaves the drawer open').toBeVisible();await expect(button).toHaveAttribute('aria-expanded','true');
  await drawer.getByRole('button',{name:'Làm mới'}).focus();await page.keyboard.press('Escape');
@@ -56,17 +56,17 @@ test('Hàng đợi opens the drawer beside the current page; Escape inside close
 
 test('the Queue button keeps the running count and toggles the drawer; "Đóng hàng đợi" closes it and gives focus back to the button',async({page})=>{
  await open(page);const button=queueButton(page),drawer=drawerOf(page);
- await expect(button).toHaveAccessibleName('Hàng đợi (1)');await expect(button.locator('.nav-count')).toHaveText('1');await expect(button).not.toHaveAttribute('aria-current');
+ await expect(button).toHaveAccessibleName('Hàng đợi (1): Đang tạo giọng 40%');await expect(button).toHaveText('Đang tạo giọng 40%');await expect(button).not.toHaveAttribute('aria-current');
  await button.click();await expect(drawer).toBeVisible();
  await drawer.getByRole('button',{name:'Đóng hàng đợi',exact:true}).click();
  await expect(drawer).toBeHidden();await expect(button).toBeFocused();await expect(button).toHaveAttribute('aria-expanded','false');
  await button.click();await expect(drawer).toBeVisible();await button.click();await expect(drawer).toBeHidden();await expect(button).toBeFocused();
 });
 
-test('the palette command "Đi tới Hàng đợi" opens the drawer on the page the user is on and moves focus into it',async({page})=>{
+test('the palette command "Mở Hàng đợi" opens the drawer on the page the user is on and moves focus into it',async({page})=>{
  await open(page);await page.locator('.topbar').getByRole('button',{name:'Chép lời',exact:true}).click();
- await page.keyboard.press('Control+k');await page.getByRole('dialog',{name:'Bảng lệnh'}).getByRole('option',{name:'Đi tới Hàng đợi',exact:true}).click();
- await expect(drawerOf(page)).toBeVisible();await expect(drawerOf(page)).toBeFocused();await expect(h1(page)).toContainText('Chép lời');
+ await page.keyboard.press('Control+k');await page.getByRole('dialog',{name:'Bảng lệnh'}).getByRole('option',{name:'Mở Hàng đợi',exact:true}).click();
+ await expect(drawerOf(page)).toBeVisible();await expect(drawerOf(page)).toBeFocused();await expect(current(page)).toHaveAccessibleName('Chép lời');
 });
 
 test('at 1024 px the drawer lies over the page: a press inside keeps it, a press outside or focus moving outside closes it',async({page})=>{
@@ -74,16 +74,16 @@ test('at 1024 px the drawer lies over the page: a press inside keeps it, a press
  await button.click();await expect(drawer).toBeFocused();
  const m=await box(page,'main'),d=await box(page,'#queue-drawer');expect(d.x,'the drawer lies over the page').toBeLessThan(m.x+m.width);
  await drawer.locator('.job-row').first().click();await expect(drawer).toBeVisible();
- await h1(page).click();await expect(drawer).toBeHidden();await expect(button).toHaveAttribute('aria-expanded','false');
+ await page.locator('.script-footer').click({position:{x:5,y:40}});await expect(drawer).toBeHidden();await expect(button).toHaveAttribute('aria-expanded','false');
  await button.click();await expect(drawer).toBeFocused();
  await page.getByRole('textbox',{name:'Nội dung đoạn 1'}).focus();await expect(drawer).toBeHidden();
 });
 
-test('the drawer is not modal: nothing goes inert, its controls show the focus ring, and with reduced motion it does not fade in',async({page})=>{
+test('the drawer is not modal: nothing goes inert, its controls show the focus ring, and with reduced motion it does not slide in',async({page})=>{
  await open(page);const drawer=drawerOf(page);
  await queueButton(page).click();await expect(drawer).toBeVisible();
- expect(await drawer.evaluate(d=>getComputedStyle(d).animationName)).toBe('fade-in');
- for(const s of ['.sidebar','.workspace'])await expect(page.locator(s)).toHaveJSProperty('inert',false);
+ expect(await drawer.evaluate(d=>getComputedStyle(d).animationName)).toBe('drawer-in');
+ for(const s of ['.topbar','main'])await expect(page.locator(s)).toHaveJSProperty('inert',false);
  await page.keyboard.press('Tab');const first=drawer.getByRole('button').first();await expect(first).toBeFocused();
  expect(await first.evaluate(e=>`${getComputedStyle(e).outlineStyle} ${getComputedStyle(e).outlineWidth}`)).toBe('solid 2px');
  await page.keyboard.press('Escape');await page.emulateMedia({reducedMotion:'reduce'});await queueButton(page).click();await expect(drawer).toBeVisible();
@@ -97,7 +97,7 @@ test('the chapter notice: a repeat is a new status element, "Mở hàng đợi" 
  await exportAudio(page).click();await expect.poll(()=>enqueued(page)).toBe(4);
  await expect(notice(page)).toBeVisible();expect(await first!.evaluate(e=>e.isConnected),'the repeated notice is a new element, so a screen reader reads it again').toBe(false);
  await notice(page).getByRole('button',{name:'Mở hàng đợi',exact:true}).click();
- await expect(drawerOf(page)).toBeVisible();await expect(drawerOf(page)).toBeFocused();await expect(notice(page)).toHaveCount(0);await expect(h1(page)).toContainText('Đọc');
+ await expect(drawerOf(page)).toBeVisible();await expect(drawerOf(page)).toBeFocused();await expect(notice(page)).toHaveCount(0);await expect(current(page)).toHaveAccessibleName('Đọc');
  await page.keyboard.press('Escape');await expect(drawerOf(page)).toBeHidden();await expect(notice(page)).toHaveCount(0);
 });
 
@@ -115,7 +115,7 @@ test('opening another project clears the chapter notice',async({page})=>{
  await open(page);await perChapter(page);
  await exportAudio(page).click();await expect(notice(page)).toBeVisible();
  await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.rows .row',{hasText:'Dự án khác'}).locator('.row-open').click();
- await expect(page.locator('.topbar')).toContainText('Dự án khác');await expect(notice(page)).toHaveCount(0);
+ await expect(page.locator('.topbar h1').getByRole('textbox',{name:'Tên dự án'})).toHaveValue('Dự án khác');await expect(notice(page)).toHaveCount(0);
 });
 
 // Review of #341: the drawer must never cover the focused control (WCAG 2.4.11), also after the window narrows from column to overlay width.

@@ -11,7 +11,7 @@ const readDraft=()=>{try{return localStorage.getItem(DRAFT)??'';}catch{return ''
 const keepDraft=(text:string)=>{try{if(text)localStorage.setItem(DRAFT,text);else localStorage.removeItem(DRAFT);}catch{/* the draft just does not outlive the window */}};
 /** The first page: one box to put words in, and one button that reads them. What is typed is kept until it is read. `action` is what that button does on this machine now. */
 export function Start({action,demo,busy,recent,onRead,onFile,onTranscribe,onDemo,onOpen}:{action:string;demo:string;busy:boolean;recent:ProjectSummary[];onRead:(chunks:ReturnType<typeof scriptChunks>)=>Promise<void>;onFile:()=>void;onTranscribe:()=>void;onDemo:()=>void;onOpen:(id:string,byKey:boolean)=>void}){
- const [text,setText]=useState(readDraft),[cast,setCast]=useState<boolean|null>(null),box=useRef<HTMLTextAreaElement>(null),later=useDeferredValue(text);
+ const [text,setText]=useState(readDraft),[touched,setTouched]=useState(false),[cast,setCast]=useState<boolean|null>(null),box=useRef<HTMLTextAreaElement>(null),later=useDeferredValue(text);
  const split=useMemo(()=>{const plain=scriptChunks(later,{cast:false}),parts=scriptChunks(later,{dash:true,cast:true});return {plain,parts,differs:!jsonEqual(plain,parts),auto:castLines(later)};},[later]);
  const asCast=split.differs&&(cast??split.auto),chunks=asCast?split.parts:split.plain,speakers=new Set(chunks.map(c=>c.speaker)).size;
  useEffect(()=>{keepDraft(text);},[text]);
@@ -20,7 +20,7 @@ export function Start({action,demo,busy,recent,onRead,onFile,onTranscribe,onDemo
  const read=()=>{const now=scriptChunks(text,{dash:asCast,cast:asCast});if(now.length&&!busy)void onRead(now).then(()=>keepDraft(''),()=>{});};
  return <section className="start"><svg className="start-figure" viewBox="0 0 100 100" aria-hidden="true">{nest([50,39,28,16.5],135).map((c,i)=><circle key={i} cx={c.x} cy={c.y} r={c.r}/>)}</svg>
   <h2>Cho chữ<br/>vang lên</h2>
-  <div className="composer"><textarea id="composer" ref={box} autoFocus aria-label="Nội dung cần đọc" placeholder="Dán hoặc gõ chữ vào đây" value={text} onChange={e=>setText(e.target.value)} onKeyDown={e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();read();}}}/>
+  <div className="composer"><textarea id="composer" ref={box} autoFocus aria-label="Nội dung cần đọc" placeholder="Dán hoặc gõ chữ vào đây" value={text} data-untouched={touched?undefined:''} onChange={e=>{setTouched(true);setText(e.target.value);}} onKeyDown={e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();read();}}}/>
    <div className="composer-foot"><span className="hint" role="status">{chunks.length>1?`${chunks.length} đoạn${speakers>1?` · ${speakers} nhân vật`:''}`:''}</span><ReasonButton className="sound" blocked={text.trim()?null:'Dán hoặc gõ chữ trước đã'} disabled={busy} onClick={read}><Play size={18} fill="currentColor"/>{action}</ReasonButton></div></div>
   {split.differs&&<label className="check"><input type="checkbox" checked={asCast} onChange={e=>setCast(e.target.checked)}/>Đọc theo vai, không đọc tên ở đầu dòng</label>}
   <div className="start-links"><button className="link" onClick={onFile}>Mở tệp chữ</button><button className="link" onClick={onTranscribe}>Chép lời từ âm thanh</button><button className="link" disabled={busy} onClick={onDemo}>{demo}</button></div>
