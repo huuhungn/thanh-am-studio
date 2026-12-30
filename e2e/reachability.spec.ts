@@ -111,7 +111,7 @@ const ROWS:Row[]=[
  // The start page: nothing typed yet, no voice pack; then with the pack and projects.
  ['start: Nội dung cần đọc','fresh','start',[],['textbox','Nội dung cần đọc']],
  ['start: Tải giọng rồi đọc','fresh','start',[],['button',/^Tải giọng rồi đọc \(\d+ MB\)$/]],
- ['start: Tên - lời','fresh','start',[[['textbox','Nội dung cần đọc'],DASH]],['checkbox','Dòng “Tên - lời” là lời của nhân vật đó']],
+ ['start: Tên - lời','fresh','start',[[['textbox','Nội dung cần đọc'],DASH]],['checkbox','Đọc theo vai, không đọc tên ở đầu dòng']],
  ...each(['Mở tệp chữ','Chép lời từ âm thanh','Nghe bài mẫu'],n=>[`start: ${n}`,'fresh','start',[],['button',n]]),
  ['start: Đọc','studio','start',[],['button','Đọc','.composer']],
  ['start: Gần đây','studio','start',[],['button','Mở Dự án 1']],
@@ -283,7 +283,8 @@ const SCENARIOS:Scenario[]=[
  ['"Đọc bản này"','studio','stt',p=>act(p,['button','Đọc bản này',STT]),'tts'],
  ['"Lưu âm thanh"','studio','tts',p=>act(p,['button','Lưu âm thanh',DOCK]),'tts',undefined,queued('render')],
  ['"Mỗi chương một tệp", "Lưu âm thanh"','studio','tts',async p=>{await act(p,SAVE);await act(p,['checkbox','Mỗi chương một tệp',DOCK]);await act(p,['button','Lưu âm thanh',DOCK]);},'tts',undefined,queued('render')],
- ['"Thêm giọng…" next to the voice select','studio','tts',p=>act(p,['button','Thêm giọng…',INSP]),'models',undefined,p=>expect(at(p,['textbox','Tên giọng'])).toBeVisible()],
+ ['"Thêm giọng…" next to the voice select, which opens the voice library with the focus on it','studio','tts',p=>act(p,['button','Thêm giọng…',INSP]),'models',undefined,async p=>{await expect(at(p,['textbox','Tên giọng'])).toBeVisible();await expect(p.locator('summary',{has:p.getByText('Thư viện giọng',{exact:true})})).toBeFocused();}],
+ ['the arrow keys through every voice of the voice select','studio','tts',async p=>{await at(p,['combobox','Giọng đoạn 1',INSP]).focus();for(const k of ['ArrowDown','ArrowDown','ArrowUp','ArrowUp'])await p.keyboard.press(k);},'tts',undefined,p=>expect(at(p,['combobox','Giọng đoạn 1',INSP])).toBeFocused()],
  ['"Thêm giọng của bạn…" in the voice picker','studio','tts',async p=>{await act(p,VOICE);await act(p,['button','Thêm giọng của bạn…',DIALOG]);},'models',undefined,p=>expect(at(p,['textbox','Tên giọng'])).toBeVisible()],
  ['"Tải" of the missing voice pack','bare','tts',p=>act(p,['button',/^Tải \(\d+ MB\)$/]),'tts',undefined,downloads([{id:'vieneu-v3'}])],
  ['"Tải" of the missing transcribing pack','fresh','stt',p=>act(p,['button',/^Tải \(\d+ MB\)$/]),'stt',undefined,downloads([{id:'whisper-small'}])],

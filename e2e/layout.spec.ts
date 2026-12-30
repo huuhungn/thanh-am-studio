@@ -80,6 +80,12 @@ for(const [width,height] of [[1093,574],[1280,800]])test(`no label is cut off wi
  }
  expect(cut).toEqual({});
 });
+for(const [width,height] of [[1440,1000],[1024,720]])test(`at ${width}x${height} the voice select has the full width of its field, and "Thêm giọng…" comes after it, on screen and with Tab`,async({page})=>{
+ await open(page,width,height);const select=page.getByRole('combobox',{name:'Giọng đoạn 1',exact:true}),add=page.getByRole('button',{name:'Thêm giọng…',exact:true});
+ const s=(await select.boundingBox())!,f=(await select.locator('xpath=ancestor::*[self::label or self::fieldset][1]').boundingBox())!,b=(await add.boundingBox())!;
+ expect(s.width,'select width against its field').toBeGreaterThanOrEqual(f.width*0.95);expect(b.y,'the button starts below the select').toBeGreaterThanOrEqual(s.y+s.height);
+ await select.focus();await page.keyboard.press('Tab');await expect(add).toBeFocused();
+});
 test('no page scrolls sideways at 800 px',async({page})=>{
  await open(page,800,700);
  for(const [name] of pages){
