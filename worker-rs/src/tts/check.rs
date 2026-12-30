@@ -12,7 +12,7 @@ const SAME_WORD: [(&str, &str, &[&str]); 4] = [
     ("ngàn", "nghìn", &[]),
     ("tỉ", "tỷ", &[]),
     ("lẻ", "linh", &["trăm", "nghìn", "triệu", "tỷ"]),
-    ("tư", "bốn", &["mươi", "tháng", "thứ", "quý"]),
+    ("tư", "bốn", &["mươi", "linh", "tháng", "thứ", "quý"]),
 ];
 /// `SAME_ENDING`: the two places of the tone mark (hoà/hòa, uỷ/ủy).
 const SAME_ENDING: [(&str, &str); 15] = [
@@ -38,7 +38,7 @@ type Speak<'a> = Option<&'a dyn Fn(&str) -> String>;
 
 /// `words`: the words of a text in lower case, without pause marks, `CUE_MARK`s and `<en>` tags; with `speak`, as they are read.
 fn words(text: &str, speak: Speak) -> Vec<String> {
-    static P: OnceLock<[Regex; 7]> = OnceLock::new();
+    static P: OnceLock<[Regex; 8]> = OnceLock::new();
     let [pause, cue, word, kmh, doubled @ ..] = P.get_or_init(|| {
         let s = py_s();
         let cues =
@@ -48,8 +48,8 @@ fn words(text: &str, speak: Speak) -> Vec<String> {
         // `kmh\b` with IGNORECASE (U+212A KELVIN SIGN is a `k` there): the character after it is kept by the replacement.
         let kmh = format!("([0-9] ?)[kK\u{212a}][mM][hH]([^{}]|$)", class_body(pyuni::word_ranges()));
         // The normaliser drops one of a doubled word before a number word.
-        let [day, month, year] = ["ngày", "tháng", "năm"].map(|w| format!(r"(?i)\b({w}) ({w})\b"));
-        [pause_mark_pattern(), cue, word, kmh, day, month, year].map(|p| Regex::new(&p).unwrap())
+        let [day, month, year, minus] = ["ngày", "tháng", "năm", "âm"].map(|w| format!(r"(?i)\b({w}) ({w})\b"));
+        [pause_mark_pattern(), cue, word, kmh, day, month, year, minus].map(|p| Regex::new(&p).unwrap())
     });
     let text = pause.replace_all(text, " ");
     let untagged = |text: &str| text.replace("</en>", " ").replace("<en>", " ");
@@ -57,7 +57,8 @@ fn words(text: &str, speak: Speak) -> Vec<String> {
     let split = |text: String| word.find_iter(&text.to_lowercase()).map(|m| m.as_str().to_string()).collect();
     let Some(speak) = speak else { return split(text) };
     let text = kmh.replace_all(&text, "${1}km/h${2}").into_owned();
-    let text = doubled.iter().fold(text, |text, p| p.replace_all(&text, "${1}, ${2}").into_owned());
+    // Twice for "năm năm năm": matches do not overlap.
+    let text = doubled.iter().chain(doubled).fold(text, |text, p| p.replace_all(&text, "${1}, ${2}").into_owned());
     let mut said = split(untagged(&speak(&text)));
     for i in 0..said.len() {
         let same = SAME_WORD.iter().find(|(w, _, after)| {
@@ -154,7 +155,10 @@ fn edges(written: &[String], said: &[String]) -> Vec<Option<usize>> {
     let (n, m, back) = (written.len(), said.len(), ends(&reversed(written), &reversed(said)));
     let mut at = ends(written, said);
     for (c, a) in at.iter_mut().enumerate() {
-        *a = a.filter(|a| back[m - c] == Some(n - a));
+        *a = a.filter(|&a| {
+            let inside = 0 < c && c < m && 0 < a && a < n;
+            back[m - c] == Some(n - a) && !(inside && said[c - 1] == said[c] && written[a - 1] != written[a])
+        });
     }
     at[m] = Some(n); // also when both are empty: a silent take
     at
