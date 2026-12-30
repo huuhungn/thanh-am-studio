@@ -203,6 +203,12 @@ fn py_list_repr(items: &[&str]) -> String {
 }
 
 impl Engine {
+    /// The text front end; a take check reads both texts with its normaliser.
+    #[cfg(feature = "ct2")]
+    pub fn front(&self) -> &Front {
+        &self.front
+    }
+
     /// Loads everything, mirroring `Vieneu(backend='onnx', ..., threads=min(8, cpu_count))` and its session options.
     pub fn load(p: &Paths) -> Result<Engine> {
         let blas =

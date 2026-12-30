@@ -1335,6 +1335,19 @@ Published on 2026-12-30. The sections "In v1.0.32" above describe the changes; #
 | Installed native worker with real models | a batch of three takes with the self-check: every take was heard by Whisper Small (word error rate 0 on two; on the third the amount and unit, read out in words, count as differences). "Lục Minh." took 0.8 s, so it was not doubled. An M4B of the takes has the title and both chapters (FFmpeg) |
 | Not run | Windows Sandbox, the packaged desktop harness (its new M4B step included), an M4B in an audiobook player, and listening to the voices |
 
+### After v1.0.32, not released: the take self-check compares numbers as they are read (2026-12-31)
+
+`compare_words` (both workers) now writes the sent text and what Whisper heard out with the engine's own normaliser (sea-g2p) before it compares
+them, so "1.500.000VND" and "1 triệu 500.000 Việt Nam đồng" are the same words. The reported spans keep the words as each side writes them (the
+dictionary form and the marks in the app look them up in the script); a difference inside a number is reported with the whole number.
+`wer` counts words as read. `SAME_WORD` and `SAME_ENDING` join spellings of one word: ngàn/nghìn, tỉ/tỷ, lẻ/linh, tư/bốn, hoà/hòa, uỷ/ủy.
+
+- Measured on 47 takes of number, amount, unit, date and time lines (two preset voices, the installed 1.0.32 worker, Whisper Small;
+  `parity/tts/heard_numbers.json`): 23 takes have fewer reports than before. Five reports with digits are left: three where Whisper heard
+  another number or unit, and two where it joined digits that are read one by one ("7 3 9 1" as "7391", "3-1" as "31"). Those two are
+  still false reports.
+- Takes checked before the update keep their old result until they are generated again.
+
 ## Not verified / known gaps
 
 - Self-update through GitHub was observed twice, in clean Sandboxes (1.0.11 to 1.0.12 and 1.0.13 to 1.0.15, above); the per-release gate

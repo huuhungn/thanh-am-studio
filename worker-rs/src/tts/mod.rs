@@ -153,11 +153,12 @@ impl Checkers {
     }
 
     /// `check_take`: listens back to a take; a failed check never fails the take.
-    fn check(&mut self, take: &Path, text: &str, model_dir: &str) -> Value {
+    fn check(&mut self, take: &Path, text: &str, model_dir: &str, front: &front::Front) -> Value {
         let (_, checker) = self.0.iter_mut().find(|(d, _)| d == model_dir).expect("loaded before the first take");
         match checker.as_mut().map_err(|m| m.clone()).and_then(|c| c.heard(take).map_err(|e| e.message)) {
             Ok((heard, words)) => {
-                let (wer, mismatches) = check::compare_words(text, &heard);
+                let (wer, mismatches) =
+                    check::compare_words(text, &heard, Some(&|t: &str| front.normalizer().normalize(t, false)));
                 let words: Vec<Value> = words
                     .iter()
                     .map(|(w, start)| json!({"text": w, "start_ms": (start * 1000.0).round_ties_even() as i64}))
@@ -316,7 +317,7 @@ pub fn tts(
         if asks(item, "check_model_path") {
             let [path, text, model] =
                 [&result["path"], &item["text"], &item["check_model_path"]].map(|v| v.as_str().unwrap_or(""));
-            result["check"] = checkers.check(Path::new(path), text, model);
+            result["check"] = checkers.check(Path::new(path), text, model, engine.front());
         }
         Ok::<_, WorkerError>(result)
     };

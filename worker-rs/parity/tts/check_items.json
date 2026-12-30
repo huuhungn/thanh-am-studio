@@ -3,6 +3,7 @@
   {"id": "c2-marks", "text": "Xin chào các bạn. [nghỉ 0.5s] Cảm ơn mọi người đã theo dõi chương trình.", "voice_id": "Ngọc Huyền", "check": true},
   {"id": "c3-speed", "text": "Cuốn sách này kể về một ngôi làng nhỏ ở ven biển miền Trung.", "voice_id": "Trúc Ly", "check": true, "speed": 1.1},
   {"id": "c4-digits", "text": "Năm 2026, công ty có 125 nhân viên và 3 chi nhánh.", "voice_id": "Ngọc Huyền", "check": true},
+  {"id": "c7-amount", "text": "Giá chiếc áo này là 1.500.000VND.", "voice_id": "Trúc Ly", "check": true},
   {"id": "c5-missing", "text": "Câu này không kiểm tra được.", "voice_id": "Trúc Ly", "check": "missing"},
   {"id": "c6-unchecked", "text": "Câu này không cần kiểm tra.", "voice_id": "Trúc Ly"}
 ]
