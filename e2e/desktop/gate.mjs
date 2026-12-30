@@ -171,7 +171,7 @@ try {
   // Full render through the UI.
   phase = 'render';
   await page.getByRole('navigation', {name: 'Điều hướng chính'}).getByRole('button').first().click();
-  await page.getByRole('button', {name: 'Xuất audio'}).click();
+  await page.getByRole('button', {name: 'Xuất audio', exact: true}).click();
   const savedRender = join(out, 'full-render-saved.wav');
   dialog(savedRender); // the export asks for the file first; the render saves itself when it finishes
   const tr = Date.now();

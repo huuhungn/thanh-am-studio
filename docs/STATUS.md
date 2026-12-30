@@ -1335,6 +1335,14 @@ Published on 2026-12-30. The sections "In v1.0.32" above describe the changes; #
 | Installed native worker with real models | a batch of three takes with the self-check: every take was heard by Whisper Small (word error rate 0 on two; on the third the amount and unit, read out in words, count as differences). "Lục Minh." took 0.8 s, so it was not doubled. An M4B of the takes has the title and both chapters (FFmpeg) |
 | Not run | Windows Sandbox, the packaged desktop harness (its new M4B step included), an M4B in an audiobook player, and listening to the voices |
 
+### The packaged harness ran against the installed v1.0.32 on a normal PC (2026-12-31)
+
+`e2e/desktop/packaged.mjs` ran with a test profile (docs/RELEASE.md, "On a normal PC"); the user's data folder was the same before and after.
+Every phase that ran passed: `full`, `reopen`, `export`, `scripts`, `features`, `ux`, `clone`, `dub`, `turbo`, `longstt`, `dpi`, `ab`. No defect of
+the app was found; the failures on the way came from the harness or this PC and are fixed or documented. `scripts` now also exports a two-chapter
+M4B and reads the chapters back (P1 0-2985 ms, P2 2985-4731 ms, as long as the per-chapter files). `full` and `reopen` ran before the last
+harness edits. Not run: `offline`, `update`, `update-seeded`, `nvda`, `hc`. Not tested: the M4B in an audiobook player.
+
 ### After v1.0.32, not released: the take self-check compares numbers as they are read (2026-12-31)
 
 `compare_words` (both workers) now writes the sent text and what Whisper heard out with the engine's own normaliser (sea-g2p) before it compares
