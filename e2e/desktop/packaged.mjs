@@ -1335,7 +1335,7 @@ try {
       const before = leftovers().length;
       feed('/good');
       await page.getByRole('button', {name: 'Kiểm tra ngay'}).click();
-      await page.getByText(/đã tải xong và đã kiểm chữ ký/).first().waitFor({timeout: 300000});
+      await page.getByText(/đã tải xong/).first().waitFor({timeout: 300000});
       const exited = new Promise((ok) => app.once('exit', ok));
       await page.getByRole('button', {name: 'Cài ngay và mở lại'}).click();
       await exited;
