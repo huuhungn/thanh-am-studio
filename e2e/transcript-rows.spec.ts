@@ -30,6 +30,7 @@ test('a transcript row is one short line, with the start time as one button name
  const heights=await page.locator('.transcript-row').evaluateAll(rows=>rows.map(r=>Math.round(r.getBoundingClientRect().height)));
  console.log(`transcript row heights at 1440x1000 (px): ${heights.join(', ')}`);
  for(const h of heights)expect(h).toBeLessThanOrEqual(64);
+ const lefts=await page.locator('.transcript-row textarea').evaluateAll(l=>l.map(t=>Math.round(t.getBoundingClientRect().left)));expect(new Set(lefts).size,`the text of every row starts in one column: ${lefts}`).toBe(1);
  await expect(time(page,0)).toHaveAccessibleName('0:00,000 – 0:03,200');await expect(time(page,0)).toHaveText('0:00');await expect(time(page,0)).toHaveAttribute('title','0:00,000 – 0:03,200');
  const row=page.locator('.transcript-row').nth(1);
  const colour=(i:number)=>page.locator('.transcript-row').nth(i).evaluate(r=>{const p=document.createElement('i');p.style.color='var(--spk)';r.append(p);const own=getComputedStyle(p).color;p.remove();return {own,chip:getComputedStyle(r.querySelector('select.speaker-chip')!).color,ink:getComputedStyle(r).color};});

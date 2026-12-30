@@ -377,7 +377,8 @@ html:has(.transcript-panel .search input:not(:placeholder-shown)){scroll-padding
 @media(hover:none){.transcript-actions{opacity:1}}
 .overlap-chip,.suspect-chip{display:inline-flex;align-items:center;gap:4px;color:var(--muted);font-size:13px;cursor:help}
 .suspect-chip{color:var(--danger)}
-.tr-time{flex:none;min-height:28px;padding:0 6px;border-radius:8px;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+/* The font has no equal-width digits: the column keeps the width of "00:00". */
+.tr-time{flex:none;min-width:calc(5ch + 12px);min-height:28px;padding:0 6px;justify-content:flex-end;border-radius:8px;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
 .tr-time:hover{background:var(--surface);color:var(--ink)}
 .tr-times{display:flex;flex-wrap:wrap;align-items:flex-end;gap:6px 10px}
 .tr-edit{display:grid;gap:2px;color:var(--muted);font-size:12px}
