@@ -9,4 +9,4 @@ mod op;
 pub mod vad;
 
 #[cfg(feature = "ct2")]
-pub use op::stt;
+pub use op::{stt, Checker};

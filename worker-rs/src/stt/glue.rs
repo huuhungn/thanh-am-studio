@@ -748,7 +748,7 @@ impl Transcriber {
         lang: Option<&str>,
         with_words: bool,
     ) -> Result<WindowResult, GlueError> {
-        let (segments, language) = self.transcribe(e, audio, lang, with_words)?;
+        let (segments, language) = self.transcribe(e, audio, lang, with_words, true)?;
         let (mut rows, mut words) = (Vec::new(), Vec::new());
         for s in segments {
             rows.push(Row {
@@ -769,20 +769,29 @@ impl Transcriber {
         Ok((rows, words, language))
     }
 
-    /// `WhisperModel.transcribe(audio, language, beam_size=5, vad_filter=True, condition_on_previous_text=False, word_timestamps)`.
+    /// `check_take`'s transcription, without the VAD: what was heard, and each word with its start in seconds.
+    pub fn heard<E: WhisperEngine>(&self, e: &mut E, audio: &[f32]) -> Result<(String, Vec<(String, f64)>), GlueError> {
+        let (segments, _) = self.transcribe(e, audio, Some("vi"), true, false)?;
+        let text = segments.iter().map(|s| py_strip(&s.text)).collect::<Vec<_>>().join(" ");
+        let words = segments.into_iter().flat_map(|s| s.words.unwrap_or_default());
+        Ok((text, words.map(|w| (py_strip(&w.word).to_string(), w.start.v())).collect()))
+    }
+
+    /// `WhisperModel.transcribe(audio, language, beam_size=5, vad_filter, condition_on_previous_text=False, word_timestamps)`.
     fn transcribe<E: WhisperEngine>(
         &self,
         e: &mut E,
         audio: &[f32],
         language: Option<&str>,
         words: bool,
+        vad_filter: bool,
     ) -> Result<(Vec<Segment>, String), GlueError> {
-        let chunks = e.speech_timestamps(audio)?;
+        let chunks = if vad_filter { e.speech_timestamps(audio)? } else { Vec::new() };
         let mut collected = Vec::new();
         for &(s, t) in &chunks {
             collected.extend_from_slice(&audio[s as usize..t as usize]);
         }
-        let (features, frames) = self.fe.compute(&collected);
+        let (features, frames) = self.fe.compute(if vad_filter { &collected } else { audio });
         let language = match language {
             Some(l) => l.to_string(),
             None => self.detect_language(e, &features, frames)?,

@@ -1,9 +1,11 @@
 //! `tts` and `clone_preview`: `tts()` in `worker/main.py` (checks, pause marks, speed, raw reading, WAV files, per-item events) over the
-//! ported VieNeu engine, for preset and cloned voices ([`clone`]). Take checks stay on the Python worker: a request that asks for one
-//! is refused with `WORKER_ERROR` before any event, so the desktop reruns it there.
+//! ported VieNeu engine, for preset and cloned voices ([`clone`]). A take check ([`check`]) listens with the
+//! `stt` engine; a build without it (feature `ct2`) refuses the request with `WORKER_ERROR`, so the desktop reruns it on Python.
 
 mod audio;
 mod blas;
+#[cfg(any(feature = "ct2", test))]
+mod check;
 mod clone;
 mod engine;
 mod exp;
@@ -124,6 +126,48 @@ impl Clones {
     }
 }
 
+/// `_CHECKERS`: the Whisper engine per `check_model_path`, or why its model cannot be used.
+#[cfg(feature = "ct2")]
+#[derive(Default)]
+struct Checkers(Vec<(String, std::result::Result<crate::stt::Checker, String>)>);
+
+#[cfg(feature = "ct2")]
+impl Checkers {
+    /// Loads the engines before the first take. A model that fails its check is reported with each take, as in Python; an engine
+    /// that does not load fails the request while the desktop can still rerun it on Python.
+    fn load(items: &[Value]) -> Result<Self> {
+        let mut all = Self::default();
+        for dir in items.iter().filter(|i| asks(i, "check_model_path")).map(|i| i["check_model_path"].as_str()) {
+            let dir = dir.ok_or_else(|| WorkerError::py("TypeError", "expected str, bytes or os.PathLike object"))?;
+            if all.0.iter().any(|(d, _)| d == dir) {
+                continue;
+            }
+            let checker = match verify_model(Path::new(dir), Some("whisper-small")) {
+                Ok(_) => Ok(crate::stt::Checker::load(dir)?),
+                Err(e) => Err(e.message),
+            };
+            all.0.push((dir.to_string(), checker));
+        }
+        Ok(all)
+    }
+
+    /// `check_take`: listens back to a take; a failed check never fails the take.
+    fn check(&mut self, take: &Path, text: &str, model_dir: &str) -> Value {
+        let (_, checker) = self.0.iter_mut().find(|(d, _)| d == model_dir).expect("loaded before the first take");
+        match checker.as_mut().map_err(|m| m.clone()).and_then(|c| c.heard(take).map_err(|e| e.message)) {
+            Ok((heard, words)) => {
+                let (wer, mismatches) = check::compare_words(text, &heard);
+                let words: Vec<Value> = words
+                    .iter()
+                    .map(|(w, start)| json!({"text": w, "start_ms": (start * 1000.0).round_ties_even() as i64}))
+                    .collect();
+                json!({"model": "whisper-small", "wer": wer, "heard": heard, "mismatches": mismatches, "words": words})
+            }
+            Err(m) => json!({"model": "whisper-small", "error": m.chars().take(300).collect::<String>()}),
+        }
+    }
+}
+
 /// `synth(item)`: one take, or the error to report for it.
 fn synth(engine: &Engine, draws: &mut Draws, clones: &mut Clones, item: &Value, output_dir: &Path) -> Result<Value> {
     // voice_kwargs(item): a cloned voice's reference must exist; VieNeu gets it as str(Path(reference_path))
@@ -232,8 +276,9 @@ pub fn tts(
     let batch = payload.contains_key("items");
     let single = [Value::Object(payload.clone())];
     let listed = if batch { payload["items"].as_array().map(Vec::as_slice) } else { Some(&single[..]) };
+    #[cfg(not(feature = "ct2"))]
     if listed.unwrap_or_default().iter().any(|i| asks(i, "check_model_path")) {
-        return Err(WorkerError::new("WORKER_ERROR", "Take checks run on the Python worker."));
+        return Err(WorkerError::new("WORKER_ERROR", "This build has no engine for take checks."));
     }
     let model_dir = match payload.get("model_path") {
         None => String::new(),
@@ -259,19 +304,33 @@ pub fn tts(
         sea_g2p_bin: sp.join("sea_g2p").join("sea_g2p.bin"),
         voices_json: sp.join("vieneu").join("assets").join("voices_v3_turbo.json"),
     })?;
+    #[cfg(feature = "ct2")]
+    let mut checkers = Checkers::load(items)?;
+    #[cfg_attr(not(feature = "ct2"), allow(unused_mut))]
+    let mut take = |draws: &mut Draws, clones: &mut Clones, item: &Value| {
+        #[cfg_attr(not(feature = "ct2"), allow(unused_mut))]
+        let mut result = synth(&engine, draws, clones, item, output_dir)?;
+        #[cfg(feature = "ct2")]
+        if asks(item, "check_model_path") {
+            let [path, text, model] =
+                [&result["path"], &item["text"], &item["check_model_path"]].map(|v| v.as_str().unwrap_or(""));
+            result["check"] = checkers.check(Path::new(path), text, model);
+        }
+        Ok::<_, WorkerError>(result)
+    };
     std::fs::create_dir_all(output_dir).map_err(|e| WorkerError::py("OSError", e))?;
     let mut draws = Draws::from_env();
     let mut clones = Clones { model_dir, io: None, enroller: None, crops: Vec::new(), voices: Vec::new() };
     if !batch {
         progress(0.3, "Synthesizing speech");
-        return synth(&engine, &mut draws, &mut clones, &items[0], output_dir);
+        return take(&mut draws, &mut clones, &items[0]);
     }
     for (i, item) in items.iter().enumerate() {
         if refused[i] {
             continue;
         }
         progress(0.1 + 0.9 * i as f64 / items.len() as f64, &format!("Synthesizing {}/{}", i + 1, items.len()));
-        match synth(&engine, &mut draws, &mut clones, item, output_dir) {
+        match take(&mut draws, &mut clones, item) {
             Ok(result) => emit_item(i, "result", result),
             Err(e) => emit_item(i, "error", json!({"code": e.code, "message": e.message})),
         }

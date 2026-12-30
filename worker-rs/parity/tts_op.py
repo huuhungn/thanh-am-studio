@@ -5,11 +5,14 @@ PCM (P5), and for cloned voices every step of reference enrollment (K-cond, THAN
 
 usage: python -I tts_op.py --python <runtime python.exe> --exe <staged thanham-worker.exe> --model <vieneu-v3 folder>
                            --ffmpeg <ffmpeg.exe> --items <items.json> --out <dir> [--seed 20261121] [--rounds 1] [--no-trace]
-                           [--refs <folder> [--previews]]
+                           [--refs <folder> [--previews]] [--checker <whisper-small folder>]
 
 An item with "reference": "<file>" is a cloned voice: its reference_path is <folder>/<file> (clone_refs.py makes the folder). With
 --previews, each round also runs `clone_preview` in both workers on every reference listed in <folder>/refs.json and compares the
 events, the preview's bytes and the enrollment steps.
+
+An item with "check": true gets a take check with the --checker model, and one with "check": "missing" with a model folder that does
+not exist; the exe needs feature ct2. What Whisper heard, the word times, the differences and the errors are part of the events.
 
 Both workers get THANHAM_TTS_SEED (the N12 hook) and run at BelowNormal priority, opted out of Windows power throttling (EcoQoS, which
 otherwise parks BelowNormal processes on the E-cores of a hybrid CPU); they inherit this script's affinity, so pin it to one core type
@@ -242,14 +245,17 @@ def main():
     ap.add_argument('--rounds', type=int, default=1)
     ap.add_argument('--no-trace', action='store_true')
     ap.add_argument('--refs')
+    ap.add_argument('--checker')
     ap.add_argument('--previews', action='store_true')
     args = ap.parse_args()
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     refs = Path(args.refs).resolve() if args.refs else None
     items = json.loads(Path(args.items).read_text(encoding='utf-8'))
-    payload_items = [{'output_name': f"{i['id']}.wav", **{k: v for k, v in i.items() if k not in ('id', 'reference')},
-                      **({'reference_path': str(refs / i['reference'])} if 'reference' in i else {})} for i in items]
+    payload_items = [{'output_name': f"{i['id']}.wav", **{k: v for k, v in i.items() if k not in ('id', 'reference', 'check')},
+                      **({'reference_path': str(refs / i['reference'])} if 'reference' in i else {}),
+                      **({'check_model_path': str(Path(args.checker).resolve() / ('none' if i['check'] == 'missing' else ''))} if 'check' in i else {})}
+                     for i in items]
     audio_s = 0.0
     env = {**os.environ, 'THANHAM_TTS_SEED': args.seed, 'THANHAM_FFMPEG': str(Path(args.ffmpeg).resolve()),
            'THANHAM_PYTHON': str(Path(args.python).resolve()), 'PYTHONUTF8': '1', 'PYTHONIOENCODING': 'utf-8'}
