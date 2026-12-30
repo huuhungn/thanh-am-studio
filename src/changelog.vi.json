@@ -2,7 +2,7 @@
  {"version": "2.0.0", "date": "2026-12-31", "changes": [
   "App có tên mới là Vang, biểu tượng mới và giao diện làm lại từ đầu. Dự án, giọng và gói đã tải của bạn vẫn còn nguyên.",
   "Mở app là thấy ngay một ô để dán chữ. Bấm Đọc, app tự chia đoạn, tạo giọng và phát liền mạch từ trên xuống dưới; đoạn sau được tạo sẵn trong lúc bạn nghe đoạn trước.",
-  "Chữ đang được đọc sáng lên ngay trong bài. Bấm vào đoạn nào thì nghe từ đoạn đó.",
+  "Chữ đang được đọc sáng lên ngay trong bài. Bấm hình giọng ở đầu một đoạn để nghe từ đoạn đó.",
   "Mỗi giọng có một hình vẽ riêng và một câu mẫu nghe được ngay, kể cả khi chưa tải gói giọng.",
   "Nút Lưu tự tạo nốt các đoạn còn thiếu rồi mới lưu tệp, bạn không phải tạo từng đoạn trước.",
   "Mọi tùy chỉnh chi tiết nằm trong bảng Chỉnh, mở khi cần (Ctrl+Shift+F). Bảng này mở sẵn hay không là do bạn chọn lần trước.",

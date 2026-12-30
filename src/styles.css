@@ -221,7 +221,7 @@ button.take-check{text-decoration:underline;text-decoration-color:var(--border);
 .inspector{position:sticky;top:var(--top);align-self:start;max-height:calc(100vh - var(--top) - 112px);padding:20px 4px 24px 24px;border-left:1px solid var(--border);overflow-y:auto;scroll-padding-block:6px;scrollbar-width:thin;animation:panel-in .24s var(--ease-drawer)}
 @keyframes panel-in{from{opacity:0;transform:translateX(16px)}}
 .inspector>section+section{margin-top:28px;padding-top:24px;border-top:1px solid var(--border)}
-.inspector h3{margin-bottom:14px;font-size:15px;font-weight:600}
+:is(.inspector,.segment-detail) h3{margin-bottom:14px;font-size:15px;font-weight:600}
 .inspector .check+.check{margin-top:10px}
 .inspector .check+.primary,.inspector .check+.outlined{margin-top:16px}
 .field{display:flex;flex-direction:column;gap:6px;margin-bottom:14px;color:var(--muted);font-size:13px}
@@ -241,6 +241,7 @@ input[aria-invalid=true]{border-color:var(--danger)}
 .dictionary input{font-size:14px}
 .dictionary-row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px}
 .dictionary-actions{display:flex;gap:4px;margin-left:-12px}
+@media(min-width:641px){.app-dictionary .dictionary{grid-template-columns:1fr 1fr auto}.app-dictionary .dictionary>:not(input,.accent){grid-column:1/-1}}
 
 /* Dock: play, where you are, keep. */
 .audio-dock{position:sticky;bottom:0;z-index:5;width:100%;padding:8px 0 20px;background:linear-gradient(transparent,var(--bg) 14px)}
@@ -301,6 +302,7 @@ input[aria-invalid=true]{border-color:var(--danger)}
 .panel-toolbar>div{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .panel-toolbar h2{font-size:18px;font-weight:600}
 .queue-bulk{display:flex;flex-wrap:wrap;gap:8px;padding-bottom:8px}
+.queue-bulk>.quiet:first-child{margin-left:-12px}
 .job-row{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:4px 10px;padding:14px 0;border-top:1px solid var(--border)}
 .job-icon{display:grid;place-items:center;height:22px;color:var(--muted)}
 .job-icon.failed{color:var(--danger)}
@@ -326,7 +328,7 @@ input[aria-invalid=true]{border-color:var(--danger)}
 .stt-import{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:8px 0 20px}
 .stt-import select{font-size:14px}
 .stt-import .primary{min-height:44px;padding:0 22px;font-size:15px}
-.stt-import.is-empty{flex-direction:column;align-items:flex-start;padding:9vh 0 48px}
+.stt-import.is-empty{flex-direction:column;align-items:flex-start;max-width:var(--text);margin:0 auto;padding:9vh 0 48px}
 .stt-import.is-empty h2{margin-bottom:12px;font:800 clamp(48px,7vw,80px)/.98 var(--display)}
 .stt-options{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
 .stt-options .field{margin:8px 0}
@@ -410,7 +412,7 @@ input[aria-invalid=true]{border-color:var(--danger)}
 .voice-form .field{margin:0}
 .voice-form>button{justify-self:start}
 .consent{align-items:flex-start}.consent input{margin-top:3px}
-.theme-switch{display:flex;flex-wrap:wrap;gap:4px;margin:10px 0 0 -4px}
+.theme-switch{display:flex;flex-wrap:wrap;gap:4px;margin-top:10px}
 .theme-switch button{min-height:40px;padding:0 16px;color:var(--muted);font-size:14px}
 .theme-switch button[aria-pressed=true]{background:var(--ink);color:var(--bg);font-weight:600}
 .engine-rows{display:grid;gap:10px;margin:14px 0 20px}
@@ -419,6 +421,7 @@ input[aria-invalid=true]{border-color:var(--danger)}
 .runtime-checks{display:flex;flex-wrap:wrap;gap:4px 18px;margin:10px 0;font-size:14px;color:var(--muted)}
 .runtime-checks span{display:inline-flex;align-items:center;gap:6px}
 .runtime-checks .is-ready{color:var(--ink)}
+.update-settings .check+.update-actions{margin-top:14px}
 .update-settings p{margin:0 0 14px;color:var(--muted);font-size:14px}
 .update-actions,.modal-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .about p{color:var(--muted);font-size:14px}
@@ -432,7 +435,6 @@ input[aria-invalid=true]{border-color:var(--danger)}
 .modal textarea{display:block;width:100%;height:160px;margin-bottom:12px}
 .modal-actions{justify-content:flex-end;margin-top:18px}
 .modal>.primary{margin-left:auto;display:flex}
-.whats-new h3{display:flex;align-items:center;gap:8px}
 .whats-new article{margin-bottom:18px}
 .whats-new h4{display:flex;align-items:baseline;gap:10px;margin-bottom:6px;font-size:15px;font-weight:600}
 .whats-new h4 span{color:var(--muted);font-size:13px;font-weight:400}

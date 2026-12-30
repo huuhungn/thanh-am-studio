@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import type {ReactNode} from 'react';
-import {Download,RefreshCw,Sparkles,X} from 'lucide-react';
+import {Download,RefreshCw,X} from 'lucide-react';
 import {listen} from '@tauri-apps/api/event';
 import {call,desktop} from './bridge';
 import {CHANGELOG,changesSince,compareVersions} from './changelog';
@@ -46,7 +46,7 @@ export const feedEntry=(s:UpdateState):ChangelogEntry=>({version:s.version??'',d
 
 export function UpdateBanner({state,onInstall,onShowChanges,onDismiss}:{state:UpdateState;onInstall:()=>void;onShowChanges:()=>void;onDismiss:()=>void}){
  if(state.phase==='downloading')return <div className="alert update" role="status"><Download size={18}/><span>Đang tải bản {state.version}{state.progress?` · ${Math.round(state.progress*100)} %`:'…'}</span></div>;
- if(state.phase==='ready')return <div className="alert update" role="status"><Sparkles size={18}/><span>Bản {state.version} đã tải xong và đã kiểm chữ ký. Vang sẽ cài khi bạn đóng cửa sổ.</span><button className="quiet" onClick={onShowChanges}>Có gì mới</button><button className="primary" onClick={onInstall}>Cài ngay và mở lại</button></div>;
+ if(state.phase==='ready')return <div className="alert update" role="status"><Download size={18}/><span>Bản {state.version} đã tải xong và đã kiểm chữ ký. Vang sẽ cài khi bạn đóng cửa sổ.</span><button className="quiet" onClick={onShowChanges}>Có gì mới</button><button className="primary" onClick={onInstall}>Cài ngay và mở lại</button></div>;
  if(state.phase==='failed')return <div className="alert error" role="alert"><div><strong>{state.title}</strong><p>{state.error}</p></div><button type="button" className="icon-button" aria-label="Đóng lỗi cập nhật" title="Đóng lỗi cập nhật" onClick={onDismiss}><X size={17}/></button></div>;
  return null;
 }
@@ -87,7 +87,7 @@ export function Modal({children}:{children:ReactNode}){
 
 export function WhatsNew({entries,onClose}:{entries:ChangelogEntry[];onClose:()=>void}){
  useEscape(onClose);
- return <Modal><section className="modal whats-new" role="dialog" aria-modal="true" aria-labelledby="whats-new-title"><div className="panel-toolbar"><h3 id="whats-new-title"><Sparkles size={17}/>Có gì mới</h3><button type="button" className="icon-button" aria-label="Đóng Có gì mới" title="Đóng Có gì mới" autoFocus onClick={onClose}><X size={17}/></button></div>
+ return <Modal><section className="modal whats-new" role="dialog" aria-modal="true" aria-labelledby="whats-new-title"><div className="panel-toolbar"><h3 id="whats-new-title">Có gì mới</h3><button type="button" className="icon-button" aria-label="Đóng Có gì mới" title="Đóng Có gì mới" autoFocus onClick={onClose}><X size={17}/></button></div>
   {entries.map(e=><article key={e.version}><h4>Bản {e.version}{e.date&&<span>{e.date.split('-').reverse().join('/')}</span>}</h4><ul>{e.changes.map(c=><li key={c}>{c}</li>)}</ul></article>)}
   <button className="primary" onClick={onClose}>Đã hiểu</button></section></Modal>;
 }
@@ -105,5 +105,5 @@ export function UpdateSettings({current,auto,state,onAuto,onCheck,onShowChanges}
  return <section className="update-settings"><h2>Cập nhật</h2><p>Bạn đang dùng bản {current}. Bản mới được cài khi bạn đóng cửa sổ.</p>
   <label className="check"><input type="checkbox" checked={auto} disabled={!desktop} onChange={e=>onAuto(e.target.checked)}/>Tự kiểm tra và tải bản mới</label>
 
-  <div className="update-actions"><ReasonButton className="outlined" blocked={why} onClick={onCheck}>{state.phase==='checking'||state.phase==='downloading'?<><RefreshCw className="spin" size={15}/>{state.phase==='checking'?'Đang kiểm tra…':'Đang tải bản mới…'}</>:<><RefreshCw size={15}/>Kiểm tra ngay</>}</ReasonButton><button className="quiet" onClick={onShowChanges}><Sparkles size={15}/>Có gì mới</button></div></section>;
+  <div className="update-actions"><ReasonButton className="outlined" blocked={why} onClick={onCheck}>{state.phase==='checking'||state.phase==='downloading'?<><RefreshCw className="spin" size={15}/>{state.phase==='checking'?'Đang kiểm tra…':'Đang tải bản mới…'}</>:<><RefreshCw size={15}/>Kiểm tra ngay</>}</ReasonButton><button className="quiet" onClick={onShowChanges}>Có gì mới</button></div></section>;
 }
