@@ -378,7 +378,7 @@ EXPORT_CODECS = {'wav': ['-c:a', 'pcm_s24le'], 'mp3': ['-c:a', 'libmp3lame', '-b
 
 def metadata_value(text):
     """A value of an FFMETADATA1 file. FFmpeg takes a last backslash, even an escaped one, for a line that goes on: a NUL ends the line first."""
-    out = re.sub(r'([\\=;#\n])', r'\\\1', text.replace('\0', ''))
+    out = re.sub(r'([\\=;#\n\r])', r'\\\1', text.replace('\0', ''))
     return out + '\0' * out.endswith('\\')
 
 

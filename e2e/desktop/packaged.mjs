@@ -311,9 +311,10 @@ async function exportSteps() {
     copyFileSync(srt, join(out, 'phụ đề.srt'));
     return `${statSync(srt).size} bytes`;
   });
-  // M4A, FLAC and Opus: same render as the WAV, saved to Unicode paths; the codec, 48 kHz and the length are read back with ffprobe.
+  // M4A, FLAC, Opus and M4B: same render as the WAV, saved to Unicode paths; the codec, 48 kHz and the length are read back with ffprobe.
   const ffprobe = join(dirname(exe), 'runtime', 'ffmpeg', 'ffprobe.exe');
-  const formats = {m4a: {label: 'M4A', codec: 'aac', container: 'mov,mp4,m4a,3gp,3g2,mj2'}, flac: {label: 'FLAC', codec: 'flac', container: 'flac'}, opus: {label: 'Opus', codec: 'opus', container: 'ogg'}};
+  const formats = {m4a: {label: 'M4A', codec: 'aac', container: 'mov,mp4,m4a,3gp,3g2,mj2'}, flac: {label: 'FLAC', codec: 'flac', container: 'flac'}, opus: {label: 'Opus', codec: 'opus', container: 'ogg'},
+    m4b: {label: 'M4B (sách nói, có chương)', codec: 'aac', container: 'mov,mp4,m4a,3gp,3g2,mj2'}};
   const files = {};
   for (const [ext, {label, codec, container}] of Object.entries(formats)) {
     await step(`render and export ${ext} via save dialog`, async () => {

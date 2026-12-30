@@ -90,7 +90,7 @@ impl Drop for TempDir {
 fn metadata_value(text: &str) -> String {
     let mut out = String::new();
     for c in text.chars().filter(|c| *c != '\0') {
-        if "\\=;#\n".contains(c) {
+        if "\\=;#\n\r".contains(c) {
             out.push('\\');
         }
         out.push(c);
@@ -334,9 +334,9 @@ mod tests {
     fn chapter_metadata_escapes_titles_and_starts_each_chapter_at_its_first_sample() {
         let book = |v: Value| chapter_metadata(&clip(v), &[0, 60_000, 112_800, 172_823]);
         assert_eq!(
-            book(json!({"title": "a\\b=c;d#e\nf", "chapters": [{"index": 0, "title": "Mở đầu"}, {"index": 2, "title": "C:\\"}]}))
+            book(json!({"title": "a\\b=c;d#e\nf\rg", "chapters": [{"index": 0, "title": "Mở đầu"}, {"index": 2, "title": "C:\\"}]}))
                 .unwrap(),
-            ";FFMETADATA1\ntitle=a\\\\b\\=c\\;d\\#e\\\nf\n\
+            ";FFMETADATA1\ntitle=a\\\\b\\=c\\;d\\#e\\\nf\\\rg\n\
              [CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=2350\ntitle=Mở đầu\n\
              [CHAPTER]\nTIMEBASE=1/1000\nSTART=2350\nEND=3600\ntitle=C:\\\\\0\n"
         );

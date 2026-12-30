@@ -6,7 +6,7 @@ make their Python reference on the machine that runs them, from the private runt
 
 | Row | What | Comparator | Golden |
 |-----|------|------------|--------|
-| X | render and probe: 52 recipes (`x10-m4b-chapters` and the format list in the `x07-bad-format` messages come from the Python worker that added M4B, not from v1.0.16) | `x_compare.py` | `x/golden.json`, `x/requests/`, `x/fixtures/` |
+| X | render and probe: 52 recipes (`x10-m4b-chapters` and the format list in the `x07-bad-format` and `render-bad-format` messages come from the Python worker that added M4B, not from v1.0.16) | `x_compare.py` | `x/golden.json`, `x/requests/`, `x/fixtures/` |
 | W | download: 35 scenarios against a Hugging Face stand-in with fault injection | `w_compare.py`, `hf_stub.py` | `w/golden.json` |
 | R | protocol, validation and error cases (38) | `r_compare.py` | `r/cases.json` (recorded with `--record`) |
 | F | ORT FFI against the recorded Silero and VieNeu tensors | `cargo test -p ortffi` | `../crates/ortffi/fixtures/` |

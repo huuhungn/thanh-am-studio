@@ -841,8 +841,8 @@ class WorkerTests(unittest.TestCase):
 
     def test_chapter_metadata_escapes_titles_and_starts_each_chapter_at_its_first_sample(self):
         book = lambda **payload: worker.chapter_metadata(payload, [0, 60000, 112800, 172823])
-        self.assertEqual(book(title='a\\b=c;d#e\nf', chapters=[{'index': 0, 'title': 'Mở đầu'}, {'index': 2, 'title': 'C:\\'}]),
-            ';FFMETADATA1\ntitle=a\\\\b\\=c\\;d\\#e\\\nf\n'
+        self.assertEqual(book(title='a\\b=c;d#e\nf\rg', chapters=[{'index': 0, 'title': 'Mở đầu'}, {'index': 2, 'title': 'C:\\'}]),
+            ';FFMETADATA1\ntitle=a\\\\b\\=c\\;d\\#e\\\nf\\\rg\n'
             '[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=2350\ntitle=Mở đầu\n'
             '[CHAPTER]\nTIMEBASE=1/1000\nSTART=2350\nEND=3600\ntitle=C:\\\\\0\n')
         # the lead-in before a late first chapter gets no chapter of its own; no chapters: only the title
