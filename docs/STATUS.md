@@ -1340,7 +1340,9 @@ Published on 2026-12-30. The sections "In v1.0.32" above describe the changes; #
 `compare_words` (both workers) now writes the sent text and what Whisper heard out with the engine's own normaliser (sea-g2p) before it compares
 them, so "1.500.000VND" and "1 triệu 500.000 Việt Nam đồng" are the same words. The reported spans keep the words as each side writes them (the
 dictionary form and the marks in the app look them up in the script); a difference inside a number is reported with the whole number.
-`wer` counts words as read. `SAME_WORD` and `SAME_ENDING` join spellings of one word: ngàn/nghìn, tỉ/tỷ, lẻ/linh, tư/bốn, hoà/hòa, uỷ/ủy.
+`wer` counts words as read. `SAME_WORD` and `SAME_ENDING` join spellings of one word: ngàn/nghìn, tỉ/tỷ, hoà/hòa, uỷ/ủy, and inside a number
+lẻ/linh and tư/bốn. A word that is missing or repeated next to a number is still reported ("5 năm" is read "năm năm", so the written words are
+aligned from both ends).
 
 - Measured on 47 takes of number, amount, unit, date and time lines (two preset voices, the installed 1.0.32 worker, Whisper Small;
   `parity/tts/heard_numbers.json`): 23 takes have fewer reports than before. Five reports with digits are left: three where Whisper heard

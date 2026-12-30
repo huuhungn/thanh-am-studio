@@ -237,23 +237,28 @@ class WorkerTests(unittest.TestCase):
         self.assertIn('error', broken)  # a check failure is reported, never raised
 
     def test_take_check_compares_texts_as_read_and_reports_them_as_written(self):
-        said = {'Giá 1.500.000VND.': 'giá một triệu năm trăm nghìn đồng.', 'Giá 1 triệu 500.000 đồng': 'giá một triệu năm trăm nghìn đồng',
-                'giá 1 triệu 600.000 đồng': 'giá một triệu sáu trăm nghìn đồng'}
-        self.assertEqual(worker.compare_words('Giá 1.500.000VND.', 'Giá 1 triệu 500.000 đồng', said.get), (0.0, []))
+        said = {'Giá 1.500.000VND.': 'giá một triệu năm trăm nghìn việt nam đồng.', 'Giá 1 triệu 500.000 Việt Nam đồng': 'giá một triệu năm trăm nghìn việt nam đồng',
+                'giá 1 triệu 600.000 Việt Nam đồng': 'giá một triệu sáu trăm nghìn việt nam đồng'}
+        self.assertEqual(worker.compare_words('Giá 1.500.000VND.', 'Giá 1 triệu 500.000 Việt Nam đồng', said.get), (0.0, []))
         silent = (1.0, [{'expected': 'xin chào', 'heard': '', 'soft': False}])
         self.assertEqual((worker.compare_words('Xin chào.', ''), worker.compare_words('Xin chào.', '', str)), (silent, silent))
         # One wrong word inside an amount: the span is the whole amount as each side writes it, the rate counts the one word.
-        self.assertEqual(worker.compare_words('Giá 1.500.000VND.', 'giá 1 triệu 600.000 đồng', said.get),
-                         (0.143, [{'expected': '1 500 000vnd', 'heard': '1 triệu 600 000 đồng', 'soft': False}]))
+        self.assertEqual(worker.compare_words('Giá 1.500.000VND.', 'giá 1 triệu 600.000 Việt Nam đồng', said.get),
+                         (0.111, [{'expected': '1 500 000vnd', 'heard': '1 triệu 600 000 việt nam đồng', 'soft': False}]))
 
     @unittest.skipUnless(importlib.util.find_spec('sea_g2p'), 'sea-g2p required')  # runtime.yml runs it
     def test_take_check_accepts_what_whisper_writes_for_numbers(self):
         for sent, heard in (('Giá 1.500.000VND.', 'giá 1 triệu 500.000 Việt Nam đồng.'), ('Có 500 ngàn người, 2 tỉ đồng.', 'có 500.000 người, 2 tỷ đồng'),
                             ('Lúc 15h30 ngày 30/4.', 'lúc 15 giờ 30 phút ngày 30 tháng 4'), ('Thế kỷ XXI, 120m2, 1,5 ki lô gam.', 'thế kỷ 21, 120 mét vuông, 1,5kg'),
-                            ('Chạy 60km/h.', 'chạy 60 kmh'), ('Uỷ ban ở Hoà Bình.', 'ủy ban ở Hòa Bình')):
+                            ('Chạy 60km/h.', 'chạy 60 kmh'), ('Uỷ ban ở Hoà Bình.', 'ủy ban ở Hòa Bình'), ('Thứ 4, có 104 người.', 'thứ tư có một trăm linh bốn người')):
             self.assertEqual(worker.compare_words(sent, heard, worker.spoken), (0.0, []), sent)
         for sent, heard, spans in (('Sinh năm 1995.', 'sinh năm 1975', [('1995', '1975')]), ('Giá 25.000 đồng.', 'giá 35.000 đồng', [('25 000', '35 000')]),
-                                   ('Tỷ số 3-1.', 'tỷ số 31', [('3 1', '31')]), ('Lục Minh', 'Lục Minh Lục Minh', [('', 'lục minh')])):
+                                   ('Tỷ số 3-1.', 'tỷ số 31', [('3 1', '31')]), ('Lục Minh', 'Lục Minh Lục Minh', [('', 'lục minh')]),
+                                   # "5 năm" is read "năm năm": a word missing or repeated there is still found.
+                                   ('Kế hoạch 5 năm.', 'kế hoạch 5', [('năm', '')]), ('Kế hoạch 5 năm.', 'kế hoạch 5 năm 5 năm', [('', '5 năm')]),
+                                   ('Gói vay 5 năm', 'gói vay 5 năm năm', [('', 'năm')]), ('Trả góp trong 5 năm', 'trả góp trong 5 tháng', [('5 năm', '5 tháng')]),
+                                   ('Sinh năm 1995.', 'sinh năm 1995 1995', [('', '1995')]), ('Ngày một tốt.', 'ngày ngày một tốt', [('', 'ngày')]),
+                                   ('Đầu tư bán lẻ', 'đầu bốn bán linh', [('tư', 'bốn'), ('lẻ', 'linh')])):
             self.assertEqual([(s['expected'], s['heard']) for s in worker.compare_words(sent, heard, worker.spoken)[1]], spans, sent)
 
     def test_take_check_reports_when_each_heard_word_starts(self):

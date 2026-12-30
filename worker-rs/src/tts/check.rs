@@ -7,8 +7,13 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-/// `SAME_WORD`: number words with two spellings or regional forms.
-const SAME_WORD: [(&str, &str); 4] = [("ngàn", "nghìn"), ("tỉ", "tỷ"), ("lẻ", "linh"), ("tư", "bốn")];
+/// `SAME_WORD`: number words with two spellings or regional forms, and the words they follow in a number (none: any).
+const SAME_WORD: [(&str, &str, &[&str]); 4] = [
+    ("ngàn", "nghìn", &[]),
+    ("tỉ", "tỷ", &[]),
+    ("lẻ", "linh", &["trăm", "nghìn", "triệu", "tỷ"]),
+    ("tư", "bốn", &["mươi", "tháng", "thứ", "quý"]),
+];
 /// `SAME_ENDING`: the two places of the tone mark (hoà/hòa, uỷ/ủy).
 const SAME_ENDING: [(&str, &str); 15] = [
     ("oà", "òa"),
@@ -33,8 +38,8 @@ type Speak<'a> = Option<&'a dyn Fn(&str) -> String>;
 
 /// `words`: the words of a text in lower case, without pause marks, `CUE_MARK`s and `<en>` tags; with `speak`, as they are read.
 fn words(text: &str, speak: Speak) -> Vec<String> {
-    static P: OnceLock<[Regex; 4]> = OnceLock::new();
-    let [pause, cue, word, kmh] = P.get_or_init(|| {
+    static P: OnceLock<[Regex; 7]> = OnceLock::new();
+    let [pause, cue, word, kmh, doubled @ ..] = P.get_or_init(|| {
         let s = py_s();
         let cues =
             ["chuckle", "cười", "cuoi", "sigh", "thở dài", "tho dai", "clear throat", "hắng giọng", "hang giong"];
@@ -42,21 +47,31 @@ fn words(text: &str, speak: Speak) -> Vec<String> {
         let word = format!("[{}]+", class_body(pyuni::word_ranges()));
         // `kmh\b` with IGNORECASE (U+212A KELVIN SIGN is a `k` there): the character after it is kept by the replacement.
         let kmh = format!("([0-9] ?)[kK\u{212a}][mM][hH]([^{}]|$)", class_body(pyuni::word_ranges()));
-        [pause_mark_pattern(), cue, word, kmh].map(|p| Regex::new(&p).unwrap())
+        // The normaliser drops one of a doubled word before a number word.
+        let [day, month, year] = ["ngày", "tháng", "năm"].map(|w| format!(r"(?i)\b({w}) ({w})\b"));
+        [pause_mark_pattern(), cue, word, kmh, day, month, year].map(|p| Regex::new(&p).unwrap())
     });
     let text = pause.replace_all(text, " ");
-    let text = cue.replace_all(&text, " ").replace("</en>", " ").replace("<en>", " ");
+    let untagged = |text: &str| text.replace("</en>", " ").replace("<en>", " ");
+    let text = untagged(&cue.replace_all(&text, " "));
     let split = |text: String| word.find_iter(&text.to_lowercase()).map(|m| m.as_str().to_string()).collect();
     let Some(speak) = speak else { return split(text) };
-    let said: Vec<String> = split(speak(&kmh.replace_all(&text, "${1}km/h${2}")));
-    let same = |w: String| match SAME_WORD.iter().find(|(a, _)| *a == w) {
-        Some((_, b)) => b.to_string(),
-        None => match SAME_ENDING.iter().find_map(|(a, b)| Some((w.strip_suffix(a)?, b))) {
-            Some((rest, b)) => format!("{rest}{b}"),
-            None => w,
-        },
+    let text = kmh.replace_all(&text, "${1}km/h${2}").into_owned();
+    let text = doubled.iter().fold(text, |text, p| p.replace_all(&text, "${1}, ${2}").into_owned());
+    let mut said = split(untagged(&speak(&text)));
+    for i in 0..said.len() {
+        let same = SAME_WORD.iter().find(|(w, _, after)| {
+            *w == said[i] && (after.is_empty() || i > 0 && after.contains(&said[i - 1].as_str()))
+        });
+        if let Some((_, same, _)) = same {
+            said[i] = same.to_string();
+        }
+    }
+    let ending = |w: String| match SAME_ENDING.iter().find_map(|(a, b)| Some((w.strip_suffix(a)?, b))) {
+        Some((rest, b)) => format!("{rest}{b}"),
+        None => w,
     };
-    said.into_iter().map(same).collect()
+    said.into_iter().map(ending).collect()
 }
 
 /// `difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()`: (equal, a0, a1, b0, b1).
@@ -122,16 +137,26 @@ fn merged(word: &str) -> String {
 
 /// `edges`: for each index in `said`, the index in `written` where a written word starts or ends, if one does.
 fn edges(written: &[String], said: &[String]) -> Vec<Option<usize>> {
-    let mut at = vec![None; said.len() + 1];
-    at[said.len()] = Some(written.len()); // also when both are empty: a silent take
-    for (equal, a, b, c, d) in opcodes(written, said) {
-        if equal {
-            (0..=b - a).for_each(|k| at[c + k] = Some(a + k));
-        } else {
-            at[c] = Some(a);
-            at[d] = Some(b);
+    let ends = |a: &[String], b: &[String]| {
+        let mut at = vec![None; b.len() + 1];
+        for (equal, i, j, c, d) in opcodes(a, b) {
+            if equal {
+                (0..=j - i).for_each(|k| at[c + k] = Some(i + k));
+            } else {
+                at[c] = Some(i);
+                at[d] = Some(j);
+            }
         }
+        at
+    };
+    // From both ends: "5 năm" is read "năm năm", and which of them the written word is differs, so no edge is taken between them.
+    let reversed = |words: &[String]| words.iter().rev().cloned().collect::<Vec<_>>();
+    let (n, m, back) = (written.len(), said.len(), ends(&reversed(written), &reversed(said)));
+    let mut at = ends(written, said);
+    for (c, a) in at.iter_mut().enumerate() {
+        *a = a.filter(|a| back[m - c] == Some(n - a));
     }
+    at[m] = Some(n); // also when both are empty: a silent take
     at
 }
 
@@ -153,7 +178,7 @@ pub fn compare_words(expected: &str, heard: &str, speak: Speak) -> (f64, Vec<Val
             let (Some(p), Some(q)) = (a_at[p], b_at[q]) else {
                 continue; // inside a number or a unit: the difference is reported with all of it
             };
-            let (wanted, got) = (a[i..p].join(" "), b[j..q].join(" "));
+            let (mut wanted, mut got) = (&a[i..p], &b[j..q]);
             if !pending.is_empty() && wanted != got {
                 let hard = pending
                     .iter()
@@ -161,7 +186,22 @@ pub fn compare_words(expected: &str, heard: &str, speak: Speak) -> (f64, Vec<Val
                     .map(|(x, y)| x.len().max(y.len()));
                 let (hard, count) = (hard.clone().count(), hard.sum::<usize>());
                 errors += count;
-                spans.push(json!({"expected": wanted, "heard": got, "soft": hard == 0}));
+                let n = wanted.len().min(got.len()); // words only missing or only added: report just those
+                if wanted[..n] == got[..n] {
+                    (wanted, got) = (&wanted[n..], &got[n..]);
+                } else if wanted[wanted.len() - n..] == got[got.len() - n..] {
+                    (wanted, got) = (&wanted[..wanted.len() - n], &got[..got.len() - n]);
+                } else {
+                    // A number stays whole; plain words around it that are the same do not belong to the difference.
+                    let plain = |w: &String| !w.contains(|c: char| c.is_ascii_digit());
+                    while wanted[0] == got[0] && plain(&got[0]) {
+                        (wanted, got) = (&wanted[1..], &got[1..]);
+                    }
+                    while wanted.last() == got.last() && got.last().is_some_and(plain) {
+                        (wanted, got) = (&wanted[..wanted.len() - 1], &got[..got.len() - 1]);
+                    }
+                }
+                spans.push(json!({"expected": wanted.join(" "), "heard": got.join(" "), "soft": hard == 0}));
             }
             pending.clear();
             (i, j) = (p, q);
