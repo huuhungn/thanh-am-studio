@@ -27,15 +27,15 @@ const mock=({n,live}:{n:number;live:boolean})=>{
 };
 
 // `live`: 1 running job and 31 batch jobs; 32 rows show a ring. The running job's progress moves on every poll (42 %, 43 %, ...), as a real job does, so its label changes each time and the jobs map is new on every poll. Only that one row may re-render.
-const script800=async(page:import('@playwright/test').Page,live:boolean,narrow=false,focus=false)=>{
+const script800=async(page:import('@playwright/test').Page,live:boolean,narrow=false,plain=false)=>{
  test.setTimeout(180000);
  if(narrow)await page.setViewportSize({width:800,height:900}); // at 920 px and below the selected segment's panel is inside its row
- if(focus)await page.addInitScript(()=>localStorage.setItem('thanh-am-focus','1')); // focus mode: the inspector is gone and the text is set in 19 px serif
+ if(plain)await page.addInitScript(()=>localStorage.setItem('thanh-am-panel','0')); // the page as a new user has it: the "Chỉnh" panel is closed
  await page.addInitScript(mock,{n:800,live});await page.goto('/');
  await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  // CSS selectors from here on: computing accessible names over ~70k nodes takes seconds.
  await expect(page.locator('textarea[aria-label="Nội dung đoạn 800"]')).toBeAttached({timeout:90000});
- if(focus)await expect(page.locator('.studio-grid.focus-mode')).toBeAttached();
+ await expect(page.locator('.studio-grid.with-panel')).toHaveCount(plain?0:1);
  // Finished TTS jobs make the app load the project once more; let that render land before measuring.
  await expect.poll(()=>page.evaluate(()=>(window as any).__loads),{timeout:30000}).toBe(2);await page.waitForTimeout(2000);
  if(live)await expect(page.locator('.segment .job-ring')).toHaveCount(32);
@@ -45,19 +45,19 @@ const script800=async(page:import('@playwright/test').Page,live:boolean,narrow=f
  if(live)expect(await page.locator('.segment .job-ring').first().textContent(),'the running job advanced, so its label changed').not.toBe(label);
  const idle:number[]=await page.evaluate(()=>(window as any).__lt),detail:string[]=await page.evaluate(()=>(window as any).__ltd);
  expect.soft(Math.max(0,...idle),`long tasks (ms) during 6 s of polling: ${idle.join(', ')||'none'}. Long tasks with start time (ms since navigation start) and attribution: ${detail.join('; ')||'none'}`).toBeLessThan(IDLE_MS);
- const box=page.locator('textarea[aria-label="Nội dung đoạn 400"]');await box.click();await page.keyboard.press('End');await page.waitForTimeout(500);
+ const box=page.locator('textarea[aria-label="Nội dung đoạn 400"]');await box.click();await page.keyboard.press('Control+End');await page.waitForTimeout(500);
  await page.evaluate(()=>{(window as any).__keys=[];});
  await page.keyboard.type('abcdefghij',{delay:80});await expect(box).toHaveValue(/abcdefghij$/);
  const keys:{id:number;ms:number}[]=await page.evaluate(()=>(window as any).__keys),slowest=new Map<number,number>();
  for(const k of keys)slowest.set(k.id,Math.max(slowest.get(k.id)??0,k.ms));
  const ms=[...slowest.values(),...Array(Math.max(0,10-slowest.size)).fill(16)].sort((a,b)=>a-b); // an unreported keystroke took under 16 ms
- console.log(`perf: ${narrow?'800 segments at 800 px wide: ':''}${focus?'800 segments with focus mode on: ':''}${live?'800 segments with 1 running and 31 batch jobs: ':''}idle long tasks (ms) ${idle.join(', ')||'none'}; keystrokes (ms) ${ms.map(Math.round).join(', ')}`); // the list reporter prints this, so CI shows the margin on a pass
+ console.log(`perf: ${narrow?'800 segments at 800 px wide: ':''}${plain?'800 segments with the panel closed: ':''}${live?'800 segments with 1 running and 31 batch jobs: ':''}idle long tasks (ms) ${idle.join(', ')||'none'}; keystrokes (ms) ${ms.map(Math.round).join(', ')}`); // the list reporter prints this, so CI shows the margin on a pass
  expect(ms[4],`median keystroke latency; all (ms): ${ms.join(', ')}`).toBeLessThan(KEY_MS);
 };
 test('an 800-segment script stays responsive: no long task while polls bring nothing new, and keystrokes stay fast',async({page})=>{await script800(page,false);});
 test('an 800-segment script with 1 running and 31 batch jobs stays responsive: polls that change nothing for a row re-render no row, and keystrokes stay fast',async({page})=>{await script800(page,true);});
 test('an 800-segment script at 800 px wide, with the panel of the selected segment inside its row, stays responsive: the same, and a keystroke re-renders only that row',async({page})=>{await script800(page,true,true);});
-// One long selected segment: the normalized-text highlights are worked out only while "Văn bản sau chuẩn hóa" is open, so typing
+// One long selected segment: the normalized-text highlights are worked out only while "Chữ sẽ được đọc" is open, so typing
 // with it closed costs what it did before them. On the machine that set this, a keystroke in 1,500 words took ~100 ms when they were
 // computed on every render and ~30 ms without them.
 const LONG_KEY_MS=60;
@@ -114,7 +114,7 @@ const measure=async(context:BrowserContext,rows:{id:string}[],id:string,idle=tru
  await page.waitForTimeout(2000);
  await page.evaluate(()=>{const w=window as any;w.__lt=[];w.__ltd=[];w.__ipc=[];});if(idle)await page.waitForTimeout(6000); // two or three polls
  const longTasks:number[]=await page.evaluate(()=>(window as any).__lt),detail:string=await page.evaluate(()=>{const w=window as any;return `${w.__ltd.join('; ')||'none'}; IPC calls in the window: ${w.__ipc.join(', ')||'none'}`;});
- await box.click();await page.keyboard.press('End');await page.waitForTimeout(500);await page.evaluate(()=>{(window as any).__keys=[];});
+ await box.click();await page.keyboard.press('Control+End');await page.waitForTimeout(500);await page.evaluate(()=>{(window as any).__keys=[];});
  await page.keyboard.type('abcdefghij',{delay:80});await expect(box).toHaveValue(/abcdefghij$/);
  const keys:{id:number;ms:number}[]=await page.evaluate(()=>(window as any).__keys),slowest=new Map<number,number>();
  for(const k of keys)slowest.set(k.id,Math.max(slowest.get(k.id)??0,k.ms));
@@ -138,5 +138,5 @@ test('a 1,200-row transcript with an active search stays responsive: no long tas
  expect.soft(Math.max(0,...found.idle),`long tasks (ms) during 6 s of polling: ${found.idle.join(', ')||'none'}`).toBeLessThan(IDLE_MS);
  expect(found.ms[4],`median keystroke latency; all (ms): ${found.ms.join(', ')}`).toBeLessThan(KEY_MS);
 });
-// Focus mode changes the typing row's font and line height and hides the inspector; a keystroke must still cost what it does without it (the plain 800-segment test above is the in-run baseline).
-test('an 800-segment script with focus mode on stays responsive: no long task while polls bring nothing new, and keystrokes stay fast',async({page})=>{await script800(page,false,false,true);});
+// The page a new user has: no panel. The plain 800-segment test above, with the panel open, is the in-run baseline.
+test('an 800-segment script with the panel closed stays responsive: no long task while polls bring nothing new, and keystrokes stay fast',async({page})=>{await script800(page,false,false,true);});
