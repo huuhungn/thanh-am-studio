@@ -403,7 +403,7 @@ export default function App(){
    const key=keyOf(s),take=[...s.takes].reverse().find(t=>t.id!==s.selected_take_id&&madeKey(t.asset_id)===key);if(!take)continue;
    mutate(q=>({...q,segments:q.segments.map(x=>x.id===s.id?{...x,selected_take_id:take.id,...takeTrim(take,x.fade_in_ms+x.fade_out_ms)}:x)}),undefined,true);void saveProject().catch(()=>{});return;
   }
-  if(ttsBlock){if(want.length&&!voiceDownloading&&models.length&&(pendingSave||want[0].id===reading))halt(ttsBlock);return;}
+  if(ttsBlock){if(!voiceDownloading&&models.length&&(pendingSave?want.length:from>=0&&needsAudio(p.segments[from])))halt(error?'':ttsBlock);return;} // a download that just failed has its own alert
   if(doneTts&&doneTts!==completedTtsRef.current)return; // the take of a job that just ended is still on its way from the store: do not ask for it again
   const now=new Set(jobs.filter(j=>j.kind==='tts'&&j.project_id===p.id&&live(j)).map(j=>`${j.payload.segment_id}\0${readingKey(j.payload.text,j.payload.voice_id,j.payload.speed)}`)),ask:Segment[]=[],outdated:string[]=[];
   for(const s of want){

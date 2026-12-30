@@ -6,7 +6,7 @@ const mock=(o:{path:string})=>{
  const take={id:'t1',asset_id:'a1',path:o.path,duration_ms:1000,sample_rate:8000,created_at:'2026-01-01T00:00:00Z'};
  const project={id:'p1',name:'Có take',updated_at:'2026-01-01T00:00:00Z',revision:1,segments:[{id:'s1',text:'Câu một.',normalized_text:'Câu một.',voice_id:null,speaker:'',gap_ms:0,takes:[take],selected_take_id:'t1',trim_start_ms:0,trim_end_ms:null,fade_in_ms:0,fade_out_ms:0,gain_db:0}],transcript:[],dictionary:{},source_asset_id:null};
  w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:()=>1,unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},
-  invoke:async(cmd:string,args:any)=>{switch(cmd){
+  invoke:async(cmd:string)=>{switch(cmd){
    case 'list_projects':return [{id:project.id,name:project.name,updated_at:project.updated_at,revision:project.revision}];case 'load_project':return JSON.parse(JSON.stringify(project));
    case 'list_voices':case 'list_models':case 'list_jobs':return [];case 'get_settings':return {dictionary:{}};
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
@@ -21,9 +21,9 @@ const open=async(page:Page,path:string)=>{
 };
 
 test('a toast never covers the reason bubble',async({page})=>{
- await page.goto('/');await page.getByRole('button',{name:'Dán nhiều đoạn',exact:true}).click();await page.getByRole('textbox',{name:'Nội dung cần thêm'}).fill('Câu một.\nCâu hai.');await page.getByRole('button',{name:/^Thêm \d+ đoạn vào kịch bản$/}).click();
+ await page.goto('/');await page.getByRole('textbox',{name:'Nội dung cần đọc'}).fill('Câu một.\n\nCâu hai.');await page.locator('.composer').getByRole('button').click();
  await page.getByRole('button',{name:'Xóa đoạn',exact:true}).first().click();const toast=page.locator('.toast');await expect(toast).toBeVisible();
- const exportAudio=page.getByRole('button',{name:'Lưu âm thanh',exact:true});await exportAudio.focus();const bubble=page.locator('.reason-bubble');await expect(bubble).toHaveText('Cần bản desktop để xuất audio');
+ const exportAudio=page.getByRole('button',{name:'Lưu âm thanh',exact:true});await exportAudio.focus();const bubble=page.locator('.reason-bubble');await expect(bubble).toHaveText('Cần bản desktop để lưu');
  // Lay the toast over the bubble's centre, then ask which of the two is on top there (the bubble lets clicks through, so it is hit-testable only for this check).
  const topmost=await page.evaluate(()=>{
   const b=document.querySelector<HTMLElement>('.reason-bubble')!,t=document.querySelector<HTMLElement>('.toast')!,r=b.getBoundingClientRect();
@@ -35,12 +35,12 @@ test('a toast never covers the reason bubble',async({page})=>{
 
 test('a take file that cannot be decoded says so in Vietnamese',async({page})=>{
  await open(page,'/bad.wav');await page.locator('.play-button').click();
- await expect(page.locator('.alert.error')).toContainText('Không đọc được audio của take này: tệp có thể bị hỏng hoặc chưa ghi xong. Hãy tạo take mới.');
+ await expect(page.locator('.alert.error')).toContainText('Không đọc được âm thanh của đoạn này: tệp có thể bị hỏng hoặc chưa ghi xong. Hãy tạo lại giọng.');
 });
 
 test('a take file that cannot be fetched keeps its own text',async({page})=>{
  await open(page,'/gone.wav');await page.locator('.play-button').click();
- await expect(page.locator('.alert.error')).toContainText('Đọc audio không thành công');
+ await expect(page.locator('.alert.error')).toContainText('Không đọc được tệp âm thanh.');
 });
 
 test('the same autosave failure twice is a new alert element each time',async({page})=>{
