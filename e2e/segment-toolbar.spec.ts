@@ -1,7 +1,7 @@
 import {test,expect,type Page} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 // Each segment's actions are one toolbar with a single tab stop and arrow keys; the shortcuts act only in the segment's textarea or toolbar; a move that is out of bounds
-// and a generate that is blocked do nothing, however they are activated; a skip link leads to the export dock. Tauri is mocked; the script is the 12-segment fixture.
+// and a generate that is blocked do nothing, however they are activated; a skip link leads to the dock where the sound is played and saved. Tauri is mocked; the script is the 12-segment fixture.
 const FIXTURE:string=readFileSync('e2e/fixtures/script-12.json','utf8');
 const mock=(o:{project:string;installed:boolean}):void=>{
  const w=window as any;w.isTauri=true;w.__calls=[];w.__kd=[];w.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:()=>{}}; // the event API's cleanup, so a page error means a real one
@@ -41,32 +41,34 @@ const undo=(page:Page)=>page.getByRole('button',{name:'Hoàn tác (Ctrl+Z)'});
 const settle=(page:Page)=>page.evaluate(()=>new Promise<void>(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))));
 const ORIGINAL:string[]=JSON.parse(FIXTURE).segments.map((s:{text:string})=>s.text);
 
-test('a segment that is not selected has three tab stops, in the order speaker, toolbar, text',async({page})=>{
+test('a segment that is not selected has three tab stops, in the order speaker, text, toolbar',async({page})=>{
  await open(page);
  const stops=await page.evaluate(()=>[...document.querySelectorAll('.segment')[5].querySelectorAll<HTMLElement>('a[href],button,input,select,textarea,[tabindex]')].filter(e=>e.tabIndex>=0&&!(e as HTMLButtonElement).disabled).map(e=>e.getAttribute('aria-label')??e.tagName));
- expect(stops).toEqual(['Nhân vật đoạn 6','Tạo bản đọc mới','Nội dung đoạn 6']); // the voice and speed selects are in the inspector now
+ expect(stops).toEqual(['Nhân vật đoạn 6','Nội dung đoạn 6','Tạo bản đọc mới']); // the voice and speed selects are in the inspector, and the figure that reads from here is for the mouse (Ctrl+Space does it)
  await page.getByRole('textbox',{name:'Nhân vật đoạn 6'}).focus();
- // Focusing the row selects it, which adds its emotion bar after the text; the count above is for a row that is not selected.
- for(const next of ['Tạo bản đọc mới','Nội dung đoạn 6']){await page.keyboard.press('Tab');expect(await active(page)).toBe(next);}
+ for(const next of ['Nội dung đoạn 6','Tạo bản đọc mới']){await page.keyboard.press('Tab');expect(await active(page)).toBe(next);}
 });
 
-test('a segment with a checked take has four tab stops: speaker, the check, toolbar, text',async({page})=>{
+test('a segment with a checked take has a fourth tab stop after the toolbar, the check, once it is selected',async({page})=>{
  await open(page);
  for(const n of [2,9]){
-  const stops=await page.evaluate(i=>[...document.querySelectorAll('.segment')[i-1].querySelectorAll<HTMLElement>('a[href],button,input,select,textarea,[tabindex]')].filter(e=>e.tabIndex>=0&&!(e as HTMLButtonElement).disabled).map(e=>e.getAttribute('aria-label')??e.textContent),n);
-  expect(stops,`segment ${n}`).toEqual(['Nhân vật đoạn '+n,'Khớp với bài','Tạo bản đọc mới','Nội dung đoạn '+n]);
+  const stops=()=>page.evaluate(i=>[...document.querySelectorAll('.segment')[i-1].querySelectorAll<HTMLElement>('a[href],button,input,select,textarea,[tabindex]')].filter(e=>e.tabIndex>=0&&!(e as HTMLButtonElement).disabled&&e.checkVisibility()).map(e=>e.getAttribute('aria-label')??e.textContent),n);
+  const three=['Nhân vật đoạn '+n,'Nội dung đoạn '+n,'Tạo bản đọc mới'];expect(await stops(),`segment ${n}`).toEqual(three);
+  await page.getByRole('textbox',{name:'Nhân vật đoạn '+n,exact:true}).focus();await expect(seg(page,n)).toHaveClass(/selected/);expect(await stops(),`segment ${n}, selected`).toEqual([...three,'Khớp với bài']);
+  for(const next of ['Nội dung đoạn '+n,'Tạo bản đọc mới']){await page.keyboard.press('Tab');expect(await active(page)).toBe(next);}
+  await page.keyboard.press('Tab');await expect(seg(page,n).getByRole('button',{name:'Khớp với bài'})).toBeFocused();
  }
 });
 
 test('the arrow keys, Home and End move inside the toolbar and wrap, and Tab comes back to the item that last had focus',async({page})=>{
  await open(page);
- await page.getByRole('textbox',{name:'Nhân vật đoạn 6'}).focus();await page.keyboard.press('Tab');
+ await area(page,6).focus();await page.keyboard.press('Tab');
  expect(await active(page)).toBe('Tạo bản đọc mới');
  await page.keyboard.press('ArrowRight');expect(await active(page)).toBe('Chi tiết đoạn 6');
  await page.keyboard.press('End');expect(await active(page)).toBe('Thao tác khác cho đoạn 6');await page.keyboard.press('ArrowRight');expect(await active(page)).toBe('Tạo bản đọc mới');
  await page.keyboard.press('ArrowLeft');expect(await active(page)).toBe('Thao tác khác cho đoạn 6');await page.keyboard.press('ArrowLeft');expect(await active(page)).toBe('Xóa đoạn');await page.keyboard.press('Home');expect(await active(page)).toBe('Tạo bản đọc mới');
  await page.keyboard.press('ArrowRight');await page.keyboard.press('ArrowRight');expect(await active(page)).toBe('Xóa đoạn');
- await page.keyboard.press('Tab');expect(await active(page)).toBe('Nội dung đoạn 6');
+ await page.keyboard.press('Tab');expect(await active(page)).toBe('Nhân vật đoạn 7');
  await page.keyboard.press('Shift+Tab');expect(await active(page)).toBe('Xóa đoạn');
  await expect(page.getByRole('menuitem')).toHaveCount(0); // the arrows and Home and End moved along the toolbar and opened no menu
 });
@@ -75,12 +77,12 @@ test('a segment moved to the end still reaches its toolbar with Tab, and its blo
  await open(page);
  await area(page,6).focus();for(let i=0;i<6;i++){await page.keyboard.press('Alt+ArrowDown');await settle(page);}
  expect((await texts(page))[11]).toBe(ORIGINAL[5]);expect(await active(page)).toBe('Nội dung đoạn 12');
- await page.getByRole('textbox',{name:'Nhân vật đoạn 12'}).focus();await page.keyboard.press('Tab');
+ await page.keyboard.press('Tab');
  expect(await toolbar(page,12).evaluate(t=>t.contains(document.activeElement))).toBe(true);
  await page.keyboard.press('End');await page.keyboard.press('Enter'); // the menu button is the last stop; Enter opens the menu on its first item
- await page.keyboard.press('ArrowDown');await page.keyboard.press('ArrowDown');
+ await page.keyboard.press('ArrowDown');
  await expect(page.locator(':focus')).toHaveAccessibleName('Gộp với đoạn sau');await expect(page.locator(':focus')).toHaveAccessibleDescription('Không có đoạn sau để gộp');
- await page.keyboard.press('ArrowDown');await page.keyboard.press('ArrowDown');
+ for(let i=0;i<4;i++)await page.keyboard.press('ArrowDown');
  await expect(page.locator(':focus')).toHaveAccessibleName('Đưa đoạn xuống');await expect(page.locator(':focus')).toHaveAccessibleDescription('Đây là đoạn cuối cùng');
  await expect(page.locator(':focus')).toHaveAttribute('aria-disabled','true');
 });
@@ -115,9 +117,15 @@ test('a blocked button runs no handler at all, while an enabled one does',async(
 
 test('with the voice model missing, Ctrl+Enter and the blocked generate button enqueue nothing',async({page})=>{
  await open(page,{installed:false});
- const gen=seg(page,3).getByRole('button',{name:'Tạo giọng',exact:true});await expect(gen).toHaveAttribute('aria-disabled','true');await expect(gen).toHaveAccessibleDescription(/^((?!VieNeu).)*VieNeu((?!VieNeu).)*$/s) // the model sentence once, not twice (the hidden reason is not read as well);
+ const gen=seg(page,3).getByRole('button',{name:'Tạo giọng',exact:true});await expect(gen).toHaveAttribute('aria-disabled','true');await expect(gen).toHaveAccessibleDescription(/^Tải một lần, 637 MB\. ((?!Tải một lần|Chưa tải).)*Chưa tải giọng đọc$/); // what the voice needs and why this is blocked, each once
  await area(page,3).focus();await page.keyboard.press('Control+Enter');await gen.click({force:true});await gen.focus();await page.keyboard.press('Enter');await page.keyboard.press('Control+Enter');await settle(page);
  expect(await calls(page,'enqueue_job')).toBe(0);
+});
+
+for(const width of [1440,1024,640])test(`the reason a blocked Ctrl+Enter gives is under the text at ${width} px, which stays where it was`,async({page})=>{
+ await open(page,{width,installed:false});await area(page,3).click();const top=(await area(page,3).boundingBox())!.y;await page.keyboard.press('Control+Enter');
+ const hint=(await seg(page,3).locator('.row-hint').boundingBox())!,text=(await area(page,3).boundingBox())!;
+ expect(hint.y).toBeGreaterThanOrEqual(text.y+text.height-1);expect(text.y).toBeCloseTo(top,0);
 });
 
 test('"Chi tiết đoạn N" is never blocked: with the voice model missing it still leads to the panel',async({page})=>{
@@ -179,7 +187,7 @@ test('the toolbar shows four buttons, and split and pause still act at the caret
  await expect(more(page,4)).toHaveAttribute('aria-haspopup','menu');await expect(more(page,4)).toHaveAttribute('aria-expanded','false');
  // The caret is set in the text, the focus goes to the menu button and then to an item: the cut is still where the caret was.
  await area(page,4).click();await page.keyboard.press('Control+Home');for(let i=0;i<12;i++)await page.keyboard.press('ArrowRight');
- await more(page,4).click();await expect(bar.getByRole('menuitem')).toHaveCount(5);await item(page,4,'Chia đoạn tại con trỏ').click();
+ await more(page,4).click();await expect(bar.getByRole('menuitem')).toHaveCount(6);await item(page,4,'Chia đoạn tại con trỏ').click();
  await expect(page.locator('.segment')).toHaveCount(13);
  const t=await texts(page);expect(t[3]).toBe(ORIGINAL[3].slice(0,12).trim());expect(t[4]).toBe(ORIGINAL[3].slice(12).trim());
  // The same for a pause mark: 5 characters into segment 8 (now segment 9), and it needs no space of its own where the text already has one.
@@ -191,13 +199,13 @@ test('the toolbar shows four buttons, and split and pause still act at the caret
 
 test('a segment menu is not clipped: every item of the last segment is on top, over the dock',async({page})=>{
  await open(page);
- await more(page,12).click();await page.keyboard.press('End');
+ await more(page,12).click();await seg(page,12).locator('.menu-panel').evaluate(p=>Promise.all(p.getAnimations().map(a=>a.finished)));await page.keyboard.press('End'); // the panel grows as it opens: judged at its full size
  await expect(item(page,12,'Đưa đoạn xuống')).toBeFocused();
  const hits=await seg(page,12).getByRole('menuitem').evaluateAll(l=>l.map(i=>{const r=i.getBoundingClientRect(),top=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return {name:i.textContent,onTop:!!top&&i.contains(top),inside:r.top>=0&&r.bottom<=innerHeight};}));
- expect(hits).toHaveLength(5);for(const h of hits)expect(h,h.name??'').toEqual({name:h.name,onTop:true,inside:true});
+ expect(hits).toHaveLength(6);for(const h of hits)expect(h,h.name??'').toEqual({name:h.name,onTop:true,inside:true});
 });
 
-for(const width of [456,1440])test(`a segment menu stays inside the window at ${width} px`,async({page})=>{
+for(const width of [456,1024,1440])test(`a segment menu stays inside the window at ${width} px`,async({page})=>{
  await open(page,{width});await more(page,6).click();
  const box=(await seg(page,6).locator('.menu-panel').boundingBox())!;
  expect(box.x,'left edge').toBeGreaterThanOrEqual(0);expect(box.x+box.width,'right edge').toBeLessThanOrEqual(width);
@@ -210,7 +218,7 @@ test('the toolbar shows on hover, focus and for the selected segment, and hides 
  await expect(toolbar(page,6)).toBeAttached();expect(await toolbar(page,6).getByRole('button').count()).toBe(4);
  await page.getByRole('textbox',{name:'Nhân vật đoạn 6'}).focus();await page.keyboard.press('Tab');await expect.poll(()=>opacity(6)).toBe('1');
  await page.getByRole('textbox',{name:'Nhân vật đoạn 9'}).focus();await expect.poll(()=>opacity(6)).toBe('0');
- await seg(page,8).hover({position:{x:200,y:60}});await expect.poll(()=>opacity(8)).toBe('1');
+ await seg(page,8).hover();await expect.poll(()=>opacity(8)).toBe('1');
 });
 
 test('the toolbar shows while focus is inside it, even where the focus ring is not shown',async({page})=>{
@@ -229,7 +237,7 @@ test.describe('on a touch screen',()=>{
  test('the toolbar is always shown',async({page})=>{
   await open(page,{width:800});await page.mouse.move(2,2);
   expect(await page.evaluate(()=>matchMedia('(hover:none)').matches)).toBe(true);
-  await expect.poll(()=>toolbar(page,6).evaluate(t=>getComputedStyle(t).opacity)).toBe('1');
+  await expect.poll(()=>toolbar(page,6).evaluate(t=>getComputedStyle(t).opacity)).toBe('1');await expect(toolbar(page,6)).toBeVisible();
  });
 });
 
@@ -246,46 +254,40 @@ for(const width of [1440,800,640])test(`the toolbar fits at ${width} px: no side
  }
 });
 
-for(const theme of ['light','dark'])test(`the toolbar's generate text and icons have AA contrast in ${theme} mode, and so has the skip link`,async({page})=>{
+for(const theme of ['light','dark'])test(`the toolbar's icons have AA contrast in ${theme} mode, and so has the skip link`,async({page})=>{
  await page.emulateMedia({colorScheme:theme as 'light'|'dark'});await open(page);
  const lum=(c:string)=>{const [r,g,b]=(c.match(/[\d.]+/g)??[]).slice(0,3).map(Number).map(v=>{v/=255;return v<=.03928?v/12.92:((v+.055)/1.055)**2.4;});return .2126*r+.7152*g+.0722*b;};
- await page.getByRole('textbox',{name:'Nhân vật đoạn 6'}).focus();await page.keyboard.press('Tab'); // the toolbar of segment 6 is shown
+ await area(page,6).focus();await page.keyboard.press('Tab'); // the toolbar of segment 6 is shown
  const pairs=await page.evaluate(()=>{const bgOf=(el:Element)=>{let bg='',e:Element|null=el;while(e&&(!bg||bg==='rgba(0, 0, 0, 0)')){bg=getComputedStyle(e).backgroundColor;e=e.parentElement;}return bg;};
-  const seg=document.querySelectorAll('.segment')[5],gen=seg.querySelector('.segment-toolbar .quiet')!,icon=seg.querySelector('.segment-toolbar .icon-button')!,skip=document.querySelector('.skip-link')!;
-  return [gen,icon,skip].map(e=>({fg:getComputedStyle(e).color,bg:bgOf(e)}));});
+  const icons=document.querySelectorAll('.segment')[5].querySelectorAll('.segment-toolbar .icon-button'),skip=document.querySelector('.skip-link')!;
+  return [...icons,skip].map(e=>({fg:getComputedStyle(e).color,bg:bgOf(e)}));});
  for(const p of pairs){const a=lum(p.fg),b=lum(p.bg);expect((Math.max(a,b)+.05)/(Math.min(a,b)+.05),`${p.fg} on ${p.bg}`).toBeGreaterThanOrEqual(4.5);}
 });
 
-// The link is the first focusable element of the page: Shift+Tab from the first nav button lands on it.
+// The link is the first focusable element of the page: Shift+Tab from the first button of the top bar lands on it.
+const skip=(page:Page)=>page.getByRole('link',{name:'Đến phần nghe và lưu'});
+const onDock=(page:Page)=>page.evaluate(()=>document.activeElement!.matches('section.audio-dock[aria-label="Nghe và lưu"]'));
 const skipTo=async(page:Page)=>{
- const link=page.getByRole('link',{name:'Bỏ qua đến Lưu âm thanh'});
  expect(await page.evaluate(()=>document.querySelector('a[href],button:not(:disabled),input:not(:disabled),select,textarea,[tabindex]:not([tabindex="-1"])')!.className)).toBe('skip-link');
- await page.getByRole('button',{name:'Đọc',exact:true}).focus();await page.keyboard.press('Shift+Tab');await expect(link).toBeFocused();
- return link;
+ await page.getByRole('button',{name:'Thư viện',exact:true}).focus();await page.keyboard.press('Shift+Tab');await expect(skip(page)).toBeFocused();
 };
-test('the skip link is the first stop of the page, shows on focus, and moves focus to the export dock',async({page})=>{
+test('the skip link is the first stop of the page, shows on focus, and moves focus to the dock',async({page})=>{
  await open(page);
- const link=page.getByRole('link',{name:'Bỏ qua đến Lưu âm thanh'});
+ const link=skip(page);
  expect(await link.evaluate(l=>l.getBoundingClientRect().bottom)).toBeLessThan(0); // off screen until focused
  await expect(link).toHaveAttribute('href','#audio-dock');await expect(page.locator('section.audio-dock')).toHaveAttribute('id','audio-dock');
  await skipTo(page);expect(await link.evaluate(l=>l.getBoundingClientRect().top)).toBeGreaterThanOrEqual(0);
- await page.keyboard.press('Enter');
- expect(await page.evaluate(()=>{const e=document.activeElement!;return e.matches('section.audio-dock[aria-label="Lưu âm thanh"]');})).toBe(true);
-});
-
-test('the skip link reaches the dock in an empty desktop project, where Lưu âm thanh is disabled',async({page})=>{
- await open(page,{empty:true});await expect(page.getByRole('button',{name:'Lưu âm thanh',exact:true}).first()).toBeDisabled();
- await skipTo(page);await page.keyboard.press('Enter');
- expect(await page.evaluate(()=>document.activeElement!.matches('section.audio-dock[aria-label="Lưu âm thanh"]'))).toBe(true);
+ await page.keyboard.press('Enter');expect(await onDock(page)).toBe(true);
 });
 
 test('the skip link reaches the dock in the browser preview',async({page})=>{
- await page.goto('/');await expect(page.getByRole('heading',{name:/Tạo giọng đọc/})).toBeVisible();
- await page.keyboard.press('Tab');await expect(page.getByRole('link',{name:'Bỏ qua đến Lưu âm thanh'})).toBeFocused();await page.keyboard.press('Enter');
- expect(await page.evaluate(()=>document.activeElement!.matches('section.audio-dock[aria-label="Lưu âm thanh"]'))).toBe(true);
+ await page.goto('/');await page.getByRole('textbox',{name:'Nội dung cần đọc'}).fill('Một câu.');await page.getByRole('button',{name:'Thêm vào bài',exact:true}).click();await expect(page.locator('.segment')).toHaveCount(1);
+ await skipTo(page);await page.keyboard.press('Enter');expect(await onDock(page)).toBe(true);
 });
 
-test('the skip link is only on the page that has the dock',async({page})=>{
- await open(page);await page.getByRole('button',{name:'Cài đặt',exact:true}).click();
- await expect(page.getByRole('link',{name:'Bỏ qua đến Lưu âm thanh'})).toHaveCount(0);
+test('the skip link is only on the page that has the dock: not on the settings, not in an empty project',async({page})=>{
+ await open(page);await expect(skip(page)).toHaveCount(1);await page.getByRole('button',{name:'Cài đặt',exact:true}).click();
+ await expect(skip(page)).toHaveCount(0);await expect(page.locator('.audio-dock')).toHaveCount(0);
+ await open(page,{empty:true});await expect(page.getByRole('textbox',{name:'Nội dung cần đọc'})).toBeVisible();
+ await expect(skip(page)).toHaveCount(0);await expect(page.locator('.audio-dock')).toHaveCount(0);
 });

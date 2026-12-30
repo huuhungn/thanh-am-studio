@@ -21,24 +21,27 @@ const mock=(o:{count:number;selected:string|null;fadeIn:number})=>{
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
    case 'save_project':project={...args.project,revision:args.project.revision+1};return project;default:return null;}}};
 };
+const unfocus=(page:Page)=>page.evaluate(()=>(document.activeElement as HTMLElement).blur()); // Space and the digit keys act only outside text boxes and buttons
 const open=async(page:Page,count=3,width=1440,delay:Record<string,number|'abort'>={},extra:{selected?:string|null;fadeIn?:number}={})=>{
  await page.setViewportSize({width,height:900});
  await page.route(/\/t[123]\.wav$/,async r=>{const p=new URL(r.request().url()).pathname;if(delay[p])await new Promise(z=>setTimeout(z,delay[p]==='abort'?500:delay[p] as number));if(delay[p]==='abort')return r.abort();await r.fulfill({body:FILES[p],contentType:'audio/wav'});});
  await page.addInitScript(mock,{count,selected:extra.selected===undefined?'t1':extra.selected,fadeIn:extra.fadeIn??0});await page.goto('/');
  await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();await page.getByText('Chỉnh âm',{exact:true}).click();
- await page.getByRole('heading',{level:1}).click();
+ await unfocus(page);
 };
 const strip=(page:Page)=>page.getByRole('toolbar',{name:'So sánh bản đọc'});
 const use=(page:Page)=>page.getByRole('button',{name:'Dùng bản này'});
 const play=(page:Page)=>page.locator('.play-button');
 const bars=(page:Page)=>page.locator('.waveform i').evaluateAll(l=>l.map(i=>parseFloat((i as HTMLElement).style.height)));
+// The take the dock shows and plays, by its button in the strip.
+const shown=(page:Page)=>strip(page).locator('button[aria-pressed=true]');
 const loudest=async(page:Page)=>Math.max(...await bars(page));
 const starts=(page:Page)=>page.evaluate(()=>(window as any).__starts as {offset:number;duration:number;len:number;at:number}[]);
 const trimmed=(page:Page)=>page.locator('.waveform i.trimmed').count();
 
 test('a segment with several takes gets a take strip, and one with a single take does not',async({page})=>{
  await open(page);const t=strip(page);await expect(t.getByRole('button')).toHaveCount(3);
- await expect(t.getByRole('button').nth(0)).toContainText(/^Take 1 · 4,0 giây/);await expect(t.getByRole('button').nth(1)).toContainText(/^Take 2 · 6,0 giây/);
+ await expect(t.getByRole('button').nth(0)).toContainText(/^Bản 1 · 4,0 giây/);await expect(t.getByRole('button').nth(1)).toContainText(/^Bản 2 · 6,0 giây/);
  for(const [i,pressed] of ['true','false','false'].entries())await expect(t.getByRole('button').nth(i)).toHaveAttribute('aria-pressed',pressed);
  await expect(t.getByText('Đang dùng')).toHaveCount(1);await expect(t.getByRole('button').nth(0).getByText('Đang dùng')).toBeVisible();
  await expect(use(page)).toHaveCount(0);
@@ -47,7 +50,7 @@ test('a segment with one take shows no strip',async({page})=>{await open(page,1)
 
 test('the strip is a toolbar: arrows move focus only, Enter auditions, and Tab leaves it',async({page})=>{
  await open(page);const b=strip(page).getByRole('button');
- await b.nth(0).focus();await page.keyboard.press('ArrowRight');await expect(b.nth(1)).toBeFocused();await expect(play(page)).toHaveAccessibleName('Nghe từ đoạn');await expect(b.nth(1)).toHaveAttribute('aria-pressed','false');
+ await b.nth(0).focus();await page.keyboard.press('ArrowRight');await expect(b.nth(1)).toBeFocused();await expect(play(page)).toHaveAccessibleName('Nghe');await expect(b.nth(1)).toHaveAttribute('aria-pressed','false');
  await page.keyboard.press('End');await expect(b.nth(2)).toBeFocused();await page.keyboard.press('ArrowRight');await expect(b.nth(0)).toBeFocused();await page.keyboard.press('ArrowLeft');await expect(b.nth(2)).toBeFocused();await page.keyboard.press('Home');await expect(b.nth(0)).toBeFocused();
  await page.keyboard.press('ArrowRight');await page.keyboard.press('Enter');await expect(b.nth(1)).toHaveAttribute('aria-pressed','true');await expect(play(page)).toHaveAccessibleName('Dừng');
  await expect(b.nth(0)).toHaveAttribute('tabindex','-1');await expect(b.nth(1)).toHaveAttribute('tabindex','0');
@@ -63,8 +66,8 @@ test('pressing 2 while take 1 plays keeps playing, shows take 2 and resumes at t
  const [a,b]=await starts(page),key=(await page.evaluate(()=>(window as any).__keys as {at:number}[]))[0];
  // Take 2's speech starts at 1.0 s; the same distance into it as the key press was into take 1's speech.
  expect(Math.abs(b.offset-(1+(key.at-a.at)/1000))).toBeLessThan(.05);expect(b.len).toBe(6);expect(b.duration).toBeCloseTo(4-(b.offset-1),1);
- await expect(strip(page).getByRole('button').nth(1)).toHaveAttribute('aria-pressed','true');await expect(page.locator('.audio-control strong')).toHaveText('Take 2');
- await page.keyboard.press('Space');await expect(play(page)).toHaveAccessibleName('Nghe từ đoạn');await page.waitForTimeout(400);expect((await starts(page)).length).toBe(2);
+ await expect(strip(page).getByRole('button').nth(1)).toHaveAttribute('aria-pressed','true');await expect(shown(page)).toContainText('Bản 2 ·');
+ await page.keyboard.press('Space');await expect(play(page)).toHaveAccessibleName('Nghe');await page.waitForTimeout(400);expect((await starts(page)).length).toBe(2);
 });
 
 test('the trimmed bars follow the auditioned take own trim window',async({page})=>{
@@ -80,13 +83,13 @@ test('a late load never starts after a newer press: 2 then 3 starts only take 3'
  await expect.poll(()=>starts(page).then(s=>s.length)).toBe(1);await page.waitForTimeout(900);
  const s=await starts(page);expect(s.length).toBe(1);expect(s[0].len).toBe(2);
  await expect.poll(()=>loudest(page)).toBeGreaterThan(50);expect(await loudest(page)).toBeLessThan(60); // take 3 level, not overwritten by take 2's late peaks
- await expect(page.locator('.audio-control strong')).toHaveText('Take 3');
+ await expect(shown(page)).toContainText('Bản 3 ·');
 });
 
 test('Space then Space again before the take loads starts nothing and leaves the dock idle',async({page})=>{
  await open(page,3,1440,{'/t1.wav':500});await page.keyboard.press('Space');await expect(play(page)).toHaveAccessibleName('Dừng');
- await page.keyboard.press('Space');await expect(play(page)).toHaveAccessibleName('Nghe từ đoạn');
- await page.waitForTimeout(1000);expect((await starts(page)).length).toBe(0);await expect(play(page)).toHaveAccessibleName('Nghe từ đoạn');
+ await page.keyboard.press('Space');await expect(play(page)).toHaveAccessibleName('Nghe');
+ await page.waitForTimeout(1000);expect((await starts(page)).length).toBe(0);await expect(play(page)).toHaveAccessibleName('Nghe');
 });
 
 test('a replaced take does not flip the dock back to idle when its source ends',async({page})=>{
@@ -97,9 +100,9 @@ test('a replaced take does not flip the dock back to idle when its source ends',
 
 test('digit keys are ignored while typing and under a dialog, and "2" in the editor types 2',async({page})=>{
  await open(page);const box=page.getByRole('textbox',{name:'Nội dung đoạn 1'});await box.click();await page.keyboard.press('End');await page.keyboard.press('2');
- await expect(box).toHaveValue('Xin chào.2');expect((await starts(page)).length).toBe(0);await expect(play(page)).toHaveAccessibleName('Nghe từ đoạn');
+ await expect(box).toHaveValue('Xin chào.2');expect((await starts(page)).length).toBe(0);await expect(play(page)).toHaveAccessibleName('Nghe');
  await page.keyboard.press('Control+k');await expect(page.locator('[aria-modal="true"]')).toBeVisible();await page.keyboard.press('Escape');
- await page.getByRole('heading',{level:1}).click();await page.evaluate(()=>{const d=document.createElement('div');d.setAttribute('aria-modal','true');document.body.append(d);});
+ await unfocus(page);await page.evaluate(()=>{const d=document.createElement('div');d.setAttribute('aria-modal','true');document.body.append(d);});
  await page.keyboard.press('2');await page.waitForTimeout(300);expect((await starts(page)).length).toBe(0);
  await page.evaluate(()=>document.querySelector('body>div[aria-modal]')!.remove());
  await page.keyboard.press('9');await page.waitForTimeout(200);expect((await starts(page)).length).toBe(0); // there is no ninth take
@@ -114,7 +117,7 @@ test('"Dùng bản này" selects the auditioned take with its own trim, and Ctrl
  await use(page).click();
  await expect(pick).toHaveValue('t2');await expect(start).toHaveValue('1000');await expect(end).toHaveValue('5000');
  await expect(strip(page).getByRole('button').nth(1).getByText('Đang dùng')).toBeVisible();await expect(use(page)).toHaveCount(0);
- await page.getByRole('heading',{level:1}).click();await page.keyboard.press('Control+z');
+ await unfocus(page);await page.keyboard.press('Control+z');
  await expect(pick).toHaveValue('t1');await expect(start).toHaveValue('500');await expect(end).toHaveValue('3500');
 });
 
@@ -125,11 +128,11 @@ test('the inspector select still picks a take through the same path',async({page
 
 for(const width of [1440,800,640])test(`the dock fits at ${width} px: no sideways scroll and every control stays inside it`,async({page})=>{
  await open(page,3,width);await expect(strip(page)).toBeVisible();await strip(page).getByRole('button').nth(1).click();await expect(use(page)).toBeVisible();
- const m=await page.evaluate(()=>{const dock=document.querySelector('.audio-dock')!.getBoundingClientRect(),el=document.documentElement;
+ const m=await page.evaluate(()=>{const dock=document.querySelector('.audio-dock')!.getBoundingClientRect(),el=document.documentElement; // scroll-padding-bottom is what keeps a focused control from ending up under the dock
   const right=Math.max(...[...document.querySelectorAll('.audio-dock button,.audio-dock select')].map(b=>b.getBoundingClientRect().right));
-  return {over:el.scrollWidth-el.clientWidth,right,dockRight:dock.right,height:dock.height};});
+  return {over:el.scrollWidth-el.clientWidth,right,dockRight:dock.right,height:dock.height,room:parseFloat(getComputedStyle(el).scrollPaddingBottom)};});
  expect(m.over).toBeLessThanOrEqual(0);expect(m.right).toBeLessThanOrEqual(m.dockRight+0.5);
- if(width===1440)expect(m.height).toBeLessThanOrEqual(96);
+ expect(m.height,'the dock is no taller than the room the page keeps for it').toBeLessThanOrEqual(m.room);
 });
 
 test('a superseded load that fails neither stops the dock nor raises an alert',async({page})=>{
@@ -139,12 +142,12 @@ test('a superseded load that fails neither stops the dock nor raises an alert',a
 });
 
 test('choosing a take in the inspector drops the audition: the strip, the dock and Space follow the chosen take',async({page})=>{
- await open(page);await strip(page).getByRole('button').nth(1).click();await expect(play(page)).toHaveAccessibleName('Dừng');await page.getByRole('heading',{level:1}).click();await page.keyboard.press('Space');await expect(play(page)).toHaveAccessibleName('Nghe từ đoạn'); // focus off the strip button, where Space would press it
+ await open(page);await strip(page).getByRole('button').nth(1).click();await expect(play(page)).toHaveAccessibleName('Dừng');await unfocus(page);await page.keyboard.press('Space');await expect(play(page)).toHaveAccessibleName('Nghe'); // focus off the strip button, where Space would press it
  await page.getByRole('combobox',{name:'Bản đọc đang dùng'}).selectOption('t3');
  await expect(strip(page).getByRole('button').nth(2)).toHaveAttribute('aria-pressed','true');await expect(strip(page).getByRole('button').nth(1)).toHaveAttribute('aria-pressed','false');
- await expect(use(page)).toHaveCount(0);await expect(page.locator('.audio-control strong')).toHaveText('Take 3');
- await page.getByRole('heading',{level:1}).click();await page.keyboard.press('Space');await expect.poll(()=>starts(page).then(s=>s.length)).toBeGreaterThan(1);expect((await starts(page)).at(-1)!.len).toBe(2);
- await page.keyboard.press('Space');await page.getByRole('heading',{level:1}).click();await page.keyboard.press('Control+z');await expect(page.locator('.audio-control strong')).toHaveText('Take 1');await expect(strip(page).getByRole('button').nth(0)).toHaveAttribute('aria-pressed','true');
+ await expect(use(page)).toHaveCount(0);await expect(shown(page)).toContainText('Bản 3 ·');
+ await unfocus(page);await page.keyboard.press('Space');await expect.poll(()=>starts(page).then(s=>s.length)).toBeGreaterThan(1);expect((await starts(page)).at(-1)!.len).toBe(2);
+ await page.keyboard.press('Space');await unfocus(page);await page.keyboard.press('Control+z');await expect(shown(page)).toContainText('Bản 1 ·');await expect(strip(page).getByRole('button').nth(0)).toHaveAttribute('aria-pressed','true');
 });
 
 test('focus lands on the newly chosen take button after "Dùng bản này"',async({page})=>{
