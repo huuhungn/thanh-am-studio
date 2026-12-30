@@ -86,7 +86,7 @@ test('an empty demo project left by an older failed save is filled, not reopened
 });
 test('a double click on the demo button of the start page creates one demo project, not two',async({page})=>{
  await desktop(page,{delay:40});
- await page.locator('.start').getByRole('button',{name:'Nghe bài mẫu'}).dblclick();
+ await page.locator('.start').getByRole('button',{name:'Mở bài mẫu'}).dblclick();
  await expect(segments(page)).toHaveCount(8);
  expect(await page.evaluate(()=>(window as any).__names())).toEqual([NAME]);
 });
@@ -106,7 +106,7 @@ test('the first segment has the focus once the demo is open, from each entry poi
 });
 test('the first segment has the focus after the start page opens the demo on the desktop, where no voice can read it yet',async({page})=>{
  await desktop(page);
- await page.locator('.start').getByRole('button',{name:'Nghe bài mẫu'}).click();
+ await page.locator('.start').getByRole('button',{name:'Mở bài mẫu'}).click();
  await expect(segments(page)).toHaveCount(8);await expect(page.getByRole('textbox',{name:'Nội dung đoạn 1'})).toBeFocused();
 });
 test('a failed save of the open project stops the demo before it creates anything',async({page})=>{

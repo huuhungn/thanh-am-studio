@@ -111,8 +111,8 @@ test('"Mở tệp chữ" names the project after the file and waits for "Nghe"',
 test('"Nghe bài mẫu" opens the sample and reads it',async({page})=>{
  await start(page,{voice:true});await page.getByRole('button',{name:'Nghe bài mẫu'}).click();await expect(segments(page).first()).toBeVisible();await expect.poll(async()=>(await asked(page))[0]?.[0]).toBe('tts');
 });
-test('"Nghe bài mẫu" with no voice pack opens the sample at its text and offers the pack: a download of that size starts only when asked for',async({page})=>{
- await start(page);await page.getByRole('button',{name:'Nghe bài mẫu'}).click();await expect(page.getByRole('textbox',{name:'Nội dung đoạn 1',exact:true})).toBeFocused();
+test('with no voice pack the sample is "Mở bài mẫu": it opens at its text and offers the pack, and a download of that size starts only when asked for',async({page})=>{
+ await start(page);await page.getByRole('button',{name:'Mở bài mẫu'}).click();await expect(page.getByRole('textbox',{name:'Nội dung đoạn 1',exact:true})).toBeFocused();
  await expect(pack(page).getByRole('button',{name:/^Tải \(\d+ MB\)$/})).toBeVisible();expect(await calls(page,'download_model')).toEqual([]);
 });
 

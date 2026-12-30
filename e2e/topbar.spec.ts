@@ -39,22 +39,22 @@ test('with nothing running the queue button is just "Hàng đợi": no ring, no 
  await open(page,{jobs:[{kind:'tts',status:'succeeded'},{kind:'stt',status:'failed'}]});await expect(queue(page)).toHaveAccessibleName('Hàng đợi');await expect(queue(page)).toHaveText('Hàng đợi');await expect(queue(page).locator('.ring')).toHaveCount(0);
 });
 for(const [what,jobs,says,count,ring] of [
- ['a voice',[{kind:'tts'}],'Đang tạo giọng 40%',1,0.4],
- ['a transcription, with its file',[{kind:'stt',payload:{name:'phong-van.wav'},progress:0.62}],'Đang chép lời phong-van.wav 62%',1,0.62],
- ['a file being written',[{kind:'render',payload:{name:'Chương 1'},progress:0.125}],'Đang lưu âm thanh Chương 1 13%',1,0.125],
- ['the background music being taken out',[{kind:'separate',progress:0.5}],'Đang tách nhạc nền 50%',1,0.5],
- ['a voice sample being cleaned',[{kind:'clone_preview',progress:0.5}],'Đang làm sạch mẫu giọng 50%',1,0.5],
- ['a download, by the name the settings give the pack',[{kind:'model_download',project_id:null,payload:{model_id:'whisper-turbo'},progress:0.07}],'Đang tải Chép lời chính xác 7%',1,0.07],
+ ['a voice',[{kind:'tts'}],'Đang tạo giọng 40 %',1,0.4],
+ ['a transcription, with its file',[{kind:'stt',payload:{name:'phong-van.wav'},progress:0.62}],'Đang chép lời phong-van.wav 62 %',1,0.62],
+ ['a file being written',[{kind:'render',payload:{name:'Chương 1'},progress:0.125}],'Đang lưu âm thanh Chương 1 13 %',1,0.125],
+ ['the background music being taken out',[{kind:'separate',progress:0.5}],'Đang tách nhạc nền 50 %',1,0.5],
+ ['a voice sample being cleaned',[{kind:'clone_preview',progress:0.5}],'Đang làm sạch mẫu giọng 50 %',1,0.5],
+ ['a download, by the name the settings give the pack',[{kind:'model_download',project_id:null,payload:{model_id:'whisper-turbo'},progress:0.07}],'Đang tải Chép lời chính xác 7 %',1,0.07],
  ['a check of a pack that is there, which has no percentage',[{kind:'model_download',project_id:null,payload:{model_id:'whisper-small'}}],'Đang kiểm tra Chép lời nhanh',1,0.4],
  ['only waiting jobs',[{kind:'tts',status:'queued',progress:0},{kind:'tts',status:'queued',progress:0}],'Đang chờ',2,0.05],
- ['one running and two waiting: the running one',[{kind:'tts',status:'queued',progress:0},{kind:'stt',progress:0.3},{kind:'tts',status:'queued',progress:0}],'Đang chép lời 30%',3,0.3],
+ ['one running and two waiting: the running one',[{kind:'tts',status:'queued',progress:0},{kind:'stt',progress:0.3},{kind:'tts',status:'queued',progress:0}],'Đang chép lời 30 %',3,0.3],
 ] as [string,Job[],string,number,number][])test(`the queue button says ${what}`,async({page})=>{
  await start(page,{jobs});await expect(queue(page)).toHaveAccessibleName(`Hàng đợi (${count}): ${says}`);await expect(queue(page)).toHaveText(says);await expect(queue(page)).toHaveAttribute('title',says);
  await expect(queue(page).locator('.ring circle').last()).toHaveAttribute('stroke-dasharray',`${ring} 1`);
 });
 test('the ring and the text follow the job without announcing each step, and end with it',async({page})=>{
- await open(page,{jobs:[{kind:'render',progress:0.2}]});await expect(queue(page)).toHaveText('Đang lưu âm thanh 20%');
- await page.evaluate(()=>{(window as any).jobs[0].progress=0.8;});await expect(queue(page)).toHaveText('Đang lưu âm thanh 80%');await expect(queue(page).locator('.ring circle').last()).toHaveAttribute('stroke-dasharray','0.8 1');
+ await open(page,{jobs:[{kind:'render',progress:0.2}]});await expect(queue(page)).toHaveText('Đang lưu âm thanh 20 %');
+ await page.evaluate(()=>{(window as any).jobs[0].progress=0.8;});await expect(queue(page)).toHaveText('Đang lưu âm thanh 80 %');await expect(queue(page).locator('.ring circle').last()).toHaveAttribute('stroke-dasharray','0.8 1');
  expect(await queue(page).evaluate(e=>!!e.closest('[aria-live],[role=status],[role=alert]')||!!e.querySelector('[aria-live],[role=status],[role=alert]')),'a live region would read every percent aloud').toBe(false);
  await page.evaluate(()=>{(window as any).jobs[0].status='succeeded';});await expect(queue(page)).toHaveAccessibleName('Hàng đợi');
 });
@@ -104,7 +104,7 @@ for(const [width,height] of [[1440,900],[800,720]] as const){
   await open(page,{},[width,height]);await text(page,2).click();await tune(page).click();await voice(page,2).focus();await page.keyboard.press(KEYS);await expect(voice(page,2)).toHaveCount(0);await expect(text(page,2)).toBeFocused();
  });
  test(`at ${width} px "Chi tiết đoạn 2" opens the panel on that segment, with the focus on its voice`,async({page})=>{
-  await open(page,{},[width,height]);await page.locator('article.segment').nth(1).hover();await page.getByRole('button',{name:'Chi tiết đoạn 2',exact:true}).click();await expect(voice(page,2)).toBeFocused();await expect(tune(page)).toHaveAttribute('aria-pressed','true');
+  await open(page,{},[width,height]);await text(page,2).click();await page.getByRole('button',{name:'Chi tiết đoạn 2',exact:true}).click();await expect(voice(page,2)).toBeFocused();await expect(tune(page)).toHaveAttribute('aria-pressed','true');
  });
 }
 test('with reduced motion the panel opens with no movement',async({page})=>{
@@ -126,6 +126,6 @@ for(const [width,height] of [[1440,900],[1200,800],[1101,800],[1100,800],[921,72
     for(const o of l.slice(i+1))if(Math.min(r.right,o.r.right)-Math.max(r.left,o.r.left)>1&&Math.min(r.bottom,o.r.bottom)-Math.max(r.top,o.r.top)>1)out.push(`${n} overlaps ${o.n}`);
     if(e.matches('.modes button')&&e.scrollWidth>e.clientWidth)out.push(`${n} is cut`);return out;});
   }),name).toEqual([]);
-  await expect(queue(page),'the whole text stays in the name and the tooltip').toHaveAttribute('title','Đang chép lời phong-van-co-giao-lang-chai-buoi-sang.wav 40%');await expect(queue(page).locator('.ring')).toBeVisible();
+  await expect(queue(page),'the whole text stays in the name and the tooltip').toHaveAttribute('title','Đang chép lời phong-van-co-giao-lang-chai-buoi-sang.wav 40 %');await expect(queue(page).locator('.ring')).toBeVisible();
  }
 });

@@ -112,7 +112,8 @@ const ROWS:Row[]=[
  ['start: Nội dung cần đọc','fresh','start',[],['textbox','Nội dung cần đọc']],
  ['start: Tải giọng rồi đọc','fresh','start',[],['button',/^Tải giọng rồi đọc \(\d+ MB\)$/]],
  ['start: Tên - lời','fresh','start',[[['textbox','Nội dung cần đọc'],DASH]],['checkbox','Đọc theo vai, không đọc tên ở đầu dòng']],
- ...each(['Mở tệp chữ','Chép lời từ âm thanh','Nghe bài mẫu'],n=>[`start: ${n}`,'fresh','start',[],['button',n]]),
+ ...each(['Mở tệp chữ','Chép lời từ âm thanh','Mở bài mẫu'],n=>[`start: ${n}`,'fresh','start',[],['button',n]]),
+ ['start: Nghe bài mẫu','studio','start',[],['button','Nghe bài mẫu']],
  ['start: Đọc','studio','start',[],['button','Đọc','.composer']],
  ['start: Gần đây','studio','start',[],['button','Mở Dự án 1']],
  // The reading page: script, panel, dock.
