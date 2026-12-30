@@ -1,4 +1,4 @@
-# Thanh Âm Studio status
+# Vang status
 
 Last updated 2026-11-27. Evidence below was observed, not inferred; anything not listed is unverified.
 
@@ -1334,6 +1334,18 @@ Published on 2026-12-30. The sections "In v1.0.32" above describe the changes; #
 | Maintainer's PC, uninstall and fresh install | `uninstall.exe /S`: folder and entry gone, data folder kept. Fresh `/S`: exit 0 in 27 s, the same checks passed |
 | Installed native worker with real models | a batch of three takes with the self-check: every take was heard by Whisper Small (word error rate 0 on two; on the third the amount and unit, read out in words, count as differences). "Lục Minh." took 0.8 s, so it was not doubled. An M4B of the takes has the title and both chapters (FFmpeg) |
 | Not run | Windows Sandbox, the packaged desktop harness (its new M4B step included), an M4B in an audiobook player, and listening to the voices |
+
+### In v2.0.0: the app is named Vang (2026-12-31, not released yet)
+
+- Product name `Vang`, exe `vang.exe`, install folder `%LOCALAPPDATA%\Vang`, window title, shortcuts, Apps & Features entry, error boxes, licence
+  page, SBOM name and release assets (`Vang_<version>_x64-setup.exe`). The sections above keep the names the app had then.
+- Kept on purpose: the identifier `studio.thanham.desktop` (data folder, WebView storage, notifications), the updater key, `thanham-worker.exe`
+  and `thanham-diarize.exe`. Projects, settings and models stay where they are.
+- The installer hooks move an install of either old name (RELEASE.md, "Release process"). The update feed is read from `huuhungn/vang`; installed
+  1.0.x copies reach it through GitHub's redirect.
+- The smallest window is 720x560 (was 1024x720). A new command, `set_titlebar`, colours the Windows 11 title bar.
+- Unverified until the host check of the release: the update from an installed 1.0.32 with `/P /UPDATE /R`, a pinned taskbar shortcut after it, and
+  the redirect of the renamed repository.
 
 ## Not verified / known gaps
 

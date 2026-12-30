@@ -7,15 +7,23 @@ revisions and digests in `worker/models.json`). Background separation runs on a 
 (Python + PyTorch 2.15.0+cpu + Demucs 4.1.0, `worker/requirements-separation.lock`) that the app downloads on
 demand from this repository's `pack-separation-v<N>` prerelease (see "Separation runtime pack" below).
 
-It installs per user into `%LOCALAPPDATA%\Thanh Am Studio`: since 1.0.26 the productName, which names the folder, the
-registry keys, the Start Menu shortcut and the updater's `%TEMP%` copies, is ASCII; the window title and the Apps & Features
-name stay "Thanh Âm Studio". The hooks in `src-tauri/installer-hooks.nsh` move an install of the old name: one in a folder
-the user chose is updated there; the old default folder `%LOCALAPPDATA%\Thanh Âm Studio` loses only what the app put there
-(`runtime`, `worker`, the exe, `uninstall.exe` and the two licence files), so a user's file keeps it; the old uninstall entry
-and location key go once that install is gone or reused; the old Start Menu and Desktop shortcuts are replaced and a pinned
-taskbar shortcut is pointed at the new exe. Uninstall also removes the `__pycache__` folders Python writes under
-`runtime\python` and `worker`. Two entries stay when the new install goes to a third folder over a custom old one, or inside
-the old default folder; both use the same projects and models, so uninstall the old one without deleting app data.
+It installs per user into `%LOCALAPPDATA%\Vang`: the productName names the folder, the registry keys, the Start Menu shortcut,
+the Apps & Features entry and the updater's `%TEMP%` copies; the exe is `vang.exe`. Before 2.0.0 the app was "Thanh Am Studio"
+(1.0.26 to 1.0.32) and "Thanh Âm Studio" (up to 1.0.25), both with `thanh-am-studio.exe`. The identifier
+`studio.thanham.desktop`, which names the data folder, is unchanged on purpose: projects, settings and models stay where they are.
+
+The hooks in `src-tauri/installer-hooks.nsh` move an install of either old name, the newest one first: one in a folder the user
+chose is updated there (its old exe goes); the old default folders `%LOCALAPPDATA%\Thanh Am Studio` and
+`%LOCALAPPDATA%\Thanh Âm Studio` lose only what the app put there (`runtime`, `worker`, the exe, `uninstall.exe` and the two
+licence files), so a user's file keeps them; an old uninstall entry and location key go once that install is gone or reused;
+old Start Menu and Desktop shortcuts are replaced, and every taskbar pin that opens an old exe is pointed at the new one (the
+pin keeps its file name). Uninstall also removes the `__pycache__` folders Python writes under `runtime\python` and `worker`.
+Two entries stay when the new install goes to a third folder over a custom old one, or inside an old default folder; both use
+the same projects and models, so uninstall the old one without deleting app data.
+
+Installed 1.0.x copies read `latest.json` from the old repository address, which GitHub redirects to `huuhungn/vang` for as long
+as no repository takes the old name again: **never create `huuhungn/thanh-am-studio`**. The separation pack pinned in
+`worker/models.json` relies on the same redirect.
 
 ## Reproducible build (Windows x64)
 
@@ -30,14 +38,14 @@ npm run tauri build -- --ci
 
 makensis cannot open paths longer than 260 characters. If the checkout path is long, build
 from a short drive: `subst T: <repo>; cd T:\; npm run tauri build -- --ci; subst T: /d`.
-Do not run `src-tauri/target/release/thanh-am-studio.exe` while bundling (the bundler patches it).
+Do not run `src-tauri/target/release/vang.exe` while bundling (the bundler patches it).
 
 After its worker health check the base profile compiles every `.py` (timestamp mode) and writes
 `runtime/python/pyc-sha256.txt`, the SHA-256 of every shipped `.pyc`: NSIS restores each file's build-time write
 time on install and on update, so the shipped headers stay valid, and the Sandbox `full` phase checks after its
 jobs that none changed (new `.pyc` files are information only).
 
-`.github/workflows/release.yml` does the same on a `v*` tag, attaches the installer,
+`.github/workflows/release.yml` does the same on a `v*` tag, attaches the installer (`Vang_<version>_x64-setup.exe`),
 `SHA256SUMS.txt`, the SBOM and notices to a **draft pre-release**. Publishing the draft is a
 manual decision after the acceptance gates below pass on that exact tag. Users verify a download
 with `sha256sum -c SHA256SUMS.txt` (or compare `Get-FileHash <file>` with the listed hash).
