@@ -53,7 +53,9 @@ const openExportOptions = () => openGroup(page.locator('#audio-dock').getByRole(
 const openSttOptions = () => openGroup(page.locator('.transcribe').getByRole('button', {name: 'Tùy chọn', exact: true}));
 const sttModel = async (id) => { await openSttOptions(); await page.getByRole('combobox', {name: 'Độ chính xác chép lời'}).selectOption(id); };
 // The format is remembered and starts as MP3, so every step that saves audio picks its own.
-const saveAudioAs = async (format) => { await openExportOptions(); await page.getByRole('combobox', {name: 'Định dạng âm thanh'}).selectOption(format); await page.getByRole('button', {name: 'Lưu âm thanh', exact: true}).click(); };
+// The app remembers the format, and M4B switches "Mỗi chương một tệp" and "Theo mốc phụ đề" off: pick a format before ticking either.
+const pickFormat = async (format) => { await openExportOptions(); await page.getByRole('combobox', {name: 'Định dạng âm thanh'}).selectOption(format); };
+const saveAudioAs = async (format) => { await pickFormat(format); await page.getByRole('button', {name: 'Lưu âm thanh', exact: true}).click(); };
 // The start page's one button makes the segments and their takes and reads them aloud; the dock's button then says "Dừng", also while it still waits for a take.
 const readText = async (text) => { await page.getByRole('textbox', {name: 'Nội dung cần đọc'}).fill(text); await page.locator('.composer').getByRole('button', {name: 'Đọc', exact: true}).click(); };
 const playButton = (label) => page.locator(`.play-button[aria-label="${label}"]`), sounding = () => page.locator('.play-button[aria-label="Dừng"]:not(.is-waiting)');
@@ -1029,7 +1031,7 @@ try {
       const withTake = page.locator('article.segment').getByRole('button', {name: 'Tạo bản đọc mới'});
       for (const end = Date.now() + 30000; (await withTake.count()) < 3 && Date.now() < end;) await page.waitForTimeout(500);
       await nav('Đọc');
-      await openExportOptions();
+      await pickFormat('wav');
       await page.getByRole('checkbox', {name: 'Mỗi chương một tệp'}).check();
       const before = await done('render');
       await saveAudioAs('wav');
@@ -1129,7 +1131,7 @@ try {
     let plan;
     await step('export bar shows the dub plan', async () => {
       await nav('Đọc');
-      await openExportOptions();
+      await pickFormat('wav');
       await page.getByRole('checkbox', {name: 'Theo mốc phụ đề'}).check();
       plan = spec();
       const sped = plan.filter((p) => p.rate > 1).length, pushed = plan.filter((p) => p.at - p.cue > 5).length;
@@ -1233,7 +1235,7 @@ try {
     });
     await step('checking "Giữ nhạc nền" picks the source and separates it', async () => {
       await nav('Đọc');
-      await openExportOptions();
+      await pickFormat('wav');
       await page.getByRole('checkbox', {name: 'Theo mốc phụ đề'}).check();
       const before = await done('separate'), keep = page.getByRole('checkbox', {name: 'Giữ nhạc nền'});
       await keep.click();
