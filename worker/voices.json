@@ -1,5 +1,5 @@
 {
-  "source": "https://raw.githubusercontent.com/pnnbao97/VieNeu-TTS/22dd2ef2a89bba24a77da6dbc84c75f7f4fda05b/src/vieneu/assets/voices_v3_turbo.json",
+  "source": "https://raw.githubusercontent.com/pnnbao97/VieNeu-TTS/e5013a1cadc2c754e292edc89bc7da0abfb42c96/src/vieneu/assets/voices_v3_turbo.json",
   "license": "Apache-2.0",
   "default_voice": "Hải Đăng",
   "voices": [
