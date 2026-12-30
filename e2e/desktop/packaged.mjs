@@ -1023,7 +1023,8 @@ try {
     await step('one file per chapter from [P1] markers', async () => {
       await newProject('Chương');
       const tts = await done('tts');
-      await readText('[P1]\nMột hai ba bốn năm.\nSáu bảy tám chín mười.\n[P2] Hết chương một, sang chương hai.');
+      // No number words: Whisper may write them as digits, and `features` follows the spoken words of the first segment.
+      await readText('[P1]\nBuổi sáng trời trong và mát.\nMọi người ra đồng từ sớm.\n[P2] Hết chương đầu, sang chương sau.');
       await page.getByRole('textbox', {name: 'Nội dung đoạn 3'}).waitFor();
       await waitJobs('tts', tts + 3, 10 * 60000);
       await stopPlaying();
