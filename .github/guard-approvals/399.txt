@@ -1,0 +1,6 @@
+reviewed b197cef498212d988fcc5fca3752b65f65630b67
+worker-rs/parity/compare_cases.py de7a0e252ca8e8cf49d20b33e82fdc1c647df320
+worker-rs/parity/tts/compare.json c8148f01d1dbce71497d8a558a9c4cfe698666ce
+worker-rs/src/tts/check.rs a7d6065a6b106726c01008d0942ab6a1b0356289
+worker/main.py cbb580598ef7844222347a01c926fb39fc0d4085
+worker/tests/test_worker.py 5c3c85128b9492e3149e602cbd2a979766cb38d1
