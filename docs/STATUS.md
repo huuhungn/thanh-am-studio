@@ -1364,8 +1364,9 @@ every event and file. Still on Python: cloned references in M4A, AAC, WMA or vid
   harness clicked the first "save audio" button while the queue list (refreshed every 2.5 s) still
   showed an earlier render, whose format the app correctly refused to save under the other
   extension. The harness now clicks the button of the exact render job; the next run passed all phases.
-- TTS needs ~2.2 GB for its worker process on top of the app and WebView2 (measured on the dev
-  machine and on the clean 8 GB Sandbox).
+- TTS needs up to ~1.5 GB for its worker process on top of the app and WebView2 with preset voices: 1,317 MiB on the dev
+  machine, 1,289 (native) and 1,452 (Python) for 150 items on CI. With a cloned voice it needs ~3.1 GB (3,120 MiB native on CI).
+  Up to 1.0.31 a preset voice needed 2.2-2.4 GB.
 - High DPI was checked by viewport and scale emulation, not by changing Windows display scaling.
 - Voice cloning was checked against a reference made from an app preset; similarity to a real voice
   needs a human listener.
