@@ -213,8 +213,7 @@ button.take-check{text-decoration:underline;text-decoration-color:var(--border);
 .karaoke span{color:color-mix(in srgb,var(--ink) 62%,var(--bg));transition:color .2s ease}
 .karaoke span.said{color:var(--ink)}
 .karaoke mark{padding:3px 0;border-radius:5px;background:var(--sound);box-shadow:-3px 0 0 var(--sound),3px 0 0 var(--sound);color:var(--on-sound)}
-.speaker-tag{color:var(--ink);font-size:14px;font-weight:600;overflow-wrap:anywhere}
-.many-speakers .speaker-tag{color:var(--spk)}
+.speaker-tag{color:var(--spk);font-size:14px;font-weight:600;overflow-wrap:anywhere}
 
 /* Chapters: a plain line of names that stays under the top bar. */
 .chapter-map{position:sticky;top:var(--top);z-index:4;background:var(--bg)}
