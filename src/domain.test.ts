@@ -4,6 +4,16 @@ import {fuzzyRank} from './domain';
 import type {Project,Take} from './types';
 describe('subtitle and text contracts',()=>{
  it('reads BOM SRT and multiline Vietnamese',()=>{expect(parseSubtitles('\uFEFF1\r\n00:00:01,250 --> 00:00:03,500\r\nXin chào\r\nViệt Nam\r\n')).toMatchObject([{start_ms:1250,end_ms:3500,text:'Xin chào\nViệt Nam'}]);});
+ it('drops the time tags of automatic captions and decodes entities once, so neither is read aloud',()=>{
+  const cue=(text:string)=>parseSubtitles('WEBVTT\n\n00:01.000 --> 00:02.000\n'+text+'\n\n00:03.000 --> 00:04.000\nHết')[0].text;
+  expect(cue('hôm<00:00:01.400><c> nay</c><01:20.5> đẹp')).toBe('hôm<c> nay</c> đẹp');
+  expect(cue('Xin chào&nbsp;các bạn &amp; mọi người &#39;nhé&#39; &quot;ạ&quot;')).toBe('Xin chào các bạn & mọi người \'nhé\' "ạ"');
+  expect(cue('a &lt; b, a < b, &amp;lt; và R&D lúc 10:30')).toBe('a < b, a < b, &lt; và R&D lúc 10:30');
+ });
+ it('leaves out a cue with nothing to read and says so when no cue is left',()=>{
+  expect(parseSubtitles('00:01.000 --> 00:02.000\n&nbsp;\n\n00:03.000 --> 00:04.000\nHết').map(r=>r.text)).toEqual(['Hết']);
+  expect(()=>parseSubtitles('00:01.000 --> 00:02.000\n&nbsp;')).toThrow('Không tìm thấy đoạn phụ đề hợp lệ');
+ });
  it('reads VTT settings without treating header as dialogue',()=>{expect(parseSubtitles('WEBVTT\n\n00:01.000 --> 00:02.000 align:start\nChào bạn')).toMatchObject([{start_ms:1000,end_ms:2000,text:'Chào bạn'}]);});
  it('shows take lengths and timestamps with a Vietnamese decimal comma',()=>{expect(seconds(4100)).toBe('4,1 giây');expect(seconds(4000)).toBe('4,0 giây');expect(seconds(1234560)).toBe('1.234,6 giây');expect(timestamp(9200)).toBe('00:00:09,200');});
  it('a TXT export with speakers joins each turn into one "Người N: lời" paragraph that the script import reads back',()=>{
