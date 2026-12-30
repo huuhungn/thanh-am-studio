@@ -1,4 +1,16 @@
 [
+ {"version": "1.0.32", "date": "2026-12-30", "changes": [
+  "Xuất cả dự án thành một tệp sách nói M4B có tên sách và danh sách chương, lấy từ các đoạn bạn đánh dấu là chương.",
+  "Hàng đợi có thêm hai nút: hủy mọi việc đang chờ và tạo lại mọi đoạn bị lỗi.",
+  "App giờ thật sự hỏi trước khi xóa dự án, bỏ thay đổi chưa lưu hoặc đóng app lúc còn việc đang chạy. Ở bản trước, các câu hỏi này không hiện ra.",
+  "Khi bạn sửa chữ sau khi đã tạo giọng, đoạn đó có nhãn báo audio còn đọc lời cũ, và app hỏi lại trước khi xuất audio hoặc phụ đề.",
+  "Giọng Ngọc Huyền ít đọc lặp các câu một, hai từ hơn hẳn.",
+  "Tạo giọng dùng ít bộ nhớ hơn: trên máy đo, mức cao nhất giảm từ khoảng 2,4 GB xuống 1,3 GB. Đoạn có bật tự kiểm tra giờ cũng chạy trên engine mới này.",
+  "Đọc đúng hơn các số tiền như 1.500.000VND, khoảng số như 5–10 km hay thứ 2–6, đơn vị như 60 km/h và số điện thoại có +84.",
+  "Phụ đề nhập vào được bỏ thẻ thời gian và ký hiệu như &nbsp; hay &amp;, nên giọng không còn đọc chúng.",
+  "Một đoạn không đọc được không còn làm hỏng cả loạt đang tạo. Đoạn đã hủy rồi bấm “Thử lại” không còn bị báo lỗi nhầm.",
+  "Lưu đè lên tệp cũ mà bị lỗi, ví dụ đầy ổ đĩa, thì tệp cũ vẫn còn nguyên. App cũng không còn giữ hai bản của mỗi audio nên tốn ít ổ đĩa hơn."
+ ]},
  {"version": "1.0.31", "date": "2026-11-30", "changes": [
   "Sau “Thành kịch bản” trên dự án đã có đoạn, con trỏ nhảy tới đoạn đầu tiên vừa thêm thay vì quay về đoạn 1.",
   "Xuất audio thất bại rồi bấm “Thử lại” trong Hàng đợi giờ vẫn lưu vào tệp bạn đã chọn. Nếu app đã mở lại và không còn nhớ chỗ lưu, app nhắc dùng “Lưu audio”.",
