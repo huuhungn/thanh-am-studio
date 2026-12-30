@@ -29,7 +29,7 @@ test('each card shows its download size and its measured RAM in binary GB, like 
  // 636,939,541 B; 486,212,372 B; 1,621,665,983 B; 34,275,138 B; 84,025,440 B; the pack, 173,988,339 B.
  for(const [id,size] of Object.entries({'vieneu-v3':'637 MB','whisper-small':'486 MB','whisper-turbo':'1,6 GB',diarization:'34 MB',htdemucs:'84 MB','separation-runtime':'174 MB'}))await expect(fact(page,id,'Dung lượng tải'),id).toHaveText(size);
  // MODEL_RAM_MB / 1,024: 2,200; 1,400; 1,900; 600; 1,400 MiB. The pack's job is the HTDemucs card's figure.
- await expect(fact(page,'vieneu-v3','RAM khi chạy')).toHaveText('khoảng 2,1 GBChưa tính Whisper Small khi bật Tự kiểm bằng Whisper');
+ await expect(fact(page,'vieneu-v3','RAM khi chạy')).toHaveText('khoảng 1,5 GBChưa tính Whisper Small khi bật Tự kiểm bằng Whisper');
  for(const [id,ram] of Object.entries({'whisper-small':'khoảng 1,4 GB','whisper-turbo':'khoảng 1,9 GB',htdemucs:'khoảng 1,4 GB'}))await expect(fact(page,id,'RAM khi chạy'),id).toHaveText(ram);
  await expect(fact(page,'diarization','RAM khi chạy')).toHaveText('khoảng 0,6 GBCộng thêm vào RAM của model chép lời khi bật tách người nói');
  await expect(fact(page,'separation-runtime','RAM khi chạy')).toHaveText('Đã tính trong thẻ Tách giọng và nhạc nền');
@@ -42,7 +42,7 @@ const ADVICE:[number|null,Pick,Pick,Pick][]=[ // total, VieNeu, Whisper Small, W
  [7910,['recommended','Máy có 7,7 GB RAM, đủ cho model này.'],['recommended','Cần khoảng 1,4 GB RAM, máy có 7,7 GB.'],[null,null]],
  [15760,['recommended','Máy có 15,4 GB RAM, đủ cho model này.'],[null,'Cần cho Tự kiểm bằng Whisper'],['recommended','Máy có 15,4 GB RAM, đủ cho model lớn này.']],
  [null,['recommended',DEFAULT],['recommended',DEFAULT],[null,null]],
- [3900,['heavy','Cần khoảng 2,1 GB RAM, máy chỉ có 3,8 GB. Đóng bớt ứng dụng khác trước khi đọc.'],['recommended','Cần khoảng 1,4 GB RAM, máy có 3,8 GB.'],[null,null]],
+ [3900,['heavy','Cần khoảng 1,5 GB RAM, máy chỉ có 3,8 GB. Đóng bớt ứng dụng khác trước khi đọc.'],['recommended','Cần khoảng 1,4 GB RAM, máy có 3,8 GB.'],[null,null]],
 ];
 for(const [total,...picks] of ADVICE)test(`the badges and their reasons follow the machine memory (${total??'unknown'} MB)`,async({page})=>{
  await open(page,total);
