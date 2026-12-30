@@ -149,7 +149,7 @@ const stripBook=(s:string)=>s.replace(new RegExp(SCENE_BREAK.source,'gmu'),'').r
 // Markup the engine reads aloud ("sao sao", "thăng", "nhỏ hơn font"): Markdown bold, headings and quotes at a line start, links (the text stays), HTML/subtitle tags other than our <en>, ASS overrides such as {\an8}, and ♪.
 // Right after a letter or digit a "<" may be a comparison ("x<y và y>z"), so there only a bare name, real name=value attributes or a link in brackets make a tag.
 const TAG=/<[^\s<>:@]*(?::\/\/|@)[^\s<>]*>|<\/(?!en>)[a-z][^<>]*>|(?<![\p{L}\p{M}\p{N}])<(?!en>)[a-z][^<>]*>|<(?!en>)[a-z][\w:.-]*(?:\s+[a-z][\w:-]*\s*=\s*(?:"[^"<>]*"|'[^'<>]*'|[^\s<>"']+))*\s*\/?>/giu;
-const stripMarkup=(s:string)=>stripBook(s).replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/gu,'$1').replace(/^[ \t]*(?:#{1,6}|>)[ \t]+/gmu,'').replace(/\[([^\]\n]+)\]\((?:https?:|www\.)[^)\s]*\)/gu,'$1').replace(TAG,' ').replace(/\{\\[^}]*\}|♪/gu,' ');
+const stripMarkup=(s:string)=>stripBook(s).replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/gu,'$1').replace(/^[ \t]*(?:#{1,6}|>|\*)[ \t]+/gmu,'').replace(/(?<![*\p{L}\p{N}])\*(?=[^\s*])([^*\n]*[^\s*]|)\*(?![*\p{L}\p{N}])/gu,'$1').replace(/\[([^\]\n]+)\]\((?:https?:|www\.)[^)\s]*\)/gu,'$1').replace(TAG,' ').replace(/\{\\[^}]*\}|♪/gu,' ');
 // Whole words only, so "AI" leaves "OpenAI" alone; a key that starts or ends with punctuation ("TP.", "đ/cp") is bounded on its letter side only.
 const WORD='[\\p{L}\\p{M}\\p{N}]',bounded=(k:string)=>`${/^[\p{L}\p{M}\p{N}]/u.test(k)?`(?<!${WORD})`:''}${escapeRegExp(k)}${/[\p{L}\p{M}\p{N}]$/u.test(k)?`(?!${WORD})`:''}`;
 // Compiled once per dictionary object (5,000 keys take ~3 ms); dictionaries are replaced on every change, never edited in place.
@@ -166,11 +166,17 @@ const UNIT_TAIL='(?:[²³]|\\/(?:h|s|l|ha|[cdkm]?m[23²³]?)(?![\\p{L}\\p{N}]))'
 // A loose dash after a plain number is no range ("Combo 2 - 50.000đ"), and one glued to a code or size needs spaces ("SP01-250.000đ", "L-35.000đ").
 const PRICE='\\d{1,3}(?:[.,]\\d{3})+',DASH='[ \\t]*[-–][ \\t]*',MONEY='[ \\t]*[₫đ](?!\\p{L})';
 const RANGE=new RegExp(`((?<![\\d.,])${PRICE}(?=${DASH}${PRICE}${MONEY})|(?<![\\p{L}\\d.,/])\\d{1,3}(?=[-–]${PRICE}${MONEY})|\\d(?=${DASH}\\d[\\d.,]*[ \\t]*k[gm]${UNIT_TAIL}))${DASH}`,'giu'),CODE_DASH=new RegExp(`(\\p{L}\\d*)(?:[-–_]|(?<!\\d)\\.)(?=${PRICE}${MONEY})`,'gu');
+// Dashes and slashes the pinned normaliser misreads: "3-5 ngày" as a date, "10%-20%" with "âm", "8h30-17h" with nothing, "anh/chị" with "trên". Rules, exceptions and the word list follow sea-g2p #27, #43 and #44 (Apache-2.0).
+const TO='(?:[-–—]|[ \\t]+[-–—][ \\t]+)',ALONE='(?<![\\p{L}\\p{M}\\d.,/:_–—-])',NUM='\\d+(?:[.,]\\d+)*',CLOCK='\\d{1,2}(?:h(?:\\d{2})?|:\\d{2})',ENDS='(?![\\p{L}\\p{M}\\d²³:])';
+const UNIT_RANGE=new RegExp(`${ALONE}(-?${NUM}([ \\t]?(?:°[CF]?|%|km/h|m/s|km[2²]|m[23²³]|kWh|km|cm|mm|kg|mg|ml|tr|GB|MB|TB|m|g|l|L|k|nghìn|ngàn|triệu|tỷ|tỉ)))${TO}(?=-?${NUM}\\2${ENDS})|${ALONE}(([$€¥£₩₫])${NUM}[KMB]?)${TO}(?=\\4\\d)|${ALONE}(${CLOCK})${TO}(?=${CLOCK}${ENDS})|${ALONE}(\\d{1,2})[-–—](?=\\d{1,2}h(?:\\d{2})?${ENDS})`,'gu');
+const DAYS=/(?<!(?:^|[^\p{L}\p{M}])(?:ngày|hôm|mùng|mồng|lễ|dịp|tết|tháng)[ \t]+)(?<![\p{L}\p{M}\d.,/:_–—-])(\d{1,3})[-–—](\d{1,3})(?=[ \t]+(?:ngày|tuần|tháng|năm)(?![\p{L}\p{M}])(?![ \t]+(?:nay|này|ngoái|xưa|đó|ấy|\d)))/giu;
+const CHOICE='(?:anh|chị|em|ông|bà|cô|chú|bác|cậu|mợ|dì|thím|cháu|con|bố|mẹ|ba|má|cha|bạn|thầy|vợ|chồng|nội|ngoại|nam|nữ|trai|gái|và|hoặc|hay|có|không|đúng|sai|được|chưa|rồi)',CHOICES=new RegExp(`(?<![\\p{L}\\p{M}\\d/._-])${CHOICE}(?:/${CHOICE})+(?![\\p{L}\\p{M}\\d/_]|\\.[\\p{L}\\d])`,'giu');
+const readRanges=(s:string)=>s.replace(/^[^=\n]+$/gmu,line=>line.replace(UNIT_RANGE,(_m,unit?:string,_u?:string,money?:string,_s?:string,clock?:string,hours?:string)=>`${unit??money??clock??hours} đến `)).replace(DAYS,(m,a:string,b:string)=>+a<+b?`${a} đến ${b}`:m).replace(CHOICES,m=>m.replaceAll('/',' ')).replace(/\+84(?:[.–-]\d{2,4}){2,4}(?!\d)/g,m=>m.replace(/[.–-]/g,' '));
 function normalizeSpoken(text:string,dictionary:Record<string,string>,codeSwitch=false):string {
  const {re,readings}=compileDictionary(dictionary);
  let out=stripMarkup(text.normalize('NFC'));
  if(re)out=out.replace(re,m=>readings.get(m)!);
- out=out.replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g,(_,d,m,y)=>`${Number(d)} tháng ${Number(m)} năm ${y}`).replace(RANGE,'$1 đến ').replace(CODE_DASH,'$1 - ').replace(/(\d[\d.,]*)\s*[₫đ](?=\s|[.,;!?]|$)/g,(_,n)=>/\d{7}/.test(n)?`${n}đ`:`${n} đồng`).replace(/(\d\s*)₫/g,'$1đ').replace(KG,'$1 ki lô gam').replace(KM,'$1 ki lô mét')
+ out=readRanges(out).replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g,(_,d,m,y)=>`${Number(d)} tháng ${Number(m)} năm ${y}`).replace(RANGE,'$1 đến ').replace(CODE_DASH,'$1 - ').replace(/(\d[\d.,]*)\s*[₫đ](?=\s|[.,;!?]|$)/g,(_,n)=>/\d{7}/.test(n)?`${n}đ`:`${n} đồng`).replace(/(\d\s*)₫/g,'$1đ').replace(KG,'$1 ki lô gam').replace(KM,'$1 ki lô mét')
   // An amount keeps its dots: the engine reads "1500000 đồng" digit by digit (but "1500000đ" right), and a negative amount only with "đồng" or "âm".
   // Readings pinned sea-g2p 0.10.0 gets wrong (its issues #20, #21, #22, #25): đ/cp → "địa chỉp", -2,5 loses the sign, 50k → "năm mươi ca", 1.2B → "bê", rate 1.1200 → a date, ₿₹₽¢ dropped.
   .replace(/(?<!\p{L})(\d?)\s*đ\/(c\p{L}+)/gu,(_,d,u)=>`${d&&d+' '}đồng trên ${u==='cp'?'cổ phiếu':u}`).replace(/(?<![\p{L}\d])[-\u2212](?=\d+,\d|\d[\d.,]*\s*đ(?!\p{L}))/gu,'âm ').replace(/(?<![\p{L}\d.,])(\d[\d.,]*)k(?![\p{L}\d])/gu,'$1 nghìn').replace(/(?<![\p{L}\d.,])(\d+)[.,](\d+)B(?![\p{L}\d])/gu,'$1,$2 tỷ')
