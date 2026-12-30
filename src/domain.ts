@@ -14,9 +14,12 @@ export function wordStartMs(row:{start_ms:number;end_ms:number;text:string},offs
 /** Compact clock for the transcript time editor: `0:09,200`, or `1:02:03,400` when `hours` is on. */
 export function clock(ms:number,hours=false):string {ms=Math.round(ms);const m=Math.floor(ms/60000),sf=`${String(Math.floor(ms/1000)%60).padStart(2,'0')},${String(ms%1000).padStart(3,'0')}`;return hours?`${Math.floor(m/60)}:${String(m%60).padStart(2,'0')}:${sf}`:`${m}:${sf}`;}
 export function parseTime(value:string):number {const parts=value.trim().replace(',','.').split(':').map(Number);if(parts.length<2||parts.length>3||parts.some(x=>!Number.isFinite(x)||x<0)||parts.at(-1)!>=60||parts.at(-2)!>=60)throw Error('Mốc thời gian không hợp lệ');return Math.round(parts.reduce((a,n)=>a*60+n,0)*1000);}
+const ENTITY:Record<string,string>={nbsp:' ','#160':' ',amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",'#39':"'",lrm:'',rlm:''};
+/** Cue text without the time tags of automatic captions (`<00:00:01.400>`) and with its entities decoded once; other tags stay for normalizeText. */
+const cueText=(text:string)=>text.replace(/<\d{1,2}:\d{2}(?::\d{2})?[.,]\d{1,3}>/g,'').replace(/&(nbsp|amp|lt|gt|quot|apos|lrm|rlm|#39|#160);/g,(_,e:string)=>ENTITY[e]);
 export function parseSubtitles(input:string):TranscriptSegment[]{
  const blocks=input.replace(/^\uFEFF/,'').replace(/\r/g,'').trim().split(/\n\s*\n/);const rows:TranscriptSegment[]=[];
- for(const block of blocks){const lines=block.split('\n');if(/^(WEBVTT|NOTE|STYLE|REGION)(\s|$)/.test(lines[0]))continue;const idx=lines.findIndex(l=>l.includes('-->'));if(idx<0)continue;const match=lines[idx].match(/^(\S+)\s+-->\s+(\S+)/);if(!match)throw Error('Mốc thời gian không hợp lệ');const start_ms=parseTime(match[1]),end_ms=parseTime(match[2]);if(end_ms<=start_ms)throw Error('Khoảng thời gian phải tăng');rows.push({id:uid(),start_ms,end_ms,text:lines.slice(idx+1).join('\n')});}
+ for(const block of blocks){const lines=block.split('\n');if(/^(WEBVTT|NOTE|STYLE|REGION)(\s|$)/.test(lines[0]))continue;const idx=lines.findIndex(l=>l.includes('-->'));if(idx<0)continue;const match=lines[idx].match(/^(\S+)\s+-->\s+(\S+)/);if(!match)throw Error('Mốc thời gian không hợp lệ');const start_ms=parseTime(match[1]),end_ms=parseTime(match[2]);if(end_ms<=start_ms)throw Error('Khoảng thời gian phải tăng');const text=cueText(lines.slice(idx+1).join('\n'));if(text.trim())rows.push({id:uid(),start_ms,end_ms,text});}
  if(!rows.length)throw Error('Không tìm thấy đoạn phụ đề hợp lệ');return rows;
 }
 export function exportSubtitles(rows:TranscriptSegment[],format:'srt'|'vtt'|'txt'):string {
