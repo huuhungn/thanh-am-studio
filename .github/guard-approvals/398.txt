@@ -1,4 +1,4 @@
-reviewed e098e6f344b810e45690e5ff82126cb76669239f
+reviewed 79657c027281416737843ec6aec5920a2d0a3b05
 worker-rs/parity/compare_cases.py 6ec7d5daa2ddf83b161e90486287f7a1cdc75d8e
 worker-rs/parity/tts/check_items.json 6bf06e1093c210f7f07a335a80171cab0d0a3bbc
 worker-rs/parity/tts/compare.json 12143db9ae5d7e234cdaa6131a192e8e1f26ae7f
@@ -7,4 +7,4 @@ worker-rs/src/tts/check.rs e11a2316dc975090e97ce3146008d42cc8737cac
 worker-rs/src/tts/engine.rs 6f43a218f5fd553fd0ab6ebaa94aa561172d9646
 worker-rs/src/tts/mod.rs 5b5e27f6444dd866c0cf8d023d994590c81f5365
 worker/main.py a42a1054dba1d649efc2f3ae61e95a2f3e5e6c93
-worker/tests/test_worker.py f44d1a6759cd691c187786b65ea5c88f487e4bd2
+worker/tests/test_worker.py b8b9c52c20c4895e6427509142c9d138c29749ac
