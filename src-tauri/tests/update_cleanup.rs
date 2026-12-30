@@ -1,4 +1,4 @@
-use thanh_am_studio::update::{remove_installer_copies,LEGACY_NAME};
+use vang::update::{remove_installer_copies,LEGACY_NAMES};
 
 fn temp(tag:&str)->std::path::PathBuf{let t=std::env::temp_dir().join(format!("thanh-am cleanup {tag} {}",std::process::id()));let _=std::fs::remove_dir_all(&t);std::fs::create_dir_all(&t).unwrap();t}
 
@@ -14,13 +14,13 @@ fn removes_only_this_apps_updater_copies(){
  std::fs::remove_dir_all(&t).unwrap();
 }
 
-// The 1.0.25 updater names its copy after the old productName; the ASCII name does not match it, the legacy name does.
+// The updater of an older version names its copy after the productName of that version: the new name matches none of them.
 #[test]
-fn removes_copies_of_the_old_product_name(){
+fn removes_copies_of_the_old_product_names(){
  let t=temp("legacy");
- let copy=t.join("Thanh Âm Studio-1.0.26-updater-x");std::fs::create_dir_all(&copy).unwrap();
- assert_eq!(remove_installer_copies(&t,"Thanh Am Studio"),0);assert!(copy.exists());
- assert_eq!(remove_installer_copies(&t,LEGACY_NAME),0);assert!(!copy.exists());
+ let copies=["Thanh Am Studio-2.0.0-updater-x","Thanh Âm Studio-2.0.0-updater-x"].map(|n|t.join(n));for c in &copies{std::fs::create_dir_all(c).unwrap();}
+ assert_eq!(remove_installer_copies(&t,"Vang"),0);assert!(copies.iter().all(|c|c.exists()));
+ for (name,copy) in LEGACY_NAMES.iter().zip(&copies){assert_eq!(remove_installer_copies(&t,name),0);assert!(!copy.exists());}
  std::fs::remove_dir_all(&t).unwrap();
 }
 

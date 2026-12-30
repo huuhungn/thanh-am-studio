@@ -1,4 +1,4 @@
-# Thanh Âm Studio status
+# Vang status
 
 Last updated 2026-11-27. Evidence below was observed, not inferred; anything not listed is unverified.
 
@@ -1349,6 +1349,18 @@ aligned from both ends).
   another number or unit, and two where it joined digits that are read one by one ("7 3 9 1" as "7391", "3-1" as "31"). Those two are
   still false reports.
 - Takes checked before the update keep their old result until they are generated again.
+
+### In v2.0.0: the app is named Vang (2026-12-31, not released yet)
+
+- Product name `Vang`, exe `vang.exe`, install folder `%LOCALAPPDATA%\Vang`, window title, shortcuts, Apps & Features entry, error boxes, licence
+  page, SBOM name and release assets (`Vang_<version>_x64-setup.exe`). The sections above keep the names the app had then.
+- Kept on purpose: the identifier `studio.thanham.desktop` (data folder, WebView storage, notifications), the updater key, `thanham-worker.exe`
+  and `thanham-diarize.exe`. Projects, settings and models stay where they are.
+- The installer hooks move an install of either old name (RELEASE.md, "Release process"). The update feed is read from `huuhungn/vang`; installed
+  1.0.x copies reach it through GitHub's redirect.
+- The smallest window is 720x560 (was 1024x720). A new command, `set_titlebar`, colours the Windows 11 title bar.
+- Unverified until the host check of the release: the update from an installed 1.0.32 with `/P /UPDATE /R`, a pinned taskbar shortcut after it, and
+  the redirect of the renamed repository.
 
 ## Not verified / known gaps
 

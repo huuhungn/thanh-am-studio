@@ -1,7 +1,7 @@
 //! The running instance is faked in-process with the plugin's names: mutex `{id}-sim`, window class `{id}-sic`, window title `{id}-siw`.
 #![cfg(windows)]
 use std::{sync::mpsc,thread};
-use thanh_am_studio::single_instance::{probe,Running};
+use vang::single_instance::{probe,Running};
 use windows_sys::Win32::{
  Foundation::{CloseHandle,HWND},
  System::Threading::CreateMutexW,

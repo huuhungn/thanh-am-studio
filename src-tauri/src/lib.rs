@@ -3,6 +3,7 @@ pub mod runtime;
 pub mod pack;
 pub mod engine;
 pub mod docx;
+pub mod titlebar;
 pub mod update;
 #[cfg(windows)] pub mod single_instance;
 use serde_json::{json,Value};
@@ -43,7 +44,7 @@ pub fn reveal_command(p:&Path)->std::process::Command{let mut c=std::process::Co
 #[tauri::command(async)] fn export_text(path:String,content:String)->Result<()>{let p=Path::new(&path);if !["txt","srt","vtt","csv"].contains(&p.extension().and_then(|s|s.to_str()).unwrap_or("").to_lowercase().as_str()){return Err("UNSUPPORTED_TEXT".into())}save_over(p,|f|std::fs::write(f,&content)).map_err(|e|e.to_string())}
 #[tauri::command] async fn export_asset(asset_id:String,path:String,s:State<'_,AppState>)->Result<()>{let a=s.store.asset(&asset_id)?;let from=PathBuf::from(a["path"].as_str().ok_or("ASSET_PATH")?);let to=PathBuf::from(path);if from.extension().map(|v|v.to_ascii_lowercase())!=to.extension().map(|v|v.to_ascii_lowercase()){return Err("FORMAT_MISMATCH: Chọn đúng định dạng đã render.".into())}if from==to{return Ok(())}tauri::async_runtime::spawn_blocking(move||save_over(&to,|f|copy_new(&from,f).map(|_|())).map_err(|e|e.to_string())).await.map_err(|e|e.to_string())?}
 /// Lets `write` fill a new file beside `to`, then puts it in the place of `to`: a failure (a full disk) leaves an existing `to` as it was and no partial file.
-pub fn save_over(to:&Path,write:impl FnOnce(&Path)->std::io::Result<()>)->std::io::Result<()>{let part=to.with_file_name(format!("{}.thanh-am.part",uuid::Uuid::new_v4()));let done=write(&part).and_then(|()|std::fs::OpenOptions::new().write(true).open(&part)?.sync_all()).and_then(|()|std::fs::rename(&part,to).map_err(|e|if matches!(e.raw_os_error(),Some(5|32)){std::io::Error::other("FILE_IN_USE")}else{e}));if done.is_err(){let _=std::fs::remove_file(&part);}done}
+pub fn save_over(to:&Path,write:impl FnOnce(&Path)->std::io::Result<()>)->std::io::Result<()>{let part=to.with_file_name(format!("{}.vang.part",uuid::Uuid::new_v4()));let done=write(&part).and_then(|()|std::fs::OpenOptions::new().write(true).open(&part)?.sync_all()).and_then(|()|std::fs::rename(&part,to).map_err(|e|if matches!(e.raw_os_error(),Some(5|32)){std::io::Error::other("FILE_IN_USE")}else{e}));if done.is_err(){let _=std::fs::remove_file(&part);}done}
 /// Copies `from` to `to` unless `to` already exists; `Ok(false)` means it was left alone. A failed copy removes the partial `to`, so a retry does not see it as existing.
 pub fn copy_new(from:&Path,to:&Path)->std::io::Result<bool>{write_new(&mut std::fs::File::open(from)?,to)}
 /// Writes everything `src` yields to `to` unless `to` already exists (`Ok(false)`); a read error removes the partial `to`.
@@ -63,9 +64,9 @@ pub fn startup_hook(dir:PathBuf,notify:impl Fn(&str)+Send+Sync+'static)->Box<dyn
  let line=format!("{} {} {}\n",chrono::Local::now().to_rfc3339(),env!("CARGO_PKG_VERSION"),i.to_string().replace('\n'," "));
  let saved=std::fs::create_dir_all(&dir).and_then(|_|std::fs::OpenOptions::new().create(true).append(true).open(&log)).and_then(|mut f|f.write_all(line.as_bytes()));
  if std::thread::current().id()!=main{return}
- notify(&match saved{Ok(())=>format!("Thanh Âm Studio không khởi động được: {err}.\n\nChi tiết đã ghi vào {}.",log.display()),Err(e)=>format!("Thanh Âm Studio không khởi động được: {err}.\n\nKhông ghi được nhật ký vào {}: {e}.",log.display())});
+ notify(&match saved{Ok(())=>format!("Vang không khởi động được: {err}.\n\nChi tiết đã ghi vào {}.",log.display()),Err(e)=>format!("Vang không khởi động được: {err}.\n\nKhông ghi được nhật ký vào {}: {e}.",log.display())});
 })}
-#[cfg(windows)] fn message_box(text:&str){use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW,MB_ICONERROR,MB_OK,MB_SETFOREGROUND};let w=|s:&str|s.encode_utf16().chain([0]).collect::<Vec<u16>>();unsafe{MessageBoxW(std::ptr::null_mut(),w(text).as_ptr(),w("Thanh Âm Studio").as_ptr(),MB_OK|MB_ICONERROR|MB_SETFOREGROUND);}}
+#[cfg(windows)] fn message_box(text:&str){use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW,MB_ICONERROR,MB_OK,MB_SETFOREGROUND};let w=|s:&str|s.encode_utf16().chain([0]).collect::<Vec<u16>>();unsafe{MessageBoxW(std::ptr::null_mut(),w(text).as_ptr(),w("Vang").as_ptr(),MB_OK|MB_ICONERROR|MB_SETFOREGROUND);}}
 #[cfg(not(windows))] fn message_box(_:&str){}
 
 pub fn run() {
@@ -88,9 +89,11 @@ pub fn run() {
   // (some WebView2 runtimes ignore WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS).
   let mut args="--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection".to_string();
   if let Some(port)=std::env::var("THANHAM_E2E_CDP_PORT").ok().and_then(|p|p.parse::<u16>().ok()){args+=&format!(" --remote-debugging-port={port}");}
-  tauri::WebviewWindowBuilder::from_config(app.handle(),&app.config().app.windows[0])?.additional_browser_args(&args).build()?;
+  let mut window=tauri::WebviewWindowBuilder::from_config(app.handle(),&app.config().app.windows[0])?.additional_browser_args(&args);
+  if titlebar::system_dark(){window=window.background_color(titlebar::DARK_GROUND);}
+  window.build()?;
   // Jobs start once the window is up, so none runs unseen behind a failed start's error box.
   runtime.start(store);Ok(())
- }).invoke_handler(tauri::generate_handler![list_projects,create_project,load_project,save_project,delete_project,list_project_versions,restore_project_version,get_settings,save_settings,list_jobs,enqueue_job,cancel_queued,cancel_job,retry_job,runtime_status,export_diagnostics,read_text_file,import_asset,get_asset,list_models,download_model,export_text,export_asset,export_asset_new,list_voices,save_voice,reveal_path,update::update_check,update::update_download,update::update_install,update::update_last_install]).build(ctx).expect("Khởi tạo Thanh Âm Studio");
+ }).invoke_handler(tauri::generate_handler![list_projects,create_project,load_project,save_project,delete_project,list_project_versions,restore_project_version,get_settings,save_settings,list_jobs,enqueue_job,cancel_queued,cancel_job,retry_job,runtime_status,export_diagnostics,read_text_file,import_asset,get_asset,list_models,download_model,export_text,export_asset,export_asset_new,list_voices,save_voice,reveal_path,update::update_check,update::update_download,update::update_install,update::update_last_install,titlebar::set_titlebar]).build(ctx).expect("Khởi tạo Vang");
  app.run(|handle,event|match event{tauri::RunEvent::Ready=>drop(std::panic::take_hook()),tauri::RunEvent::Exit=>{handle.state::<AppState>().runtime.shutdown.store(true,Ordering::Relaxed);std::thread::sleep(std::time::Duration::from_millis(250));},_=>{}});
 }

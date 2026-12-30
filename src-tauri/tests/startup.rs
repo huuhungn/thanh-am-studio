@@ -1,6 +1,6 @@
 //! Its own binary: a panic hook is global to the process.
 use std::sync::Mutex;
-use thanh_am_studio::{startup_hook,store::Store};
+use vang::{startup_hook,store::Store};
 static SHOWN:Mutex<Vec<String>>=Mutex::new(Vec::new());
 
 #[test]
@@ -25,8 +25,8 @@ fn a_failed_store_open_is_logged_and_shown(){
   let msg=if n<2{format!("Failed to setup app: error encountered during setup hook: {e}")}else{"job thread".into()};
   assert!(rest.starts_with(env!("CARGO_PKG_VERSION"))&&rest.contains("startup.rs")&&rest.ends_with(&msg),"{rest}");}
  let shown=SHOWN.lock().unwrap();
- assert_eq!(shown[0],format!("Thanh Âm Studio không khởi động được: {e}.\n\nChi tiết đã ghi vào {}.",log_path.display()));
+ assert_eq!(shown[0],format!("Vang không khởi động được: {e}.\n\nChi tiết đã ghi vào {}.",log_path.display()));
  assert_eq!(shown[1],shown[0]);
- assert!(shown[2].starts_with(&format!("Thanh Âm Studio không khởi động được: {e}.\n\nKhông ghi được nhật ký vào {}",blocked.join("logs").join("startup-errors.log").display())),"{}",shown[2]);
+ assert!(shown[2].starts_with(&format!("Vang không khởi động được: {e}.\n\nKhông ghi được nhật ký vào {}",blocked.join("logs").join("startup-errors.log").display())),"{}",shown[2]);
  assert_eq!(shown.len(),3);
 }

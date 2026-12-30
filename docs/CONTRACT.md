@@ -24,10 +24,11 @@ All JSON fields are snake_case. Times are milliseconds except worker STT segment
 - `list_models` -> ModelInfo[]
 - `download_model({id, licenseAccepted?})` -> Job (`LICENSE_NOT_ACCEPTED` when the model is the separation runtime pack, it is not installed at the pinned revision and `licenseAccepted` is not `true`: the pack contains Intel oneMKL, whose licence the UI shows before it asks; re-checking an installed pack needs no consent)
 - `export_text({path,content})` -> void (TXT/SRT/VTT/CSV only)
-- `export_asset({assetId,path})` -> void (explicit native save dialog output). Like `export_text` and `export_diagnostics` it writes a new `<uuid>.thanh-am.part` file in the same folder and then puts it in the place of `path`, so a failed save (a full disk) leaves an existing file as it was. A file that is read-only or open in another program is not replaced: `FILE_IN_USE`
+- `export_asset({assetId,path})` -> void (explicit native save dialog output). Like `export_text` and `export_diagnostics` it writes a new `<uuid>.vang.part` file in the same folder and then puts it in the place of `path`, so a failed save (a full disk) leaves an existing file as it was. A file that is read-only or open in another program is not replaced: `FILE_IN_USE`
 - `export_asset_new({assetId,path})` -> boolean (copies like `export_asset` but never overwrites: `false` when `path` already exists; a failed copy removes the partial file; used by "save all chapters", which reports saved, skipped and failed files)
 - `list_voices` -> Voice[]
 - `save_voice({voice})` -> Voice (reference asset + consent boolean)
+- `set_titlebar({dark,color,text})` -> void (`color` and `text` are `[r,g,b]`, 0-255: caption and border, and the title; `dark` picks light or dark caption buttons). Windows 11 only: Windows 10 keeps its own title bar and nothing is reported. Call it at start, after every theme change and when the window gets the focus: the window library sets `dark` back to the Windows theme whenever any Windows setting changes, without telling the page. Before the page loads the window shows `DARK_GROUND` (`src-tauri/src/titlebar.rs`) when Windows is set to dark apps; keep it equal to the page's dark ground
 
 Use @tauri-apps/plugin-dialog for open/save dialogs; convertFileSrc(asset.path) for audio. Browser mode must label itself as preview; no fake inference successes.
 

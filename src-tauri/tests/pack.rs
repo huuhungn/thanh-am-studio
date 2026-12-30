@@ -1,7 +1,7 @@
 use serde_json::json;
 use sha2::{Digest,Sha256};
 use std::{fs,path::Path};
-use thanh_am_studio::pack::{download_payload,installed,pinned_revision,ready_python,NOT_READY,PACK_ID};
+use vang::pack::{download_payload,installed,pinned_revision,ready_python,NOT_READY,PACK_ID};
 
 fn hex(b:&[u8])->String{b.iter().map(|x|format!("{x:02x}")).collect()}
 fn registry(dir:&Path,revision:&str)->std::path::PathBuf{let p=dir.join("models.json");fs::write(&p,json!({"schema":1,"models":[{"id":"htdemucs","revision":"x"},{"id":PACK_ID,"kind":"runtime","revision":revision}]}).to_string()).unwrap();p}
@@ -65,7 +65,7 @@ fn installing_the_pack_needs_the_licence_but_checking_an_installed_pack_does_not
 }
 #[test]
 fn the_pack_is_a_registered_model_and_its_consent_reaches_the_worker(){
- use thanh_am_studio::{runtime::{prepare_request,MODELS},store::Store};
+ use vang::{runtime::{prepare_request,MODELS},store::Store};
  assert!(MODELS.iter().any(|m|m.0==PACK_ID&&m.2=="runtime"));
  let t=tempfile::tempdir().unwrap();let s=Store::open(t.path()).unwrap();
  let j=s.enqueue("model_download",None,json!({"model_id":PACK_ID,"license_accepted_at":"2026-11-18T00:00:00+00:00"})).unwrap();
@@ -73,7 +73,7 @@ fn the_pack_is_a_registered_model_and_its_consent_reaches_the_worker(){
  assert_eq!((&r["operation"],&r["payload"]["model_id"],&r["payload"]["license_accepted_at"]),(&json!("download"),&json!(PACK_ID),&json!("2026-11-18T00:00:00+00:00")));
  let plain=s.enqueue("model_download",None,json!({"model_id":"htdemucs"})).unwrap();
  assert!(prepare_request(&s,&plain,None).unwrap()["payload"]["license_accepted_at"].is_null());
- assert_eq!(thanh_am_studio::model_description("runtime"),"Python và PyTorch để tách nhạc nền • tải một lần • local");
+ assert_eq!(vang::model_description("runtime"),"Python và PyTorch để tách nhạc nền • tải một lần • local");
 }
 #[test]
 fn a_separation_job_without_the_pack_is_refused_with_the_offline_message(){

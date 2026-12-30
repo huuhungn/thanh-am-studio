@@ -1,4 +1,4 @@
-use thanh_am_studio::{store::Store,runtime::{prepare_request,transcript_rows,validate_output}};
+use vang::{store::Store,runtime::{prepare_request,transcript_rows,validate_output}};
 use serde_json::json;
 #[test]
 fn stt_resolves_asset_id_and_never_trusts_payload_path(){
@@ -94,7 +94,7 @@ fn transcript_rows_carry_the_speaker_and_the_overlapping_speaker(){
 }
 #[test]
 fn worker_crash_codes_get_a_plain_cause(){
- use thanh_am_studio::runtime::exit_hint;
+ use vang::runtime::exit_hint;
  assert!(exit_hint(Some(0xC000001Du32 as i32)).contains("AVX"));
  assert!(exit_hint(Some(0xC0000017u32 as i32)).contains("hết bộ nhớ"));
  assert!(exit_hint(Some(0xC0000005u32 as i32)).contains("worker.log"));
@@ -104,7 +104,7 @@ fn worker_crash_codes_get_a_plain_cause(){
 #[test]
 fn worker_keeps_the_machine_awake_until_it_ends(){
  use windows_sys::Win32::System::Power::*;
- let awake=thanh_am_studio::runtime::Awake::hold();
+ let awake=vang::runtime::Awake::hold();
  // SetThreadExecutionState returns the state it replaces.
  assert_ne!(unsafe{SetThreadExecutionState(ES_CONTINUOUS|ES_SYSTEM_REQUIRED)}&ES_SYSTEM_REQUIRED,0);
  drop(awake);
@@ -188,18 +188,18 @@ fn separate_resolves_the_asset_and_the_htdemucs_model_and_never_trusts_payload_p
  assert_eq!(prepare_request(&s,&s.enqueue("separate",None,json!({})).unwrap(),None).unwrap_err(),"INVALID_PAYLOAD: asset_id");
  // The Model page can download it.
  assert!(prepare_request(&s,&s.enqueue("model_download",None,json!({"model_id":"htdemucs"})).unwrap(),None).is_ok());
- assert_eq!(thanh_am_studio::model_description("separation"),"Tách giọng nói khỏi nhạc nền • CPU PyTorch • local");
+ assert_eq!(vang::model_description("separation"),"Tách giọng nói khỏi nhạc nền • CPU PyTorch • local");
 }
 #[test]
 fn a_separation_leaves_only_its_log_in_the_job_folder(){
  let t=tempfile::tempdir().unwrap();for f in ["job.flac","job.partial.FLAC","worker.log"]{std::fs::write(t.path().join(f),b"x").unwrap();}
- thanh_am_studio::runtime::remove_stems(t.path());
+ vang::runtime::remove_stems(t.path());
  assert_eq!(std::fs::read_dir(t.path()).unwrap().map(|e|e.unwrap().file_name().into_string().unwrap()).collect::<Vec<_>>(),["worker.log"]);
- thanh_am_studio::runtime::remove_stems(&t.path().join("missing")); // a job that never started has no folder
+ vang::runtime::remove_stems(&t.path().join("missing")); // a job that never started has no folder
 }
 #[cfg(windows)]
 #[test]
 fn status_reports_the_installed_memory(){
- let t=tempfile::tempdir().unwrap();let status=thanh_am_studio::runtime::Runtime::new(t.path().join("none"),t.path().join("none")).status();
+ let t=tempfile::tempdir().unwrap();let status=vang::runtime::Runtime::new(t.path().join("none"),t.path().join("none")).status();
  assert!(status["total_memory_mb"].as_u64().unwrap()>1000);
 }

@@ -1,5 +1,5 @@
 use std::{io::{Cursor, Read}, path::Path};
-use thanh_am_studio::{copy_new, save_over, write_new};
+use vang::{copy_new, save_over, write_new};
 
 #[test]
 fn copies_to_a_new_path_and_never_overwrites() {
