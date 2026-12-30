@@ -1,6 +1,7 @@
 // Acceptance run against the packaged desktop app (UI -> Rust -> worker -> files).
 // usage: node packaged.mjs <app.exe> <outDir> <phase: full|reopen|turbo|offline|export|clone|dpi|longstt|ux|features|dub|scripts|update|update-seeded|ab|nvda|hc>
 // Drives the real WebView2 over CDP; native file dialogs are filled by file-dialog.ps1.
+// Outside Windows Sandbox start node with a test profile, so the user's data folder stays untouched: see docs/RELEASE.md, "On a normal PC".
 import {chromium} from 'playwright-core';
 import {spawn, execFileSync} from 'node:child_process';
 import {existsSync, mkdirSync, writeFileSync, appendFileSync, statSync, copyFileSync, cpSync, readdirSync, readFileSync, createReadStream, rmSync, openSync, closeSync, readSync} from 'node:fs';

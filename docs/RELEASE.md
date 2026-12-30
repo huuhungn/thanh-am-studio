@@ -140,6 +140,12 @@ get the same reads, and the app is left installed. A FAIL burns the tag as befor
    theme back, waits for `(forced-colors: none)`, closes Settings and refocuses the app; with no usable contrast theme it logs
    `NOTE hc-theme-unavailable`, the only NOTE a gate run may carry), and
    `-Gate 500` runs the long-project gate inside the Sandbox.
+   On a normal PC the same phases (not `update`, `update-seeded`, `nvda`, `hc`; `offline` needs the network cut) run against the
+   installed app without touching the user's data: close the app, then start `node e2e/desktop/packaged.mjs <app.exe> <outDir> <phase>` with
+   `USERPROFILE` set to an empty test folder that has `Desktop` and `Documents`, and `LOCALAPPDATA`, `APPDATA`, `TEMP` and `TMP` inside it: the
+   Local AppData known folder follows `USERPROFILE`, so the app, WebView2 and the harness all use the test folder. `full` needs a profile
+   without models, since it downloads them. `file-dialog.ps1` fills only the app's own Windows dialogs. A file manager that replaces them
+   must be bypassed for this process, or every dialog step times out (RustyFiles: `RUSTYFILES_WINDOWS_DIALOG=1`).
    `update` serves the release's own `latest.json` and installer (both next to the installer) from a local
    feed: a cut-off package must be refused, the signed one must install itself and reopen the app with its
    projects, and the installer copy the updater leaves in `%TEMP%` must be gone after the next start (and
