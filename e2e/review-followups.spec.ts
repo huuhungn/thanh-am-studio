@@ -21,14 +21,14 @@ const mock=(fail:'none'|'second'|'always')=>{
  const scroll=Element.prototype.scrollIntoView;
  Element.prototype.scrollIntoView=function(this:Element,arg?:boolean|ScrollIntoViewOptions){w.__scrolls.push(typeof arg==='object'?arg.behavior:arg);return scroll.call(this,arg);};
 };
-const open=async(page:import('@playwright/test').Page)=>{await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();};
+const open=async(page:import('@playwright/test').Page)=>{await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();};
 const loads=(page:import('@playwright/test').Page)=>page.evaluate(()=>(window as any).__loads as number);
 
 test('a failed reload after a finished TTS job is retried until the new take arrives, then stops',async({page})=>{
  await page.addInitScript(mock,'second');await page.goto('/');await open(page);
  // Load 1 opens the project, load 2 (after the finished job) fails, load 3 is the retry.
  await expect.poll(()=>loads(page),{timeout:10000}).toBe(3);
- await expect(page.locator('.inspector select option',{hasText:/^Take /})).toHaveCount(2);
+ await expect(page.locator('.inspector select option',{hasText:/^Bản \d/})).toHaveCount(2);
  await page.waitForTimeout(3500);expect(await loads(page)).toBe(3);
 });
 

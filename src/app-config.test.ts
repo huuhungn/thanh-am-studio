@@ -2,12 +2,13 @@
 import {describe,it,expect} from 'vitest';
 import conf from '../src-tauri/tauri.conf.json';
 import capability from '../src-tauri/capabilities/default.json';
-// productName names the install folder, its registry keys, the Start Menu shortcut and the updater's temp copies, where a
-// non-ASCII name breaks tools that read paths through the ANSI code page; the window title keeps the Vietnamese name.
+// productName names the install folder, its registry keys, the Start Menu shortcut and the updater's temp copies. The identifier names the
+// data folder: it keeps the first name's value, or an updated app would open without the user's projects, voices and models.
 describe('app config',()=>{
- it('has an ASCII product name and keeps the accented window title',()=>{
-  expect(conf.productName).toBe('Thanh Am Studio');
-  expect(conf.app.windows[0].title).toBe('Thanh Âm Studio');
+ it('is named Vang and keeps the data folder of the app it replaces',()=>{
+  expect(conf.productName).toBe('Vang');
+  expect(conf.app.windows[0].title).toBe('Vang');
+  expect(conf.identifier).toBe('studio.thanham.desktop');
  });
  // The dialog plugin replaces window.confirm with an async one that calls its message command: a prompt that is not awaited, or not allowed, never asks.
  it('asks only through askUser, awaits every answer and allows the command behind it',()=>{

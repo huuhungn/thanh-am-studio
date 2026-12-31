@@ -13,12 +13,12 @@ const pick=async(page:Page,query:string)=>{await page.keyboard.press('Control+p'
 const stored=(page:Page,id:string)=>page.evaluate(([k,i])=>JSON.parse(localStorage.getItem(k)!).find((p:{id:string})=>p.id===i).segments[0].text,[KEY,id] as const);
 
 test('Ctrl+P opens "Mở nhanh dự án", labelled by its own heading; whole-word matches come first, then letters in order, each newest first',async({page})=>{
- await seeded(page);const opener=page.getByRole('button',{name:'Model & cài đặt',exact:true});await opener.focus();
+ await seeded(page);const opener=page.getByRole('button',{name:'Cài đặt',exact:true});await opener.focus();
  await page.keyboard.press('Control+p');await expect(dialog(page)).toBeVisible();await expect(box(page)).toBeFocused();
  const heading=dialog(page).getByRole('heading'),id=await dialog(page).getAttribute('aria-labelledby');
  expect(id).toBeTruthy();expect(id).not.toBe('palette-title');await expect(heading).toHaveText('Mở nhanh dự án');await expect(heading).toHaveAttribute('id',id!);
  await expect(dialog(page).getByRole('button',{name:'Đóng mở nhanh dự án',exact:true})).toBeVisible();
- await expect(box(page)).toHaveAttribute('placeholder','Gõ tên dự án… (không cần gõ dấu)');await expect(dialog(page)).toContainText('↑ ↓ để chọn, Enter để mở, Esc để đóng.');
+ await expect(box(page)).toHaveAttribute('placeholder','Gõ tên dự án (không cần gõ dấu)');await expect(dialog(page)).toContainText('↑ ↓ để chọn, Enter để mở, Esc để đóng.');
  await expect(options(page)).toHaveText(['Lớp anh ngữ Giang','Làng chài · dự án mẫu','Bản tin sáng']);
  await box(page).fill('lang');await expect(options(page)).toHaveText(['Làng chài · dự án mẫu','Lớp anh ngữ Giang']);
  await box(page).fill('CHAI lang');await expect(options(page)).toHaveText(['Làng chài · dự án mẫu']);
@@ -26,21 +26,21 @@ test('Ctrl+P opens "Mở nhanh dự án", labelled by its own heading; whole-wor
  await box(page).fill('xyz');await expect(options(page)).toHaveCount(0);await expect(dialog(page)).toContainText('Không có dự án nào khớp.');
  await page.keyboard.press('Escape');await expect(dialog(page)).toHaveCount(0);await expect(opener).toBeFocused();
 });
-test('"lang" + Enter opens the demo on "Tạo giọng đọc" from another page, and the open project\'s unsaved edit survives',async({page})=>{
+test('"lang" + Enter opens the demo on the reading page from another page, and the open project\'s unsaved edit survives',async({page})=>{
  await seeded(page);await page.getByRole('button',{name:'Chép lời',exact:true}).click();
  // Focus lands on the opened project's first segment text, whether Ctrl+P was pressed on a nav button or in the old project's text.
- await pick(page,'ban tin');await expect(page.getByRole('heading',{level:1})).toContainText('Tạo giọng đọc');
+ await pick(page,'ban tin');await expect(page.locator('.topbar [aria-current=page]')).toHaveText('Đọc');
  const text=page.getByRole('textbox',{name:'Nội dung đoạn 1'});await expect(text).toHaveValue('Tin đầu tiên.');await expect(text).toBeFocused();
- await text.fill('Tin đầu tiên, sửa chưa lưu.');await page.getByRole('button',{name:'Model & cài đặt',exact:true}).click();
- await pick(page,'lang');await expect(page.getByRole('heading',{level:1})).toContainText('Tạo giọng đọc');await expect(text).toHaveValue('Sáng sớm, làng chài thức dậy.');await expect(text).toBeFocused();
+ await text.fill('Tin đầu tiên, sửa chưa lưu.');await page.getByRole('button',{name:'Cài đặt',exact:true}).click();
+ await pick(page,'lang');await expect(page.locator('.topbar [aria-current=page]')).toHaveText('Đọc');await expect(text).toHaveValue('Sáng sớm, làng chài thức dậy.');await expect(text).toBeFocused();
  await expect.poll(()=>stored(page,'tin')).toBe('Tin đầu tiên, sửa chưa lưu.');
  await pick(page,'ban tin');await expect(text).toHaveValue('Tin đầu tiên, sửa chưa lưu.');await expect(text).toBeFocused();
 });
-test('a picked project without segments puts focus on "Viết đoạn đầu tiên", not on the page body',async({page})=>{
+test('a picked project without segments puts focus in the box for its first words, not on the page body',async({page})=>{
  await page.goto('/');await page.evaluate(([k,p])=>localStorage.setItem(k,JSON.stringify(p)),[KEY,[{...PROJECTS[2],segments:[]},PROJECTS[1]]] as const);await page.reload();await expect(page.getByRole('heading',{level:1})).toBeVisible();
  await page.keyboard.press('Control+p');await box(page).fill('lang');await page.keyboard.press('Enter');await expect(page.getByRole('textbox',{name:'Nội dung đoạn 1'})).toBeFocused();
  await page.keyboard.press('Control+p');await box(page).fill('ban tin');await page.keyboard.press('Enter');await expect(dialog(page)).toHaveCount(0);
- await expect(page.getByRole('button',{name:'Viết đoạn đầu tiên'})).toBeFocused();
+ await expect(page.getByRole('textbox',{name:'Nội dung cần đọc'})).toBeFocused();
 });
 test('the open project shows "Đang mở", picking it does nothing, and Escape returns to the segment text',async({page})=>{
  await seeded(page);await pick(page,'ban tin');const text=page.getByRole('textbox',{name:'Nội dung đoạn 1'});await text.fill('Tin sửa.');
@@ -57,7 +57,7 @@ test('Ctrl+P is always prevented: over the shortcut sheet or the palette it open
  await seeded(page);
  await page.evaluate(()=>{const w=window as any;w.__prevented=[];window.addEventListener('keydown',e=>{if(e.ctrlKey&&e.key.toLowerCase()==='p')w.__prevented.push(e.defaultPrevented);});});
  const prevented=()=>page.evaluate(()=>(window as any).__prevented);
- await page.getByRole('button',{name:'Model & cài đặt',exact:true}).focus();await page.keyboard.press('Shift+Slash');const sheet=page.getByRole('dialog',{name:'Phím tắt'});await expect(sheet).toBeVisible();
+ await page.getByRole('button',{name:'Cài đặt',exact:true}).focus();await page.keyboard.press('Shift+Slash');const sheet=page.getByRole('dialog',{name:'Phím tắt'});await expect(sheet).toBeVisible();
  await expect(sheet).toContainText('Mở nhanh một dự án theo tên (không cần gõ dấu)');
  await page.keyboard.press('Control+p');await expect.poll(prevented).toEqual([true]);await expect(dialog(page)).toHaveCount(0);await expect(page.getByRole('dialog')).toHaveCount(1);
  await page.keyboard.press('Escape');await expect(sheet).toHaveCount(0);
@@ -73,10 +73,10 @@ test('the Ctrl+K palette opens quick-open too, and Escape returns focus to where
  await expect(palette).toHaveCount(0);await expect(dialog(page)).toBeVisible();await expect(box(page)).toBeFocused();
  await page.keyboard.press('Escape');await expect(dialog(page)).toHaveCount(0);await expect(text).toBeFocused();
 });
-test('with no project yet, quick-open says where to make one',async({page})=>{
+test('with no project yet, quick-open says how to get the first one',async({page})=>{
  await page.goto('/');await expect(page.getByRole('heading',{level:1})).toBeVisible();
  await page.keyboard.press('Control+p');await expect(dialog(page)).toBeVisible();await expect(options(page)).toHaveCount(0);
- await expect(dialog(page)).toContainText('Chưa có dự án nào. Tạo dự án ở trang Dự án.');
+ await expect(dialog(page)).toContainText('Chưa có dự án nào. Dán chữ vào trang Đọc là có dự án đầu tiên.');
 });
 test('Ctrl+K inside quick-open is prevented and neither closes it nor opens the palette',async({page})=>{
  await seeded(page);
@@ -88,7 +88,7 @@ test('Ctrl+K inside quick-open is prevented and neither closes it nor opens the 
  expect(await page.evaluate(()=>(window as any).__prevented)).toEqual([true,true]);
 });
 test('Ctrl+P inside quick-open closes it, from the filter and from the close button, and focus returns',async({page})=>{
- await seeded(page);const opener=page.getByRole('button',{name:'Model & cài đặt',exact:true});await opener.focus();
+ await seeded(page);const opener=page.getByRole('button',{name:'Cài đặt',exact:true});await opener.focus();
  await page.keyboard.press('Control+p');await expect(box(page)).toBeFocused();
  await page.keyboard.press('Control+p');await expect(dialog(page)).toHaveCount(0);await expect(opener).toBeFocused();
  await page.keyboard.press('Control+p');await dialog(page).getByRole('button',{name:'Đóng mở nhanh dự án',exact:true}).focus();
@@ -113,8 +113,8 @@ test('a failed quick-open pick does not move focus when that project is opened l
  await page.evaluate(([k,ids,all])=>{localStorage.setItem(k,JSON.stringify(ids.map(i=>(all as {id:string}[]).find(p=>p.id===i))));document.querySelector('input[role=combobox]')!.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));},[KEY,['lop','tin'],PROJECTS] as const);
  await expect(page.getByRole('alert')).toContainText('Dự án không còn tồn tại');
  await page.evaluate(([k,p])=>localStorage.setItem(k,JSON.stringify(p)),[KEY,PROJECTS] as const);
- await page.getByRole('button',{name:'Dự án',exact:true}).click();
- await page.locator('.project-card',{hasText:'Làng chài'}).getByRole('button',{name:/Mở dự án/}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();
+ await page.locator('.rows .row',{hasText:'Làng chài'}).locator('.row-open').click();
  const text=page.getByRole('textbox',{name:'Nội dung đoạn 1'});await expect(text).toHaveValue('Sáng sớm, làng chài thức dậy.');
  await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));await expect(text).not.toBeFocused();
 });

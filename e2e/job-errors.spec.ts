@@ -13,7 +13,7 @@ const mock=()=>{
 };
 test('a transcription that failed on its input shows the Vietnamese message for the code, other failures show their text',async({page})=>{
  await page.addInitScript(mock);await page.goto('/');
- await page.getByRole('navigation',{name:'Điều hướng chính'}).getByRole('button',{name:/^Hàng đợi/}).click();
+ await page.locator('.topbar').getByRole('button',{name:/^Hàng đợi/}).click();
  const errors=page.locator('.job-error');
  // A separation gets INVALID_MEDIA from probe (e.g. a WebM without a duration), so the STT text about damaged audio would be wrong there.
  await expect(errors).toHaveText(['Không đọc được âm thanh trong tệp này: tệp bị hỏng, không có âm thanh hoặc ghép từ các phần khác tần số lấy mẫu hay số kênh. Nếu tệp vẫn nghe được trong trình phát, hãy chuyển sang WAV rồi thử lại.',

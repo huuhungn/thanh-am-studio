@@ -1,7 +1,7 @@
 //! The running instance is faked in-process with the plugin's names: mutex `{id}-sim`, window class `{id}-sic`, window title `{id}-siw`.
 #![cfg(windows)]
 use std::{sync::mpsc,thread};
-use thanh_am_studio::single_instance::{probe,Running};
+use vang::single_instance::{end_orphaned_webview,probe,Running};
 use windows_sys::Win32::{
  Foundation::{CloseHandle,HWND},
  System::Threading::CreateMutexW,
@@ -53,3 +53,25 @@ fn a_held_mutex_without_a_window_is_unresponsive(){let id=id("nowindow");let _fi
 
 #[test]
 fn a_released_mutex_is_a_first_instance_again(){let id=id("gone");drop(Fake::start(&id,true,false));assert_eq!(probe(&id,300),Running::No)}
+
+/// A copy of cmd.exe under the WebView2 name keeps the lock file open, as the browser of a killed app does; it waits for input that never comes.
+#[test]
+fn a_webview_left_by_a_killed_app_is_ended(){
+ let dir=tempfile::tempdir().unwrap();let exe=dir.path().join("msedgewebview2.exe");
+ std::fs::copy(std::path::Path::new(&std::env::var_os("SystemRoot").unwrap()).join("System32/cmd.exe"),&exe).unwrap();
+ let mut left=std::process::Command::new(&exe).args(["/d","/c","set /p x= >lockfile"]).current_dir(dir.path()).stdin(std::process::Stdio::piped()).spawn().unwrap();
+ while !dir.path().join("lockfile").exists(){thread::sleep(std::time::Duration::from_millis(20))}
+ assert!(left.try_wait().unwrap().is_none());
+ end_orphaned_webview(dir.path());thread::sleep(std::time::Duration::from_millis(100));
+ assert!(left.try_wait().unwrap().is_some(),"still running"); // before wait(), which closes stdin and so lets cmd.exe end by itself
+ assert_eq!(left.wait().unwrap().code(),Some(1));
+}
+
+/// Anything else that has the file open, here this test, is left alone; and a folder without the file costs no wait.
+#[test]
+fn other_holders_of_the_lock_file_are_left_alone(){
+ let dir=tempfile::tempdir().unwrap();let started=std::time::Instant::now();
+ end_orphaned_webview(dir.path());assert!(started.elapsed().as_millis()<250);
+ let held=std::fs::File::create(dir.path().join("lockfile")).unwrap();
+ end_orphaned_webview(dir.path());drop(held);
+}

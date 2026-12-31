@@ -17,7 +17,7 @@ fn record(root:&Path)->Option<Value>{serde_json::from_str(&fs::read_to_string(di
 /// The marker names the pinned revision: a pack of an older revision counts as not installed.
 pub fn installed(root:&Path,models_json:&Path)->bool{let (Some(r),Some(rev))=(record(root),pinned_revision(models_json)) else {return false};r["model_id"]==PACK_ID&&r["revision"]==rev.as_str()}
 fn hex(bytes:&[u8])->String{bytes.iter().map(|b|format!("{b:02x}")).collect()}
-fn damaged(detail:&str)->String{format!("MODEL_CHECKSUM: Gói chạy tách nhạc nền thiếu tệp hoặc bị cắt ngắn ({detail}). Bấm Tải trong Model & cài đặt để cài lại gói.")}
+fn damaged(detail:&str)->String{format!("MODEL_CHECKSUM: Gói chạy tách nhạc nền thiếu tệp hoặc bị cắt ngắn ({detail}). Bấm Tải trong Cài đặt để cài lại gói.")}
 /// The pack's `python.exe` when the pack is installed at the pinned revision, its manifest is the pinned one and every
 /// manifest file exists with its size. Hashing the tree is the worker's job ("Kiểm tra lại gói"): it takes minutes.
 pub fn ready_python(root:&Path,models_json:&Path)->Result<PathBuf>{

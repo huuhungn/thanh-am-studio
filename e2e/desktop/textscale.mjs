@@ -1,31 +1,33 @@
 // Windows "Text size" probe: can the accessibility text scale make the desktop app's CSS viewport narrower than the
-// 1024 px its minimum window gives at 100 %? For each factor it sets HKCU\Software\Microsoft\Accessibility\TextScaleFactor,
+// 720 px its minimum window gives at 100 %? For each factor it sets HKCU\Software\Microsoft\Accessibility\TextScaleFactor,
 // reads the effective factor back through WinRT UISettings (Windows PowerShell 5.1, a new process each time), starts the app
 // and records innerWidth, devicePixelRatio, the window's client size, the rendered size of a 16 px test element and a
 // screenshot at two window sizes: `request`, SetWindowPos to 600x500 (whether the app clamps it), and `minimum`, the client
-// sized to the app's 1024x720 logical minimum (the smallest window a user can drag to). At `minimum` it then runs the dpi
+// sized to the app's 720x560 logical minimum (the smallest window a user can drag to). At `minimum` it then runs the dpi
 // phase's no-sideways-scroll and clipping checks on every page.
 // It changes the signed-in user's text size, so it runs only in Windows Sandbox (user WDAGUtilityAccount) unless given
-// --allow-host, and puts the previous value back at the end (or removes it if there was none).
-// usage: node textscale.mjs <app.exe> <outDir> [--allow-host]
+// --allow-host, and puts the previous value back at the end (or removes it if there was none). With --current it measures
+// only the text size Windows has now and changes nothing, so it runs on any PC.
+// usage: node textscale.mjs <app.exe> <outDir> [--allow-host | --current]
 import {chromium} from 'playwright-core';
 import {spawn, execFileSync} from 'node:child_process';
 import {mkdirSync, writeFileSync, appendFileSync} from 'node:fs';
-import {join} from 'node:path';
+import {join, resolve} from 'node:path';
 
-const args = process.argv.slice(2), allowHost = args.includes('--allow-host'), [exe, out] = args.filter((a) => a !== '--allow-host');
-if (!exe || !out) { console.error('usage: node textscale.mjs <app.exe> <outDir> [--allow-host]'); process.exit(2); }
-if (process.env.USERNAME !== 'WDAGUtilityAccount' && !allowHost) { console.error(`textscale.mjs changes the user's Windows text size and runs only in Windows Sandbox (this user is ${process.env.USERNAME}); pass --allow-host to run it anyway`); process.exit(2); }
+const args = process.argv.slice(2), allowHost = args.includes('--allow-host'), current = args.includes('--current'), [exe, out] = args.filter((a) => !a.startsWith('--'));
+if (!exe || !out) { console.error('usage: node textscale.mjs <app.exe> <outDir> [--allow-host | --current]'); process.exit(2); }
+if (process.env.USERNAME !== 'WDAGUtilityAccount' && !allowHost && !current) { console.error(`textscale.mjs changes the user's Windows text size and runs only in Windows Sandbox (this user is ${process.env.USERNAME}); pass --current to measure the present text size only, or --allow-host to run it anyway`); process.exit(2); }
 mkdirSync(out, {recursive: true});
 const log = (m) => { const line = `${new Date().toISOString()} ${m}`; console.log(line); appendFileSync(join(out, 'run.log'), line + '\n'); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ps = (script) => execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(`$ProgressPreference = 'SilentlyContinue'\n${script}`, 'utf16le').toString('base64')], {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']}).trim();
+const MIN = [720, 560]; // minWidth and minHeight of src-tauri/tauri.conf.json
 const KEY = 'HKCU:\\Software\\Microsoft\\Accessibility';
 const setScale = (f) => ps(`if (-not (Test-Path '${KEY}')) { New-Item -Path '${KEY}' | Out-Null }; Set-ItemProperty -Path '${KEY}' -Name TextScaleFactor -Value ${f} -Type DWord`);
 const previousScale = () => ps(`(Get-ItemProperty -Path '${KEY}' -Name TextScaleFactor -ErrorAction SilentlyContinue).TextScaleFactor`);
 const restoreScale = (v) => v === '' ? ps(`Remove-ItemProperty -Path '${KEY}' -Name TextScaleFactor -ErrorAction SilentlyContinue`) : setScale(Number(v));
 const uiScale = () => Number(ps('$null = [Windows.UI.ViewManagement.UISettings, Windows.UI.ViewManagement, ContentType = WindowsRuntime]; (New-Object Windows.UI.ViewManagement.UISettings).TextScaleFactor'));
-// Resizes the app's main window: `request` asks for a 600x500 window, `minimum` for a 1024x720 logical client (frame kept).
+// Resizes the app's main window: `request` asks for a 600x500 window, `minimum` for a 720x560 logical client (frame kept).
 // Per-monitor-v2 DPI awareness, so the sizes are physical pixels and not DPI-virtualized ones.
 const resize = (pid, mode) => JSON.parse(ps(`Add-Type @'
 using System; using System.Runtime.InteropServices;
@@ -45,7 +47,7 @@ for ($i = 0; $i -lt 60 -and $h -eq [IntPtr]::Zero; $i++) { $h = (Get-Process -Id
 $null = [W]::ShowWindow($h, 9)
 $dpi = [W]::GetDpiForWindow($h)
 $c = New-Object W+R; $w = New-Object W+R; $null = [W]::GetClientRect($h, [ref]$c); $null = [W]::GetWindowRect($h, [ref]$w)
-if ('${mode}' -eq 'request') { $cx = 600; $cy = 500 } else { $cx = [math]::Round(1024 * $dpi / 96) + ($w.Rt - $w.L) - $c.Rt; $cy = [math]::Round(720 * $dpi / 96) + ($w.B - $w.T) - $c.B }
+if ('${mode}' -eq 'request') { $cx = 600; $cy = 500 } else { $cx = [math]::Round(${MIN[0]} * $dpi / 96) + ($w.Rt - $w.L) - $c.Rt; $cy = [math]::Round(${MIN[1]} * $dpi / 96) + ($w.B - $w.T) - $c.B }
 $null = [W]::SetWindowPos($h, [IntPtr]::Zero, 0, 0, $cx, $cy, 0x14)
 Start-Sleep -Milliseconds 1500
 $null = [W]::GetClientRect($h, [ref]$c); $null = [W]::GetWindowRect($h, [ref]$w)
@@ -66,17 +68,17 @@ async function close() {
   try { execFileSync('taskkill', ['/PID', String(app.pid), '/T', '/F'], {stdio: 'ignore'}); } catch {}
   for (let i = 0; i < 40; i++) { try { await fetch('http://127.0.0.1:9222/json/version'); await sleep(500); } catch { return; } }
 }
-// Three pages are sidebar items, then the queue button (it carries a count badge and opens the queue drawer, not a page); "Dự án" is the top-bar button; "Thư viện giọng" is the section of the models page, opened here.
-// "Hàng đợi" opens the drawer when it is closed; any other name closes it first, as leaving the old queue page did.
+// The nav landmark holds the two work pages; "Thư viện" and "Cài đặt" are top-bar buttons, and so is the queue button (its name carries the number of jobs, and it opens the queue drawer, not a page); "Thư viện giọng" is a section of the settings page, opened here.
+// "Hàng đợi" opens the drawer when it is closed; any other name closes it first.
 const nav = async (name) => {
-  const queue = page.getByRole('navigation', {name: 'Điều hướng chính'}).getByRole('button', {name: /^Hàng đợi/});
+  const queue = page.locator('.topbar-actions').getByRole('button', {name: /^Hàng đợi/});
   if ((await queue.getAttribute('aria-expanded', {timeout: 5000}) === 'true') !== (name === 'Hàng đợi')) await queue.click({timeout: 5000});
   if (name === 'Hàng đợi') return;
-  if (name === 'Dự án') return page.locator('.topbar').getByRole('button', {name: 'Dự án', exact: true}).click({timeout: 5000});
-  if (name !== 'Thư viện giọng') return page.getByRole('navigation', {name: 'Điều hướng chính'}).getByRole('button', {name: new RegExp(`^${name}`)}).click({timeout: 5000});
-  await nav('Model & cài đặt');
+  if (name === 'Thư viện' || name === 'Cài đặt') return page.locator('.topbar').getByRole('button', {name, exact: true}).click({timeout: 5000});
+  if (name !== 'Thư viện giọng') return page.getByRole('navigation', {name: 'Điều hướng chính'}).getByRole('button', {name, exact: true}).click({timeout: 5000});
+  await nav('Cài đặt');
   const group = page.locator('details.mc-voices');
-  if (await group.getAttribute('open', {timeout: 5000}) === null) await group.locator('summary').click({timeout: 5000});
+  if (await group.getAttribute('open', {timeout: 5000}) === null) await group.locator('> summary').click({timeout: 5000});
 };
 const metrics = () => page.evaluate(() => {
   const probe = document.createElement('div'), medium = document.createElement('div');
@@ -93,7 +95,7 @@ const metrics = () => page.evaluate(() => {
 });
 // The dpi phase's page loop (packaged.mjs), on the real window instead of an emulated one; a page whose nav button
 // cannot be clicked is an issue too.
-const PAGES = ['Tạo giọng đọc', 'Chép lời', 'Thư viện giọng', 'Hàng đợi', 'Dự án', 'Model & cài đặt'];
+const PAGES = ['Đọc', 'Chép lời', 'Thư viện giọng', 'Hàng đợi', 'Thư viện', 'Cài đặt'];
 async function overflow(factor) {
   const issues = [];
   for (const [i, p] of PAGES.entries()) {
@@ -119,20 +121,21 @@ async function overflow(factor) {
 // later ones open it.
 async function openProject(first) {
   if (first) {
-    await page.getByRole('navigation', {name: 'Điều hướng chính'}).getByRole('button').first().click();
-    await page.getByRole('button', {name: 'Thêm nội dung', exact: true}).click();
-    await page.getByRole('textbox', {name: 'Nội dung cần thêm'}).fill('Lan: Xin chào, đây là Thanh Âm Studio. Hôm nay trời Hà Nội trong xanh.\nMinh: Chúng tôi kiểm tra giọng đọc tiếng Việt trên máy tính.');
-    await page.getByRole('button', {name: /^Thêm \d+ đoạn vào kịch bản$/}).click();
+    // The start page's button also gets the voice and reads, which this probe does not need: the first segment is added by a file drop.
+    const txt = join(out, 'textscale.txt');
+    writeFileSync(txt, 'Lan: Xin chào, đây là Thanh Âm Studio. Hôm nay trời Hà Nội trong xanh.\nMinh: Chúng tôi kiểm tra giọng đọc tiếng Việt trên máy tính.');
+    await nav('Đọc');
+    await page.evaluate((path) => window.__TAURI_INTERNALS__.invoke('plugin:event|emit', {event: 'tauri://drag-drop', payload: {paths: [path], position: {x: 400, y: 300}}}), resolve(txt));
     await page.getByRole('textbox', {name: 'Nội dung đoạn 2'}).waitFor();
     await page.waitForTimeout(1500); // autosave
     return;
   }
-  await nav('Dự án');
-  await page.getByRole('button', {name: 'Mở dự án', exact: true}).first().click();
+  await nav('Thư viện');
+  await page.locator('article.row .row-open').first().click();
   await page.getByRole('textbox', {name: 'Nội dung đoạn 1'}).waitFor();
 }
 
-const FACTORS = [100, 125, 150, 225], rows = [];
+const FACTORS = current ? [Math.round(100 * uiScale())] : [100, 125, 150, 225], rows = [];
 let status = 0;
 const previous = previousScale(); // '' when the value does not exist
 try {
@@ -141,7 +144,7 @@ try {
     const row = {factor};
     rows.push(row);
     try {
-      setScale(factor);
+      if (!current) setScale(factor);
       row.uiSettings = uiScale();
       await launch();
       await page.waitForTimeout(800);
@@ -162,12 +165,12 @@ try {
     log(`TEXTSCALE ${factor} % ${JSON.stringify(row)}`);
   }
 } finally {
-  try { restoreScale(previous); log(`TEXTSCALE restored: registry ${previousScale() || '(unset)'}`); } catch (e) { log(`TEXTSCALE restore failed: ${e}`); status = 1; }
+  if (!current) try { restoreScale(previous); log(`TEXTSCALE restored: registry ${previousScale() || '(unset)'}`); } catch (e) { log(`TEXTSCALE restore failed: ${e}`); status = 1; }
 }
-// Outcomes (PLAN D2 step 0), on the `minimum` window: (b) some innerWidth <= 920 px; (c) UISettings did not take some factor
+// Outcomes (PLAN D2 step 0), on the `minimum` window: (b) some innerWidth below the 720 px the dpi phase checks; (c) UISettings did not take some factor
 // or a factor could not be measured (inconclusive); otherwise (a), unless a factor grew the text without narrowing the page
 // and its pages overflow (a B3b fix item).
-const base = rows.find((r) => r.factor === 100 && !r.error)?.minimum;
+const base = rows.find((r) => r.factor === FACTORS[0] && !r.error)?.minimum;
 for (const r of rows) {
   r.confirmed = Math.abs((r.uiSettings ?? 0) - r.factor / 100) < 0.005;
   r.textGrew = !!base && !r.error && r.minimum.font16.height > base.font16.height + 0.5;
@@ -175,8 +178,8 @@ for (const r of rows) {
   // Without the seeded project the script page has no segments, so a clean page loop proves less.
   r.overflowComplete = !r.error && !r.projectError && !r.overflow?.some((x) => x.startsWith('check stopped'));
 }
-const fixItems = rows.filter((r) => r.textGrew && !r.narrowed && r.overflow?.length).map((r) => `${r.factor} %: ${r.overflow.join(' | ')}`);
-const outcome = rows.some((r) => !r.error && r.minimum.innerWidth <= 920) ? 'b' : rows.some((r) => r.error || !r.confirmed) ? 'c' : fixItems.length ? 'a-with-fix-item' : 'a';
+const fixItems = rows.filter((r) => (current || r.textGrew) && !r.narrowed && r.overflow?.length).map((r) => `${r.factor} %: ${r.overflow.join(' | ')}`);
+const outcome = rows.some((r) => !r.error && r.minimum.innerWidth < MIN[0]) ? 'b' : rows.some((r) => r.error || !r.confirmed) ? 'c' : fixItems.length ? 'a-with-fix-item' : 'a'; // with --current only that one factor is judged
 const measured = rows.filter((r) => !r.error), smallest = measured.length ? Math.min(...measured.map((r) => r.minimum.innerWidth)) : null;
 const brief = (m) => m && {innerWidth: m.innerWidth, devicePixelRatio: m.devicePixelRatio, client: m.client, dpi: m.dpi, font16: m.font16, mediumPx: m.mediumPx};
 const summary = {outcome, b3b: outcome !== 'a', smallestMinimumInnerWidth: smallest, fixItems,

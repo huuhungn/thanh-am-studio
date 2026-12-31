@@ -18,9 +18,9 @@ export function jobNotices(seen:Map<string,number>,jobs:Job[],now:number):(Job&{
  }
  return done;
 }
-const DONE:Record<string,string>={stt:'Đã chép lời xong',render:'Đã xuất audio xong',separate:'Đã tách nhạc nền xong',model_download:'Đã tải model xong',model_check:'Đã kiểm tra model xong'};
-const FAILED:Record<string,string>={stt:'Chép lời không thành công',render:'Xuất audio không thành công',separate:'Tách nhạc nền không thành công',model_download:'Tải model không thành công',model_check:'Kiểm tra model không thành công'};
-const KIND_NAME:Record<string,string>={stt:'Chép lời',render:'Xuất audio',separate:'Tách nhạc nền',model_download:'Tải model',model_check:'Kiểm tra model'};
+const DONE:Record<string,string>={stt:'Đã chép lời xong',render:'Đã lưu âm thanh xong',separate:'Đã tách nhạc nền xong',model_download:'Đã tải gói xong',model_check:'Đã kiểm tra gói xong'};
+const FAILED:Record<string,string>={stt:'Chép lời không thành công',render:'Lưu âm thanh không thành công',separate:'Tách nhạc nền không thành công',model_download:'Tải gói không thành công',model_check:'Kiểm tra gói không thành công'};
+const KIND_NAME:Record<string,string>={stt:'Chép lời',render:'Lưu âm thanh',separate:'Tách nhạc nền',model_download:'Tải gói',model_check:'Kiểm tra gói'};
 const duration=(ms:number)=>{const s=Math.round(ms/1000);if(s<60)return `${s} giây`;const m=Math.round(s/60),h=Math.floor(m/60);return h?`${h} giờ${m%60?` ${m%60} phút`:''}`:`${m} phút`;};
 export interface Ended{kind:string;status:string;name:string;ms:number;check?:boolean}
 const kindOf=(e:Ended)=>e.check&&e.kind==='model_download'?'model_check':e.kind; // a re-check of an installed model ends as a check, not a download
@@ -28,7 +28,7 @@ const kindOf=(e:Ended)=>e.check&&e.kind==='model_download'?'model_check':e.kind;
 export function noticeText(ended:Ended[]):{title:string;body:string}{
  if(ended.length>1){const more=ended.length-3;return {title:`Đã xong ${ended.length} công việc`,body:ended.slice(0,3).map(e=>e.name?`${KIND_NAME[kindOf(e)]}: ${e.name}`:KIND_NAME[kindOf(e)]).join('; ')+(more>0?` và ${more} việc khác`:'')};}
  const [e]=ended,failed=e.status==='failed';
- return {title:(failed?FAILED:DONE)[kindOf(e)],body:[e.name,duration(e.ms),...failed?['Mở Thanh Âm Studio để xem lỗi.']:[]].filter(Boolean).join(' · ')};
+ return {title:(failed?FAILED:DONE)[kindOf(e)],body:[e.name,duration(e.ms),...failed?['Mở Vang để xem lỗi.']:[]].filter(Boolean).join(' · ')};
 }
 /** What the job is about: its own name, else the file it works on, else its project. A lookup that fails leaves the name out. */
 async function jobName(j:Job):Promise<string>{

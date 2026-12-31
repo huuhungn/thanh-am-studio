@@ -31,13 +31,15 @@ if ($Seed) {
 $t = Get-Date
 $p = Start-Process -FilePath $first.FullName -ArgumentList '/S' -Wait -PassThru
 Log "install $($first.Name) exit=$($p.ExitCode) seconds=$([math]::Round(((Get-Date)-$t).TotalSeconds))"
-$exe = Get-ChildItem -LiteralPath $env:LOCALAPPDATA, "$env:LOCALAPPDATA\Programs" -Filter 'thanh-am-studio.exe' -Recurse -Depth 1 -ErrorAction SilentlyContinue | Select-Object -First 1
+# The installed app: vang.exe, or thanh-am-studio.exe of a release before 2.0.0 (-From). Looked up again before each phase, because the update phase moves the app to its new folder.
+function Find-App { foreach ($name in 'vang.exe', 'thanh-am-studio.exe') { $found = Get-ChildItem -LiteralPath $env:LOCALAPPDATA, "$env:LOCALAPPDATA\Programs" -Filter $name -Recurse -Depth 1 -ErrorAction SilentlyContinue | Select-Object -First 1; if ($found) { return $found } } }
+$exe = Find-App
 $dir = $exe.Directory
 Log "installed $($exe.FullName) size=$([math]::Round((Get-ChildItem -LiteralPath $dir.FullName -Recurse -File | Measure-Object Length -Sum).Sum/1MB))MB"
 $env:Path = "C:\node;$env:Path"
 $health = '{"protocol":1,"id":"h","operation":"health","payload":{}}' | & (Join-Path $dir.FullName 'runtime\python\python.exe') -I -X utf8 (Join-Path $dir.FullName 'worker\main.py')
 Log "health $health"
-Get-Process thanh-am-studio -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process vang, thanh-am-studio -ErrorAction SilentlyContinue | Stop-Process -Force
 $harness = Join-Path $Repo 'e2e\desktop\packaged.mjs'
 $env:THANHAM_LONG_AUDIO = Join-Path $Installer 'long.mp3' # optional input of the longstt phase (long.txt = reference)
 $env:THANHAM_UX_AUDIO = Join-Path $Installer 'dialogue.wav' # optional input of the ux and features phases (two speakers for features)
@@ -49,7 +51,7 @@ if ($Gate) {
     Log "gate exit=$LASTEXITCODE"
 } elseif ($Only) {
     foreach ($phase in $Only -split ',') {
-        & node $harness $exe.FullName $Out $phase *>> $log
+        & node $harness (Find-App).FullName $Out $phase *>> $log
         Log "phase $phase exit=$LASTEXITCODE"
     }
 } else {

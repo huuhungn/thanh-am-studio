@@ -11,6 +11,8 @@ const mock=()=>{
    default:return null;}}};
 };
 const failed=(page:import('@playwright/test').Page)=>page.evaluate(()=>(window as any).__failed as number);
+// A user action that fails with an error of its own: a transcript typed by hand needs a new project.
+const failAction=async(page:import('@playwright/test').Page)=>{await page.getByRole('button',{name:'Chép lời',exact:true}).click();await page.getByRole('button',{name:'Tự gõ từng dòng'}).click();};
 const breakBackend=async(page:import('@playwright/test').Page)=>{await page.addInitScript(mock);await page.goto('/');await expect(page.getByRole('navigation')).toBeVisible();await page.evaluate(()=>{(window as any).__fail=true;});};
 
 test('a backend that keeps failing is reported after the third failed poll, and the notice clears when a poll works again',async({page})=>{
@@ -43,7 +45,7 @@ test('a failure alert that another error replaced comes back within three more f
  await breakBackend(page);
  const alert=page.getByRole('alert');
  await expect(alert).toContainText('database is locked',{timeout:12000});
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Tạo dự án'}).click();
+ await failAction(page);
  await expect(alert).toContainText('cannot create project');
  await expect(alert).toContainText('database is locked',{timeout:12000});
 });
@@ -54,7 +56,7 @@ test('a successful poll clears only its own failure notice, and the third failur
  const alert=page.getByRole('alert');
  await expect(alert).toContainText('database is locked',{timeout:12000});
  // A user action fails with its own error while the poll notice is still pending: it replaces the notice.
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Tạo dự án'}).click();
+ await failAction(page);
  await expect(alert).toContainText('cannot create project');
  // The backend recovers and two polls succeed: the action's error must stay.
  await page.evaluate(()=>{const w=window as any;w.__fail=false;w.__ok=0;});

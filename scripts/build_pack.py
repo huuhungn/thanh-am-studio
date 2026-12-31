@@ -22,7 +22,7 @@ ROOT_PREFIX, PROFILE_FOLDER, DATA_SUFFIX, PATH_LIMIT = 9, 40, 64, 259
 REQUIRED = ['python.exe', 'python311.dll', 'vcruntime140.dll', 'msvcp140.dll', 'Lib/site-packages/torch/lib/libiomp5md.dll',
             'Lib/site-packages/torch/lib/libomp.dll', 'Lib/site-packages/demucs/htdemucs.py']
 # Sections the notices must carry besides the moved licence trees.
-REQUIRED_NOTICES = ['torch', 'demucs', 'Intel oneMKL', 'LLVM OpenMP', 'Thanh Âm Studio stand-in']
+REQUIRED_NOTICES = ['torch', 'demucs', 'Intel oneMKL', 'LLVM OpenMP', 'Vang stand-in']
 PYC_UNCHECKED_HASH = 1
 
 
@@ -94,7 +94,7 @@ def move_licences(tree):
               ('Intel oneMKL (linked into torch), Intel Simplified Software License', 'intel-simplified-software-license.txt'),
               ('Microsoft Visual C++ Redistributable CRT (app-local DLLs next to python.exe)', 'msvc-crt-NOTE.txt')]
     sections = [(title, (SCRIPTS / 'licenses' / name).read_bytes()) for title, name in extras]
-    sections.append(('Thanh Âm Studio stand-in DLLs, part of this project: the OpenMP shim libiomp5md.dll in torch/lib (scripts/openmp-shim), '
+    sections.append(('Vang stand-in DLLs, part of this project: the OpenMP shim libiomp5md.dll in torch/lib (scripts/openmp-shim), '
                      'Apache-2.0', (SCRIPTS.parent / 'LICENSE').read_bytes()))
     members = []
     for info in sorted(tree.glob('Lib/site-packages/*.dist-info')):
@@ -102,7 +102,7 @@ def move_licences(tree):
         name = re.search(r'^Name: (.+)$', text, re.M).group(1).strip()
         version = re.search(r'^Version: (.+)$', text, re.M).group(1).strip()
         members.append(f'{name} {version}')
-    header = ('Thanh Âm Studio separation pack: Python 3.11 (PSF-2.0, LICENSE.txt in this folder), PyTorch, Demucs and their\n'
+    header = ('Vang separation pack: Python 3.11 (PSF-2.0, LICENSE.txt in this folder), PyTorch, Demucs and their\n'
               'dependencies. Licence texts that ship inside the packages stay in their folders; the ones that were in\n'
               '*.dist-info/licenses are collected below, verbatim. So are the Rust crates in the wheels, with the licence\n'
               'texts of their packages on crates.io.\n\nPackages: ' + ', '.join(members) + '\n\n').encode('utf-8')
@@ -173,7 +173,7 @@ def main():
     parser.add_argument('source', nargs='?')
     parser.add_argument('out', nargs='?')
     parser.add_argument('--tag')
-    parser.add_argument('--repo', default=os.environ.get('GITHUB_REPOSITORY', 'huuhungn/thanh-am-studio'))
+    parser.add_argument('--repo', default=os.environ.get('GITHUB_REPOSITORY', 'huuhungn/vang'))
     parser.add_argument('--verify')
     parser.add_argument('--manifest-sha256')
     args = parser.parse_args()

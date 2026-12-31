@@ -16,13 +16,13 @@ const mock=(cfg:{segments:object[];jobs:object[]})=>{
    case 'save_project':{for(const s of args.project.segments){for(const k of ['gap_ms','trim_start_ms','fade_in_ms','fade_out_ms'])if(!(s[k]>=0&&s[k]<=3600000))throw `INVALID_SEGMENT: ${k}`;if(!(s.gain_db>=-60&&s.gain_db<=24))throw 'INVALID_SEGMENT: gain_db';if(s.trim_end_ms!=null&&s.trim_end_ms<=s.trim_start_ms)throw 'INVALID_SEGMENT: trim range';}project={...ipc(args.project),revision:args.project.revision+1};return ipc(project);}
    case 'cancel_job':w.__jobs[0].status='succeeded';throw 'INVALID_JOB_STATE';
    case 'list_voices':return [];case 'get_settings':return {dictionary:{}};
-   case 'list_models':return [{id:'vieneu-v3',name:'VieNeu v3 Turbo',engine:'tts',kind:'model',installed:false,revision:'r1abcdef0123456',license:'Apache-2.0',description:''}];
+   case 'list_models':return [{id:'vieneu-v3',name:'Giọng đọc tiếng Việt',engine:'tts',kind:'model',installed:false,revision:'r1abcdef0123456',license:'Apache-2.0',description:''}];
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,native_worker_ready:true,python_path:null,ffmpeg_path:null,native_worker_path:null,fallback_count:0,total_memory_mb:null,message:''};
    default:return null;}}};
 };
 const start=async(page:Page,cfg:Cfg)=>{await page.route(/\.wav$/,r=>r.fulfill({body:tone(),contentType:'audio/wav'}));await page.addInitScript(mock,{jobs:[],...cfg});await page.goto('/');};
-const nav=(page:Page,name:string|RegExp)=>page.getByRole('navigation',{name:'Điều hướng chính'}).getByRole('button',{name});
-const open=async(page:Page,cfg:Cfg)=>{await start(page,cfg);await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();};
+const nav=(page:Page,name:string|RegExp)=>page.locator('.topbar').getByRole('button',{name});
+const open=async(page:Page,cfg:Cfg)=>{await start(page,cfg);await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();};
 const calls=(page:Page)=>page.evaluate(()=>(window as any).__calls as {cmd:string;args:any}[]);
 const polls=(page:Page)=>page.evaluate(()=>(window as any).__polls as number);
 
@@ -46,29 +46,29 @@ for(const [label,value,message,patch] of [
 test('a save the store rejects with INVALID_SEGMENT shows the plain sentence, not the code or Error:',async({page})=>{
  await open(page,{segments:[seg({gain_db:30,takes:[],selected_take_id:null})]});
  await page.locator('textarea[aria-label="Nội dung đoạn 1"]').fill('Câu mới.');
- await expect(page.getByRole('alert').locator('p')).toHaveText(/^Lưu dự án: Có giá trị chỉnh âm ngoài giới hạn nên chưa lưu được\. Hãy kiểm tra lại mục Chỉnh âm\. Dùng /,{timeout:3000});
+ await expect(page.getByRole('alert').locator('p')).toHaveText(/^Lưu dự án: Có giá trị chỉnh âm ngoài giới hạn nên chưa lưu được\. Hãy kiểm tra lại mục Chỉnh âm\. Sao chép chữ đang sửa, rồi bấm “Tải lại” /,{timeout:3000});
 });
 
 // R3
-test('Viết đoạn đầu tiên leaves the focus in the new segment text',async({page})=>{
- await open(page,{segments:[]});
- const first=page.getByRole('button',{name:'Viết đoạn đầu tiên'});await first.focus();await page.keyboard.press('Enter');
- await expect(page.locator('textarea[aria-label="Nội dung đoạn 1"]')).toBeFocused();
+test('Thêm đoạn leaves the focus in the new segment text',async({page})=>{
+ await open(page,{segments:[seg()]});
+ const add=page.getByRole('button',{name:'Thêm đoạn',exact:true});await add.focus();await page.keyboard.press('Enter');
+ await expect(page.locator('textarea[aria-label="Nội dung đoạn 2"]')).toBeFocused();
 });
 
 // R5
 test('a project with a running job has its delete button blocked with the reason, and Enter does nothing',async({page})=>{
  let dialogs=0;page.on('dialog',d=>{dialogs++;void d.dismiss();});
- await start(page,{segments:[seg()],jobs:[job({})]});await page.getByRole('button',{name:'Dự án',exact:true}).click();
+ await start(page,{segments:[seg()],jobs:[job({})]});await page.getByRole('button',{name:'Thư viện',exact:true}).click();
  const del=page.getByRole('button',{name:'Xóa dự án Dự án đầu tiên'});
  await expect(del).toHaveAttribute('aria-disabled','true');
- await expect(del).toHaveAccessibleDescription('Dự án đang có công việc chạy hoặc chờ. Chờ xong hoặc hủy rồi xóa.');
+ await expect(del).toHaveAccessibleDescription('Dự án đang có việc chạy hoặc chờ. Chờ xong hoặc hủy rồi xóa.');
  await del.focus();await page.keyboard.press('Enter');
  await expect(del).toBeFocused();expect(dialogs,'no confirm opened').toBe(0);
  expect((await calls(page)).filter(c=>c.cmd==='delete_project'),'delete_project not called').toHaveLength(0);
 });
 test('a project whose job has finished keeps its delete button',async({page})=>{
- await start(page,{segments:[seg()],jobs:[job({status:'succeeded'})]});await page.getByRole('button',{name:'Dự án',exact:true}).click();
+ await start(page,{segments:[seg()],jobs:[job({status:'succeeded'})]});await page.getByRole('button',{name:'Thư viện',exact:true}).click();
  const del=page.getByRole('button',{name:'Xóa dự án Dự án đầu tiên'});await expect(del).toBeVisible();
  await expect(del).not.toHaveAttribute('aria-disabled','true');
 });
@@ -82,7 +82,7 @@ test('Hủy on a job that just finished says so, not "no need to retry", and ref
  const alert=page.getByRole('alert').locator('p');
  await expect(alert).toHaveText('Việc này vừa xong nên không hủy được nữa. Danh sách đã được làm mới.',{timeout:1500});await expect(alert).not.toContainText('thử lại');
  await expect.poll(()=>polls(page),{timeout:1500}).toBeGreaterThan(before);
- await expect(page.locator('.job-row .status')).toHaveText('Hoàn thành',{timeout:1500});
+ await expect(page.locator('.job-row .status')).toHaveText('Xong',{timeout:1500});
 });
 
 // R10
@@ -90,5 +90,5 @@ test('a failed model download shows the worker message without its code prefix',
  await start(page,{segments:[],jobs:[job({kind:'model_download',payload:{model_id:'vieneu-v3'}})]});
  await page.waitForFunction(()=>(window as any).__polls>=2); // the first poll set the baseline: running
  await page.evaluate(()=>{const j=(window as any).__jobs[0];j.status='failed';j.error='DISK_FULL: Không đủ dung lượng ổ đĩa';});
- await expect(page.getByRole('alert').locator('p')).toHaveText('Tải VieNeu v3 Turbo không thành công: Không đủ dung lượng ổ đĩa',{timeout:6000});
+ await expect(page.getByRole('alert').locator('p')).toHaveText('Tải Giọng đọc tiếng Việt không thành công: Không đủ dung lượng ổ đĩa',{timeout:6000});
 });

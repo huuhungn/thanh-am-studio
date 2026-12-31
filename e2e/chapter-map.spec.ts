@@ -29,7 +29,7 @@ const open=async(page:Page,d:{chapters?:number[];n?:number;width?:number;height?
  await page.setViewportSize({width:d.width??1440,height:d.height??700});
  if(d.reduce)await page.emulateMedia({reducedMotion:'reduce'});
  await page.addInitScript(countRenders);await page.addInitScript(mock,{chapters:d.chapters??[3,13,26],n:d.n??30});await page.goto('/');
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await expect(page.locator('article.segment')).toHaveCount(d.n??30);
 };
 const map=(page:Page)=>page.getByRole('navigation',{name:'Mục lục chương'});
@@ -39,12 +39,12 @@ const box=async(l:ReturnType<Page['locator']>)=>(await l.boundingBox())!;
 const landed=async(page:Page,k:number,near=true)=>{
  const textarea=page.getByRole('textbox',{name:`Nội dung đoạn ${k}`,exact:true}),row=page.locator('article.segment').nth(k-1);
  await expect(textarea).toBeFocused();await expect(row).toHaveClass(/selected/);
- await expect.poll(async()=>(await box(row)).y-(await box(map(page))).y-(await box(map(page))).height,{message:'the row starts at or below the map and within a row of it'}).toBeGreaterThanOrEqual(0);
- if(near)expect((await box(row)).y-(await box(map(page))).y-(await box(map(page))).height).toBeLessThan(40);
+ // Both ends are polled: the page can still be scrolling to the row.
+ await expect.poll(async()=>{const gap=(await box(row)).y-(await box(map(page))).y-(await box(map(page))).height;return gap>=0&&(!near||gap<40)?'ok':gap;},{message:'the row starts at or below the map and within a row of it'}).toBe('ok');
 };
 
 test('the demo project shows a map of its two chapters: one tab stop that the arrows move, and Enter on a chapter selects its first segment and focuses its text',async({page})=>{
- await page.goto('/');await page.getByRole('button',{name:'Mở dự án mẫu'}).click();
+ await page.goto('/');await page.getByRole('button',{name:'Nghe bài mẫu'}).click();
  await expect(page.locator('article.segment')).toHaveCount(8);
  await expect(buttons(page)).toHaveText(['Chương 1: Buổi sáng ở bến · 4 đoạn','Chương 2: Chợ sớm · 4 đoạn']);
  await expect(buttons(page).and(page.locator('[tabindex="0"]'))).toHaveCount(1);
@@ -66,12 +66,12 @@ test('the map names the opening segments "Mở đầu", jumps far down a long sc
  await buttons(page).nth(3).click();await landed(page,26);
  await page.mouse.wheel(0,100000);
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 30',exact:true})).toBeInViewport();
- await expect(map(page)).toBeInViewport({ratio:1});expect((await box(map(page))).y).toBeLessThan(2);
+ await expect(map(page)).toBeInViewport({ratio:1});const bar=await box(page.locator('.topbar'));expect(Math.abs((await box(map(page))).y-bar.y-bar.height),'the map sticks right under the top bar').toBeLessThan(2);
 });
 
 test('typing in a segment does not re-render the map; moving the selection to another chapter does',async({page})=>{
  await open(page);
- const area=page.getByRole('textbox',{name:'Nội dung đoạn 5',exact:true});await area.click();
+ const area=page.getByRole('textbox',{name:'Nội dung đoạn 5',exact:true});await area.click();await page.keyboard.press('Control+End');
  await page.evaluate(()=>{(window as any).__map=0;});
  await page.keyboard.type('abcdef',{delay:30});await expect(area).toHaveValue(/abcdef$/);await page.waitForTimeout(300);
  expect(await page.evaluate(()=>(window as any).__map),'map renders while typing').toBe(0);
@@ -92,6 +92,17 @@ test('a jump scrolls smoothly',async({page})=>{
  await buttons(page).nth(2).click();await landed(page,13);
  expect(await page.evaluate(()=>(window as any).__scroll)).toEqual(['smooth']);
 });
+// Rows off screen are not laid out (content-visibility), so their height is a guess until the jump gets there.
+for(const [width,reduce] of [[1440,false],[800,false],[800,true]] as const)test(`a far jump in a long book lands right under the map at ${width} px${reduce?' under reduced motion':''}`,async({page})=>{
+ await page.addInitScript(()=>addEventListener('DOMContentLoaded',()=>{const s=document.createElement('style');s.textContent='.segment textarea{min-height:240px}';document.head.append(s);}));
+ await open(page,{width,reduce,n:400,chapters:[3,200,390]});
+ for(const [button,row] of [[2,200],[3,390],[1,3],[2,200]]){
+  await buttons(page).nth(button).click();await landed(page,row);
+  const gap=async()=>(await box(page.locator('article.segment').nth(row-1))).y-(await box(map(page))).y-(await box(map(page))).height,first=await gap();
+  await page.waitForTimeout(400);expect(Math.abs(await gap()-first),`segment ${row} stays where it landed`).toBeLessThanOrEqual(1);
+ }
+});
+
 test('under reduced motion a jump passes behavior auto',async({page})=>{
  await open(page,{reduce:true});
  await buttons(page).nth(2).click();await landed(page,13);

@@ -1,9 +1,9 @@
 import {test,expect} from '@playwright/test';
 import type {Page} from '@playwright/test';
 // The STT model follows what is installed: set on the first models load or when the selected one is not installed, never over an
-// installed choice; with none installed the "Chọn tệp & chép lời" button is blocked with the reason. Tauri is mocked; `__install()`
+// installed choice; with none installed the "Chọn tệp để chép lời" button is blocked with the reason. Tauri is mocked; `__install()`
 // installs a model and `__downloading()` queues a download job, both seen by the next poll.
-const NAMES:Record<string,string>={'vieneu-v3':'VieNeu v3 Turbo','whisper-small':'Whisper Small','whisper-turbo':'Whisper Large v3 Turbo',diarization:'Phân biệt người nói'};
+const NAMES:Record<string,string>={'vieneu-v3':'Giọng đọc tiếng Việt','whisper-small':'Chép lời nhanh','whisper-turbo':'Chép lời chính xác',diarization:'Phân biệt người nói'};
 const mock=({installed,names,total}:{installed:string[];names:Record<string,string>;total:number|null})=>{
  const w=window as any,have=new Set(installed),jobs:any[]=[],now='2026-11-27T00:00:00Z';w.isTauri=true;w.__polls=0;w.__sent=[];w.__dialogs=0;
  w.__install=(id:string)=>{have.add(id);};
@@ -18,14 +18,15 @@ const mock=({installed,names,total}:{installed:string[];names:Record<string,stri
    case 'enqueue_job':w.__sent.push(args.kind);return {id:'j2',kind:args.kind,project_id:'p1',payload:args.payload,status:'queued',progress:0,error:null,result:null,created_at:now,updated_at:now};
    default:return null;}}};
 };
+// Opens the page and its "Tùy chọn" panel, which holds the model choice.
 const open=async(page:Page,installed:string[],total:number|null=7910)=>{
  await page.addInitScript(mock,{installed,names:NAMES,total});await page.goto('/');
- await page.getByRole('button',{name:'Chép lời',exact:true}).click();
+ await page.getByRole('button',{name:'Chép lời',exact:true}).click();await page.locator('.stt-options').getByRole('button',{name:'Tùy chọn',exact:true}).click();
 };
 const polled=(page:Page)=>page.evaluate(()=>(window as any).__polls as number);
 const nextPoll=async(page:Page)=>{const n=await polled(page);await page.waitForFunction(k=>(window as any).__polls>k,n);};
-const select=(page:Page)=>page.getByRole('combobox',{name:'Model STT'});
-const go=(page:Page)=>page.getByRole('button',{name:'Chọn tệp & chép lời'});
+const select=(page:Page)=>page.getByRole('combobox',{name:'Độ chính xác chép lời'});
+const go=(page:Page)=>page.getByRole('button',{name:'Chọn tệp để chép lời'});
 
 test('only Turbo installed: Turbo is selected, even where Small is the recommended model',async({page})=>{
  await open(page,['whisper-turbo']);
@@ -56,7 +57,7 @@ test('a picked model that is downloading stays picked when another model finishe
  await expect(select(page)).toHaveValue('whisper-turbo');
  await select(page).selectOption('whisper-small');
  await page.evaluate(()=>(window as any).__downloading('whisper-small'));
- await expect(go(page)).toHaveAccessibleDescription('Đang tải Whisper Small…');
+ await expect(go(page)).toHaveAccessibleDescription('Đang tải gói Chép lời nhanh');
  await page.evaluate(()=>(window as any).__install('vieneu-v3'));await nextPoll(page);await nextPoll(page);
  await expect(select(page)).toHaveValue('whisper-small');
 });
@@ -64,11 +65,11 @@ test('none installed: the button is blocked with the reason and sends nothing, t
  await open(page,[]);
  await expect(select(page)).toHaveValue('whisper-small');
  await expect(go(page)).toHaveAttribute('aria-disabled','true');
- await expect(go(page)).toHaveAccessibleDescription('Chưa tải model chép lời: tải Whisper Small trong Model & cài đặt.');
+ await expect(go(page)).toHaveAccessibleDescription('Chưa tải gói Chép lời nhanh');
  await go(page).click({force:true});
  expect(await page.evaluate(()=>(window as any).__sent)).toEqual([]);
  expect(await page.evaluate(()=>(window as any).__dialogs)).toBe(0); // the forced click never reached the file dialog
  await nextPoll(page);await expect(page.getByRole('alert')).toHaveCount(0); // and the old guard's error alert never showed
  await page.evaluate(()=>(window as any).__downloading('whisper-small'));
- await expect(go(page)).toHaveAccessibleDescription('Đang tải Whisper Small…');
+ await expect(go(page)).toHaveAccessibleDescription('Đang tải gói Chép lời nhanh');
 });

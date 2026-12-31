@@ -1,7 +1,7 @@
 import {test,expect,type Page} from '@playwright/test';
 // The "Đang thực hiện…" indicator is fixed at the bottom right and must stay clear of the audio dock (sticky at the bottom of the window) at every window size, scroll position and dock content.
 // Every cell of a width × height × scroll grid must leave the indicator fully on screen (8 px from every window edge) and, wherever the window has room for it above or below the dock (10 px apart), clear of the dock rect grown by 8 px; where there is no such room it must still be on screen. Each cell is logged as one BUSYGAP line (parseable key=value pairs; gap = dock.top − indicator.bottom, for diagnostics only).
-// Tauri is mocked as in busy-focus: "Xuất audio" finishes only when a test makes it fail (`__failExport`), so the indicator stays up while the window is resized and scrolled. The "rich" dock has the subtitle options, a chapter and a take strip.
+// Tauri is mocked as in busy-focus: "Lưu âm thanh" finishes only when a test makes it fail (`__failExport`), so the indicator stays up while the window is resized and scrolled. The "rich" dock has the subtitle options, a chapter and, while segment 1 is selected, a take strip.
 const mock=(rich:boolean)=>{
  const w=window as any,now=new Date().toISOString();w.isTauri=true;w.__hold=false;
  const take=(id:string)=>({id,asset_id:'a'+id,path:id+'.wav',duration_ms:3000,sample_rate:48000,created_at:now});
@@ -15,8 +15,8 @@ const mock=(rich:boolean)=>{
   case 'enqueue_job':return new Promise((_,reject)=>{w.__failExport=()=>reject('WORKER_ERROR: disk full');});
   case 'plugin:dialog|save':return 'C:/x/ban-xuat.wav';default:return null;}}};
 };
-const nav=(page:Page,name:string)=>page.getByRole('navigation',{name:'Điều hướng chính'}).getByRole('button',{name,exact:true});
-const openProject=async(page:Page)=>{await page.locator('.topbar').getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();await expect(page.locator('#audio-dock')).toBeVisible();};
+const nav=(page:Page,name:string)=>page.locator('.topbar').getByRole('button',{name,exact:true});
+const openProject=async(page:Page)=>{await page.locator('.topbar').getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();await expect(page.locator('#audio-dock')).toBeVisible();};
 const frames=(page:Page)=>page.evaluate(()=>new Promise<void>(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>r())))));
 type Rect={l:number;t:number;r:number;b:number};
 type Snap={ind:Rect;dock:Rect;h:number};
@@ -42,7 +42,7 @@ const sweep=async(page:Page,label:string,widths:number[],heights:number[]):Promi
  return bad;
 };
 const WIDTHS=[641,700,800,860,900,1024,1440],HEIGHTS=[720,900];
-const exportAndHold=async(page:Page)=>{await page.getByRole('button',{name:'Xuất audio',exact:true}).click();await expect(page.locator('.busy-indicator')).toBeVisible();};
+const exportAndHold=async(page:Page)=>{await page.getByRole('button',{name:'Lưu âm thanh',exact:true}).click();await expect(page.locator('.busy-indicator')).toBeVisible();};
 
 test('busy indicator stays on screen and clear of a plain audio dock at every width, height and scroll position',async({page})=>{
  await page.addInitScript(mock,false);await page.goto('/');await openProject(page);await exportAndHold(page);
@@ -50,27 +50,38 @@ test('busy indicator stays on screen and clear of a plain audio dock at every wi
 });
 test('busy indicator stays on screen and clear of a dock with subtitle options, chapter options and a take strip',async({page})=>{
  await page.addInitScript(mock,true);await page.goto('/');await openProject(page);await exportAndHold(page);
- await page.getByText('Tùy chọn xuất',{exact:true}).click();await page.getByRole('checkbox',{name:'Theo mốc phụ đề'}).check();
- await expect(page.getByRole('checkbox',{name:'Giữ nhạc nền'})).toBeVisible();await expect(page.getByRole('checkbox',{name:'Mỗi chương một file'})).toBeVisible();await expect(page.getByRole('toolbar',{name:'So sánh take'})).toBeVisible();
+ await page.getByRole('button',{name:'Tùy chọn lưu',exact:true}).click();await page.getByRole('checkbox',{name:'Theo mốc phụ đề'}).check();
+ await expect(page.getByRole('checkbox',{name:'Giữ nhạc nền'})).toBeVisible();await expect(page.getByRole('checkbox',{name:'Mỗi chương một tệp'})).toBeVisible();await expect(page.getByRole('toolbar',{name:'So sánh bản đọc'})).toBeVisible();
  expect(await sweep(page,'rich',WIDTHS,HEIGHTS)).toEqual([]);
+});
+test('busy indicator does not cover the open save options',async({page})=>{
+ await page.addInitScript(mock,true);await page.goto('/');await openProject(page);await exportAndHold(page);
+ await page.getByRole('button',{name:'Tùy chọn lưu',exact:true}).click();await page.getByRole('checkbox',{name:'Theo mốc phụ đề'}).check();
+ for(const width of WIDTHS){
+  await page.setViewportSize({width,height:720});await frames(page);
+  // What a pointer meets along the middle of every option.
+  const covered=await page.locator('.export-controls .menu-panel').evaluate(menu=>[...menu.children].flatMap(o=>{const r=o.getBoundingClientRect();return [.05,.25,.5,.75,.95].filter(x=>!menu.contains(document.elementFromPoint(r.left+r.width*x,r.top+r.height/2))).map(x=>`${o.textContent} at ${x}`);}));
+  expect(covered,`${width}x720`).toEqual([]);
+ }
 });
 test('busy indicator stays on screen and clear of the dock in a 456 x 320 window',async({page})=>{
  await page.addInitScript(mock,true);await page.goto('/');await openProject(page);await exportAndHold(page);
- await page.getByText('Tùy chọn xuất',{exact:true}).click();await page.getByRole('checkbox',{name:'Theo mốc phụ đề'}).check();
+ await page.getByRole('button',{name:'Tùy chọn lưu',exact:true}).click();await page.getByRole('checkbox',{name:'Theo mốc phụ đề'}).check();
  expect(await sweep(page,'tiny',[456],[320])).toEqual([]);
 });
 test('busy indicator started on the queue page stays clear of the dock once the page switches to the script',async({page})=>{
  await page.addInitScript(mock,true);await page.goto('/');await openProject(page);
  await nav(page,'Hàng đợi').click();await page.evaluate(()=>{(window as any).__hold=true;});
  await page.getByRole('button',{name:'Làm mới',exact:true}).click();await expect(page.locator('.busy-indicator')).toBeVisible();
- await nav(page,'Tạo giọng đọc').click();await expect(page.locator('#audio-dock')).toBeVisible();await expect(page.locator('.busy-indicator')).toBeVisible();
+ await nav(page,'Đọc').click();await expect(page.locator('#audio-dock')).toBeVisible();await expect(page.locator('.busy-indicator')).toBeVisible();
  expect(await sweep(page,'queue',[641,800,1024,1440],[720])).toEqual([]);
 });
 test('busy indicator follows a dock that grows while busy, with no resize or scroll',async({page})=>{
- await page.addInitScript(mock,true);await page.goto('/');await page.setViewportSize({width:800,height:720});await openProject(page);await exportAndHold(page);await page.getByText('Tùy chọn xuất',{exact:true}).click();await frames(page);
+ const strip=page.getByRole('toolbar',{name:'So sánh bản đọc'});
+ await page.addInitScript(mock,true);await page.goto('/');await page.setViewportSize({width:800,height:720});await openProject(page);await page.locator('.segment').nth(1).locator('.segment-index').click();await expect(strip).toHaveCount(0);await exportAndHold(page);await frames(page);
  const before=await snap(page);expect(verdict(before).ok,'clear before the dock grows').toBe(true);
- // A script click: a real click focuses the checkbox, which scrolls the page (scroll padding) and would wake the scroll listener, hiding a dead observer.
- const y=await page.evaluate(()=>scrollY);await page.getByRole('checkbox',{name:'Theo mốc phụ đề'}).evaluate((e:HTMLInputElement)=>e.click());await expect(page.getByRole('checkbox',{name:'Giữ nhạc nền'})).toBeVisible();await frames(page);
+ // A script click selects segment 1, whose two takes add the take strip: a real click can scroll the page, which would wake the scroll listener and hide a dead observer.
+ const y=await page.evaluate(()=>scrollY);await page.locator('.segment').first().locator('.segment-index').evaluate((e:HTMLElement)=>e.click());await expect(strip).toBeVisible();await frames(page);
  expect(await page.evaluate(()=>scrollY),'the page did not scroll').toBe(y);
  const after=await snap(page);expect(after.dock.b-after.dock.t,'the dock grew').toBeGreaterThan(before.dock.b-before.dock.t+3);
  expect(verdict(after),'indicator after the dock grew').toMatchObject({spot:true,ok:true});

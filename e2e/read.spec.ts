@@ -1,0 +1,199 @@
+import {test,expect,type Page} from '@playwright/test';
+test.use({storageState:{cookies:[],origins:[]}});
+// The main path of the app: paste text, press one button, hear it from top to bottom, save it as one file. Tauri is mocked by a small store that behaves like the
+// real one where it matters here: jobs run one after another, a finished one adds a take to the saved project, and only a segment's first take is selected by it.
+const wav=(ms:number)=>{const rate=8000,n=Math.round(rate*ms/1000),b=Buffer.alloc(44+n*2);b.write('RIFF',0);b.writeUInt32LE(36+n*2,4);b.write('WAVEfmt ',8);b.writeUInt32LE(16,16);b.writeUInt16LE(1,20);b.writeUInt16LE(1,22);b.writeUInt32LE(rate,24);b.writeUInt32LE(rate*2,28);b.writeUInt16LE(2,32);b.writeUInt16LE(16,34);b.write('data',36);b.writeUInt32LE(n*2,40);return b;};
+type Options={voice?:boolean;jobMs?:number;fail?:string;askMs?:number;full?:number}; // `full`: so many jobs can be stored before the disk is full
+const mock=({voice=true,jobMs=60,fail,askMs=0,full=Infinity}:Options)=>{
+ const w=window as any;w.isTauri=true;w.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:()=>{}};
+ const now=()=>new Date().toISOString(),copy=(v:any)=>JSON.parse(JSON.stringify(v)),stored=JSON.parse(sessionStorage.getItem('store')??'{}'),projects:any[]=stored.projects??[],jobs:any[]=stored.jobs??[],played:string[]=[];addEventListener('pagehide',()=>sessionStorage.setItem('store',JSON.stringify({projects,jobs}))); // what is stored outlives a restart of the app
+ const model=(id:string,engine:string,installed:boolean)=>({id,name:id,engine,installed,revision:'r',license:'MIT',description:'',kind:'model'}),models=[model('vieneu-v3','tts',voice),model('whisper-small','stt',false),model('whisper-turbo','stt',false)];
+ w.db={projects,jobs,models,played,saved:null as string|null};
+ const play=AudioBufferSourceNode.prototype.start;AudioBufferSourceNode.prototype.start=function(...at:any[]){played.push(`j${Math.round((this.buffer!.duration*1000-300)/10)}`);return play.apply(this,at as any);}; // job n makes a take of 300+10n ms, so its length says which one sounds
+ const pump=()=>{const j=jobs.findLast(x=>x.status==='queued'); // the oldest first, as the store does
+  if(!j||jobs.some(x=>x.status==='running'))return;j.status='running';setTimeout(()=>{if(j.status!=='running')return pump();
+  if(j.kind==='tts'){if(fail&&j.payload.text.includes(fail)||!/[\p{L}\p{N}]/u.test(j.payload.text.replace(/\[nghỉ[^\]]*\]/g,''))){j.status='failed';j.error='INVALID_AUDIO';}
+   else{j.status='succeeded';const p=projects.find(x=>x.id===j.project_id),s=p.segments.find((x:any)=>x.id===j.payload.segment_id),t={id:`take-${j.id}`,asset_id:`a-${j.id}`,path:`/tone-${j.id}.wav`,duration_ms:300+10*Number(j.id.slice(1)),sample_rate:8000,created_at:now()};
+    j.result={asset_id:t.asset_id};if(s){s.takes.push(t);s.selected_take_id??=t.id;p.revision++;}}}
+  else if(j.kind==='model_download'){models.find(m=>m.id===j.payload.model_id)!.installed=true;j.status='succeeded';j.result={};}
+  else{j.status='succeeded';j.result={asset_id:'mix',path:'/mix.mp3'};}
+  j.updated_at=now();pump();},jobMs);};
+ const add=(kind:string,project_id:string|null,payload:any)=>{const j={id:`j${jobs.length+1}`,kind,project_id,payload,status:'queued',progress:0,error:null,result:null,created_at:now(),updated_at:now()};jobs.unshift(j);pump();return copy(j);};
+ w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:()=>1,unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},
+  invoke:async(cmd:string,args:any)=>{switch(cmd){
+   case 'list_projects':return copy(projects.map(({id,name,updated_at,revision})=>({id,name,updated_at,revision})));
+   case 'create_project':{const p={id:`p${projects.length+1}`,name:args.name,updated_at:now(),revision:1,segments:[],transcript:[],dictionary:{},source_asset_id:null};projects.unshift(p);return copy(p);}
+   case 'load_project':return copy(projects.find(p=>p.id===args.id));
+   case 'save_project':{const p=copy(args.project),old=projects.find(x=>x.id===p.id);for(const s of p.segments){const was=old.segments.find((x:any)=>x.id===s.id);if(was){for(const t of was.takes)if(!s.takes.some((x:any)=>x.id===t.id))s.takes.push(t);s.selected_take_id??=was.selected_take_id;}}p.revision=old.revision+1;p.updated_at=now();projects[projects.indexOf(old)]=p;return copy(p);}
+   case 'enqueue_job':if(askMs)await new Promise(r=>setTimeout(r,askMs));if(jobs.length>=full)throw 'DISK_FULL';return add(args.kind,args.projectId,args.payload);case 'cancel_job':jobs.find(j=>j.id===args.id).status='cancelled';return null;case 'download_model':return add('model_download',null,{model_id:args.id});
+   case 'list_jobs':return copy(jobs);case 'list_voices':return ['Trúc Ly','Bình An'].map(name=>({id:name,name,kind:'preset',reference_asset_id:null,consent:true,engine_voice_id:name}));
+   case 'list_models':return copy(models);case 'get_settings':return {dictionary:{}};case 'get_asset':return {id:args.id,path:'/mix.mp3',duration_ms:1000,name:'mix.mp3'};
+   case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
+   case 'plugin:dialog|open':return ['C:/sách/Bến sông.epub'];case 'read_text_file':return '# Chương 1\nLan nói: Đi thôi.\nMinh đáp: Ừ.\n# Chương 2\nHết.';
+   case 'plugin:dialog|save':return 'C:/ra/'+args.options.defaultPath;case 'export_asset':w.db.saved=args.path;return null;
+   default:return null;}}};
+};
+test.describe.configure({mode:'parallel'});
+const start=async(page:Page,options:Options={})=>{await page.route('**/*.wav',r=>r.fulfill({body:wav(300+10*Number(/tone-j(\d+)/.exec(r.request().url())![1])),contentType:'audio/wav'}));await page.addInitScript(mock,options);await page.goto('/');};
+const db=<T,>(page:Page,pick:(d:any)=>T)=>page.evaluate(`(${pick})(window.db)`) as Promise<T>;
+const box=(page:Page)=>page.getByRole('textbox',{name:'Nội dung cần đọc'}),row=(page:Page,n:number)=>page.locator('article.segment').nth(n-1);
+const TEXT='Câu thứ nhất của bài.\n\nCâu thứ hai của bài.\n\nCâu thứ ba của bài.';
+
+test('pasting text and pressing Đọc makes the audio and plays every part in order without another click',async({page})=>{
+ await start(page);await expect(page.getByRole('button',{name:'Đọc',exact:true}).last()).toBeDisabled();
+ await box(page).fill(TEXT);await page.locator('.composer').getByRole('button',{name:'Đọc'}).click();
+ await expect(page.locator('article.segment')).toHaveCount(3);
+ await expect.poll(()=>db(page,d=>d.played.length),{timeout:15000}).toBe(3);
+ expect(await db(page,d=>d.played)).toEqual(['j1','j2','j3']);
+ await expect(page.locator('.play-button')).toHaveAttribute('aria-label','Nghe');
+ await expect(row(page,1)).toHaveClass(/selected/); // back where it started, so the next press reads it again
+ expect(await db(page,d=>d.jobs.length),'nothing is made twice').toBe(3);
+});
+
+test('the parts after the one being heard are made ahead, eight at a time',async({page})=>{
+ await start(page,{jobMs:300});await box(page).fill(Array.from({length:14},(_,i)=>`Câu số ${i+1} của một bài dài.`).join('\n\n'));await page.locator('.composer').getByRole('button',{name:'Đọc'}).click();
+ await expect.poll(()=>db(page,d=>d.jobs.length)).toBe(8);
+ await expect.poll(()=>db(page,d=>d.played.length),{timeout:15000}).toBeGreaterThan(1);await expect.poll(()=>db(page,d=>d.jobs.length)).toBeGreaterThan(8);
+ await page.locator('.play-button').click();const asked=await db(page,d=>d.jobs.length);await page.waitForTimeout(900);
+ expect(await db(page,d=>d.jobs.length),'stopping asks for nothing more').toBe(asked);
+});
+
+test('without the voice pack the same button gets it, then reads',async({page})=>{
+ await start(page,{voice:false});await box(page).fill('Một câu ngắn.');await page.getByRole('button',{name:/^Tải giọng rồi đọc/}).click();
+ await expect.poll(()=>db(page,d=>d.played.length),{timeout:15000}).toBe(1);
+ expect(await db(page,d=>[...d.jobs].reverse().map((j:any)=>j.kind))).toEqual(['model_download','tts']);
+});
+
+test('changed text is read as it is now, not as it was',async({page})=>{
+ await start(page);await box(page).fill('Câu cũ của bài.');await page.locator('.composer').getByRole('button',{name:'Đọc'}).click();
+ await expect.poll(()=>db(page,d=>d.played.length),{timeout:15000}).toBe(1);await expect(page.locator('.play-button')).toHaveAttribute('aria-label','Nghe');
+ await row(page,1).getByRole('textbox',{name:'Nội dung đoạn 1'}).fill('Câu mới của bài.');await page.locator('.play-button').click();
+ await expect.poll(()=>db(page,d=>d.played.length),{timeout:15000}).toBe(2);
+ expect(await db(page,d=>[...d.jobs].reverse().map((j:any)=>j.payload.text))).toEqual(['Câu cũ của bài.','Câu mới của bài.']);expect(await db(page,d=>d.played[1])).toBe('j2');
+ await expect.poll(()=>db(page,d=>d.projects[0].segments[0].selected_take_id)).toBe('take-j2');
+});
+
+test('turning the reading of English words on or off does not make the audio again',async({page})=>{
+ await page.addInitScript(()=>localStorage.setItem('thanh-am-codeswitch','1'));
+ await start(page);await read(page,'Gửi file qua Facebook nhé.');await expect.poll(()=>db(page,d=>d.played.length),{timeout:15000}).toBe(1);await idle(page);
+ expect(await db(page,d=>d.jobs[0].payload.text)).toContain('<en>');
+ await page.getByRole('button',{name:'Chỉnh',exact:true}).click();await page.getByRole('checkbox',{name:'Đọc từ tiếng Anh'}).uncheck();
+ await page.locator('.play-button').click();await expect.poll(()=>db(page,d=>d.played),{timeout:15000}).toEqual(['j1','j1']);await idle(page);expect(await db(page,d=>d.jobs.length)).toBe(1);
+});
+test('a changed pause is heard too, although the words are the same',async({page})=>{
+ await start(page);await read(page,'Câu một. [nghỉ 0.5s] Câu hai.');await expect.poll(()=>db(page,d=>d.played.length),{timeout:15000}).toBe(1);await idle(page);
+ await row(page,1).getByRole('textbox',{name:'Nội dung đoạn 1'}).fill('Câu một. [nghỉ 2s] Câu hai.');await page.locator('.play-button').click();await expect.poll(()=>db(page,d=>d.played),{timeout:15000}).toEqual(['j1','j2']);await idle(page);
+ await page.locator('.play-button').click();await expect.poll(()=>db(page,d=>d.played)).toEqual(['j1','j2','j2']);expect(await db(page,d=>d.jobs.length),'nothing else is made').toBe(2);
+});
+
+test('a new project starts with the voice picked last',async({page})=>{
+ await start(page);await box(page).fill('Câu của bài một.');await page.locator('.composer').getByRole('button',{name:'Đọc'}).click();
+ await expect.poll(()=>db(page,d=>d.played.length),{timeout:15000}).toBe(1);
+ await page.locator('.voice-chip').click();const picker=page.getByRole('dialog');await picker.getByRole('button',{name:/Bình An/}).click();await picker.getByRole('button',{name:'Xong'}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.getByRole('button',{name:'Dự án mới'}).click();
+ await box(page).fill('Câu của bài hai.');await page.locator('.composer').getByRole('button',{name:'Đọc'}).click();
+ await expect.poll(()=>db(page,d=>d.jobs.filter((j:any)=>j.kind==='tts').at(0).payload)).toMatchObject({text:'Câu của bài hai.',voice_id:'Bình An'});
+});
+
+test('a cast is read by parts, each part in a voice of its own, and can be read as plain text instead',async({page})=>{
+ await start(page);await box(page).fill('Mai: Chào anh.\nNam: Chào em.');const parts=page.getByLabel('Đọc theo vai, không đọc tên ở đầu dòng');await expect(parts).toBeChecked();await expect(page.locator('.composer-foot')).toContainText('2 đoạn · 2 nhân vật');
+ await parts.uncheck();await expect(page.locator('.composer-foot')).toContainText('2 đoạn');await expect(page.locator('.composer-foot')).not.toContainText('nhân vật');await parts.check();
+ await page.locator('.composer').getByRole('button',{name:'Đọc'}).click();await expect.poll(()=>db(page,d=>d.played.length),{timeout:15000}).toBe(2);
+ expect(await db(page,d=>[...d.jobs].reverse().map((j:any)=>[j.payload.text,j.payload.voice_id]))).toEqual([['Chào anh.',null],['Chào em.','Trúc Ly']]);
+});
+
+test('a book opens with its chapters, and what people say in it is not taken for a cast',async({page})=>{
+ await start(page);await page.getByRole('button',{name:'Mở tệp chữ'}).click();await expect(page.locator('article.segment')).toHaveCount(5);
+ await expect(page.getByText('Đã mở sách, 2 chương. Khi lưu, chọn định dạng M4B để có sách nói chia chương.')).toBeVisible();await expect(page.locator('.chapter-map button')).toHaveText([/^Chương 1/,/^Chương 2/]);
+ await expect(page.getByRole('textbox',{name:'Nội dung đoạn 2',exact:true})).toHaveValue('Lan nói: Đi thôi.');await expect(page.getByRole('textbox',{name:'Tên dự án'})).toHaveValue('Bến sông');
+});
+
+test('Lưu asks where first, makes what is missing, then writes one file',async({page})=>{
+ await start(page);await box(page).fill(TEXT);await page.locator('.composer').getByRole('button',{name:'Đọc'}).click();
+ await expect(page.locator('article.segment')).toHaveCount(3);await page.locator('.play-button').click();
+ await page.locator('.audio-dock').getByRole('button',{name:'Lưu âm thanh'}).click();
+ await expect.poll(()=>db(page,d=>d.saved),{timeout:15000}).toBe('C:/ra/Câu thứ nhất của bài.mp3');
+ const render=await db(page,d=>d.jobs.find((j:any)=>j.kind==='render').payload.segments.length);expect(render).toBe(3);
+});
+
+test('a part that cannot be made stops the reading and says which one and why',async({page})=>{
+ await start(page,{fail:'hai'});await box(page).fill(TEXT);await page.locator('.composer').getByRole('button',{name:'Đọc'}).click();
+ await expect(page.getByRole('alert')).toContainText('Đoạn 2 chưa đọc được: Đoạn này đọc ra toàn im lặng.',{timeout:15000});
+ await expect(page.locator('.play-button')).toHaveAttribute('aria-label','Nghe');expect(await db(page,d=>d.played.length)).toBe(1);
+});
+
+const read=async(page:Page,text:string)=>{await box(page).fill(text);await page.locator('.composer').getByRole('button',{name:'Đọc'}).click();};
+const idle=(page:Page)=>expect(page.locator('.play-button')).toHaveAttribute('aria-label','Nghe');
+const openFromLibrary=async(page:Page,name:RegExp)=>{await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.getByRole('button',{name}).first().click();};
+/** Another project in the store, with one part and no audio. */
+const other=(page:Page)=>page.evaluate(()=>{(window as any).db.projects.push({id:'pB',name:'Bài khác',updated_at:new Date().toISOString(),revision:1,segments:[{id:'sB',speaker:'Người dẫn',text:'Chữ của bài khác.',normalized_text:'',voice_id:null,speed:1,gap_ms:300,takes:[],selected_take_id:null,trim_start_ms:0,trim_end_ms:null,fade_in_ms:0,fade_out_ms:0,gain_db:0}],transcript:[],dictionary:{},source_asset_id:null});});
+
+test('an older take the user went back to is still the one read after a restart',async({page})=>{
+ await start(page);await read(page,'Câu cũ của bài.');await expect.poll(()=>db(page,d=>d.played.length),{timeout:15000}).toBe(1);await idle(page);
+ await row(page,1).getByRole('textbox',{name:'Nội dung đoạn 1'}).fill('Câu mới của bài.');await page.locator('.play-button').click();await expect.poll(()=>db(page,d=>d.played.length),{timeout:15000}).toBe(2);await idle(page);
+ await page.locator('.take-pick').first().click();await page.getByRole('button',{name:'Dùng bản này'}).click();await expect.poll(()=>db(page,d=>d.projects[0].segments[0].selected_take_id)).toBe('take-j1');
+ await page.reload();await openFromLibrary(page,/Câu cũ của bài/);await expect(page.locator('article.segment')).toHaveCount(1);await page.locator('.play-button').click();
+ await expect.poll(()=>db(page,d=>d.played)).toEqual(['j1']);await idle(page);expect(await db(page,d=>d.jobs.length),'nothing is made again').toBe(2);
+});
+
+test('opening another project while a save waits gives the save up and says so',async({page})=>{
+ await start(page,{jobMs:700});await other(page);await read(page,TEXT);await expect(page.locator('article.segment')).toHaveCount(3);
+ const save=page.locator('.export-controls button').first();await save.click();await expect(save).toHaveAccessibleName('Thôi lưu');await expect(save,'the button keeps focus when it changes its name').toBeFocused();
+ await openFromLibrary(page,/Bài khác/);await expect(page.getByText('Đã thôi lưu âm thanh của dự án trước.')).toBeVisible();await expect(save).toHaveAccessibleName('Lưu âm thanh');
+ expect(await db(page,d=>d.saved)).toBeNull();
+});
+
+test('a segment of marks alone is passed by when reading and saving',async({page})=>{
+ await start(page);await read(page,'Câu một.');await expect.poll(()=>db(page,d=>d.played.length),{timeout:15000}).toBe(1);await idle(page);
+ for(const [n,text] of [[2,'❦'],[3,'<br>'],[4,'[nghỉ 1s]'],[5,'Câu ba.']] as const){await page.getByRole('button',{name:'Thêm đoạn'}).click();await row(page,n).getByRole('textbox',{name:`Nội dung đoạn ${n}`}).fill(text);}
+ await row(page,1).getByRole('textbox',{name:'Nội dung đoạn 1'}).click();await page.locator('.play-button').click();await expect.poll(()=>db(page,d=>d.played.length),{timeout:15000}).toBe(3);await idle(page);
+ await page.getByRole('button',{name:'Lưu âm thanh'}).click();await expect.poll(()=>db(page,d=>d.saved),{timeout:15000}).not.toBeNull();
+ expect(await db(page,d=>[...d.jobs].reverse().map((j:any)=>j.kind==='tts'?j.payload.text:j.kind))).toEqual(['Câu một.','Câu ba.','render']);await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+const LONG=Array.from({length:20},(_,i)=>`Câu số ${i+1} của một bài dài.`).join('\n\n');
+test('giving up a save takes back the audio nobody has started to make',async({page})=>{
+ await start(page,{jobMs:700});await read(page,LONG);await page.locator('.play-button').click();await page.getByRole('button',{name:'Lưu âm thanh'}).click();await expect.poll(()=>db(page,d=>d.jobs.length)).toBe(20);
+ await page.getByRole('button',{name:'Thôi lưu'}).click();await expect.poll(()=>db(page,d=>d.jobs.filter((j:any)=>j.status==='queued').length)).toBe(0);
+ await expect.poll(()=>db(page,d=>d.jobs.some((j:any)=>j.status==='running'))).toBe(false);expect(await db(page,d=>d.jobs.filter((j:any)=>j.status==='cancelled').length)).toBeGreaterThan(9);await expect(page.getByRole('alert')).toHaveCount(0);
+ await page.getByRole('button',{name:'Lưu âm thanh'}).click();await expect(page.getByRole('button',{name:'Thôi lưu'})).toBeVisible();await expect.poll(()=>db(page,d=>d.jobs.filter((j:any)=>j.status==='queued').length),'the next save asks for them again').toBeGreaterThan(9);
+});
+
+test('a save that cannot ask for everything takes back what it asked for',async({page})=>{
+ await start(page,{jobMs:700,full:14});await read(page,LONG);await page.locator('.play-button').click();await page.getByRole('button',{name:'Lưu âm thanh'}).click();await expect(page.getByRole('alert')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Lưu âm thanh'})).toBeVisible();await expect.poll(()=>db(page,d=>d.jobs.filter((j:any)=>j.status==='queued').length)).toBe(0);
+});
+
+test('words changed while a save is still asking are asked for once, as they are now',async({page})=>{
+ await start(page,{askMs:300});await read(page,LONG);await page.locator('.play-button').click();await page.getByRole('button',{name:'Lưu âm thanh'}).click();await expect(page.getByRole('button',{name:'Thôi lưu'})).toBeVisible();
+ await row(page,20).getByRole('textbox',{name:'Nội dung đoạn 20'}).fill('Câu cuối đã đổi.');await expect.poll(()=>db(page,d=>d.saved),{timeout:30000}).not.toBeNull();
+ const texts=await db(page,d=>d.jobs.map((j:any)=>j.payload.text));expect(texts.filter((t:string)=>t==='Câu cuối đã đổi.')).toHaveLength(1);expect(texts).not.toContain('Câu số 20 của một bài dài.');
+});
+
+test('a new project gives up a waiting save too',async({page})=>{
+ await start(page,{jobMs:700});await read(page,TEXT);await page.locator('.export-controls button').first().click();await expect(page.getByRole('button',{name:'Thôi lưu'})).toBeVisible();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.getByRole('button',{name:'Dự án mới'}).click();await expect(page.getByText('Đã thôi lưu âm thanh của dự án trước.')).toBeVisible();
+});
+
+test('another voice does not wait for the parts queued in the old one',async({page})=>{
+ await start(page,{jobMs:500});await read(page,Array.from({length:14},(_,i)=>`Câu số ${i+1} của một bài dài.`).join('\n\n'));await expect.poll(()=>db(page,d=>d.jobs.length)).toBe(8);
+ await page.locator('.voice-chip').click();const dialog=page.getByRole('dialog');await dialog.getByRole('button',{name:/Bình An/}).click();await dialog.getByRole('button',{name:'Xong'}).click();
+ if(await page.locator('.play-button').getAttribute('aria-label')==='Nghe')await page.locator('.play-button').click();
+ await expect.poll(()=>db(page,d=>d.jobs.some((j:any)=>j.payload.voice_id==='Bình An'&&j.status==='succeeded')),{timeout:20000}).toBe(true);
+ const old=await db(page,d=>d.jobs.filter((j:any)=>j.payload.voice_id!=='Bình An').map((j:any)=>j.status));expect(old.filter(s=>s==='cancelled').length,`${old}`).toBeGreaterThan(4);
+});
+
+test('jobs being queued for one project never land in the one opened meanwhile',async({page})=>{
+ await start(page,{askMs:1500});await other(page);await read(page,TEXT);await expect.poll(()=>db(page,d=>d.jobs.length)).toBe(1);
+ await openFromLibrary(page,/Bài khác/);await expect(page.locator('article.segment')).toHaveCount(1);await page.waitForTimeout(3500);
+ expect(await db(page,d=>d.jobs.map((j:any)=>j.project_id)),'the one already on its way still belongs to the first').not.toContain('pB');
+ await openFromLibrary(page,/Câu thứ nhất/);await expect(page.locator('article.segment')).toHaveCount(3);await page.locator('.play-button').click();
+ await expect.poll(()=>db(page,d=>d.played.length),{timeout:20000}).toBe(3); // what was not queued then is asked for now
+});
+
+test('the first download may be watched on another page, and the reading starts on coming back',async({page})=>{
+ await start(page,{voice:false,jobMs:1200});await box(page).fill('Một câu ngắn.');await page.getByRole('button',{name:/^Tải giọng rồi đọc/}).click();await expect(page.locator('article.segment')).toHaveCount(1);
+ await page.getByRole('button',{name:'Cài đặt',exact:true}).click();await expect.poll(()=>db(page,d=>d.jobs.filter((j:any)=>j.kind==='tts'&&j.status==='succeeded').length),{timeout:15000}).toBe(1);
+ await page.waitForTimeout(900);expect(await db(page,d=>d.played.length),'nothing sounds on a page without the stop button').toBe(0);
+ await page.getByRole('navigation').getByRole('button',{name:'Đọc'}).click();await expect.poll(()=>db(page,d=>d.played.length),{timeout:15000}).toBe(1);
+});

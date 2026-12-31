@@ -1,4 +1,4 @@
-# Thanh Âm Studio status
+# Vang status
 
 Last updated 2026-11-27. Evidence below was observed, not inferred; anything not listed is unverified.
 
@@ -1357,6 +1357,46 @@ aligned from both ends).
   another number or unit, and two where it joined digits that are read one by one ("7 3 9 1" as "7391", "3-1" as "31"). Those two are
   still false reports.
 - Takes checked before the update keep their old result until they are generated again.
+
+### In v2.0.0: the app is named Vang (2026-12-31, not released yet)
+
+- Product name `Vang`, exe `vang.exe`, install folder `%LOCALAPPDATA%\Vang`, window title, shortcuts, Apps & Features entry, error boxes, licence
+  page, SBOM name and release assets (`Vang_<version>_x64-setup.exe`). The sections above keep the names the app had then.
+- Kept on purpose: the identifier `studio.thanham.desktop` (data folder, WebView storage, notifications), the updater key, `thanham-worker.exe`
+  and `thanham-diarize.exe`. Projects, settings and models stay where they are.
+- The installer hooks move an install of either old name (RELEASE.md, "Release process"). The update feed is read from `huuhungn/vang`; installed
+  1.0.x copies reach it through GitHub's redirect.
+- The smallest window is 720x560 (was 1024x720). A new command, `set_titlebar`, colours the Windows 11 title bar.
+- Unverified until the host check of the release: the update from an installed 1.0.32 with `/P /UPDATE /R`, a pinned taskbar shortcut after it, and
+  the redirect of the renamed repository.
+
+### In v2.0.0: starting again after the app was killed (2026-12-31)
+
+- When only the app process dies (Task Manager, a crash), its WebView2 can run on for more than 12 s and keeps the data folder: every new start in
+  that time ended with "0x800700AA, the requested resource is in use" (7 logged start errors in 14 quick restarts; 1.0.32 has the same start code).
+  `end_orphaned_webview` (single_instance.rs) now asks Restart Manager who has `EBWebView/lockfile` open before the window is made, gives it 2 s
+  and then ends it, only when it is `msedgewebview2.exe`. 26 quick restarts, half of them with only the app killed: no start error; a start that has
+  to clear an old WebView2 takes up to about 4 s.
+- A finished take is kept while its sent text is the same apart from spacing, the dots of amounts and the English tags (`heardKey`). The tags
+  change how some words are read, but switching the reading of English words must not make a whole book again; a segment can be made again by hand.
+
+### In v2.0.0: the packaged harness runs against the rebuilt interface on a normal PC (2026-12-31)
+
+`e2e/desktop/*` drives the new top bar, start page, adjust panel, save options and settings. It ran with a test profile (docs/RELEASE.md, "On a
+normal PC") against a release `vang.exe` in a copy of the installed 1.0.32 folder with the current `worker/*.py`. The native worker was the 1.0.32
+one, so the native part of the number comparison above was not exercised. The user's data folder was the same before and after.
+
+- Passed: `full`, `reopen`, `export`, `scripts`, `features`, `ux`, `clone` (WER 7.3 %), `dub`, `turbo`, `longstt` (70.5 minutes of audio in 3256 s on a
+  busy PC, worker peak 889 MB, WER 9.14 %), `dpi` (now down to 720x560 px and with the adjust panel open), `ab`, `textscale.mjs --current` (100 %)
+  and `gate.mjs` with 60 segments. The first gate run failed on its own expected length, which ignored the trims of the takes; the gate now counts them
+  (502057 ms both ways) and was repeated from the render step.
+- Dropped with the features they checked: focus mode and the first-run checklist. New: the start page's one-press reading, and the phase `shots`.
+- Not run: `offline`, `update`, `update-seeded`, `nvda`, `hc`, and text sizes above 100 %. The page-side checks of `nvda` ran without the screen reader.
+- Fixed in the app: the dock said there is no audio while the waveform of a take was still loading, and the queue showed a running transcription as a
+  package check.
+- Fixed after the run: the reading highlight of a checked take stayed on one word when Whisper wrote the number words as digits; words it cannot place
+  now share the time between their neighbours. Be Vietnam Pro has no equal-width digits (`tnum`), so the transcript's time column has a fixed width.
+- Open: a file imported again under another name shows its first name.
 
 ## Not verified / known gaps
 

@@ -26,7 +26,7 @@ test('what is new opens once after an update and lists only the versions since t
  await expect(dialog).toBeVisible();await expect(dialog.getByRole('heading',{name:new RegExp(`^Bản ${version.replace(/\./g,'\\.')}`)})).toBeVisible();await expect(dialog.getByRole('heading',{name:/^Bản 1\.0\.10/})).toBeVisible();await expect(dialog.getByRole('heading',{name:/^Bản 1\.0\.9/})).toHaveCount(0);
  await expect(dialog.getByRole('button',{name:'Đóng Có gì mới'})).toBeFocused();await page.keyboard.press('Escape');await expect(dialog).toHaveCount(0);
  await page.reload();await page.waitForTimeout(500);await expect(dialog).toHaveCount(0);
- await page.getByRole('button',{name:'Model & cài đặt'}).click();await page.getByRole('button',{name:'Có gì mới'}).click();
+ await page.getByRole('button',{name:'Cài đặt'}).click();await page.getByRole('button',{name:'Có gì mới'}).click();
  await expect(dialog.getByRole('heading',{name:/^Bản 1\.0\.7/})).toBeVisible();await dialog.getByRole('button',{name:'Đã hiểu'}).click();await expect(dialog).toHaveCount(0);
 });
 
@@ -38,12 +38,12 @@ test('someone updating from a version that did not record what they saw still ge
 
 test('a newer release downloads in the background, shows its notes and installs on close',async({page})=>{
  await page.addInitScript(mock,{found:{version:next,notes:'- Sửa lỗi xuất phụ đề\n- Thêm giọng mới',date:null}});await page.goto('/');
- await expect(page.getByText(`Bản ${next} đã tải xong và đã kiểm chữ ký. App sẽ cài khi bạn đóng cửa sổ.`)).toBeVisible({timeout:10000});
+ await expect(page.getByText(`Bản ${next} đã tải xong. Vang sẽ cài khi bạn đóng cửa sổ.`)).toBeVisible({timeout:10000});
  await page.getByRole('button',{name:'Có gì mới'}).click();const dialog=page.getByRole('dialog',{name:'Có gì mới'});
  await expect(dialog.getByText('Sửa lỗi xuất phụ đề')).toBeVisible();await expect(dialog.getByText('Thêm giọng mới')).toBeVisible();await dialog.getByRole('button',{name:'Đã hiểu'}).click();
  // Closing the window asks first; "later" closes without installing, "install" runs the installer without reopening the app.
  await page.evaluate(()=>(window as any).__fire('tauri://close-requested',null));
- const ask=page.getByRole('dialog',{name:`Cài bản ${next} rồi đóng?`});await expect(ask).toBeVisible();await expect(ask.getByRole('button',{name:'Quay lại app'})).toBeFocused();
+ const ask=page.getByRole('dialog',{name:`Cài bản ${next} rồi đóng?`});await expect(ask).toBeVisible();await expect(ask.getByRole('button',{name:'Quay lại Vang'})).toBeFocused();
  await page.keyboard.press('Escape');await expect(ask).toHaveCount(0);expect(await commands(page,'plugin:window|destroy')).toHaveLength(0);
  await page.evaluate(()=>(window as any).__fire('tauri://close-requested',null));await ask.getByRole('button',{name:'Đóng, để lần sau'}).click();
  await expect.poll(()=>commands(page,'plugin:window|destroy')).toHaveLength(1);expect(await commands(page,'update_install')).toEqual([]);
@@ -64,9 +64,10 @@ test('Escape closes the update dialogs after a click on their text moved focus t
 });
 
 test('Escape closes only the top dialog when the install question opens over the add-content dialog',async({page})=>{
- await page.addInitScript(mock,{found:{version:next,notes:'- Sửa lỗi',date:null}});await page.goto('/');
+ await page.addInitScript(mock,{found:{version:next,notes:'- Sửa lỗi',date:null},project:true});await page.goto('/');
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await expect(page.getByText(`Bản ${next} đã tải xong`)).toBeVisible({timeout:10000});
- await page.getByRole('button',{name:'Thêm nội dung',exact:true}).click();const content=page.getByRole('dialog',{name:'Thêm nội dung'});await expect(content).toBeVisible();
+ await page.getByRole('button',{name:'Dán nhiều đoạn',exact:true}).click();const content=page.getByRole('dialog',{name:'Dán nhiều đoạn'});await expect(content).toBeVisible();
  await page.evaluate(()=>(window as any).__fire('tauri://close-requested',null));
  const ask=page.getByRole('dialog',{name:`Cài bản ${next} rồi đóng?`});await expect(ask).toBeVisible();
  await page.keyboard.press('Escape');await expect(ask).toHaveCount(0);await expect(content).toBeVisible();
@@ -76,7 +77,7 @@ test('Escape closes only the top dialog when the install question opens over the
 test('install now saves the open project first, then restarts into the new version; download progress is shown',async({page})=>{
  await page.addInitScript(mock,{found:{version:next,notes:null,date:null},project:true});
  await page.addInitScript(()=>{const w=window as any;w.__hold=new Promise(r=>w.__release=r);});
- await page.goto('/');await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.goto('/');await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await expect(page.getByText(`Đang tải bản ${next}…`)).toBeVisible({timeout:10000});
  await page.evaluate(()=>(window as any).__fire('update-progress',{downloaded:40,total:100}));await expect(page.getByText(`Đang tải bản ${next} · 40 %`)).toBeVisible();
  await page.evaluate(()=>(window as any).__release());
@@ -100,17 +101,17 @@ test('install now asks first while a job runs, and does nothing if the user stay
 
 test('settings check reports the newest version, and the automatic check can be turned off',async({page})=>{
  await page.addInitScript(mock,{found:null});await page.goto('/');
- await page.getByRole('button',{name:'Model & cài đặt'}).click();
+ await page.getByRole('button',{name:'Cài đặt'}).click();
  await page.getByRole('button',{name:'Kiểm tra ngay'}).click();await expect(page.getByText(`Bạn đang dùng bản mới nhất (${version}).`)).toBeVisible();
  const auto=page.getByRole('checkbox',{name:'Tự kiểm tra và tải bản mới'});await expect(auto).toBeChecked();await auto.uncheck();
  await page.reload();await page.waitForTimeout(4000);expect(await commands(page,'update_check')).toEqual([]);
- await page.getByRole('button',{name:'Model & cài đặt'}).click();await expect(auto).not.toBeChecked();
+ await page.getByRole('button',{name:'Cài đặt'}).click();await expect(auto).not.toBeChecked();
 });
 
 test('a failed manual check says why in plain words, while a failed automatic check stays quiet',async({page})=>{
  await page.addInitScript(mock,{found:null,fail:'Could not fetch a valid release JSON from the remote'});await page.goto('/');
  await expect.poll(()=>commands(page,'update_check'),{timeout:10000}).toHaveLength(1);await expect(page.getByRole('alert')).toHaveCount(0);
- await page.getByRole('button',{name:'Model & cài đặt'}).click();await page.getByRole('button',{name:'Kiểm tra ngay'}).click();
+ await page.getByRole('button',{name:'Cài đặt'}).click();await page.getByRole('button',{name:'Kiểm tra ngay'}).click();
  const alert=page.getByRole('alert').filter({hasText:'Không kiểm tra được bản mới'});await expect(alert).toContainText('Không lấy được thông tin bản mới từ GitHub');
  await alert.getByRole('button',{name:'Đóng lỗi cập nhật'}).click();await expect(alert).toHaveCount(0);
 });
@@ -118,7 +119,7 @@ test('a failed manual check says why in plain words, while a failed automatic ch
 test('a package that fails its signature check is dropped and never offered for install',async({page})=>{
  await page.addInitScript(mock,{found:{version:next,notes:null,date:null},badPackage:true});await page.goto('/');
  await expect.poll(()=>commands(page,'update_download'),{timeout:10000}).toHaveLength(1);
- await page.getByRole('button',{name:'Model & cài đặt'}).click();await page.getByRole('button',{name:'Kiểm tra ngay'}).click();
+ await page.getByRole('button',{name:'Cài đặt'}).click();await page.getByRole('button',{name:'Kiểm tra ngay'}).click();
  await expect(page.getByRole('alert').filter({hasText:'Không kiểm tra được bản mới'})).toContainText('không khớp chữ ký');
  await expect(page.getByRole('button',{name:'Cài ngay và mở lại'})).toHaveCount(0);
 });
@@ -137,7 +138,7 @@ test('an install that finished shows no failure',async({page})=>{
 test('closing while a job runs asks first',async({page})=>{
  const now=new Date().toISOString();
  await page.addInitScript(mock,{found:null,jobs:[{id:'j1',kind:'tts',project_id:null,payload:{},status:'running',progress:0.3,error:null,result:null,created_at:now,updated_at:now}]});await page.goto('/');
- await expect(page.getByRole('button',{name:'Hàng đợi'})).toBeVisible();await page.waitForTimeout(300);
+ await expect(page.getByRole('button',{name:'Hàng đợi (1)'})).toBeVisible();
  const asked:string[]=[];page.once('dialog',d=>{asked.push(d.message());void d.dismiss();});
  await page.evaluate(()=>(window as any).__fire('tauri://close-requested',null));
  await expect.poll(()=>asked.length).toBe(1);expect(asked[0]).toContain('Đang chạy 1 việc');expect(await commands(page,'plugin:window|destroy')).toHaveLength(0);
@@ -148,7 +149,7 @@ test('closing while a job runs asks first',async({page})=>{
 test('closing a failed update alert with Enter leaves focus on the page, not on nothing',async({page})=>{
  await page.addInitScript(mock,{found:null,fail:'Could not fetch a valid release JSON from the remote'});await page.goto('/');
  await expect.poll(()=>commands(page,'update_check'),{timeout:10000}).toHaveLength(1);
- await page.getByRole('button',{name:'Model & cài đặt'}).click();await page.getByRole('button',{name:'Kiểm tra ngay'}).click();
+ await page.getByRole('button',{name:'Cài đặt'}).click();await page.getByRole('button',{name:'Kiểm tra ngay'}).click();
  const alert=page.getByRole('alert').filter({hasText:'Không kiểm tra được bản mới'});await expect(alert).toBeVisible();
  await alert.getByRole('button',{name:'Đóng lỗi cập nhật'}).focus();await page.keyboard.press('Enter');
  await expect(alert).toHaveCount(0);await expect(page.locator('main')).toBeFocused();
@@ -159,7 +160,7 @@ const manualOnly=()=>{localStorage.setItem('thanh-am-auto-update','0');};
 test('"Kiểm tra ngay" pressed with Enter keeps the focus and reads as blocked while the check runs',async({page})=>{
  await page.addInitScript(manualOnly);await page.addInitScript(()=>{const w=window as any;w.__holdCheck=new Promise(r=>w.__releaseCheck=r);});
  await page.addInitScript(mock,{found:null});await page.goto('/');
- await page.getByRole('button',{name:'Model & cài đặt'}).click();
+ await page.getByRole('button',{name:'Cài đặt'}).click();
  await page.getByRole('button',{name:'Kiểm tra ngay'}).focus();await page.keyboard.press('Enter');
  const busy=page.getByRole('button',{name:'Đang kiểm tra…',exact:true});
  await expect(busy).toBeFocused();await expect(busy).toHaveAttribute('aria-disabled','true');await expect(busy).toHaveAccessibleDescription('Đang kiểm tra bản mới');
@@ -171,7 +172,7 @@ test('"Kiểm tra ngay" pressed with Enter keeps the focus and reads as blocked 
 test('during the download "Kiểm tra ngay" reads "Đang tải bản mới…", and once it is ready it is blocked with its own reason',async({page})=>{
  await page.addInitScript(manualOnly);await page.addInitScript(()=>{const w=window as any;w.__hold=new Promise(r=>w.__release=r);});
  await page.addInitScript(mock,{found:{version:next,notes:null,date:null}});await page.goto('/');
- await page.getByRole('button',{name:'Model & cài đặt'}).click();await page.getByRole('button',{name:'Kiểm tra ngay'}).click();
+ await page.getByRole('button',{name:'Cài đặt'}).click();await page.getByRole('button',{name:'Kiểm tra ngay'}).click();
  const downloading=page.getByRole('button',{name:'Đang tải bản mới…',exact:true});
  await expect(downloading).toHaveAttribute('aria-disabled','true');await expect(downloading).toHaveAccessibleDescription('Đang tải bản mới');
  await expect(page.getByRole('button',{name:'Đang kiểm tra…'})).toHaveCount(0);

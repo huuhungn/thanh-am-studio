@@ -14,34 +14,36 @@ const mock=()=>{
 };
 const alertText=(page:Page)=>page.getByRole('alert').locator('p');
 const long='ệ'.repeat(171); // 513 bytes
+const dictionary=async(page:Page)=>{await page.getByRole('button',{name:'Cài đặt',exact:true}).click();await page.getByText('Từ điển phát âm chung',{exact:true}).click();return page.locator('.app-dictionary');};
 
 test('a project name the host rejects as too long shows the plain sentence, not the code',async({page})=>{
  await page.addInitScript(mock);await page.goto('/');
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Tạo dự án'}).click();
- await expect(alertText(page)).toHaveText(TOO_LONG_NAME);await expect(page.getByText('INVALID_NAME')).toHaveCount(0);
+ // The first words of the box name the project that reading it makes.
+ const box=page.getByRole('textbox',{name:'Nội dung cần đọc'});await box.fill('Một câu mở đầu.');await page.locator('.composer').getByRole('button',{name:'Đọc',exact:true}).click();
+ await expect(alertText(page)).toHaveText(TOO_LONG_NAME);await expect(page.getByText('INVALID_NAME')).toHaveCount(0);await expect(box).toHaveValue('Một câu mở đầu.');
 });
 test('a dictionary entry the host rejects as too long shows the plain sentence, not the code',async({page})=>{
  await page.addInitScript(mock);await page.goto('/');
- await page.getByRole('button',{name:'Model & cài đặt'}).click();const d=page.locator('.app-dictionary');
+ const d=await dictionary(page);
  await d.getByRole('textbox',{name:'Từ gốc'}).fill('UBND');await d.getByRole('textbox',{name:'Cách đọc'}).fill('ủy ban nhân dân');await d.getByRole('button',{name:'Thêm cách đọc'}).click();
  await expect(alertText(page)).toHaveText(TOO_LONG_ENTRY);await expect(page.getByText('INVALID_SETTINGS')).toHaveCount(0);
 });
 test('the browser preview rejects a project name over 512 bytes the way the host does',async({page})=>{
- await page.goto('/');await page.getByRole('button',{name:'Dự án',exact:true}).click();
- const name=page.getByLabel('Tên dự án mới');await name.evaluate(e=>e.removeAttribute('maxlength'));await name.fill(long);await page.getByRole('button',{name:'Tạo dự án'}).click();
- await expect(alertText(page)).toHaveText(TOO_LONG_NAME);
+ await page.goto('/');await page.getByRole('textbox',{name:'Nội dung cần đọc'}).fill('Một câu.');await page.getByRole('button',{name:'Thêm vào bài'}).click();
+ const name=page.getByRole('textbox',{name:'Tên dự án'});await expect(name).toHaveValue('Một câu');await name.evaluate(e=>e.removeAttribute('maxlength'));await name.fill(long);await name.press('Enter');
+ await expect(alertText(page)).toContainText(TOO_LONG_NAME);
 });
 test('the browser preview rejects a dictionary word over 512 bytes the way the host does',async({page})=>{
- await page.goto('/');await page.getByRole('button',{name:'Model & cài đặt'}).click();const d=page.locator('.app-dictionary');
+ await page.goto('/');const d=await dictionary(page);
  const word=d.getByRole('textbox',{name:'Từ gốc'});await word.evaluate(e=>e.removeAttribute('maxlength'));await word.fill(long);await d.getByRole('textbox',{name:'Cách đọc'}).fill('x');await d.getByRole('button',{name:'Thêm cách đọc'}).click();
  await expect(alertText(page)).toHaveText(TOO_LONG_ENTRY);
 });
 test('the inputs whose text becomes a project name, a voice name or a dictionary entry stop at 170 characters',async({page})=>{
  await page.setViewportSize({width:1440,height:900});await page.goto('/');
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await expect(page.getByLabel('Tên dự án mới')).toHaveAttribute('maxlength','170');
- await page.getByRole('button',{name:'Model & cài đặt'}).click();await expect(page.getByLabel('Tên hiển thị')).toHaveAttribute('maxlength','170');
- const app=page.locator('.app-dictionary');for(const name of ['Từ gốc','Cách đọc'])await expect(app.getByRole('textbox',{name})).toHaveAttribute('maxlength','170');
- await page.getByRole('button',{name:'Tạo giọng đọc',exact:true}).click();
- await page.getByRole('button',{name:'Viết đoạn đầu tiên'}).click();await page.getByRole('button',{name:'Từ điển phát âm'}).click();
+ const app=await dictionary(page);await page.getByText('Thư viện giọng',{exact:true}).click();await expect(page.getByLabel('Tên giọng')).toHaveAttribute('maxlength','170');
+ for(const name of ['Từ gốc','Cách đọc'])await expect(app.getByRole('textbox',{name})).toHaveAttribute('maxlength','170');
+ await page.getByRole('button',{name:'Đọc',exact:true}).click();
+ await page.getByRole('textbox',{name:'Nội dung cần đọc'}).fill('Một câu.');await page.getByRole('button',{name:'Thêm vào bài'}).click();await expect(page.getByRole('textbox',{name:'Tên dự án'})).toHaveAttribute('maxlength','170');
+ await page.getByText('Từ điển phát âm',{exact:true}).click();
  const project=page.locator('.inspector');for(const name of ['Từ gốc','Cách đọc'])await expect(project.getByRole('textbox',{name})).toHaveAttribute('maxlength','170');
 });

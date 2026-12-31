@@ -1,6 +1,6 @@
 import {describe,it,expect} from 'vitest';
-import {jsonEqual,matchWords,audiobook,chapterFileName,chapterGroups,dubPlan,dubSummary,dubOverruns,takeTrim,progressLabel,jobProgressLabel,taskbarProgress,parseSubtitles,exportSubtitles,normalizeText,splitText,splitTranscript,mergeTranscript,clipDuration,validateRecipe,ttsTranscript,makeSegment,splitSegment,mergeSegments,restoreSnapshot,addTranscriptRow,validRange,replaceInTranscript,searchParts,suspiciousRows,rowAt,spokenText,insertAtCursor,checkSummary,normalizedParts,transcriptToScript,barState,speakerSlots,scriptChunks,seconds,timestamp} from './domain';
-import {fuzzyRank} from './domain';
+import {fileName,titleFrom,jsonEqual,matchWords,audiobook,chapterFileName,chapterGroups,dubPlan,dubSummary,dubOverruns,takeTrim,progressLabel,jobProgressLabel,taskbarProgress,parseSubtitles,exportSubtitles,normalizeText,splitText,splitTranscript,mergeTranscript,clipDuration,validateRecipe,ttsTranscript,makeSegment,splitSegment,mergeSegments,restoreSnapshot,addTranscriptRow,validRange,replaceInTranscript,searchParts,suspiciousRows,rowAt,spokenText,insertAtCursor,checkSummary,normalizedParts,transcriptToScript,barState,speakerSlots,scriptChunks,seconds,timestamp} from './domain';
+import {fuzzyRank,hasWords} from './domain';
 import type {Project,Take} from './types';
 describe('subtitle and text contracts',()=>{
  it('reads BOM SRT and multiline Vietnamese',()=>{expect(parseSubtitles('\uFEFF1\r\n00:00:01,250 --> 00:00:03,500\r\nXin chào\r\nViệt Nam\r\n')).toMatchObject([{start_ms:1250,end_ms:3500,text:'Xin chào\nViệt Nam'}]);});
@@ -120,8 +120,8 @@ describe('subtitle and text contracts',()=>{
 describe('preview/export recipe invariants',()=>{
  const clip={duration_ms:5000,trim_start_ms:1000,trim_end_ms:4000,gap_ms:250,fade_in_ms:100,fade_out_ms:200,gain_db:0};
  it('uses same trimmed duration with gap',()=>expect(clipDuration(clip)).toBe(3250));
- it('rejects out-of-range trim',()=>expect(()=>validateRecipe({...clip,trim_end_ms:6000})).toThrow('Trim'));
- it('rejects overlapping fades',()=>expect(()=>validateRecipe({...clip,fade_in_ms:2000,fade_out_ms:2000})).toThrow('Fade'));
+ it('rejects out-of-range trim',()=>expect(()=>validateRecipe({...clip,trim_end_ms:6000})).toThrow('Điểm cắt'));
+ it('rejects overlapping fades',()=>expect(()=>validateRecipe({...clip,fade_in_ms:2000,fade_out_ms:2000})).toThrow('To dần và nhỏ dần'));
  it('splits a long TTS segment into readable cues that share its time',()=>{const text='Hôm nay trời Hà Nội trong xanh, gió nhẹ và nắng vàng trải dài khắp các con phố cổ. '.repeat(6)+'[nghỉ 0.5s] Hết.';const rows=ttsTranscript([{...clip,trim_start_ms:0,trim_end_ms:null,text,duration_ms:20000}]);expect(rows.length).toBeGreaterThan(5);expect(rows[0].start_ms).toBe(0);expect(rows.at(-1)!.end_ms).toBe(20000);for(const [i,r] of rows.entries()){expect(r.text.replace('\n',' ').length).toBeLessThanOrEqual(84);expect(r.text.split('\n').length).toBeLessThanOrEqual(2);for(const line of r.text.split('\n'))expect(line.length).toBeLessThanOrEqual(42);expect(r.end_ms).toBeGreaterThan(r.start_ms);if(i)expect(r.start_ms).toBe(rows[i-1].end_ms);}expect(rows.map(r=>r.text.replace('\n',' ')).join(' ')).toBe(spokenText(text));expect(exportSubtitles(rows,'srt')).not.toContain('nghỉ');});
  it('selecting a take trims to its speech edges, and a take without them plays whole',()=>{const take={id:'t',asset_id:'a',path:'a.wav',duration_ms:1600,sample_rate:48000,created_at:''};expect(takeTrim({...take,speech_start_ms:120,speech_end_ms:1480})).toEqual({trim_start_ms:120,trim_end_ms:1480});expect(takeTrim({...take,speech_start_ms:0,speech_end_ms:null})).toEqual({trim_start_ms:0,trim_end_ms:null});expect(takeTrim(take)).toEqual({trim_start_ms:0,trim_end_ms:null});expect(takeTrim(undefined)).toEqual({trim_start_ms:0,trim_end_ms:null});expect(takeTrim({...take,speech_start_ms:120,speech_end_ms:480},600)).toEqual({trim_start_ms:0,trim_end_ms:null});expect(takeTrim({...take,speech_start_ms:120,speech_end_ms:null},600)).toEqual({trim_start_ms:120,trim_end_ms:null});});
  it('exports TTS subtitles based on rendered clip positions',()=>expect(ttsTranscript([{...clip,text:'Một'},{...clip,text:'Hai'}])).toMatchObject([{start_ms:0,end_ms:3000,text:'Một'},{start_ms:3250,end_ms:6250,text:'Hai'}]));
@@ -201,7 +201,7 @@ describe('transcript rows',()=>{
  it('summarizes a Whisper take check and ignores soft mismatches',()=>{expect(checkSummary(undefined)).toBeNull();expect(checkSummary({model:'whisper-small',error:'x'})).toBeNull();expect(checkSummary({model:'whisper-small',heard:'chợ',mismatches:[{expected:'chợ',heard:'trợ',soft:true}]})?.tone).toBe('ok');const w=checkSummary({model:'whisper-small',heard:'h',mismatches:[{expected:'bến',heard:'biến',soft:false},{expected:'a',heard:'',soft:false},{expected:'b',heard:'c',soft:false}]})!;expect(w.tone).toBe('warn');expect(w.label).toBe('Có thể đọc sai: “bến” → “biến”, “a” → “…” +1');});
  it('says the voice looped when Whisper heard the end of the sentence again, and asks for a new take',()=>{
   const loop=checkSummary({model:'whisper-small',heard:'Hãy chủ động thay đổi. Chủ động thay đổi.',mismatches:[{expected:'',heard:'chủ động thay đổi',soft:false}]})!;
-  expect(loop).toEqual({tone:'warn',label:'Giọng lặp lại cuối câu: tạo lại take',detail:'Whisper nghe: “Hãy chủ động thay đổi. Chủ động thay đổi.” Cuối take, giọng đọc lặp lại “chủ động thay đổi”. Bấm “Tạo take mới” để đọc lại đoạn này.'});
+  expect(loop).toEqual({tone:'warn',label:'Giọng lặp lại cuối câu: nên tạo lại',detail:'Nghe lại thấy: “Hãy chủ động thay đổi. Chủ động thay đổi.” Cuối bản đọc, giọng lặp lại “chủ động thay đổi”. Bấm “Tạo bản đọc mới” để đọc lại đoạn này.'});
   // Extra words that are not the sentence's tail, or a loop followed by other errors, keep the general wording.
   expect(checkSummary({model:'whisper-small',heard:'Hãy chủ động nhé',mismatches:[{expected:'',heard:'nhé',soft:false}]})!.label).toBe('Có thể đọc sai: “…” → “nhé”');
   expect(checkSummary({model:'whisper-small',heard:'a b c b c d',mismatches:[{expected:'',heard:'b c',soft:false},{expected:'',heard:'d',soft:false}]})!.label).toMatch(/^Có thể đọc sai/);
@@ -209,9 +209,9 @@ describe('transcript rows',()=>{
  it('also names a loop that repeats the end two or more times, as the worker aligns it',()=>{
   // Mismatches as worker/main.py compare_words (difflib) reports them for "Hãy chủ động thay đổi." and "Ta đi thôi." / "Hôm nay trời rất đẹp.".
   const label=(heard:string,extra:string)=>checkSummary({model:'whisper-small',heard,mismatches:[{expected:'',heard:extra,soft:false}]})!.label;
-  expect(label('Hãy chủ động thay đổi. Chủ động thay đổi. Chủ động thay đổi.','chủ động thay đổi chủ động thay đổi')).toBe('Giọng lặp lại cuối câu: tạo lại take');
-  expect(label('Hãy chủ động thay đổi. Thay đổi. Thay đổi. Thay đổi.','thay đổi thay đổi thay đổi')).toBe('Giọng lặp lại cuối câu: tạo lại take');
-  expect(label('Ta đi thôi thôi thôi.','thôi thôi')).toBe('Giọng lặp lại cuối câu: tạo lại take');
+  expect(label('Hãy chủ động thay đổi. Chủ động thay đổi. Chủ động thay đổi.','chủ động thay đổi chủ động thay đổi')).toBe('Giọng lặp lại cuối câu: nên tạo lại');
+  expect(label('Hãy chủ động thay đổi. Thay đổi. Thay đổi. Thay đổi.','thay đổi thay đổi thay đổi')).toBe('Giọng lặp lại cuối câu: nên tạo lại');
+  expect(label('Ta đi thôi thôi thôi.','thôi thôi')).toBe('Giọng lặp lại cuối câu: nên tạo lại');
   expect(label('Hôm nay trời rất rất đẹp.','rất')).toMatch(/^Có thể đọc sai/); // a stutter inside the sentence is not a loop at the end
  });
  it('a script made from the transcript keeps the time span of the rows it joins',()=>{const r=(text:string,start_ms:number,end_ms:number,speaker:number)=>({id:text,start_ms,end_ms,text,speaker});expect(transcriptToScript([r('Chào.',1000,2000,0),r('Khỏe không?',2100,3500,0),r('Khỏe.',3600,4200,1)])).toEqual([{speaker:'Người 1',text:'Chào. Khỏe không?',cue_start_ms:1000,cue_end_ms:3500},{speaker:'Người 2',text:'Khỏe.',cue_start_ms:3600,cue_end_ms:4200}]);});
@@ -259,7 +259,7 @@ describe('transcript rows',()=>{
   expect([...dubOverruns([s('a',4000,0,2000),s('b',3000,2100,4100),s('c',1000,5000,7000)])]).toEqual([['a',667]]);
   expect(dubOverruns([{...s('a',4000,0,2000),selected_take_id:null}]).size).toBe(0);expect(dubOverruns([{...s('a',4000,0,2000),trim_start_ms:5000}]).size).toBe(0);
   expect(dubPlan([{...s('a',3000,0,2000),duration_ms:3000}]).places[0].over_ms).toBe(0);expect(dubPlan([{...s('a',1000,0,0),duration_ms:1000}]).places[0].over_ms).toBe(667);});
- it('dub summary counts the fit or waits for every take',()=>{const t={id:'t',asset_id:'a',path:'a.wav',duration_ms:4000,sample_rate:48000,created_at:''};const s={...makeSegment('Hai.'),cue_start_ms:0,cue_end_ms:2000,takes:[t],selected_take_id:'t'};expect(dubSummary([s,{...s,id:'b',cue_start_ms:2100,cue_end_ms:5000}])).toBe('2 đoạn đọc nhanh hơn · 1 đoạn bị lùi (tối đa 0,62 s)');expect(dubSummary([{...s,selected_take_id:null}])).toBe('');expect(dubSummary([{...s,trim_start_ms:5000}])).toBe('Trim và khoảng nghỉ phải nằm trong thời lượng audio');});
+ it('dub summary counts the fit or waits for every take',()=>{const t={id:'t',asset_id:'a',path:'a.wav',duration_ms:4000,sample_rate:48000,created_at:''};const s={...makeSegment('Hai.'),cue_start_ms:0,cue_end_ms:2000,takes:[t],selected_take_id:'t'};expect(dubSummary([s,{...s,id:'b',cue_start_ms:2100,cue_end_ms:5000}])).toBe('2 đoạn đọc nhanh hơn · 1 đoạn bị lùi (tối đa 0,62 s)');expect(dubSummary([{...s,selected_take_id:null}])).toBe('');expect(dubSummary([{...s,trim_start_ms:5000}])).toBe('Điểm cắt và khoảng nghỉ phải nằm trong thời lượng bản đọc');});
  it('turns a diarized transcript into one script line per speaker turn',()=>{const r=(id:string,text:string,speaker?:number)=>({id,start_ms:0,end_ms:1,text,speaker});expect(transcriptToScript([r('a','Chào bạn.',0),r('b','Hôm nay thế nào?',0),r('c','Ổn.',1),r('d','  ',1),r('e','Tốt.',0)])).toMatchObject([{speaker:'Người 1',text:'Chào bạn. Hôm nay thế nào?'},{speaker:'Người 2',text:'Ổn.'},{speaker:'Người 1',text:'Tốt.'}]);expect(transcriptToScript([r('a','x'),r('b','y')])).toMatchObject([{speaker:'Người dẫn',text:'x y'}]);expect(transcriptToScript([r('a','aaaa',0),r('b','bbbb',0)],6)).toHaveLength(2);});
  it('marks waveform bars as trimmed or played',()=>{const trim={trim_start_ms:1000,trim_end_ms:3000};expect(barState(0,10,4000,trim,null)).toBe('trimmed');expect(barState(9,10,4000,trim,null)).toBe('trimmed');expect(barState(3,10,4000,trim,null)).toBe('');expect(barState(3,10,4000,trim,1500)).toBe('played');expect(barState(5,10,4000,trim,1500)).toBe('');expect(barState(9,10,4000,{trim_start_ms:0,trim_end_ms:null},null)).toBe('');});
  it('offers every transcript speaker plus one new one',()=>{const r=(speaker?:number)=>({id:'x',start_ms:0,end_ms:1,text:'a',speaker});expect(speakerSlots([r(0),r(2),r()])).toBe(4);expect(speakerSlots([r()])).toBe(1);expect(speakerSlots([])).toBe(1);expect(speakerSlots(Array.from({length:200_000},(_,i)=>r(i%3)))).toBe(4);});
@@ -344,7 +344,21 @@ describe('chapters',()=>{
   expect(mergeSegments(a,{...b,chapter:'P3'}).chapter).toBe('P2');
  });
  it('drops footnote markers and superscript digits the engine would read aloud',()=>{expect(normalizeText('Ông nói thế.[1] Rồi đi[12], về nhà.',{})).toBe('Ông nói thế. Rồi đi, về nhà.');expect(normalizeText('Từ khóa[3] và "trích"[2].',{})).toBe('Từ khóa và "trích".');expect(normalizeText('Chú thích¹ ở đây²³ và năm 2020⁴.',{})).toBe('Chú thích ở đây và năm 2020.');expect(normalizeText('Nhà rộng 50 m² và 3 dm², thể tích 5 cm³.',{})).toBe('Nhà rộng 50 m² và 3 dm², thể tích 5 cm³.');for(const t of ['[1]','Mục [1] là số','Giá 3.5*2 và (12)','Mua [12 cái] nhé'])expect(normalizeText(t,{})).toBe(t);});
+ it('starts a chapter at a heading of the first two levels and never reads the marks',()=>{
+  expect(scriptChunks('# Chương 1: Cơn bão\nMột.\n### Mục nhỏ\nHai.\n## Chương 2 ##\nBa.')).toEqual([{speaker:'Người dẫn',text:'Chương 1: Cơn bão',chapter:'Chương 1: Cơn bão'},{speaker:'Người dẫn',text:'Một.'},{speaker:'Người dẫn',text:'Mục nhỏ'},{speaker:'Người dẫn',text:'Hai.'},{speaker:'Người dẫn',text:'Chương 2',chapter:'Chương 2'},{speaker:'Người dẫn',text:'Ba.'}]);
+  const slow=performance.now();for(const line of [' '.repeat(20000),`# ${'# '.repeat(20000)}x`])scriptChunks(line);expect(performance.now()-slow).toBeLessThan(1000);
+  expect(scriptChunks('#hashtag ở đầu.\nBài hát # 1.').map(c=>[c.text,c.chapter])).toEqual([['#hashtag ở đầu.',undefined],['Bài hát # 1.',undefined]]);
+ });
+ it('takes labels for a cast only when they are a good part of the text, or when told to',()=>{
+  const notes=['Lưu ý: đọc kỹ trước khi dùng.',...Array.from({length:7},(_,i)=>`Bước ${i+1} của bài.`),'Ví dụ: hai muỗng.'].join('\n');
+  expect(new Set(scriptChunks(notes).map(c=>c.speaker))).toEqual(new Set(['Người dẫn']));expect(scriptChunks(notes)[0].text).toBe('Lưu ý: đọc kỹ trước khi dùng.');
+  expect(scriptChunks(notes,{cast:true}).map(c=>c.speaker)).toContain('Lưu ý');
+  expect(scriptChunks('Lan nói: Đi thôi.\nMinh đáp: Ừ.',{cast:false}).map(c=>c.text)).toEqual(['Lan nói: Đi thôi.','Minh đáp: Ừ.']);
+ });
  it('keeps chapter markers, pause marks and emotion cues away from the footnote and superscript rules',()=>{const t='[P1] Mở đầu[nghỉ 1s]xong.[cười] Rồi[nghi 2s]đi[pause 2s]về[thở dài] ừ[hắng giọng].[1]';expect(normalizeText(t,{})).toBe('[P1] Mở đầu[nghỉ 1s]xong.[cười] Rồi[nghi 2s]đi[pause 2s]về[thở dài] ừ[hắng giọng].');expect(normalizeText('[nghỉ 1s]¹ [cười]²',{})).toBe('[nghỉ 1s] [cười]');expect(scriptChunks('[P1] Chương một[1]')).toEqual([{speaker:'Người dẫn',text:'Chương một[1]',chapter:'P1'}]);});
+ it('drops lines of marks alone, which the engine makes no sound of',()=>{for(const t of ['❦','◆ ◆ ◆','•','—','…','**','# ◆','?!'])expect(scriptChunks(`Hết cảnh.\n${t}\nCảnh mới.`).map(c=>c.text)).toEqual(['Hết cảnh.','Cảnh mới.']);expect(['…','','❦ —','<br>','<i>♪</i>','[nghỉ 1s]','… [pause]','a','5','ạ','“Ừ.”','<i>Ừ</i>','[cười]'].map(hasWords)).toEqual([false,false,false,false,false,false,false,true,true,true,true,true,true]);});
+ it('takes no long time on a script made to be slow',()=>{for(const bad of ['['.repeat(200000),' **a'.repeat(100000),'[pause'.repeat(50000),'<a '.repeat(100000),'a\n'+'[nghỉ 1s]\n'.repeat(50000),'… '.repeat(200000)]){const t=performance.now();scriptChunks(bad);expect(performance.now()-t,bad.slice(0,12)).toBeLessThan(4000);}});
+ it('keeps a pause on a line of its own with the text before it',()=>{expect(scriptChunks('[nghỉ 2s]\nCâu một.\n\n[nghỉ 1s]\n<br>\nCâu hai.').map(c=>c.text)).toEqual(['Câu một. [nghỉ 1s]','Câu hai.']);expect(scriptChunks('# Một\n[nghỉ 1s]\nLời.').map(c=>[c.chapter,c.text])).toEqual([['Một','Một'],[undefined,'Lời.']]);});
  it('does not speak lines that are only a scene break',()=>{for(const t of ['***','* * *','⁂','---','- - -','___','  ***  ']){expect(normalizeText(`Hết cảnh.\n${t}\nCảnh mới.`,{})).toBe('Hết cảnh.\n\nCảnh mới.');expect(scriptChunks(`Hết cảnh.\n${t}\nCảnh mới.`)).toEqual([{speaker:'Người dẫn',text:'Hết cảnh.'},{speaker:'Người dẫn',text:'Cảnh mới.'}]);}expect(normalizeText('3.5*2 = 7 và *nghiêng* --- dài',{})).toBe('3.5*2 = 7 và nghiêng --- dài');expect(scriptChunks('[P2]\n***\nLời đầu.')).toEqual([{speaker:'Người dẫn',text:'Lời đầu.',chapter:'P2'}]);});
 });
 describe('suspiciousRows',()=>{
@@ -382,5 +396,17 @@ describe('suspiciousRows',()=>{
   expect(suspiciousRows([r('a',0,'Vâng.',1),r('b',1000,'vâng',1)]).get('b')).toEqual(['repeat']);
   expect(suspiciousRows([r('a',0,'Vâng.'),r('b',1000,'Vâng.')]).get('b')).toEqual(['repeat']);
   expect(suspiciousRows([r('a',0,'Vâng.',0),r('b',1000,'Vâng.')]).get('b')).toEqual(['repeat']);
+ });
+});
+describe('names made from the text',()=>{
+ it('titles a project with its first words, cut at a word',()=>{
+  expect(titleFrom('Chào buổi sáng.')).toBe('Chào buổi sáng');
+  expect(titleFrom('[thở dài] Ngày xưa, ở một làng chài nhỏ ven biển miền Trung, có một ông lão.')).toBe('Ngày xưa, ở một làng chài nhỏ ven biển…');
+  expect(titleFrom('a'.repeat(50))).toBe('a'.repeat(40)+'…');
+  expect(titleFrom(' [nghỉ 1s] … ')).toBe('Dự án mới');
+ });
+ it('makes a project name safe as a file name',()=>{
+  expect(fileName('Tập 1: “Mở đầu” / bản *2*?')).toBe('Tập 1 “Mở đầu” bản 2');
+  expect(fileName('Kết...')).toBe('Kết');expect(fileName('???')).toBe('vang');expect([...fileName('ộ'.repeat(200))]).toHaveLength(80);
  });
 });

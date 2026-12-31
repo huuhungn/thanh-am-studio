@@ -2,10 +2,13 @@ import {test,expect} from '@playwright/test';
 import type {Locator,Page} from '@playwright/test';
 // Pastes go through synthetic events: a ClipboardEvent carrying text/plain. It returns false when the app prevented the browser's own paste.
 const paste=(target:Locator,text:string)=>target.evaluate((el,text)=>{const dt=new DataTransfer();dt.setData('text/plain',text);return el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}));},text);
-const dialog=(page:Page)=>page.getByRole('dialog',{name:'Thêm nội dung'}),dashBox=(page:Page)=>dialog(page).getByRole('checkbox',{name:'Tách dòng “Tên - lời” thành lời nhân vật'});
+const dialog=(page:Page)=>page.getByRole('dialog',{name:'Dán nhiều đoạn'}),dashBox=(page:Page)=>dialog(page).getByRole('checkbox',{name:'Dòng “Tên - lời” cũng là lời nhân vật'});
 const status=(page:Page)=>dialog(page).getByRole('region',{name:'Xem trước'}).getByRole('status');
 const seg=(page:Page,n:number)=>page.getByRole('textbox',{name:`Nội dung đoạn ${n}`}),who=(page:Page,n:number)=>page.getByRole('textbox',{name:`Nhân vật đoạn ${n}`});
-const withSegment=async(page:Page,text:string)=>{await page.goto('/');await page.getByRole('button',{name:'Viết đoạn đầu tiên'}).click();await seg(page,1).fill(text);};
+// The empty page: one box, with a checkbox to read by cast and the count under it.
+const box=(page:Page)=>page.getByRole('textbox',{name:'Nội dung cần đọc'}),boxDash=(page:Page)=>page.getByRole('checkbox',{name:'Đọc theo vai, không đọc tên ở đầu dòng'}),boxStatus=(page:Page)=>page.locator('.composer').getByRole('status'),addBox=(page:Page)=>page.locator('.composer').getByRole('button',{name:'Thêm vào bài'}).click();
+const withSegment=async(page:Page,text:string)=>{await page.goto('/');await box(page).fill(text);await addBox(page);await expect(seg(page,1)).toHaveValue(text);};
+const openDialog=async(page:Page,text?:string)=>{await page.getByRole('button',{name:'Dán nhiều đoạn',exact:true}).click();if(text!==undefined)await dialog(page).getByRole('textbox',{name:'Nội dung cần thêm'}).fill(text);};
 const CAST='Mai: Chào anh.\nHùng – Chào em.';
 
 test('a cast pasted into a segment opens the preview with "Tên - lời" ticked, and adding it is one undo step',async({page})=>{
@@ -14,8 +17,8 @@ test('a cast pasted into a segment opens the preview with "Tên - lời" ticked,
  await expect(dialog(page)).toBeVisible();await expect(dialog(page).getByRole('textbox',{name:'Nội dung cần thêm'})).toHaveValue(CAST);
  await expect(dashBox(page)).toBeChecked();await expect(status(page)).toHaveText('Sẽ thêm 2 đoạn · 2 nhân vật');
  await expect(dialog(page).getByRole('listitem')).toHaveText(['Mai: Chào anh.','Hùng: Chào em.']);
- await expect(dialog(page)).toContainText('Dòng “Tên: lời” thành đoạn của nhân vật đó; dòng “Tên - lời” khi chọn ô bên dưới.');
- await dialog(page).getByRole('button',{name:'Thêm 2 đoạn vào kịch bản'}).click();await expect(dialog(page)).toHaveCount(0);
+ await expect(dialog(page)).toContainText('Dòng “Tên: lời” thành lời của nhân vật đó.');
+ await dialog(page).getByRole('button',{name:'Thêm 2 đoạn'}).click();await expect(dialog(page)).toHaveCount(0);
  await expect(seg(page,1)).toHaveValue('Mở đầu.');await expect(who(page,2)).toHaveValue('Mai');await expect(seg(page,2)).toHaveValue('Chào anh.');await expect(who(page,3)).toHaveValue('Hùng');await expect(seg(page,3)).toHaveValue('Chào em.');
  await expect(seg(page,1)).toBeFocused();await page.keyboard.press('Control+z');
  await expect(seg(page,2)).toHaveCount(0);await expect(seg(page,1)).toHaveValue('Mở đầu.');
@@ -26,64 +29,72 @@ test('"Dán nguyên văn" puts the pasted text at the caret of the segment it wa
  await dialog(page).getByRole('button',{name:'Dán nguyên văn vào đoạn 1'}).click();await expect(dialog(page)).toHaveCount(0);
  await expect(seg(page,1)).toHaveValue(`Đầu. ${CAST} Cuối.`);await expect(seg(page,2)).toHaveCount(0);
 });
-test('opened from the toolbar, dash lines stay one speaker unless ticked, and Add gives the 1.0.22 segments',async({page})=>{
- await page.goto('/');await page.getByRole('button',{name:'Thêm nội dung',exact:true}).click();
- await dialog(page).getByRole('textbox',{name:'Nội dung cần thêm'}).fill('Mai - Chào\nHùng - Ừ');
+test('opened from the button under the script, dash lines stay one speaker unless ticked, and Add gives the 1.0.22 segments',async({page})=>{
+ await withSegment(page,'Mở đầu.');await openDialog(page,'Mai - Chào\nHùng - Ừ');
  await expect(dashBox(page)).not.toBeChecked();await expect(status(page)).toHaveText('Sẽ thêm 2 đoạn · 1 nhân vật');await expect(dialog(page).getByRole('listitem')).toHaveText(['Người dẫn: Mai - Chào','Người dẫn: Hùng - Ừ']);
  await dashBox(page).check();await expect(status(page)).toHaveText('Sẽ thêm 2 đoạn · 2 nhân vật');await expect(dialog(page).getByRole('listitem')).toHaveText(['Mai: Chào','Hùng: Ừ']);
  await dashBox(page).uncheck();await expect(status(page)).toHaveText('Sẽ thêm 2 đoạn · 1 nhân vật');
  await expect(dialog(page).getByRole('button',{name:/^Dán nguyên văn/})).toHaveCount(0);
- await dialog(page).getByRole('button',{name:'Thêm 2 đoạn vào kịch bản'}).click();
- await expect(who(page,1)).toHaveValue('Người dẫn');await expect(seg(page,1)).toHaveValue('Mai - Chào');await expect(who(page,2)).toHaveValue('Người dẫn');await expect(seg(page,2)).toHaveValue('Hùng - Ừ');await expect(seg(page,3)).toHaveCount(0);
+ await dialog(page).getByRole('button',{name:'Thêm 2 đoạn'}).click();
+ await expect(who(page,2)).toHaveValue('Người dẫn');await expect(seg(page,2)).toHaveValue('Mai - Chào');await expect(who(page,3)).toHaveValue('Người dẫn');await expect(seg(page,3)).toHaveValue('Hùng - Ừ');await expect(seg(page,4)).toHaveCount(0);
 });
 test('a single line or prose pasted into a segment is left to the browser',async({page})=>{
  await withSegment(page,'Mở đầu.');
  expect(await paste(seg(page,1),'Một dòng thôi: không phải vai.')).toBe(true);expect(await paste(seg(page,1),'Một câu.\nHai câu.\nBa - bốn.')).toBe(true);expect(await paste(seg(page,1),'Mai: Chào anh.')).toBe(true);
  await expect(dialog(page)).toHaveCount(0);
 });
-test('a paste outside a field on the empty script opens the dialog prefilled; the toolbar then opens it unticked',async({page})=>{
- await page.goto('/');await expect(page.getByRole('button',{name:'Viết đoạn đầu tiên'})).toBeVisible();
+test('a paste outside a field on the empty page lands in its box, after what is there, with reading by cast ticked; with a script it is left to the browser',async({page})=>{
+ await page.goto('/');await expect(box(page)).toBeVisible();
  expect(await paste(page.locator('body'),'Mai - Chào\r\nHùng - Ừ')).toBe(false);
- await expect(dialog(page).getByRole('textbox',{name:'Nội dung cần thêm'})).toHaveValue('Mai - Chào\nHùng - Ừ');await expect(dashBox(page)).toBeChecked();await expect(status(page)).toHaveText('Sẽ thêm 2 đoạn · 2 nhân vật');
- await expect(dialog(page).getByRole('button',{name:/^Dán nguyên văn/})).toHaveCount(0);
- await page.keyboard.press('Escape');await expect(dialog(page)).toHaveCount(0);
- await page.getByRole('button',{name:'Thêm nội dung',exact:true}).click();await expect(dashBox(page)).not.toBeChecked();await expect(status(page)).toHaveText('Sẽ thêm 2 đoạn · 1 nhân vật');
- await dialog(page).getByRole('button',{name:'Thêm 2 đoạn vào kịch bản'}).click();await expect(seg(page,2)).toHaveValue('Hùng - Ừ');
+ await expect(box(page)).toHaveValue('Mai - Chào\nHùng - Ừ');await expect(box(page)).toBeFocused();await expect(boxDash(page)).toBeChecked();await expect(boxStatus(page)).toHaveText('2 đoạn · 2 nhân vật');
+ expect(await paste(page.locator('body'),'Mai - Đi nhé')).toBe(false);await expect(box(page)).toHaveValue('Mai - Chào\nHùng - Ừ\nMai - Đi nhé');await expect(boxStatus(page)).toHaveText('3 đoạn · 2 nhân vật');
+ await boxDash(page).uncheck();await expect(boxStatus(page)).toHaveText('3 đoạn');
+ await addBox(page);await expect(who(page,2)).toHaveValue('Người dẫn');await expect(seg(page,2)).toHaveValue('Hùng - Ừ');await expect(dialog(page)).toHaveCount(0);
  expect(await paste(page.locator('body'),'Mai - Chào\nHùng - Ừ')).toBe(true);await expect(dialog(page)).toHaveCount(0);
 });
-test('the "Tên - lời" checkbox is absent when dash labels change nothing, and Add then follows the plain split',async({page})=>{
- await page.goto('/');await expect(page.getByRole('button',{name:'Viết đoạn đầu tiên'})).toBeVisible();
- expect(await paste(page.locator('body'),'Mai: Chào\nHùng: Ừ')).toBe(false);
- await expect(dialog(page)).toBeVisible();await expect(dashBox(page)).toHaveCount(0);await expect(status(page)).toHaveText('Sẽ thêm 2 đoạn · 2 nhân vật');
- await dialog(page).getByRole('button',{name:'Thêm 2 đoạn vào kịch bản'}).click();
- await expect(who(page,1)).toHaveValue('Mai');await expect(seg(page,1)).toHaveValue('Chào');await expect(who(page,2)).toHaveValue('Hùng');await expect(seg(page,2)).toHaveValue('Ừ');
+test('left ticked, reading by cast on the empty page makes "Tên - lời" lines the words of that character',async({page})=>{
+ await page.goto('/');await box(page).fill('Mai - Chào\nHùng - Ừ');await expect(boxDash(page)).toBeChecked();await addBox(page);
+ await expect(who(page,1)).toHaveValue('Mai');await expect(seg(page,1)).toHaveValue('Chào');await expect(who(page,2)).toHaveValue('Hùng');await expect(seg(page,2)).toHaveValue('Ừ');await expect(seg(page,3)).toHaveCount(0);
+});
+test('after a pasted cast is dismissed, the button opens the dialog with the text kept and unticked',async({page})=>{
+ await withSegment(page,'Mở đầu.');expect(await paste(seg(page,1),'Mai - Chào\nHùng - Ừ')).toBe(false);await expect(dashBox(page)).toBeChecked();
+ await page.keyboard.press('Escape');await expect(dialog(page)).toHaveCount(0);
+ await openDialog(page);await expect(dashBox(page)).not.toBeChecked();await expect(status(page)).toHaveText('Sẽ thêm 2 đoạn · 1 nhân vật');await expect(dialog(page).getByRole('button',{name:/^Dán nguyên văn/})).toHaveCount(0);
+ await dialog(page).getByRole('button',{name:'Thêm 2 đoạn'}).click();await expect(seg(page,3)).toHaveValue('Hùng - Ừ');
+});
+test('the checkbox is absent when it would change nothing: in the box without labels, in the dialog without dash labels, where Add then follows the plain split',async({page})=>{
+ await page.goto('/');await box(page).fill('Mai: Chào\nHùng: Ừ');await expect(boxStatus(page)).toHaveText('2 đoạn · 2 nhân vật');await expect(boxDash(page)).toBeChecked();await boxDash(page).uncheck();await expect(boxStatus(page)).toHaveText('2 đoạn');
+ await box(page).fill('Mở đầu.\nĐoạn hai.');await expect(boxDash(page)).toHaveCount(0);await expect(boxStatus(page)).toHaveText('2 đoạn');
+ await box(page).fill('Mở đầu.');await addBox(page);await openDialog(page,'Mai: Chào\nHùng: Ừ');
+ await expect(dashBox(page)).toHaveCount(0);await expect(status(page)).toHaveText('Sẽ thêm 2 đoạn · 2 nhân vật');
+ await dialog(page).getByRole('button',{name:'Thêm 2 đoạn'}).click();
+ await expect(who(page,2)).toHaveValue('Mai');await expect(seg(page,2)).toHaveValue('Chào');await expect(who(page,3)).toHaveValue('Hùng');await expect(seg(page,3)).toHaveValue('Ừ');
 });
 test('a "Tên: lời" line whose name is longer than 30 characters stays narration',async({page})=>{
- await page.goto('/');await expect(page.getByRole('button',{name:'Viết đoạn đầu tiên'})).toBeVisible();
  const long='Một người rất dài dòng không bao giờ ngừng nói';
- expect(await paste(page.locator('body'),`${long}: Chào anh.\nMai: Ừ.\nHùng: Vâng.`)).toBe(false);
+ await withSegment(page,'Mở đầu.');await openDialog(page,`${long}: Chào anh.\nMai: Ừ.\nHùng: Vâng.`);
  await expect(status(page)).toHaveText('Sẽ thêm 3 đoạn · 3 nhân vật');await expect(dialog(page).getByRole('listitem')).toHaveText([`Người dẫn: ${long}: Chào anh.`,'Mai: Ừ.','Hùng: Vâng.']);
- await dialog(page).getByRole('button',{name:'Thêm 3 đoạn vào kịch bản'}).click();
- await expect(who(page,1)).toHaveValue('Người dẫn');await expect(seg(page,1)).toHaveValue(`${long}: Chào anh.`);await expect(who(page,2)).toHaveValue('Mai');
+ await dialog(page).getByRole('button',{name:'Thêm 3 đoạn'}).click();
+ await expect(who(page,2)).toHaveValue('Người dẫn');await expect(seg(page,2)).toHaveValue(`${long}: Chào anh.`);await expect(who(page,3)).toHaveValue('Mai');
 });
 test('the preview lists at most 8 rows of 60 characters, counts the rest, and fits a 1024x720 window',async({page})=>{
- await page.setViewportSize({width:1024,height:720});await page.goto('/');await expect(page.getByRole('button',{name:'Viết đoạn đầu tiên'})).toBeVisible();
+ await page.setViewportSize({width:1024,height:720});await withSegment(page,'Mở đầu.');
  const long='Một câu rất dài kể về làng chài ven biển lúc bình minh lên cao dần.';
- await paste(page.locator('body'),[`Mai - ${long}`,...Array.from({length:9},(_,i)=>`${i%2?'Mai':'Hùng'} - Câu ${i+2}.`)].join('\n'));
+ await openDialog(page,[`Mai - ${long}`,...Array.from({length:9},(_,i)=>`${i%2?'Mai':'Hùng'} - Câu ${i+2}.`)].join('\n'));await dashBox(page).check();
  await expect(status(page)).toHaveText('Sẽ thêm 10 đoạn · 2 nhân vật');
  const rows=dialog(page).getByRole('listitem');await expect(rows).toHaveCount(8);await expect(rows.first()).toHaveText(`Mai: ${long.slice(0,60)}…`);
  await expect(dialog(page).getByRole('region',{name:'Xem trước'})).toContainText('… và 2 đoạn nữa');
  expect(await dialog(page).evaluate(d=>[d.scrollHeight<=d.clientHeight,d.scrollWidth<=d.clientWidth])).toEqual([true,true]);
- await expect(dialog(page).getByRole('button',{name:'Thêm 10 đoạn vào kịch bản'})).toBeInViewport({ratio:1});
+ await expect(dialog(page).getByRole('button',{name:'Thêm 10 đoạn'})).toBeInViewport({ratio:1});
 });
-// The dialog is capped to the window (max-height) and scrolls inside (overflow-y), so "Thêm … vào kịch bản" stays reachable in a short window.
+// The dialog is capped to the window (max-height) and scrolls inside (overflow-y), so its Add button stays reachable in a short window.
 test('on a short window the dialog stays inside it and scrolls, and its Add button can still be pressed',async({page})=>{
- await page.setViewportSize({width:1024,height:400});await page.goto('/');await expect(page.getByRole('button',{name:'Viết đoạn đầu tiên'})).toBeVisible();
- await paste(page.locator('body'),Array.from({length:10},(_,i)=>`${i%2?'Mai':'Hùng'} - Câu ${i+1}.`).join('\n'));
+ await page.setViewportSize({width:1024,height:400});await withSegment(page,'Mở đầu.');
+ await openDialog(page,Array.from({length:10},(_,i)=>`${i%2?'Mai':'Hùng'} - Câu ${i+1}.`).join('\n'));await dashBox(page).check();
  await expect(status(page)).toHaveText('Sẽ thêm 10 đoạn · 2 nhân vật');
  const m=await dialog(page).evaluate(d=>{const r=d.getBoundingClientRect();return {top:r.top,bottom:r.bottom,h:innerHeight,scrolls:d.scrollHeight>d.clientHeight};});
  expect(m.top>=0&&m.bottom<=m.h,`dialog ${Math.round(m.top)}-${Math.round(m.bottom)} in a ${m.h} px window`).toBe(true);expect(m.scrolls,'content taller than the dialog').toBe(true);
- await dialog(page).getByRole('button',{name:'Thêm 10 đoạn vào kịch bản'}).click();await expect(seg(page,10)).toHaveValue('Câu 10.');
+ await dialog(page).getByRole('button',{name:'Thêm 10 đoạn'}).click();await expect(seg(page,11)).toHaveValue('Câu 10.');
 });
 test('a TXT import with dash lines gives the 1.0.22 segments',async({page})=>{
  await page.addInitScript(()=>{
@@ -97,7 +108,7 @@ test('a TXT import with dash lines gives the 1.0.22 segments',async({page})=>{
     case 'plugin:dialog|open':return ['C:/kịch bản.txt'];case 'read_text_file':return 'Mai - Chào\nHùng – Ừ\nMai: Hết.';
     default:return null;}}};
  });
- await page.goto('/');await page.getByRole('button',{name:/Nhập TXT \/ SRT \/ Word/}).click();
+ await page.goto('/');await page.getByRole('button',{name:'Mở tệp chữ'}).click();
  await expect.poll(()=>page.evaluate(()=>{const saves=(window as any).__calls.filter((c:any)=>c.cmd==='save_project');return saves.at(-1)?.args.project.segments.map((s:any)=>[s.speaker,s.text]);})).toEqual([['Người dẫn','Mai - Chào'],['Người dẫn','Hùng – Ừ'],['Người dẫn','Mai: Hết.']]);
  await expect(dialog(page)).toHaveCount(0);
 });

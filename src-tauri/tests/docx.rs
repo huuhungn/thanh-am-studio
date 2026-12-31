@@ -1,5 +1,6 @@
-use miniz_oxide::deflate::compress_to_vec;
-use thanh_am_studio::docx::{docx_text, MAX_DOCUMENT_XML, MAX_TEXT};
+mod common;
+use common::zip_parts;
+use vang::docx::{docx_text, MAX_DOCUMENT_XML, MAX_TEXT};
 
 const NS: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main""#;
 
@@ -10,27 +11,6 @@ fn body(inner: &str) -> Vec<u8> {
 /// Builds a zip with `[Content_Types].xml` (stored) first and `word/document.xml` (stored or deflated) second.
 fn zip(xml: &[u8], deflate: bool) -> Vec<u8> {
     zip_parts(&[("[Content_Types].xml", b"<Types/>", false), ("word/document.xml", xml, deflate)])
-}
-
-/// Builds a zip of `(name, data, deflate)` entries in that order.
-fn zip_parts(entries: &[(&str, &[u8], bool)]) -> Vec<u8> {
-    let (mut out, mut central) = (Vec::new(), Vec::new());
-    for &(name, data, packed) in entries {
-        let body = if packed { compress_to_vec(data, 6) } else { data.to_vec() };
-        let method: u16 = if packed { 8 } else { 0 };
-        let offset = out.len() as u32;
-        out.extend([b"PK\x03\x04".as_slice(), &20u16.to_le_bytes(), &0u16.to_le_bytes(), &method.to_le_bytes(), &[0; 8]].concat());
-        out.extend([&(body.len() as u32).to_le_bytes()[..], &(data.len() as u32).to_le_bytes(), &(name.len() as u16).to_le_bytes(), &0u16.to_le_bytes()].concat());
-        out.extend(name.as_bytes());
-        out.extend(&body);
-        central.extend([b"PK\x01\x02".as_slice(), &20u16.to_le_bytes(), &20u16.to_le_bytes(), &0u16.to_le_bytes(), &method.to_le_bytes(), &[0; 8]].concat());
-        central.extend([&(body.len() as u32).to_le_bytes()[..], &(data.len() as u32).to_le_bytes(), &(name.len() as u16).to_le_bytes(), &[0; 12], &offset.to_le_bytes()].concat());
-        central.extend(name.as_bytes());
-    }
-    let cd_offset = out.len() as u32;
-    out.extend(&central);
-    out.extend([b"PK\x05\x06".as_slice(), &[0; 4], &(entries.len() as u16).to_le_bytes(), &(entries.len() as u16).to_le_bytes(), &(central.len() as u32).to_le_bytes(), &cd_offset.to_le_bytes(), &0u16.to_le_bytes()].concat());
-    out
 }
 
 fn text(inner: &str, deflate: bool) -> String {

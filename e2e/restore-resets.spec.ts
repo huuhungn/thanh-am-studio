@@ -1,5 +1,5 @@
 import {test,expect,type Page} from '@playwright/test';
-// Replacing the project content (restoring a version, "Tải lại để nhận take mới") clears the highlighted transcript row (activeRow)
+// Replacing the project content (restoring a version, "Tải lại") clears the highlighted transcript row (activeRow)
 // and, only when the source file changed, the "Giữ nhạc nền" choice (keepBg): the separated stem belongs to the source, so it stays valid for the same one.
 // Tauri is mocked as in keep-background.spec.ts; window.__disk is the stored project, window.__calls records every command.
 const mock=()=>{
@@ -12,7 +12,7 @@ const mock=()=>{
  w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:()=>1,unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},
   invoke:async(cmd:string,args:any)=>{calls.push({cmd,args});const disk=()=>structuredClone(w.__disk);switch(cmd){
    case 'list_projects':return [{id:'p1',name:'Lồng tiếng',updated_at:w.__disk.updated_at,revision:w.__disk.revision}];case 'load_project':return disk();case 'list_voices':return [];case 'get_settings':return {dictionary:{}};
-   case 'list_models':return [{id:'htdemucs',name:'Tách giọng và nhạc nền (HTDemucs)',engine:'separation',installed:true,revision:'r',license:'',description:''},{id:'separation-runtime',name:'Gói chạy tách nhạc nền (Python + PyTorch)',engine:'runtime',kind:'runtime',installed:true,revision:'separation-v1',license:'',description:''}];
+   case 'list_models':return [{id:'htdemucs',name:'Tách giọng và nhạc nền',engine:'separation',installed:true,revision:'r',license:'',description:''},{id:'separation-runtime',name:'Gói chạy tách nhạc nền (Python + PyTorch)',engine:'runtime',kind:'runtime',installed:true,revision:'separation-v1',license:'',description:''}];
    case 'list_jobs':return [...jobs].reverse();
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
    case 'get_asset':return {id:args.id,path:`C:\\media\\${args.id}.mp4`,name:'nguồn.mp4',duration_ms:null,sample_rate:null};
@@ -23,28 +23,29 @@ const mock=()=>{
    case 'plugin:dialog|save':return 'C:/x/ban-xuat.wav';default:return null;}}};
 };
 const keep=(page:Page)=>page.getByRole('checkbox',{name:'Giữ nhạc nền'});
+const saveOptions=(page:Page)=>page.getByRole('button',{name:'Tùy chọn lưu',exact:true}).click();
 const activeRows=(page:Page)=>page.locator('.transcript-row.active');
 // With the project open: dub and background on, and the first transcript row highlighted.
 const prepare=async(page:Page)=>{
- await page.addInitScript(mock);await page.goto('/');await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
- await page.getByText('Tùy chọn xuất',{exact:true}).click();await page.getByRole('checkbox',{name:'Theo mốc phụ đề'}).check();await keep(page).click();await expect(keep(page)).toBeChecked();
+ await page.addInitScript(mock);await page.goto('/');await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
+ await saveOptions(page);await page.getByRole('checkbox',{name:'Theo mốc phụ đề'}).check();await keep(page).click();await expect(keep(page)).toBeChecked();
  await page.getByRole('button',{name:'Chép lời',exact:true}).click();await page.locator('.transcript-row').first().locator('.tr-time').focus();await expect(activeRows(page)).toHaveCount(1);
- await page.getByRole('button',{name:'Tạo giọng đọc',exact:true}).click();
+ await page.getByRole('button',{name:'Đọc',exact:true}).click();
 };
 // The button offers takes that are not loaded yet: a TTS job finishes while an unsaved edit (its save fails) holds the automatic reload back.
 const unloadedTake=async(page:Page)=>{
  page.on('dialog',d=>void d.accept());
  await page.evaluate(()=>{const w=window as any,now=new Date().toISOString();w.__failSave=true;w.__jobs.push({id:'tts2',kind:'tts',project_id:'p1',payload:{segment_id:'2'},status:'succeeded',progress:1,error:null,result:null,created_at:now,updated_at:now});});
  await page.getByRole('textbox',{name:'Nội dung đoạn 1'}).fill('Câu một đã sửa.');
- await expect(page.getByRole('button',{name:'Tải lại để nhận take mới'})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Tải lại'})).toBeVisible();
 };
 const replaced=async(page:Page)=>{
- await expect(keep(page)).not.toBeChecked();
- await page.getByRole('button',{name:'Xuất audio'}).click();
+ await saveOptions(page);await expect(keep(page)).not.toBeChecked();
+ await page.getByRole('button',{name:'Lưu âm thanh',exact:true}).click();
  await expect.poll(()=>page.evaluate(()=>(window as any).__calls.filter((c:any)=>c.cmd==='enqueue_job').length)).toBe(1);
  const job=await page.evaluate(()=>(window as any).__calls.find((c:any)=>c.cmd==='enqueue_job').args);
  expect(job.kind).toBe('render');expect(job.payload.background_asset_id).toBeUndefined();
- await page.getByRole('button',{name:'Tạo giọng đọc',exact:true}).click();await page.getByRole('button',{name:'Chép lời',exact:true}).click();
+ await page.getByRole('button',{name:'Đọc',exact:true}).click();await page.getByRole('button',{name:'Chép lời',exact:true}).click();
  await expect(activeRows(page)).toHaveCount(0);
 };
 
@@ -60,25 +61,25 @@ test('reloading from disk with a different source clears the background choice a
  await prepare(page);
  await unloadedTake(page);
  await page.evaluate(()=>{(window as any).__disk.source_asset_id='src2';});
- await page.getByRole('button',{name:'Tải lại để nhận take mới'}).click();
+ await page.getByRole('button',{name:'Tải lại'}).click();
  await replaced(page);
 });
 
 // The normal case: the source is unchanged, so the stem still fits and the export keeps the background.
 const kept=async(page:Page)=>{
- await expect(keep(page)).toBeChecked();
- await page.getByRole('button',{name:'Xuất audio'}).click();
+ await saveOptions(page);await expect(keep(page)).toBeChecked();
+ await page.getByRole('button',{name:'Lưu âm thanh',exact:true}).click();
  await expect.poll(()=>page.evaluate(()=>(window as any).__calls.filter((c:any)=>c.cmd==='enqueue_job').length)).toBe(1);
  const job=await page.evaluate(()=>(window as any).__calls.find((c:any)=>c.cmd==='enqueue_job').args);
  expect(job.kind).toBe('render');expect(job.payload.background_asset_id).toBe('stem');
- await page.getByRole('button',{name:'Tạo giọng đọc',exact:true}).click();await page.getByRole('button',{name:'Chép lời',exact:true}).click();
+ await page.getByRole('button',{name:'Đọc',exact:true}).click();await page.getByRole('button',{name:'Chép lời',exact:true}).click();
  await expect(activeRows(page)).toHaveCount(0);
 };
 
 test('reloading from disk with the same source keeps the background choice and clears the highlighted row',async({page})=>{
  await prepare(page);
  await unloadedTake(page);
- await page.getByRole('button',{name:'Tải lại để nhận take mới'}).click();
+ await page.getByRole('button',{name:'Tải lại'}).click();
  await expect(page.getByText('Đã tải lại')).toBeVisible();
  await kept(page);
 });

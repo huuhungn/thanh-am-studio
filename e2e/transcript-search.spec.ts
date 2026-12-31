@@ -6,21 +6,22 @@ const row=(i:number,text:string,ms=1000):Row=>({id:'r'+i,start_ms:i*2000,end_ms:
 const seed=async(page:Page,transcript:Row[])=>{
  await page.addInitScript(()=>{const w=window as any;w.__scrolls=[];const s=Element.prototype.scrollIntoView;Element.prototype.scrollIntoView=function(this:Element,arg?:boolean|ScrollIntoViewOptions){w.__scrolls.push(typeof arg==='object'?arg.behavior:arg);return s.call(this,arg);};});
  await page.goto('/');await page.evaluate(([k,t])=>localStorage.setItem(k,JSON.stringify([{id:'p1',name:'Tìm kiếm',updated_at:new Date().toISOString(),revision:1,segments:[],transcript:t,dictionary:{},source_asset_id:null}])),[KEY,transcript] as const);await page.reload();
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();await page.getByRole('button',{name:'Chép lời',exact:true}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();await page.getByRole('button',{name:'Chép lời',exact:true}).click();
  await expect(page.locator('.transcript-row')).toHaveCount(transcript.length);
 };
 const box=(page:Page)=>page.getByLabel('Tìm trong bản chép lời'),count=(page:Page)=>page.locator('.search-count');
-const inView=(page:Page,id:string)=>page.evaluate(id=>{const l=document.querySelector('.transcript-list')!.getBoundingClientRect(),r=document.querySelector(`[data-row="${id}"]`)!.getBoundingClientRect();return r.top>=l.top-1&&r.bottom<=l.bottom+1;},id);
+// The page itself scrolls: a row is in view when it is between the sticky top bar and the bottom of the window.
+const inView=(page:Page,id:string)=>page.evaluate(id=>{const top=Math.max(...['.topbar','.transcript-panel>.panel-toolbar'].map(s=>document.querySelector(s)!.getBoundingClientRect().bottom)),r=document.querySelector(`[data-row="${id}"]`)!.getBoundingClientRect();return r.top>=top-1&&r.bottom<=innerHeight+1;},id);
 const twelve=()=>Array.from({length:12},(_,i)=>row(i,`Câu số ${i} mua cá thu tươi`));
 
 test('Enter and Shift+Enter step through the hits and wrap, the row scrolls into view, the current hit is marked and focus stays in the box',async({page})=>{
- await page.emulateMedia({reducedMotion:'reduce'});await seed(page,twelve());
+ await page.setViewportSize({width:1280,height:520});await page.emulateMedia({reducedMotion:'reduce'});await seed(page,twelve());expect(await inView(page,'r11'),'the last row starts out of view').toBe(false);
  await box(page).fill('cá thu');await expect(count(page)).toHaveText('1/12 kết quả');await expect(page.locator('mark.current')).toHaveCount(1);await expect(page.locator('[data-row="r0"] mark.current')).toHaveCount(1);
  // Enter that confirms an IME composition is not a request for the next hit.
  await box(page).evaluate(el=>el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',isComposing:true,bubbles:true,cancelable:true})));await expect(count(page)).toHaveText('1/12 kết quả');
  await box(page).press('Enter');await expect(count(page)).toHaveText('2/12 kết quả');await expect(page.locator('[data-row="r1"] mark.current')).toHaveCount(1);await expect(page.locator('mark.current')).toHaveCount(1);
  for(let i=0;i<10;i++)await box(page).press('Enter');
- await expect(count(page)).toHaveText('12/12 kết quả');await expect(page.locator('[data-row="r11"] mark.current')).toHaveCount(1);expect(await inView(page,'r11')).toBe(true);await expect(box(page)).toBeFocused();
+ await expect(count(page)).toHaveText('12/12 kết quả');await expect(page.locator('[data-row="r11"] mark.current')).toHaveCount(1);expect(await inView(page,'r11')).toBe(true);await expect(box(page)).toBeFocused();await expect(box(page)).toBeInViewport({ratio:1});await expect(count(page)).toBeInViewport({ratio:1}); // the search bar stays while its hits scroll by
  expect(await page.evaluate(()=>(window as any).__scrolls.at(-1))).toBe('auto');
  await box(page).press('Enter');await expect(count(page)).toHaveText('1/12 kết quả');expect(await inView(page,'r0')).toBe(true);
  await box(page).press('Shift+Enter');await expect(count(page)).toHaveText('12/12 kết quả');expect(await inView(page,'r11')).toBe(true);
@@ -103,6 +104,6 @@ for(const [width,height] of [[1440,900],[800,700],[640,700]])test(`the toolbar k
  const replace=page.getByRole('button',{name:'Thay 13 chỗ (11 chỗ ở dòng đang ẩn)'});await expect(replace).toBeVisible();
  const edges=()=>page.evaluate(()=>{const p=document.querySelector('.transcript-panel')!,pr=p.getBoundingClientRect().right;return {over:[...p.querySelectorAll('.panel-toolbar button')].filter(b=>b.getBoundingClientRect().right>pr+0.5).map(b=>b.textContent),scroll:p.scrollLeft};});
  expect(await edges()).toEqual({over:[],scroll:0});
- const exportMenu=page.getByRole('button',{name:'Xuất…',exact:true});await exportMenu.focus();expect(await edges()).toEqual({over:[],scroll:0});
- await exportMenu.click();await expect(page.getByRole('menuitem',{name:'VTT',exact:true})).toBeVisible();expect(await edges()).toEqual({over:[],scroll:0}); // the open menu stays inside the panel too
+ const exportMenu=page.getByRole('button',{name:'Lưu…',exact:true});await exportMenu.focus();expect(await edges()).toEqual({over:[],scroll:0});
+ await exportMenu.click();await expect(page.getByRole('menuitem',{name:'Phụ đề web (VTT)',exact:true})).toBeVisible();expect(await edges()).toEqual({over:[],scroll:0}); // the open menu stays inside the panel too
 });

@@ -9,7 +9,7 @@ const mock=(o:{project:string})=>{
  w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:()=>1,unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},
   invoke:async(cmd:string,args:any)=>{switch(cmd){
    case 'list_projects':return [{id:stored.id,name:stored.name,updated_at:stored.updated_at,revision:stored.revision}];case 'load_project':return ipc(stored);
-   case 'list_voices':case 'list_jobs':return [];case 'list_models':return [{id:'vieneu-v3',name:'VieNeu v3 Turbo',engine:'tts',installed:true,revision:'r',license:'Apache-2.0',description:''}];
+   case 'list_voices':case 'list_jobs':return [];case 'list_models':return [{id:'vieneu-v3',name:'Giọng đọc tiếng Việt',engine:'tts',installed:true,revision:'r',license:'Apache-2.0',description:''}];
    case 'get_settings':return {dictionary:{}};case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
    case 'save_project':stored={...ipc(args.project),revision:args.project.revision+1};w.__saved.push(ipc(stored));return ipc(stored);
    default:return null;}}};
@@ -18,7 +18,7 @@ const open=async(page:Page,project:unknown=FIXTURE)=>{
  await page.addInitScript(mock,{project:JSON.stringify(project)});await page.goto('/');await reopen(page);
 };
 const reopen=async(page:Page)=>{
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await expect(page.locator('article.segment').first()).toBeVisible();
 };
 // [speaker name, colour slot] per segment, read from the row's inline `--spk: var(--spk-N)`.
@@ -71,7 +71,7 @@ test('undo and redo of a rename give back the stored colours of the snapshot, no
  expect(await slots(page)).toEqual([['Minh',3],['Lan',5]]);
  const name=page.getByRole('textbox',{name:'Nhân vật đoạn 2',exact:true});await name.fill('Hùng');
  expect(await slots(page),'a rename inherits the slot').toEqual([['Minh',3],['Hùng',5]]);
- await page.getByRole('heading',{level:1}).click(); // Ctrl+Z in a name field is the browser's own text undo
+ await page.getByRole('heading',{name:'Phân vai'}).click(); // Ctrl+Z in a name field is the browser's own text undo
  await page.keyboard.press('Control+z');await expect(name).toHaveValue('Lan');
  expect(await slots(page),'after undo').toEqual([['Minh',3],['Lan',5]]);
  await page.keyboard.press('Control+y');await expect(name).toHaveValue('Hùng');

@@ -1,9 +1,9 @@
 import {describe,it,expect} from 'vitest';
 import {jobError,rowError} from './bridge';
 // Round 1.0.31 B: English worker messages become Vietnamese text in both the alert (jobError) and the queue row (rowError), for every job kind.
-const AUDIO='Model trả về audio rỗng hoặc toàn im lặng cho đoạn này. Hãy sửa chữ của đoạn (bỏ ký hiệu lạ) rồi tạo lại.';
-const VOICE='Không tìm thấy tệp âm thanh mẫu của giọng nhân bản này: tệp đã bị chuyển hoặc xóa. Hãy tạo lại giọng từ một tệp audio mẫu.';
-const MEDIA='Không tìm thấy tệp audio/video đã chọn: tệp đã bị chuyển hoặc xóa. Hãy chọn lại tệp rồi thử lại.';
+const AUDIO='Đoạn này đọc ra toàn im lặng. Hãy sửa chữ của đoạn (bỏ ký hiệu lạ) rồi tạo lại.';
+const VOICE='Không tìm thấy tệp âm thanh mẫu của giọng nhân bản này: tệp đã bị chuyển hoặc xóa. Hãy thêm lại giọng từ một tệp mẫu.';
+const MEDIA='Không tìm thấy tệp âm thanh hoặc video đã chọn: tệp đã bị chuyển hoặc xóa. Hãy chọn lại tệp rồi thử lại.';
 const TEXT='Đoạn này trống hoặc dài quá 100.000 ký tự. Hãy nhập nội dung hoặc chia đoạn ngắn hơn rồi tạo lại.';
 const CASES:[string,string][]=[
  ['INVALID_AUDIO: Engine returned empty, silent or non-finite audio.',AUDIO],['INVALID_AUDIO',AUDIO],

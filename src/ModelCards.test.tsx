@@ -18,6 +18,6 @@ describe('model card RAM line',()=>{
  });
  it('keeps the measured figure and the separation pack note on the other cards',()=>{
   expect(ram('vieneu-v3')).toBe('khoảng 2,1 GB');
-  expect(ram('separation-runtime')).toBe('Đã tính trong thẻ Tách giọng và nhạc nền');
+  expect(ram('separation-runtime')).toBe('Đã tính trong gói Tách giọng và nhạc nền');
  });
 });

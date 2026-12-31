@@ -3,7 +3,7 @@ import {test,expect,type Page} from '@playwright/test';
 // Tauri is mocked and records every call; the takes are real 4 s WAVs, one file per take. Segment 1 has take 1 (selected, trimmed to 500-3500 ms)
 // and take 2; segments 2-6 have one take each. Spies count AudioContext constructions and decodeAudioData calls.
 const tone=(level:number)=>{const rate=8000,n=rate*4,b=Buffer.alloc(44+n*2);b.write('RIFF',0);b.writeUInt32LE(36+n*2,4);b.write('WAVEfmt ',8);b.writeUInt32LE(16,16);b.writeUInt16LE(1,20);b.writeUInt16LE(1,22);b.writeUInt32LE(rate,24);b.writeUInt32LE(rate*2,28);b.writeUInt16LE(2,32);b.writeUInt16LE(16,34);b.write('data',36);b.writeUInt32LE(n*2,40);for(let i=0;i<n;i++)b.writeInt16LE(Math.round(Math.sin(i/rate*2*Math.PI*440)*32000*level),44+i*2);return b;};
-const ratio=(a:string,b:string)=>{const lum=(c:string)=>{const [r,g,b]=c.match(/[\d.]+/g)!.slice(0,3).map(v=>{const x=Number(v)/255;return x<=0.03928?x/12.92:((x+0.055)/1.055)**2.4;});return 0.2126*r+0.7152*g+0.0722*b;};const [x,y]=[lum(a),lum(b)].sort((p,q)=>q-p);return (x+0.05)/(y+0.05);};
+const ratio=(a:string,b:string)=>{const lum=(c:string)=>{const [r,g,b]=c.match(/[\d.]+/g)!.slice(0,3).map(v=>{const x=Number(v)/(c.startsWith('color(')?1:255);return x<=0.03928?x/12.92:((x+0.055)/1.055)**2.4;});return 0.2126*r+0.7152*g+0.0722*b;};const [x,y]=[lum(a),lum(b)].sort((p,q)=>q-p);return (x+0.05)/(y+0.05);};
 const KEYS='Mũi tên: 10 ms, Shift + mũi tên: 100 ms, Page Up/Page Down: 0,5 giây, Home/End: đầu hoặc cuối.';
 const mock=()=>{
  const w=window as any;w.isTauri=true;w.__calls=[];w.__ctx=0;w.__decodes=0;
@@ -11,7 +11,7 @@ const mock=()=>{
  const decode=BaseAudioContext.prototype.decodeAudioData;BaseAudioContext.prototype.decodeAudioData=function(this:BaseAudioContext,...a:any[]){w.__decodes++;return (decode as any).apply(this,a);};
  const take=(id:string)=>({id,asset_id:'a'+id,path:`/${w.__shared&&id==='s2'?'s1':id}.wav`,duration_ms:w.__duration??4000,sample_rate:8000,created_at:'2026-11-23T00:00:00Z'});
  const seg=(n:number,takes:any[],trim:[number,number|null])=>({id:'s'+n,text:`Câu số ${n}.`,normalized_text:`Câu số ${n}.`,voice_id:null,speaker:'Người dẫn',gap_ms:300,takes,selected_take_id:takes[0].id,trim_start_ms:trim[0],trim_end_ms:trim[1],fade_in_ms:0,fade_out_ms:0,gain_db:0});
- let project:any={id:'p1',name:'Cắt take',updated_at:'2026-11-23T00:00:00Z',revision:1,transcript:[],dictionary:{},source_asset_id:null,segments:[seg(1,[take('s1'),take('s1b')],[500,3500]),...[2,3,4,5,6].map(n=>seg(n,[take('s'+n)],[0,null]))]};
+ let project:any={id:'p1',name:'Cắt bản đọc',updated_at:'2026-11-23T00:00:00Z',revision:1,transcript:[],dictionary:{},source_asset_id:null,segments:[seg(1,[take('s1'),take('s1b')],[500,3500]),...[2,3,4,5,6].map(n=>seg(n,[take('s'+n)],[0,null]))]};
  const ipc=(v:unknown)=>JSON.parse(JSON.stringify(v));
  w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:()=>1,unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},
   invoke:async(cmd:string,args:any)=>{if(['save_project','enqueue_job'].includes(cmd))w.__calls.push({cmd,args:ipc(args)});switch(cmd){
@@ -26,14 +26,15 @@ const open=async(page:Page,width=1440,height=960,lateMs=0)=>{
  await page.setViewportSize({width,height});
  await page.route(/\/s\d+b?\.wav$/,async r=>{const id=new URL(r.request().url()).pathname.slice(1,-4);if(id==='s1'&&lateMs)await new Promise(z=>setTimeout(z,lateMs));return r.fulfill({body:tone(id==='s1b'?.9:.2+.1*Number(id.slice(1))),contentType:'audio/wav'});});
  await page.addInitScript(mock);await page.goto('/');
- await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();await page.getByText('Chỉnh âm',{exact:true}).click();
- await page.getByRole('heading',{level:1}).click(); // the take keys (1-9) act when focus is not in a field
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();await page.getByText('Chỉnh âm',{exact:true}).click();
+ await page.evaluate(()=>(document.activeElement as HTMLElement).blur()); // the take keys (1-9) act when focus is not in a field
 };
 const slider=(page:Page,name:'Cắt đầu'|'Cắt cuối')=>page.getByRole('slider',{name,exact:true});
+const shown=(page:Page)=>page.getByRole('toolbar',{name:'So sánh bản đọc'}).locator('button[aria-pressed=true]'); // the take the dock shows and plays
 const field=(page:Page,name:string)=>page.getByRole('spinbutton',{name});
 const undo=(page:Page)=>page.getByRole('button',{name:'Hoàn tác (Ctrl+Z)'});
 const spy=(page:Page)=>page.evaluate(()=>{const w=window as any;return {ctx:w.__ctx as number,decodes:w.__decodes as number,calls:w.__calls as {cmd:string;args:any}[]};});
-const rendered=async(page:Page)=>{await page.getByRole('button',{name:'Xuất audio',exact:true}).click();await expect.poll(async()=>(await spy(page)).calls.some(c=>c.cmd==='enqueue_job')).toBe(true);return (await spy(page)).calls.find(c=>c.cmd==='enqueue_job')!.args;};
+const rendered=async(page:Page)=>{await page.getByRole('button',{name:'Lưu âm thanh',exact:true}).click();await expect.poll(async()=>(await spy(page)).calls.some(c=>c.cmd==='enqueue_job')).toBe(true);return (await spy(page)).calls.find(c=>c.cmd==='enqueue_job')!.args;};
 
 test('the selected take shows its bars about 150 ms after selection without Play, and a quick run through 5 rows decodes only where it stops',async({page})=>{
  await open(page);
@@ -56,7 +57,7 @@ test('the bars are decoded offline: no AudioContext exists before the first Play
  await open(page);
  await expect(page.locator('.waveform i')).toHaveCount(100);
  const before=await spy(page);expect(before.decodes).toBeGreaterThan(0);expect(before.ctx).toBe(0);
- await page.locator('.play-button').click();await expect(page.locator('.play-button')).toHaveAccessibleName('Dừng nghe thử');
+ await page.locator('.play-button').click();await expect(page.locator('.play-button')).toHaveAccessibleName('Dừng');
  await expect.poll(async()=>(await spy(page)).ctx).toBe(1);
 });
 
@@ -131,16 +132,16 @@ test('the end handle at the take end stores null (the whole take)',async({page})
 test('an auditioned take that is not the selected one shows no handles',async({page})=>{
  await open(page);
  await expect(page.getByRole('slider')).toHaveCount(2);
- await page.keyboard.press('2');await expect(page.locator('.audio-control strong')).toHaveText('Take 2');
+ await page.keyboard.press('2');await expect(shown(page)).toContainText('Bản 2 ·');
  await expect(page.getByRole('img',{name:'Dạng sóng âm thanh'})).toBeVisible();await expect(page.getByRole('slider')).toHaveCount(0);
- await page.keyboard.press('1');await expect(page.locator('.audio-control strong')).toHaveText('Take 1');
+ await page.keyboard.press('1');await expect(shown(page)).toContainText('Bản 1 ·');
  await expect(page.getByRole('slider')).toHaveCount(2);
 });
 
 for(const [width,height] of [[1024,720],[1440,960]])test(`at ${width}x${height} the handles are labelled, reachable, at least 24x38 px, ringed on keyboard focus, AA in both themes, still under reduced motion, and nothing scrolls sideways`,async({page})=>{
  await page.emulateMedia({reducedMotion:'reduce'});
  await open(page,width,height);
- const group=page.getByRole('group',{name:'Cắt take trên dạng sóng'}),start=slider(page,'Cắt đầu'),end=slider(page,'Cắt cuối');
+ const group=page.getByRole('group',{name:'Cắt bản đọc trên dạng sóng'}),start=slider(page,'Cắt đầu'),end=slider(page,'Cắt cuối');
  await expect(group).toBeVisible();
  for(const [s,min,max,now,text] of [[start,'0','3450','500','0,50 giây'],[end,'550','4000','3500','3,50 giây']] as const){
   await expect(s).toHaveAttribute('aria-valuemin',min);await expect(s).toHaveAttribute('aria-valuemax',max);await expect(s).toHaveAttribute('aria-valuenow',now);await expect(s).toHaveAttribute('aria-valuetext',text);
@@ -150,13 +151,13 @@ for(const [width,height] of [[1024,720],[1440,960]])test(`at ${width}x${height} 
  for(const s of [start,end]){const b=(await s.boundingBox())!;expect(b.width).toBeGreaterThanOrEqual(24);expect(b.height).toBeGreaterThanOrEqual(38);expect(b.x).toBeGreaterThanOrEqual(wave.x-0.5);expect(b.x+b.width).toBeLessThanOrEqual(wave.x+wave.width+0.5);}
  // Keyboard focus: Shift+Tab from the end handle lands on the start handle with a visible ring.
  await end.focus();await page.keyboard.press('Shift+Tab');await expect(start).toBeFocused();
- const look=await start.evaluate(el=>{const s=getComputedStyle(el),line=getComputedStyle(el,'::before'),dock=getComputedStyle(el.closest('.audio-dock')!),r=document.querySelector('.trim-readout')!,rs=getComputedStyle(r),rb=r.getBoundingClientRect();
-  return {visible:el.matches(':focus-visible'),outline:s.outlineStyle,width:s.outlineWidth,ring:s.outlineColor,line:line.backgroundColor,dock:dock.backgroundColor,text:rs.color,textBg:rs.backgroundColor,motion:[s.transitionDuration,line.transitionDuration],readout:[rb.left,rb.right],sideways:document.documentElement.scrollWidth-innerWidth};});
+ const look=await start.evaluate(el=>{const s=getComputedStyle(el),line=getComputedStyle(el,'::before'),r=document.querySelector('.trim-readout')!,rb=r.getBoundingClientRect();
+  return {visible:el.matches(':focus-visible'),outline:s.outlineStyle,width:s.outlineWidth,motion:[s.transitionDuration,line.transitionDuration],readout:[rb.left,rb.right],sideways:document.documentElement.scrollWidth-innerWidth};});
  expect(look.visible).toBe(true);expect(look.outline).toBe('solid');expect(look.width).toBe('2px');
  expect(look.motion).toEqual(['0s','0s']);expect(look.sideways).toBeLessThanOrEqual(0);expect(look.readout[0]).toBeGreaterThanOrEqual(0);expect(look.readout[1]).toBeLessThanOrEqual(width);
- for(const theme of ['light','dark']){
-  if(theme==='dark'){await page.getByRole('button',{name:'Chuyển giao diện tối'}).click();await expect(page.locator('html')).toHaveAttribute('data-theme','dark');await start.focus();await page.keyboard.press('Shift+Tab');await page.keyboard.press('Tab');await expect(start).toBeFocused();}
-  const c=await start.evaluate(el=>{const s=getComputedStyle(el),dock=getComputedStyle(el.closest('.audio-dock')!).backgroundColor,r=getComputedStyle(document.querySelector('.trim-readout')!);return {line:getComputedStyle(el,'::before').backgroundColor,ring:s.outlineColor,dock,text:r.color,textBg:r.backgroundColor};});
+ for(const theme of ['light','dark']){ // the dock fades into the page's own background, which is what is behind the handles
+  if(theme==='dark'){await page.emulateMedia({colorScheme:'dark',reducedMotion:'reduce'});await expect(page.locator('html')).toHaveAttribute('data-theme','dark');await start.focus();await page.keyboard.press('Shift+Tab');await page.keyboard.press('Tab');await expect(start).toBeFocused();}
+  const c=await start.evaluate(el=>{const s=getComputedStyle(el),dock=getComputedStyle(document.documentElement).backgroundColor,r=getComputedStyle(document.querySelector('.trim-readout')!);return {line:getComputedStyle(el,'::before').backgroundColor,ring:s.outlineColor,dock,text:r.color,textBg:r.backgroundColor};});
   expect(ratio(c.line,c.dock),`${theme}: handle line`).toBeGreaterThanOrEqual(3);expect(ratio(c.ring,c.dock),`${theme}: focus ring`).toBeGreaterThanOrEqual(3);expect(ratio(c.text,c.textBg),`${theme}: readout`).toBeGreaterThanOrEqual(4.5);
  }
 });
@@ -192,15 +193,15 @@ test('a row whose take shares the previous row file still gets its bars after th
  await expect(page.locator('.waveform i')).toHaveCount(100);await expect(slider(page,'Cắt cuối')).toHaveAttribute('aria-valuenow','4000');
 });
 
-test('a stored end past the take end keeps the handle inside the waveform and off the format select, without changing the stored value',async({page})=>{
+test('a stored end past the take end keeps the handle inside the waveform and off the save button, without changing the stored value',async({page})=>{
  await open(page);
  const f=field(page,'Cắt cuối (ms)');await f.fill('4600');await f.press('Enter');
  const end=slider(page,'Cắt cuối');await expect(end).toHaveAttribute('aria-valuenow','4000');await expect(end).toHaveAttribute('aria-valuemax','4000');await expect(end).toHaveAttribute('aria-valuetext','4,00 giây');
  const wave=(await page.locator('.waveform').boundingBox())!,b=(await end.boundingBox())!;
  expect(b.x).toBeGreaterThanOrEqual(wave.x-0.5);expect(b.x+b.width).toBeLessThanOrEqual(wave.x+wave.width+0.5);
- const select=page.getByRole('combobox',{name:'Định dạng audio'}),s=(await select.boundingBox())!;
- expect(await page.evaluate(([x,y])=>document.elementFromPoint(x,y)?.closest('select')?.getAttribute('aria-label')??null,[s.x+s.width/2,s.y+s.height/2])).toBe('Định dạng audio');
- await select.click({trial:true,timeout:3000});
+ const save=page.getByRole('button',{name:'Lưu âm thanh',exact:true}),s=(await save.boundingBox())!;
+ expect(await page.evaluate(([x,y])=>document.elementFromPoint(x,y)?.closest('button')?.getAttribute('aria-label')??null,[s.x+1,s.y+s.height/2])).toBe('Lưu âm thanh');
+ await save.click({trial:true,timeout:3000});
  await expect(f).toHaveValue('4600'); // stored as typed
 });
 
@@ -226,14 +227,14 @@ test('a take whose length is 0 shows the bars without handles',async({page})=>{
  await page.addInitScript(()=>{(window as any).__duration=0;}); // runs before the mock, which reads it
  await open(page);
  await expect(page.locator('.waveform i').first()).toBeVisible();
- await expect(page.getByRole('slider')).toHaveCount(0);await expect(page.getByRole('group',{name:'Cắt take trên dạng sóng'})).toHaveCount(0);
+ await expect(page.getByRole('slider')).toHaveCount(0);await expect(page.getByRole('group',{name:'Cắt bản đọc trên dạng sóng'})).toHaveCount(0);
  await expect(page.getByRole('img',{name:'Dạng sóng âm thanh'})).toBeVisible();
 });
 
 test('the digit keys do not audition a take while a handle has focus',async({page})=>{
  await open(page);const start=slider(page,'Cắt đầu');await start.focus();
  await page.keyboard.press('2');await page.waitForTimeout(300);
- await expect(page.locator('.audio-control strong')).toHaveText('Take 1');await expect(start).toBeFocused();expect((await spy(page)).ctx).toBe(0);
+ await expect(shown(page)).toContainText('Bản 1 ·');await expect(start).toBeFocused();expect((await spy(page)).ctx).toBe(0);
 });
 
 test('in Windows forced colours the handle stripe is drawn in CanvasText',async({page})=>{

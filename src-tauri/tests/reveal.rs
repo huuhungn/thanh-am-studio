@@ -1,4 +1,4 @@
-use thanh_am_studio::reveal_command;
+use vang::reveal_command;
 
 #[test]
 fn reveal_selects_a_file_whose_path_has_spaces_and_diacritics(){

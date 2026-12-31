@@ -10,7 +10,7 @@ export function stopPreview(){generation++;source?.stop();source=undefined;}
 export async function preview(path:string,recipe:Recipe,onEnded:()=>void,fromMs=0):Promise<number[]|null>{
  stopPreview();const gen=generation;
  try{validateRecipe(recipe);context??=new AudioContext({sampleRate:48000});await context.resume();if(gen!==generation)return null;
- const response=await fetch(mediaUrl(path));if(gen!==generation)return null;if(!response.ok)throw Error('Đọc audio không thành công');const bytes=await response.arrayBuffer();if(gen!==generation)return null;const buffer=await context.decodeAudioData(bytes);if(gen!==generation)return null;
+ const response=await fetch(mediaUrl(path));if(gen!==generation)return null;if(!response.ok)throw Error('Không đọc được tệp âm thanh.');const bytes=await response.arrayBuffer();if(gen!==generation)return null;const buffer=await context.decodeAudioData(bytes);if(gen!==generation)return null;
  const start=recipe.trim_start_ms/1000+fromMs/1000,end=(recipe.trim_end_ms??recipe.duration_ms)/1000,duration=Math.max(0,end-start);
  const gain=context.createGain();const value=10**(recipe.gain_db/20),now=context.currentTime;
  gain.gain.setValueAtTime(recipe.fade_in_ms&&!fromMs?0:value,now);if(recipe.fade_in_ms&&!fromMs)gain.gain.linearRampToValueAtTime(value,now+recipe.fade_in_ms/1000);
@@ -27,7 +27,7 @@ function keepPeaks(path:string,peaks:number[]){if(!peakCache.has(path)){peakCach
 /** The bars of a take without playing it. An OfflineAudioContext decodes, so the playback AudioContext is never created or resumed before a user gesture. */
 export async function takePeaks(path:string):Promise<number[]>{
  const hit=peakCache.get(path);if(hit)return hit;
- const response=await fetch(mediaUrl(path));if(!response.ok)throw Error('Đọc audio không thành công');
+ const response=await fetch(mediaUrl(path));if(!response.ok)throw Error('Không đọc được tệp âm thanh.');
  return keepPeaks(path,peaksOf(await new OfflineAudioContext(1,1,8000).decodeAudioData(await response.arrayBuffer())));
 }
 /** A trim edge moved to `ms`: kept inside the take, with the fades plus 50 ms between the edges (the store and validateRecipe reject less); an end at the take's end is stored as null. A take without a usable length, or an `ms` that is NaN, changes nothing. */

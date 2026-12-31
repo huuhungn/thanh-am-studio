@@ -1,8 +1,17 @@
 import {describe,expect,it} from 'vitest';
-import {failedSegments,latestSegmentJobs,makeSegment,mergeSegments,normalizeText,segmentJobs,sentTexts,splitSegment,staleTake} from './domain';
+import {failedSegments,heardKey,latestSegmentJobs,makeSegment,mergeSegments,normalizeText,segmentJobs,sentTexts,splitSegment,staleTake} from './domain';
 import type {Job,Project} from './types';
 // What a segment row shows about its newest tts job.
 const job=(id:string,segment:string,status:Job['status'],progress=0,created_at='2026-11-22T00:00:00Z',extra:Partial<Job>={}):Job=>({id,kind:'tts',project_id:'p1',payload:{segment_id:segment},status,progress,error:null,result:null,created_at,updated_at:created_at,...extra});
+describe('heardKey',()=>{
+ it('leaves out spacing, the dot of an amount and English tags, and nothing else',()=>{
+  const key=heardKey('Xin chào. [nghỉ 0.5s] Giá 25.000 đồng.');
+  for(const other of ['Xin chào.  [nghỉ 0.5s] Giá 25000 đồng. ','<en>Xin</en> chào. [nghỉ 0.5s] Giá 25.000 đồng.'])expect(heardKey(other),other).toBe(key);
+  for(const other of ['Xin chào. [nghỉ 2s] Giá 25.000 đồng.','Xin chào. Giá 25.000 đồng.','Xin chào? [nghỉ 0.5s] Giá 25.000 đồng.','Xin chào. [nghỉ 0.5s] [thở dài] Giá 25.000 đồng.','Xin chào. [nghỉ 0.5s] Giá 25,5 đồng.','Xin chào. [nghỉ 0.5s] Giá -25.000 đồng.','Xin chào. [nghỉ 0.5s] giá 25.000 đồng.'])expect(heardKey(other),other).not.toBe(key);
+  for(const [a,b] of [['AI','ai'],['thế kỷ XX','thế kỷ xx'],['2,5','2, 5'],['8:30','8: 30'],['10-20','10 20'],['Hà Nội — thủ đô','Hà Nội thủ đô'],['(em)','em'],['#1','1'],['3.1415','31415']])expect(heardKey(a),a).not.toBe(heardKey(b));
+ });
+});
+
 describe('staleTake',()=>{
  const seg=(text:string)=>({...makeSegment(text),takes:[{id:'t1',asset_id:'x1',path:'x1.wav',duration_ms:1000,sample_rate:48000,created_at:''}],selected_take_id:'t1'});
  const sent=(text:string,extra:Partial<Job>={})=>sentTexts([job('1','a','succeeded',1,undefined,{payload:{segment_id:'a',text},result:{asset_id:'x1'},...extra})]);

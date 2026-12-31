@@ -1,24 +1,34 @@
-# Thanh Âm Studio
+# Vang
 
-Windows local-first Vietnamese text-to-speech and speech-to-text studio. Write or import a
-script (TXT, Word, SRT/VTT), assign voices per speaker, generate and compare takes, trim/fade/gain,
-export WAV/MP3/M4A/FLAC/Opus/M4B with chapters (one file per chapter, or with each take at its subtitle time, optionally over the
-source video's own background with its voices removed); or transcribe
-audio/video, edit the transcript and export TXT/SRT/VTT. Everything runs
-on the CPU of your machine; nothing is sent to a cloud service. Original source is Apache-2.0.
+Paste Vietnamese text, press play, and Vang reads it aloud. It also writes down what is said in a
+recording. Everything runs on the CPU of your Windows PC; nothing is sent to a cloud service.
+
+*Vang* is Vietnamese for "to ring out". The app was named Thanh Âm Studio until 1.0.32; an update keeps
+your projects, voices and downloaded models.
+
+![Vang reading a short story: the word being spoken is marked in yellow, with one play button and one save button below](docs/vang.png)
+
+- **Read.** 25 preset voices, or your own cloned voice. Paste text or open TXT, Word, EPUB, SRT or VTT (a book keeps its chapters); the word
+  being read lights up in the text. Save as MP3, WAV, M4A, FLAC, Opus or an M4B audiobook with chapters.
+- **Transcribe.** Audio or video to text, with speakers told apart. Save as TXT, SRT or VTT, or have it
+  read back in other voices.
+- **Adjust, when you need to.** One voice per speaker, takes to compare, trim, fades, pauses, a pronunciation
+  dictionary, and dubbing at subtitle times over the source video's own background.
+
+Original source is Apache-2.0.
 
 ## Install
 
 Download the installer from the GitHub release page and run it (per-user install, no
 administrator rights). It includes its own Python runtime and FFmpeg, so nothing else is
-needed. On first start open **Model & cài đặt** and download the models you need (VieNeu v3
+needed. The first time you read or transcribe, the app offers the model it needs (VieNeu v3
 Turbo for TTS ≈ 640 MB, Whisper Small ≈ 490 MB or Whisper Large v3 Turbo ≈ 1.6 GB for STT).
 After that the app works offline. Installers are not code-signed, so SmartScreen may warn
 (see [Code signing policy](#code-signing-policy)).
 
 From 1.0.11 the app updates itself: it checks GitHub for a newer release, downloads it in the
 background, verifies its signature and installs it when you close the window (projects, takes and
-models are kept). **Model & cài đặt → Cập nhật** turns this off or checks on request. Versions
+models are kept). **Cài đặt → Cập nhật** turns this off or checks on request. Versions
 1.0.10 and older have no updater, so install 1.0.11 from the release page once.
 
 ## Models and preset voices
@@ -35,9 +45,9 @@ disclosed. Two upstream issues asking the maintainer to confirm this are still o
 [#218](https://github.com/pnnbao97/VieNeu-TTS/issues/218)). Clone only voices you have permission to use.
 
 The optional **Tách giọng và nhạc nền (HTDemucs)** model (≈ 84 MB, not bundled; downloaded only when
-you start it on the models page) separates a recording's background from its voices with PyTorch,
+you start it in the settings) separates a recording's background from its voices with PyTorch,
 which the installer does not include: it runs from a separate **runtime pack** (Python, PyTorch and
-Demucs) that you download once from the models page, after accepting the Intel oneMKL licence it
+Demucs) that you download once from the settings, after accepting the Intel oneMKL licence it
 contains. Its code is MIT, but the licence of its weights is unclear upstream:
 they were trained on MusDB-HQ, whose data is for research only, plus 800 unpublished songs
 ([adefossez/HTDemucs@cbc8a9b](https://huggingface.co/adefossez/HTDemucs/tree/cbc8a9b1a87023b7fd74e7b3412e6321c0eab003)).
@@ -50,7 +60,7 @@ Check that this fits your use before you download it.
 - **Smart App Control blocks the installer.** Smart App Control has no per-app exception for unsigned
   programs, so the app cannot be installed while it is on, and no signed installer is planned
   (see [Code signing policy](#code-signing-policy)).
-- **A model download stops.** Start it again on the models page; it resumes where it stopped and
+- **A model download stops.** Start it again in the settings; it resumes where it stopped and
   checks every file against its pinned digest. A `NETWORK` error means the download host was not
   reachable (a proxy or firewall); `DISK_FULL` means the drive that holds the app's data is out of space.
 - **A job fails with `WORKER_EXIT`.** The job folder holds `worker.log`; attach it when you report

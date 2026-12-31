@@ -1,4 +1,4 @@
-use thanh_am_studio::store::Store;
+use vang::store::Store;
 use serde_json::json;
 
 #[test]
@@ -268,7 +268,7 @@ fn a_database_without_the_jobs_index_gains_it_on_open_and_the_claim_query_uses_i
     let s = Store::open(tmp.path()).unwrap();
     assert_eq!((&s.job("run").unwrap()["status"], &s.job("done").unwrap()["status"]), (&json!("interrupted"), &json!("succeeded")));
     let db = rusqlite::Connection::open(&file).unwrap();
-    let plan: Vec<String> = db.prepare(&format!("EXPLAIN QUERY PLAN {}", thanh_am_studio::store::CLAIM_NEXT)).unwrap()
+    let plan: Vec<String> = db.prepare(&format!("EXPLAIN QUERY PLAN {}", vang::store::CLAIM_NEXT)).unwrap()
         .query_map([], |r| r.get(3)).unwrap().collect::<Result<_, _>>().unwrap();
     assert!(plan.iter().any(|d| d.contains("USING INDEX jobs_status (status=?)")), "{plan:?}");
     drop(s);
@@ -648,7 +648,7 @@ fn restore_refuses_a_stale_revision_a_busy_project_an_unknown_version_and_anothe
     assert!(s.restore_version(&aid, &b_version, rev).unwrap_err().starts_with("VERSION_NOT_FOUND"), "another project's version");
     assert!(s.restore_version("no-such-project", &a_version, rev).unwrap_err().starts_with("PROJECT_NOT_FOUND"));
     let job = s.enqueue("render", Some(&aid), json!({})).unwrap();
-    assert!(s.restore_version(&aid, &a_version, rev).unwrap_err().starts_with("PROJECT_BUSY: Dự án đang có công việc chạy hoặc chờ. Chờ xong hoặc hủy rồi khôi phục."));
+    assert!(s.restore_version(&aid, &a_version, rev).unwrap_err().starts_with("PROJECT_BUSY: Dự án đang có việc chạy hoặc chờ. Chờ xong hoặc hủy rồi khôi phục."));
     assert_eq!(untouched(&s), before, "every refusal leaves the project and its versions alone");
     s.cancel(job["id"].as_str().unwrap()).unwrap();
     assert_eq!(s.restore_version(&aid, &a_version, rev).unwrap()["revision"], rev + 1);

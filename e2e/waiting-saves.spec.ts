@@ -13,7 +13,7 @@ test('two saves that waited for a slow one do not send the same revision',async(
     case 'list_voices':case 'list_models':case 'list_jobs':return [];case 'get_settings':return {dictionary:{}};
     case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};default:return null;}}};
  });
- await page.goto('/');await page.getByRole('button',{name:'Dự án',exact:true}).click();await page.getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.goto('/');await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  const box=page.getByRole('textbox',{name:'Nội dung đoạn 1'}),saves=()=>page.evaluate(()=>(window as any).__saves),release=()=>page.evaluate(()=>(window as any).__release.splice(0).forEach((r:()=>void)=>r()));
  await box.fill('Câu một, sửa lần một.');await page.keyboard.press('Control+s');await expect.poll(saves).toEqual([1]);
  await box.fill('Câu một, sửa lần hai.');await page.keyboard.press('Control+s');await page.keyboard.press('Control+s');

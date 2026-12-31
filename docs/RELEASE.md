@@ -2,20 +2,32 @@
 
 The installer ships the app, the worker, a private CPython 3.11.18 runtime with the locked CPU
 inference closure (`worker/requirements-base.lock`; no PyTorch or Demucs) and a
-pinned LGPL FFmpeg build. Models are not shipped; users download them in **Model & cài đặt** (pinned
+pinned LGPL FFmpeg build. Models are not shipped; users download them in **Cài đặt** (pinned
 revisions and digests in `worker/models.json`). Background separation runs on a separate **runtime pack**
 (Python + PyTorch 2.15.0+cpu + Demucs 4.1.0, `worker/requirements-separation.lock`) that the app downloads on
 demand from this repository's `pack-separation-v<N>` prerelease (see "Separation runtime pack" below).
 
-It installs per user into `%LOCALAPPDATA%\Thanh Am Studio`: since 1.0.26 the productName, which names the folder, the
-registry keys, the Start Menu shortcut and the updater's `%TEMP%` copies, is ASCII; the window title and the Apps & Features
-name stay "Thanh Âm Studio". The hooks in `src-tauri/installer-hooks.nsh` move an install of the old name: one in a folder
-the user chose is updated there; the old default folder `%LOCALAPPDATA%\Thanh Âm Studio` loses only what the app put there
-(`runtime`, `worker`, the exe, `uninstall.exe` and the two licence files), so a user's file keeps it; the old uninstall entry
-and location key go once that install is gone or reused; the old Start Menu and Desktop shortcuts are replaced and a pinned
-taskbar shortcut is pointed at the new exe. Uninstall also removes the `__pycache__` folders Python writes under
-`runtime\python` and `worker`. Two entries stay when the new install goes to a third folder over a custom old one, or inside
-the old default folder; both use the same projects and models, so uninstall the old one without deleting app data.
+It installs per user into `%LOCALAPPDATA%\Vang`: the productName names the folder, the registry keys, the Start Menu shortcut,
+the Apps & Features entry and the updater's `%TEMP%` copies; the exe is `vang.exe`. Before 2.0.0 the app was "Thanh Am Studio"
+(1.0.26 to 1.0.32) and "Thanh Âm Studio" (up to 1.0.25), both with `thanh-am-studio.exe`. The identifier
+`studio.thanham.desktop`, which names the data folder, is unchanged on purpose: projects, settings and models stay where they are.
+
+The hooks in `src-tauri/installer-hooks.nsh` move an install of either old name, the newest one first: one in a folder the user
+chose is updated there (its old exe goes); the old default folders `%LOCALAPPDATA%\Thanh Am Studio` and
+`%LOCALAPPDATA%\Thanh Âm Studio` lose only what the app put there (`runtime`, `worker`, the exe, `uninstall.exe` and the two
+licence files), so a user's file keeps them; an old uninstall entry and location key go once that install is gone or reused;
+old Start Menu and Desktop shortcuts are replaced, and every other shortcut that opens an old exe (taskbar pins, renamed ones, the
+Startup folder) is pointed at the new one and keeps its file name. An old exe that is still open when the removal starts leaves that
+install whole for the next run. Uninstall also removes the `__pycache__` folders Python writes under `runtime\python` and `worker`.
+Two entries stay when the new install goes to a third folder over a custom old one, or inside an old default folder; both use
+the same projects and models, so uninstall the old one without deleting app data.
+
+To go back to 1.0.x: uninstall Vang and keep the app data, then run the 1.0.32 installer. Vang's uninstaller leaves an old install
+whose exe is there alone. Projects saved by 2.0.0 open in 1.0.32, which ignores the fields it does not know.
+
+Installed 1.0.x copies read `latest.json` from the old repository address, which GitHub redirects to `huuhungn/vang` for as long
+as no repository takes the old name again: **never create `huuhungn/thanh-am-studio`**. The separation pack pinned in
+`worker/models.json` relies on the same redirect.
 
 ## Reproducible build (Windows x64)
 
@@ -30,14 +42,14 @@ npm run tauri build -- --ci
 
 makensis cannot open paths longer than 260 characters. If the checkout path is long, build
 from a short drive: `subst T: <repo>; cd T:\; npm run tauri build -- --ci; subst T: /d`.
-Do not run `src-tauri/target/release/thanh-am-studio.exe` while bundling (the bundler patches it).
+Do not run `src-tauri/target/release/vang.exe` while bundling (the bundler patches it).
 
 After its worker health check the base profile compiles every `.py` (timestamp mode) and writes
 `runtime/python/pyc-sha256.txt`, the SHA-256 of every shipped `.pyc`: NSIS restores each file's build-time write
 time on install and on update, so the shipped headers stay valid, and the Sandbox `full` phase checks after its
 jobs that none changed (new `.pyc` files are information only).
 
-`.github/workflows/release.yml` does the same on a `v*` tag, attaches the installer,
+`.github/workflows/release.yml` does the same on a `v*` tag, attaches the installer (`Vang_<version>_x64-setup.exe`),
 `SHA256SUMS.txt`, the SBOM and notices to a **draft pre-release**. Publishing the draft is a
 manual decision after the acceptance gates below pass on that exact tag. Users verify a download
 with `sha256sum -c SHA256SUMS.txt` (or compare `Get-FileHash <file>` with the listed hash).
@@ -48,7 +60,7 @@ workflow error cannot burn a version tag (tags are never moved; `v1.0.17` was bu
 ## Separation runtime pack
 
 Background separation needs PyTorch and Demucs (about 450 MB installed), so they are not in the installer: the
-app downloads a pack, `separation-runtime` in **Model & cài đặt**, once. Its pin (url, size, SHA-256, manifest
+app downloads a pack, `separation-runtime` in **Cài đặt**, once. Its pin (url, size, SHA-256, manifest
 SHA-256) is in `worker/models.json`; `release.yml` stops when the pin is still the placeholder or the asset's size
 differs.
 
@@ -124,12 +136,12 @@ get the same reads, and the app is left installed. A FAIL burns the tag as befor
    Turbo download, MP3 export, Turbo STT), `offline` (network adapters disabled) and `export`
    (render, save dialog to a Unicode path, STT, SRT, M4A/FLAC/Opus export checked with ffprobe, STT of the M4A, still offline). `-Only full,clone,dpi` runs chosen
    phases instead (`clone`: cleaned-sample preview of a reference padded with 6 s of tone bursts, reference voice with consent and cloned takes; `dpi`: layout at high-DPI
-   viewports, then at 1024x720 CSS px (x1.25) the editor in focus mode and the six pages in the high-contrast theme, both put back afterwards; `longstt`: STT of `long.mp3` next to the installer, scored against `long.txt`; `ux`: drag and drop of a script and of `THANHAM_UX_AUDIO` (in the Sandbox: `dialogue.wav` next to the installer), then transcript follow-along during playback; `features`: pause mark, per-segment speed and Whisper self-check on a new take, waveform playback progress, diarization model download, speaker-labelled STT with a known speaker count, a row relabelled by hand and saved, turned into a script, then, in this order, V1 (a project saved as S1 then S2 is opened in the UI, "Lịch sử phiên bản" restores S1 from its "Khôi phục" row), V3 (an STT of `dialogue-x2.wav`, next to `dialogue.wav`, that runs at least 40 s and ends while the window is minimised: Playwright's focus emulation would keep `document.hasFocus()` true, so the CDP client is detached while the window is minimised and the job runs, the app's toast history is polled for a new toast, then the window is restored with `nvda.ps1 -Focus`, the client reconnects and reads the page's fetch watch for `request_user_attention` and `notify`; the latency is logged) and V2 (a second launch during a second STT exits with code 0 within 15 s, the first instance still answers, one `thanh-am-studio.exe` remains and the job succeeds); `nvda`: the NVDA screen-reader check, after the other phases and only
+   viewports, down to the 720x560 CSS px minimum window, then the editor with the "Chỉnh" panel open at three of them and the six pages in the high-contrast theme at 720x560, both put back afterwards; `longstt`: STT of `long.mp3` next to the installer, scored against `long.txt`; `ux`: drag and drop of a script and of `THANHAM_UX_AUDIO` (in the Sandbox: `dialogue.wav` next to the installer), then transcript follow-along during playback; `features`: pause mark, per-segment speed and Whisper self-check on a new take, waveform playback progress, diarization model download, speaker-labelled STT with a known speaker count, a row relabelled by hand and saved, turned into a script, then, in this order, V1 (a project saved as S1 then S2 is opened in the UI, "Lịch sử phiên bản" restores S1 from its "Khôi phục" row), V3 (an STT of `dialogue-x2.wav`, next to `dialogue.wav`, that runs at least 40 s and ends while the window is minimised: Playwright's focus emulation would keep `document.hasFocus()` true, so the CDP client is detached while the window is minimised and the job runs, the app's toast history is polled for a new toast, then the window is restored with `nvda.ps1 -Focus`, the client reconnects and reads the page's fetch watch for `request_user_attention` and `notify`; the latency is logged) and V2 (a second launch during a second STT exits with code 0 within 15 s, the first instance still answers, one `vang.exe` remains and the job succeeds); `nvda`: the NVDA screen-reader check, after the other phases and only
    inside the Sandbox: `nvda.ps1` downloads the pinned NVDA from NV Access, checks its SHA-256 and signer and runs a portable
    copy with the silent synth, browse mode off on page load and an IO log that `nvdalog.mjs` reads (`node nvdalog.mjs --self-test`
    checks the parser). It seeds a project "NVDA kiểm tra" and checks what NVDA says for the skip link, the segment toolbar, a
-   blocked Ctrl+Enter, the details panel and Esc, the native drop-down closed with Esc, "Đã tạo xong", transcript
-   follow-along, Ctrl+P (no print UI, the quick-open dialog), S9 (Ctrl+Shift+F as OS input announces "Đã bật chế độ tập trung"; focus mode is put back off) and S10 (the "Lịch sử phiên bản" dialog is announced and Esc returns focus to its button). Page keys go over CDP, Ctrl+P and the drop-down keys
+   blocked Ctrl+Enter, the "Chỉnh" panel and Esc, the native drop-down closed with Esc, "Đã tạo xong", transcript
+   follow-along, Ctrl+P (no print UI, the quick-open dialog), S10 (the "Lịch sử phiên bản" dialog is announced and Esc returns focus to its button), S11 (the "Tùy chọn lưu" group and its format list) and S14 (the queue drawer). S9 went with focus mode in 2.0.0. Page keys go over CDP, Ctrl+P and the drop-down keys
    are OS input. Each step logs PASS/FAIL without stopping the phase and writes `nvda-speech.jsonl`. With
    `THANHAM_NVDA_BASELINE=1` it runs against 1.0.22, a release without these fixes, and ABORTs on any other version (never
    set it in a gate run): an expected failure logs `NOTE expected-fail-1.0.22`, an unexpected pass logs FAIL, and S7b
@@ -147,6 +159,8 @@ get the same reads, and the app is left installed. A FAIL burns the tag as befor
    without models, since it downloads them; `reopen` checks the project `full` made, so run it right after; `export` and `turbo` open the
    newest project, which must have takes, so not right after `ux` or `longstt`. `file-dialog.ps1` fills only the app's own Windows dialogs. A file manager that replaces them
    must be bypassed for this process, or every dialog step times out (RustyFiles: `RUSTYFILES_WINDOWS_DIALOG=1`).
+   `shots`, right after `full` or `reopen`, saves pictures of the window in the light and dark themes. `textscale.mjs <app.exe> <outDir> --current`
+   measures the layout at the text size Windows has now and changes no setting; its other sizes write the user's registry, so they stay in the Sandbox.
    `update` serves the release's own `latest.json` and installer (both next to the installer) from a local
    feed: a cut-off package must be refused, the signed one must install itself and reopen the app with its
    projects, and the installer copy the updater leaves in `%TEMP%` must be gone after the next start (and
@@ -178,7 +192,7 @@ get the same reads, and the app is left installed. A FAIL burns the tag as befor
      three Sandboxes (`-Only full,features,dub,scripts,ux,update`; the default runner; `-Only full,clone,dpi`).
 
    **Gate runs (1.0.24 and later).** Two Sandboxes: r1 `-Only update -From C:\installer\from` with `dialogue.wav` (4 GB, 30 minutes; 11 PASS), r2 `-Only full,features,ux,dpi,nvda,hc` (6 GB, 60 minutes; no FAIL or ABORT, the only allowed NOTE is
-   `hc-theme-unavailable`; the PASS lines are the earlier ones plus 10: the 8 new checks V1, V3, V2, two in `dpi`, S9, S10 and `hc`, and the `launch` and `runtime bundled`
+   `hc-theme-unavailable`; the PASS lines are the earlier ones plus 10: the 8 new checks V1, V3, V2, two in `dpi` (four since 2.0.0), S9 (until 1.0.32), S10 and `hc`, and the `launch` and `runtime bundled`
    lines the `hc` phase writes like every phase; an `hc` FAIL is also logged as ABORT and counts once). `dialogue-x2.wav` is made with `ffmpeg -stream_loop 1 -i dialogue.wav -c copy dialogue-x2.wav`. A product FAIL stops
    the release: the tag is burned and the fix ships as the next version, never a re-tag.
 

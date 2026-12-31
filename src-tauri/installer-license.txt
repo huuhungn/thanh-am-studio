@@ -1,9 +1,9 @@
-Tóm tắt: Thanh Âm Studio dùng giấy phép Apache-2.0; thư viện Intel oneMKL đi kèm theo điều khoản của Intel: không được dịch ngược, phân tích ngược hay sửa đổi nó.
+Tóm tắt: Vang dùng giấy phép Apache-2.0; thư viện Intel oneMKL đi kèm theo điều khoản của Intel: không được dịch ngược, phân tích ngược hay sửa đổi nó.
 
-THANH ÂM STUDIO
-Copyright 2026 Thanh Âm Studio contributors
+VANG
+Copyright 2026 Vang contributors
 
-Thanh Âm Studio is licensed under the Apache License, Version 2.0. The full license (LICENSE.txt) and the licenses of the third-party components the application includes (THIRD-PARTY-NOTICES.txt) are installed in the application folder. Models are downloaded separately and keep their own licenses.
+Vang is licensed under the Apache License, Version 2.0. The full license (LICENSE.txt) and the licenses of the third-party components the application includes (THIRD-PARTY-NOTICES.txt) are installed in the application folder. Models are downloaded separately and keep their own licenses.
 
 INTEL COMPONENT
 

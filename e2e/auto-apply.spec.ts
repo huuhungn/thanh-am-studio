@@ -26,8 +26,8 @@ const mock=(o:O)=>{
    default:return null;}}};
 };
 const open=async(page:Page,o:O,to:'Chép lời'|'Hàng đợi'|null='Chép lời')=>{
- await page.addInitScript(mock,o);await page.goto('/');await page.getByRole('button',{name:'Dự án',exact:true}).click();
- await page.locator('.project-card',{hasText:'Dự án một'}).getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.addInitScript(mock,o);await page.goto('/');await page.getByRole('button',{name:'Thư viện',exact:true}).click();
+ await page.locator('.rows .row',{hasText:'Dự án một'}).locator('.row-open').click();
  if(to)await nav(page,to).click();
  if(o.jobs.length)await page.waitForFunction(()=>(window as any).__served>=1); // the app has been served the jobs once, so a job finishing now was seen running
 };
@@ -41,25 +41,32 @@ const settle=async(page:Page)=>{const n=(await of(page,'list_jobs')).length;awai
 const said=(page:Page)=>page.evaluate(()=>(window as any).__said as string[]);
 const rows=(page:Page)=>page.getByLabel(/^Lời nói tại/);
 const texts=(page:Page)=>rows(page).evaluateAll(els=>els.map(e=>(e as HTMLTextAreaElement).value));
-const EMPTY='Chọn tệp để bắt đầu. Bản chép lời hiện ở đây khi xong. Nhập nhiều tệp một lần thì xem kết quả trong Hàng đợi.';
+const EMPTY='Chọn một hay nhiều tệp âm thanh, video. Tệp ở nguyên trên máy bạn.';
 
-test('an empty transcript page says what to do and where the result shows up',async({page})=>{
+test('an empty transcript page says what to do',async({page})=>{
  await open(page,{jobs:[]});
- await expect(page.getByText(EMPTY,{exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Chọn tệp để chép lời'})).toBeVisible();await expect(page.getByText(EMPTY,{exact:true})).toBeVisible();
+});
+
+test('while a file is transcribed the empty page says where the result shows up',async({page})=>{
+ await open(page,{jobs:[{id:'j1',rows:['Xin chào']}]});
+ const progress=page.getByRole('group',{name:'Đang chép lời'});
+ await expect(progress).toContainText('Bản chép hiện ở đây khi xong.');await finish(page);
+ await expect(rows(page)).toHaveCount(1,{timeout:20000});await expect(progress).toHaveCount(0);
 });
 
 test('the transcript appears when the job finishes, with no click, on the page the user is on',async({page})=>{
  await open(page,{jobs:[{id:'j1',rows:['Xin chào','Tạm biệt']}]});
  await expect(rows(page)).toHaveCount(0);await finish(page);
  await expect(rows(page)).toHaveCount(2,{timeout:20000});expect(await texts(page)).toEqual(['Xin chào','Tạm biệt']);
- await expect(page.locator('main h1')).toContainText('Chép lời');await expect(page.getByText(EMPTY,{exact:true})).toHaveCount(0);
+ await expect(page.locator('.topbar [aria-current=page]')).toContainText('Chép lời');await expect(page.getByText(EMPTY,{exact:true})).toHaveCount(0);
  await expect.poll(()=>said(page)).toContain('Đã chép lời xong: 2 dòng.');
 });
 
 test('a job that finishes while another page is open fills the transcript without changing the page',async({page})=>{
  await open(page,{jobs:[{id:'j1',rows:['Một dòng']}]},'Hàng đợi'); // the TTS page, with the queue drawer open on it (S3a)
- await expect(page.locator('main h1')).toContainText('Tạo giọng đọc');await finish(page);await settle(page);
- await expect(page.locator('main h1')).toContainText('Tạo giọng đọc');await expect(page.getByRole('complementary',{name:'Hàng đợi'}).getByRole('button',{name:'Áp dụng transcript'})).toBeVisible();
+ await expect(page.locator('.topbar [aria-current=page]')).toContainText('Đọc');await finish(page);await settle(page);
+ await expect(page.locator('.topbar [aria-current=page]')).toContainText('Đọc');await expect(page.getByRole('complementary',{name:'Hàng đợi'}).getByRole('button',{name:'Dùng bản chép lời'})).toBeVisible();
  await nav(page,'Chép lời').click();
  await expect(rows(page)).toHaveCount(1);expect(await texts(page)).toEqual(['Một dòng']);
  expect(await said(page)).toContain('Đã chép lời xong: 1 dòng.');
@@ -86,8 +93,8 @@ test('a job that finished before the app started is not applied again',async({pa
 
 test('a job that finishes while another project is open is not applied to it',async({page})=>{
  await open(page,{jobs:[{id:'j1',rows:['Của dự án một']}],second:true});
- await page.getByRole('button',{name:'Dự án',exact:true}).click();
- await page.locator('.project-card',{hasText:'Dự án hai'}).getByRole('button',{name:'Mở dự án',exact:true}).click();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();
+ await page.locator('.rows .row',{hasText:'Dự án hai'}).locator('.row-open').click();
  await nav(page,'Chép lời').click();
  await finish(page);await settle(page);
  await expect(rows(page)).toHaveCount(0);await expect(page.getByText(EMPTY,{exact:true})).toBeVisible();
@@ -103,7 +110,7 @@ test('two jobs for the same source: only the first is applied, the second finds 
 
 test('the Queue button still applies a finished transcript by hand and opens the page',async({page})=>{
  await open(page,{jobs:[{id:'j1',status:'succeeded',rows:['Bấm tay']}]},'Hàng đợi');
- await page.getByRole('button',{name:'Áp dụng transcript'}).click();
- await expect(page.locator('main h1')).toContainText('Chép lời');await expect(rows(page)).toHaveCount(1);expect(await texts(page)).toEqual(['Bấm tay']);
+ await page.getByRole('button',{name:'Dùng bản chép lời'}).click();
+ await expect(page.locator('.topbar [aria-current=page]')).toContainText('Chép lời');await expect(rows(page)).toHaveCount(1);expect(await texts(page)).toEqual(['Bấm tay']);
  expect((await said(page)).filter(t=>t.startsWith('Đã chép lời xong'))).toEqual([]); // only the automatic apply is announced
 });
