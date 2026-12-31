@@ -135,7 +135,7 @@ for(const theme of ['light','dark'] as const)test(`in the ${theme} theme the lit
 });
 
 // The line lies over the text box, so the rows below never move when it appears or goes: row n's top (document coordinates) before Play, while the line shows and after the stop.
-const top=(page:Page,n:number)=>page.evaluate(i=>document.querySelectorAll('article.segment')[i-1].getBoundingClientRect().top+scrollY,n);
+const top=(page:Page,n:number)=>page.evaluate(async i=>{const at=()=>document.querySelectorAll('article.segment')[i-1].getBoundingClientRect().top+scrollY;let last=NaN,same=0;while(same<5){await new Promise(requestAnimationFrame);const now=at();same=now===last?same+1:0;last=now;}return last;},n); // at rest: rows scrolled into view swap their estimated height for the real one a few frames later
 for(const width of [1440,800])test(`at ${width} px the line lies exactly over the text of the active row, and the next row does not move while it starts and stops, for a checked take (one line and several), an unchecked one, a failed check and words that place nowhere`,async({page})=>{
  await open(page,width,900);
  for(const n of [1,2,4,5,7]){
