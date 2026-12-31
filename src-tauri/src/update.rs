@@ -2,15 +2,14 @@
 //! The updater plugin verifies every package against the public key in tauri.conf.json before running it. Workers
 //! need no stopping first: they sit in a kill-on-close job object, so they end with the app when the installer starts.
 use serde_json::{json,Value};
-use std::{io::Write,path::{Path,PathBuf},sync::{atomic::{AtomicBool,Ordering},Mutex},time::Duration};
+use std::{io::Write,path::{Path,PathBuf},sync::Mutex,time::Duration};
 use tauri::{async_runtime::{spawn,JoinHandle},AppHandle,Emitter,Manager,State};
 use tauri_plugin_updater::{Update,UpdaterBuilder,UpdaterExt};
+use sha2::{Digest,Sha256};
 use crate::store::Result;
 
 #[derive(Default)]
-pub struct Updates {found:Mutex<Option<Update>>,ready:Mutex<Option<(Update,PathBuf)>>,stop:Mutex<Option<Stop>>,
- /// The last install did not finish: the next one takes the full installer, which also repairs the runtime.
- full:AtomicBool}
+pub struct Updates {found:Mutex<Option<Update>>,ready:Mutex<Option<(Update,PathBuf)>>,stop:Mutex<Option<Stop>>}
 type Stop=Box<dyn Fn()+Send>;
 
 /// A stalled connection fails instead of keeping the check or download pending all session; no total timeout, the installer is ~200 MB.
@@ -21,7 +20,8 @@ fn client()->Result<reqwest::Client>{
  let _=rustls::crypto::ring::default_provider().install_default();
  patient(reqwest::Client::builder().user_agent("Vang")).build().map_err(|e|e.to_string())
 }
-/// Downloaded installers wait here, not in memory, until the app closes; `installing` marks an install in progress.
+/// Downloaded installers wait here, not in memory, until the app closes; `installing` marks an install in progress and `full` one
+/// that did not finish: until an install does, the full installer is taken, which also repairs the runtime.
 fn dir(app:&AppHandle)->Result<PathBuf>{Ok(app.path().app_local_data_dir().map_err(|e|e.to_string())?.join("updates"))}
 fn summary(u:&Update)->Value{json!({"version":u.version,"notes":u.body,"date":u.date.map(|d|d.unix_timestamp())})}
 
@@ -35,7 +35,7 @@ pub async fn update_check(app:AppHandle,u:State<'_,Updates>)->Result<Value>{
    builder(&app).version_comparator(|current,release|release.version>=current).build().map_err(|e|e.to_string())?.restore_update(raw).map_err(|e|e.to_string())?}
   Err(_)=>builder(&app).build().map_err(|e|e.to_string())?.check().await.map_err(|e|e.to_string())?,
  };
- if let (Some(update),false)=(&mut found,u.full.load(Ordering::Relaxed)){
+ if let (Some(update),false)=(&mut found,dir(&app)?.join("full").exists()){
   let runtime=app.path().resource_dir().map_err(|e|e.to_string())?.join("runtime");
   if let Some(id)=tauri::async_runtime::spawn_blocking(move||runtime_id(&runtime)).await.ok().flatten(){
    let small=&update.raw_json["platforms"][format!("windows-x86_64-runtime-{id}")];
@@ -54,11 +54,12 @@ pub async fn update_check(app:AppHandle,u:State<'_,Updates>)->Result<Value>{
  *u.found.lock().map_err(|e|e.to_string())?=found;Ok(out)
 }
 
-/// The id of the installed Python and FFmpeg, when every file of their list (scripts/small-update.mjs) is there with its size.
+/// The id of the installed Python and FFmpeg, when every file of their list (scripts/small-update.mjs) is there unchanged.
 /// A release that ships the same ones offers a package without them, a tenth of the full installer.
 pub fn runtime_id(runtime:&Path)->Option<String>{
  let list=std::fs::read_to_string(runtime.join("python/vang-runtime.txt")).ok()?;let (id,files)=list.split_once('\n')?;
- files.lines().all(|l|{let mut f=l.splitn(3,' ').skip(1);f.next().zip(f.next()).is_some_and(|(size,path)|std::fs::metadata(runtime.join(path)).is_ok_and(|m|m.len().to_string()==size))}).then(||id.to_string())
+ files.lines().all(|l|{let mut f=l.splitn(3,' ');let (Some(sha),Some(size),Some(path))=(f.next(),f.next(),f.next()) else {return false};let path=runtime.join(path);
+  std::fs::metadata(&path).is_ok_and(|m|m.len().to_string()==size)&&{let mut h=Sha256::new();std::fs::File::open(&path).is_ok_and(|mut f|std::io::copy(&mut f,&mut h).is_ok())&&format!("{:x}",h.finalize())==sha}}).then(||id.to_string())
 }
 
 /// Whether Windows says this connection is billed by volume: mobile data, a phone hotspot, or a network the user marked as
@@ -108,7 +109,7 @@ pub async fn fetch_verified(client:&reqwest::Client,url:reqwest::Url,part:&Path,
 #[tauri::command]
 pub async fn update_download(app:AppHandle,u:State<'_,Updates>)->Result<Value>{
  let update=u.found.lock().map_err(|e|e.to_string())?.clone().ok_or("NO_UPDATE")?;
- let dir=dir(&app)?;let file=dir.join(format!("{}.exe",update.version));
+ let dir=dir(&app)?;let small=if update.download_url.path().ends_with("-update.exe"){"-update"}else{""};let file=dir.join(format!("{}{small}.exe",update.version));
  let job=spawn({let (update,dir,file)=(update.clone(),dir.clone(),file.clone());async move{
   if std::fs::read(&file).is_ok_and(|b|update.verify(&b).is_ok()){return Ok(())}
   std::fs::create_dir_all(&dir).map_err(|e|e.to_string())?;
@@ -120,11 +121,10 @@ pub async fn update_download(app:AppHandle,u:State<'_,Updates>)->Result<Value>{
  let JoinHandle::Tokio(task)=&job;let handle=task.abort_handle();
  // A page that was loaded again has forgotten its download; two must not write one file.
  if let Some(old)=u.stop.lock().map_err(|e|e.to_string())?.replace(Box::new(move||handle.abort())){old();}
- let end=job.await;*u.stop.lock().map_err(|e|e.to_string())?=None;
- match end{Ok(done)=>done?,Err(tauri::Error::JoinError(e)) if e.is_cancelled()=>return Err("UPDATE_STOPPED".into()),Err(e)=>return Err(e.to_string())}
+ match job.await{Ok(done)=>done?,Err(tauri::Error::JoinError(e)) if e.is_cancelled()=>return Err("UPDATE_STOPPED".into()),Err(e)=>return Err(e.to_string())}
  let out=summary(&update);*u.ready.lock().map_err(|e|e.to_string())?=Some((update,file.clone()));
  // An older installer stays until this one is ready: the user may close the app during the download.
- for old in std::fs::read_dir(&dir).into_iter().flatten().flatten(){if old.path()!=file{let _=std::fs::remove_file(old.path());}}
+ for old in std::fs::read_dir(&dir).into_iter().flatten().flatten(){if old.path()!=file&&old.file_name()!="full"{let _=std::fs::remove_file(old.path());}}
  Ok(out)
 }
 
@@ -160,4 +160,4 @@ fn forget_old_parts(dir:&Path){for e in std::fs::read_dir(dir).into_iter().flatt
 /// When that install took, its kept installer goes too. Installer copies left in the temp folder are removed on every start,
 /// retried for a minute because the installer that reopened the app may still be running from one.
 #[tauri::command]
-pub fn update_last_install(app:AppHandle,u:State<'_,Updates>)->Result<Option<String>>{let (temp,name)=(std::env::temp_dir(),app.package_info().name.clone());std::thread::spawn(move||{for _ in 0..30{if [name.as_str()].iter().chain(&LEGACY_NAMES).map(|n|remove_installer_copies(&temp,n)).sum::<usize>()==0{break}std::thread::sleep(Duration::from_secs(2));}});let dir=dir(&app)?;forget_old_parts(&dir);let v=std::fs::read_to_string(dir.join("installing")).ok();let _=std::fs::remove_file(dir.join("installing"));if v.as_deref()==Some(app.package_info().version.to_string().as_str()){let _=std::fs::remove_dir_all(&dir);}else if v.is_some(){u.full.store(true,Ordering::Relaxed);}Ok(v)}
+pub fn update_last_install(app:AppHandle)->Result<Option<String>>{let (temp,name)=(std::env::temp_dir(),app.package_info().name.clone());std::thread::spawn(move||{for _ in 0..30{if [name.as_str()].iter().chain(&LEGACY_NAMES).map(|n|remove_installer_copies(&temp,n)).sum::<usize>()==0{break}std::thread::sleep(Duration::from_secs(2));}});let dir=dir(&app)?;forget_old_parts(&dir);let v=std::fs::read_to_string(dir.join("installing")).ok();let _=std::fs::remove_file(dir.join("installing"));if v.as_deref()==Some(app.package_info().version.to_string().as_str()){let _=std::fs::remove_dir_all(&dir);}else if v.is_some(){let _=std::fs::write(dir.join("full"),"");}Ok(v)}
