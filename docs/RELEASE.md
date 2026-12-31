@@ -52,6 +52,14 @@ The bundler puts every other binary of the crate next to it, so `vang-cli.exe` (
 that starts its server again at once cannot lock a file of the install; the new `vang-cli.exe` is the last program file written. `release.yml` checks this on the
 package with `e2e/desktop/install.mjs`, which runs only in GitHub Actions because it replaces the installed app.
 
+A release has two packages. `Vang_<version>_x64-setup.exe` is the installer for people. `Vang_<version>_x64-update.exe` (about a tenth) is
+the same bundle without `runtime/python` and `runtime/ffmpeg`, for the in-app updater only. `scripts/small-update.mjs manifest` lists the
+runtime with its hashes in `runtime/python/vang-runtime.txt`; the first line is the runtime's id. `latest.json` names the small package under
+`windows-x86_64-runtime-<id>`: an app from 2.3.0 on takes it when its own runtime has that id and every listed file has its size, and the full
+installer otherwise, also after an install that did not finish. The package itself refuses to run over any other install. Nothing has to be
+decided per release: a changed Python package, FFmpeg or compiler gives a new id, and that update is a full one. `setup-runtime.ps1` builds
+its three stand-in DLLs with `/Brepro`, because a time stamp in them would change the id every time.
+
 After its worker health check the base profile compiles every `.py` (timestamp mode) and writes
 `runtime/python/pyc-sha256.txt`, the SHA-256 of every shipped `.pyc`: NSIS restores each file's build-time write
 time on install and on update, so the shipped headers stay valid, and the Sandbox `full` phase checks after its

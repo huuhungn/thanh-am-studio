@@ -83,10 +83,23 @@ pub async fn fetch(client:&reqwest::Client,url:reqwest::Url,part:&Path,mut progr
  let mut done=if resumed{have}else{0};let total=response.content_length().map(|n|n+done);
  let mut file=std::fs::OpenOptions::new().create(true).write(true).append(resumed).truncate(!resumed).open(part).map_err(|e|e.to_string())?;
  progress(done,total);
+ // No package comes near this; a server gone wrong must not fill the disk before the signature is looked at.
+ const MOST:u64=1<<30;
  while let Some(chunk)=response.chunk().await.map_err(|e|e.to_string())?{
-  file.write_all(&chunk).map_err(|e|e.to_string())?;done+=chunk.len() as u64;progress(done,total);
+  done+=chunk.len() as u64;if done>MOST{return Err("the package is too large".into())}
+  file.write_all(&chunk).map_err(|e|e.to_string())?;progress(done,total);
  }
  file.sync_all().map_err(|e|e.to_string())
+}
+
+/// `fetch`, then `verify`. Bytes of an earlier try can be the bad ones, so only a download made in one go settles it: a bad file
+/// that was continued is dropped and downloaded once more.
+pub async fn fetch_verified(client:&reqwest::Client,url:reqwest::Url,part:&Path,mut progress:impl FnMut(u64,Option<u64>),verify:impl Fn(&[u8])->Result<()>)->Result<()>{
+ loop{
+  let resumed=part.exists();fetch(client,url.clone(),part,&mut progress).await?;
+  let Err(e)=verify(&std::fs::read(part).map_err(|e|e.to_string())?) else {return Ok(())};
+  std::fs::remove_file(part).map_err(|e|e.to_string())?;if !resumed{return Err(e)}
+ }
 }
 
 /// Downloads (and verifies) the update found by `update_check` to disk, reporting `update-progress` once per percent; an
@@ -96,28 +109,19 @@ pub async fn fetch(client:&reqwest::Client,url:reqwest::Url,part:&Path,mut progr
 pub async fn update_download(app:AppHandle,u:State<'_,Updates>)->Result<Value>{
  let update=u.found.lock().map_err(|e|e.to_string())?.clone().ok_or("NO_UPDATE")?;
  let dir=dir(&app)?;let file=dir.join(format!("{}.exe",update.version));
- if !std::fs::read(&file).is_ok_and(|b|update.verify(&b).is_ok()){
+ let job=spawn({let (update,dir,file)=(update.clone(),dir.clone(),file.clone());async move{
+  if std::fs::read(&file).is_ok_and(|b|update.verify(&b).is_ok()){return Ok(())}
   std::fs::create_dir_all(&dir).map_err(|e|e.to_string())?;
-  let part=file.with_extension("partial");
-  loop{
-   let resumed=part.exists();
-   let (app,url,to)=(app.clone(),update.download_url.clone(),part.clone());
-   let job=spawn(async move{
-    let mut shown=None;
-    fetch(&client()?,url,&to,|done,total|{let pct=total.map(|t|done*100/t.max(1));if shown!=Some(pct){shown=Some(pct);let _=app.emit("update-progress",json!({"downloaded":done,"total":total}));}}).await
-   });
-   let JoinHandle::Tokio(task)=&job;let handle=task.abort_handle();
-   *u.stop.lock().map_err(|e|e.to_string())?=Some(Box::new(move||handle.abort()));
-   let end=job.await;*u.stop.lock().map_err(|e|e.to_string())?=None;
-   end.map_err(|_|"UPDATE_STOPPED".to_string())??;
-   match update.verify(&std::fs::read(&part).map_err(|e|e.to_string())?){
-    Ok(())=>break,
-    // Bytes of an earlier try can be the bad ones, so only a download made in one go settles it.
-    Err(e)=>{std::fs::remove_file(&part).map_err(|e|e.to_string())?;if !resumed{return Err(e.to_string())}}
-   }
-  }
-  std::fs::rename(&part,&file).map_err(|e|e.to_string())?;
- }
+  let (part,mut shown)=(file.with_extension("partial"),None);
+  let progress=|done:u64,total:Option<u64>|{let pct=total.map(|t|done*100/t.max(1));if shown!=Some(pct){shown=Some(pct);let _=app.emit("update-progress",json!({"downloaded":done,"total":total}));}};
+  fetch_verified(&client()?,update.download_url.clone(),&part,progress,|b|update.verify(b).map_err(|e|e.to_string())).await?;
+  std::fs::rename(&part,&file).map_err(|e|e.to_string())
+ }});
+ let JoinHandle::Tokio(task)=&job;let handle=task.abort_handle();
+ // A page that was loaded again has forgotten its download; two must not write one file.
+ if let Some(old)=u.stop.lock().map_err(|e|e.to_string())?.replace(Box::new(move||handle.abort())){old();}
+ let end=job.await;*u.stop.lock().map_err(|e|e.to_string())?=None;
+ match end{Ok(done)=>done?,Err(tauri::Error::JoinError(e)) if e.is_cancelled()=>return Err("UPDATE_STOPPED".into()),Err(e)=>return Err(e.to_string())}
  let out=summary(&update);*u.ready.lock().map_err(|e|e.to_string())?=Some((update,file.clone()));
  // An older installer stays until this one is ready: the user may close the app during the download.
  for old in std::fs::read_dir(&dir).into_iter().flatten().flatten(){if old.path()!=file{let _=std::fs::remove_file(old.path());}}
@@ -134,7 +138,7 @@ pub fn update_stop(u:State<'_,Updates>)->Result<()>{if let Some(stop)=u.stop.loc
 pub async fn update_install(app:AppHandle,restart:bool,u:State<'_,Updates>)->Result<()>{
  let (update,file)=u.ready.lock().map_err(|e|e.to_string())?.clone().ok_or("NO_UPDATE")?;
  // A kept installer that is gone (quarantined, cleaned up) is forgotten, so the next check downloads it again.
- let bytes=std::fs::read(&file).map_err(|e|{if let Ok(mut r)=u.ready.lock(){*r=None;}e.to_string()})?;
+ let bytes=std::fs::read(&file).map_err(|e|{if let Ok(mut r)=u.ready.lock(){if r.as_ref().is_some_and(|(_,f)|*f==file){*r=None;}}e.to_string()})?;
  let marker=dir(&app)?.join("installing");std::fs::write(&marker,&update.version).map_err(|e|e.to_string())?;
  update.restart_after_install(restart).install(bytes).map_err(|e|{let _=std::fs::remove_file(&marker);e.to_string()})
 }
@@ -149,8 +153,11 @@ pub fn remove_installer_copies(temp:&Path,app:&str)->usize{
 /// updater of those versions names its installer copy after it, so the copy that installed this version carries that name.
 pub const LEGACY_NAMES:[&str;2]=["Thanh Am Studio","Thanh \u{c2}m Studio"];
 
+/// A download that was given up a month ago is not worth its 200 MB.
+fn forget_old_parts(dir:&Path){for e in std::fs::read_dir(dir).into_iter().flatten().flatten(){let old=e.metadata().and_then(|m|m.modified()).is_ok_and(|t|t.elapsed().is_ok_and(|d|d>Duration::from_secs(30*86400)));if old&&e.path().extension().is_some_and(|x|x=="partial"){let _=std::fs::remove_file(e.path());}}}
+
 /// The version the last install was meant to bring, once: the installer runs after the app exits, so only the next start can tell.
 /// When that install took, its kept installer goes too. Installer copies left in the temp folder are removed on every start,
 /// retried for a minute because the installer that reopened the app may still be running from one.
 #[tauri::command]
-pub fn update_last_install(app:AppHandle,u:State<'_,Updates>)->Result<Option<String>>{let (temp,name)=(std::env::temp_dir(),app.package_info().name.clone());std::thread::spawn(move||{for _ in 0..30{if [name.as_str()].iter().chain(&LEGACY_NAMES).map(|n|remove_installer_copies(&temp,n)).sum::<usize>()==0{break}std::thread::sleep(Duration::from_secs(2));}});let dir=dir(&app)?;let v=std::fs::read_to_string(dir.join("installing")).ok();let _=std::fs::remove_file(dir.join("installing"));if v.as_deref()==Some(app.package_info().version.to_string().as_str()){let _=std::fs::remove_dir_all(&dir);}else if v.is_some(){u.full.store(true,Ordering::Relaxed);}Ok(v)}
+pub fn update_last_install(app:AppHandle,u:State<'_,Updates>)->Result<Option<String>>{let (temp,name)=(std::env::temp_dir(),app.package_info().name.clone());std::thread::spawn(move||{for _ in 0..30{if [name.as_str()].iter().chain(&LEGACY_NAMES).map(|n|remove_installer_copies(&temp,n)).sum::<usize>()==0{break}std::thread::sleep(Duration::from_secs(2));}});let dir=dir(&app)?;forget_old_parts(&dir);let v=std::fs::read_to_string(dir.join("installing")).ok();let _=std::fs::remove_file(dir.join("installing"));if v.as_deref()==Some(app.package_info().version.to_string().as_str()){let _=std::fs::remove_dir_all(&dir);}else if v.is_some(){u.full.store(true,Ordering::Relaxed);}Ok(v)}
