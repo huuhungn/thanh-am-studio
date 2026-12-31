@@ -143,5 +143,5 @@ test('a plain export with no name of its own is named after its project',async({
  await setJobs(page,[['a','render','running',60,{},'p1']]);await settle(page);
  await setJobs(page,[['a','render','succeeded',0,{},'p1']]);
  await expect.poll(()=>notified(page),{timeout:8000}).toHaveLength(1);
- expect((await notified(page))[0]).toEqual({title:'Đã lưu âm thanh xong',body:expect.stringMatching(/^Dự án A · 1 phút$/)});
+ expect((await notified(page))[0]).toEqual({title:'Đã lưu tệp xong',body:expect.stringMatching(/^Dự án A · 1 phút$/)});
 });

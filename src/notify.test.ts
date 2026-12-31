@@ -91,7 +91,7 @@ const done=(kind:string,status:string,name:string,min:number)=>({kind,status,nam
 describe('noticeText',()=>{
  it('titles a finished job by its kind and gives its name and duration',()=>{
   expect(noticeText([done('stt','succeeded','phong-van.mp3',7)])).toEqual({title:'Đã chép lời xong',body:'phong-van.mp3 · 7 phút'});
-  expect(noticeText([done('render','succeeded','Chương 1',2)])).toEqual({title:'Đã lưu âm thanh xong',body:'Chương 1 · 2 phút'});
+  expect(noticeText([done('render','succeeded','Chương 1',2)])).toEqual({title:'Đã lưu tệp xong',body:'Chương 1 · 2 phút'});
   expect(noticeText([done('separate','succeeded','nhac.mp3',3)])).toEqual({title:'Đã tách nhạc nền xong',body:'nhac.mp3 · 3 phút'});
  });
  it('titles a failed job by its kind and points to the error',()=>{
@@ -124,7 +124,7 @@ describe('noticeText',()=>{
   expect(noticeText([done('stt','failed','',2)]).body).toBe('2 phút · Mở Vang để xem lỗi.');
  });
  it('counts several jobs in the title and lists up to three in the body',()=>{
-  expect(noticeText([done('stt','succeeded','a.mp3',1),done('render','failed','Chương 1',1)])).toEqual({title:'Đã xong 2 công việc',body:'Chép lời: a.mp3; Lưu âm thanh: Chương 1'});
+  expect(noticeText([done('stt','succeeded','a.mp3',1),done('render','failed','Chương 1',1)])).toEqual({title:'Đã xong 2 công việc',body:'Chép lời: a.mp3; Lưu tệp: Chương 1'});
   expect(noticeText([done('stt','succeeded','a',1),done('stt','succeeded','b',1),done('separate','succeeded','',1)]).body).toBe('Chép lời: a; Chép lời: b; Tách nhạc nền');
  });
  it('adds how many more jobs there are past the third',()=>{

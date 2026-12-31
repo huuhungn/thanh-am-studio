@@ -217,7 +217,7 @@ const ROWS:Row[]=[
  ['settings: Kiểm tra ngay','studio','models',[],['button','Kiểm tra ngay']],
  ['settings: Có gì mới','studio','models',[],NEWS],
  ...each(['Đã hiểu','Đóng Có gì mới'],n=>[`news: ${n}`,'studio','models',[NEWS],['button',n,DIALOG]]),
- ...each(['Đọc','Chép lời','Lưu âm thanh','Tải gói','Làm sạch mẫu giọng'],n=>[`settings: engine for ${n}`,'studio','models',[ADV],['combobox',n]]),
+ ...each(['Đọc','Chép lời','Lưu tệp','Tải gói','Làm sạch mẫu giọng'],n=>[`settings: engine for ${n}`,'studio','models',[ADV],['combobox',n]]),
  ['settings: Lưu nhật ký chẩn đoán','studio','models',[ADV],['button','Lưu nhật ký chẩn đoán']],
 ];
 // The controls on screen that no row names. Numbers are read as one: the row for "Nội dung đoạn 1" stands for every segment.

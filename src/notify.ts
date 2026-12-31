@@ -18,9 +18,9 @@ export function jobNotices(seen:Map<string,number>,jobs:Job[],now:number):(Job&{
  }
  return done;
 }
-const DONE:Record<string,string>={stt:'Đã chép lời xong',render:'Đã lưu âm thanh xong',separate:'Đã tách nhạc nền xong',model_download:'Đã tải gói xong',model_check:'Đã kiểm tra gói xong'};
+const DONE:Record<string,string>={stt:'Đã chép lời xong',render:'Đã lưu tệp xong',separate:'Đã tách nhạc nền xong',model_download:'Đã tải gói xong',model_check:'Đã kiểm tra gói xong'};
 const FAILED:Record<string,string>={stt:'Chép lời không thành công',render:'Lưu tệp không thành công',separate:'Tách nhạc nền không thành công',model_download:'Tải gói không thành công',model_check:'Kiểm tra gói không thành công'};
-const KIND_NAME:Record<string,string>={stt:'Chép lời',render:'Lưu âm thanh',separate:'Tách nhạc nền',model_download:'Tải gói',model_check:'Kiểm tra gói'};
+const KIND_NAME:Record<string,string>={stt:'Chép lời',render:'Lưu tệp',separate:'Tách nhạc nền',model_download:'Tải gói',model_check:'Kiểm tra gói'};
 const duration=(ms:number)=>{const s=Math.round(ms/1000);if(s<60)return `${s} giây`;const m=Math.round(s/60),h=Math.floor(m/60);return h?`${h} giờ${m%60?` ${m%60} phút`:''}`:`${m} phút`;};
 export interface Ended{kind:string;status:string;name:string;ms:number;check?:boolean}
 const kindOf=(e:Ended)=>e.check&&e.kind==='model_download'?'model_check':e.kind; // a re-check of an installed model ends as a check, not a download
