@@ -13,6 +13,14 @@ const MAX_CHAPTERS: usize = 10_000;
 const MAX_BASE: usize = 1_000;
 /// Levels of a table of contents told apart; deeper ones count as the last.
 const MAX_DEPTH: usize = 8;
+/// Entries read from a table of contents, far above any real one: each keeps its title and path.
+const MAX_ENTRIES: usize = 50_000;
+/// A contents with at most this many chapters ("Cover", "Start") gives way to headings that open five times as many.
+const THIN: usize = 3;
+/// Links in a row, each to a file of its own, that make a contents of a part of a page.
+const MIN_LIST: usize = 5;
+/// What a printed contents page calls itself where its title is no heading.
+const CONTENTS: &[&str] = &["contents", "table of contents", "mục lục", "nội dung"];
 /// Bytes of text (some six minutes read aloud) that a nested entry holds on average to be a chapter, not a small section.
 const MIN_CHAPTER: usize = 6_000;
 /// Bytes from which a line is prose, never an entry of a printed contents page.
@@ -168,7 +176,7 @@ fn contents(xml: &str, base: &str) -> (Vec<Entry>, Vec<String>) {
         }
         if let Some(href) = found {
             let title = std::mem::take(&mut title).split_whitespace().collect::<Vec<_>>().join(" ");
-            if title.contains(char::is_alphanumeric) {
+            if title.contains(char::is_alphanumeric) && entries.len() < MAX_ENTRIES {
                 entries.push(Entry { depth: depth.min(MAX_DEPTH), title, path: resolve(base, &href), id: decode(href.split_once('#').map_or("", |h| h.1)) });
             }
         }
@@ -184,22 +192,60 @@ struct Place {
     entry: usize,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    /// Mostly a link to another file of the reading order.
+    Link,
+    Heading,
+    /// The word for a contents, in a heading or not.
+    Contents,
+    Text,
+}
+
+/// A line of a page: its kind, where it starts in the text (at the line break before it) and how many files the page
+/// has linked to by its end.
+struct Row {
+    kind: Kind,
+    at: usize,
+    targets: usize,
+}
+
 /// What a page is made of, to tell a printed table of contents from the book's text.
 #[derive(Default)]
 struct Page {
-    lines: usize,
-    /// Lines that are mostly a link to another file of the reading order.
-    linked: usize,
+    rows: Vec<Row>,
     prose: bool,
     targets: HashSet<usize>,
 }
 
 impl Page {
     /// Whether the page only lists links to chapters. When the book itself says so (`declared`), half its lines being
-    /// links are enough; otherwise one line in five or so may be none. In doubt it is text.
-    fn is_contents(&self, declared: bool) -> bool {
-        let others = self.lines - self.linked;
-        !self.prose && if declared { self.targets.len() > 1 && others <= self.linked } else { self.targets.len() > 2 && others <= 1 + self.linked / 4 }
+    /// links are enough; otherwise only headings may stand between them, and they must stand under the word
+    /// for a contents or lead to a good part of the book's `files`: a page may let the reader choose how the story goes
+    /// on. In doubt it is text.
+    fn is_contents(&self, declared: bool, files: usize) -> bool {
+        let count = |kind| self.rows.iter().filter(|r| r.kind == kind).count();
+        let (links, targets) = (count(Kind::Link), self.targets.len());
+        let others = self.rows.len() - links;
+        !self.prose && if declared { targets > 1 && others <= links } else { targets > 2 && (count(Kind::Contents) > 0 || targets * 4 >= files) && count(Kind::Text) == 0 && others <= 1 + links / 4 }
+    }
+
+    /// The first and the last-plus-one of the rows of a contents printed between other text, with the word above it:
+    /// links under that word or to a good part of the book's `files`, with nothing but some headings between them.
+    fn list(&self, files: usize) -> Option<(usize, usize)> {
+        let mut from = 0;
+        for block in self.rows.split_inclusive(|r| r.kind == Kind::Text) {
+            let start = from;
+            from += block.len();
+            let (Some(first), Some(last)) = (block.iter().position(|r| r.kind == Kind::Link), block.iter().rposition(|r| r.kind == Kind::Link)) else { continue };
+            let links = block.iter().filter(|r| r.kind == Kind::Link).count();
+            let targets = block[last].targets - (start + first).checked_sub(1).map_or(0, |i| self.rows[i].targets);
+            let titled = first > 0 && block[first - 1].kind == Kind::Contents;
+            if links >= MIN_LIST && targets >= MIN_LIST && (titled || targets * 4 >= files) && last + 1 - first - links <= links / 4 {
+                return Some((start + first - usize::from(titled), start + last + 1));
+            }
+        }
+        None
     }
 }
 
@@ -227,7 +273,13 @@ impl Book {
             return Ok(());
         }
         self.page.prose |= text.len() >= PROSE;
-        self.page.linked += usize::from(linked > 0 && linked * 2 > letters(&text));
+        let kind = match () {
+            _ if CONTENTS.contains(&&*text.to_lowercase()) => Kind::Contents,
+            _ if linked > 0 && linked * 2 > letters(&text) => Kind::Link,
+            _ if heading => Kind::Heading,
+            _ => Kind::Text,
+        };
+        self.page.rows.push(Row { kind, at: self.out.len(), targets: self.page.targets.len() });
         let title = title && self.heads.is_none();
         if self.out.len() + text.len() + 4 > MAX_TEXT {
             return Err(TOO_LARGE.into());
@@ -244,11 +296,10 @@ impl Book {
             }
         }
         if let Some(heads) = &mut self.heads {
-            self.places.extend(self.next.drain(..).map(|entry| Place { line: heads.len(), at: self.out.len(), first: self.page.lines == 0, entry }));
+            self.places.extend(self.next.drain(..).map(|entry| Place { line: heads.len(), at: self.out.len(), first: self.page.rows.len() == 1, entry }));
             self.next.append(&mut self.inside);
             heads.push(heading);
         }
-        self.page.lines += 1;
         self.out.push_str(if title { &text } else { text.trim_start_matches("# ") });
         self.titled = title;
         Ok(())
@@ -378,11 +429,40 @@ impl Book {
         }
         self.end_line(&mut line, false, false, linked)?;
         // an id the file lacks leaves the file itself, unless another entry has its start
-        let lost = ids.into_values().flatten().min().filter(|_| self.page.lines > 0 && !self.places[placed_before..].iter().any(|p| p.line == line_before));
+        let lost = ids.into_values().flatten().min().filter(|_| !self.page.rows.is_empty() && !self.places[placed_before..].iter().any(|p| p.line == line_before));
         if let Some(entry) = lost {
             self.places.push(Place { line: line_before, at: start, first: true, entry });
         }
         Ok(())
+    }
+
+    /// Takes rows `from..to` of the page just read out again; the page's lines start at `line`, its places at `place`.
+    fn cut(&mut self, (from, to): (usize, usize), line: usize, place: usize) {
+        let (start, end) = (self.page.rows[from].at, self.page.rows.get(to).map_or(self.out.len(), |r| r.at));
+        let opens = |at: usize| at == self.out.len() || at == 0 || self.out[at..].starts_with('\n');
+        if !opens(start) || !opens(end) {
+            return; // a title that goes on in the line of the one before
+        }
+        // the first line of the book has no line break before it
+        let end = if start == 0 && end < self.out.len() { end + 1 } else { end };
+        self.out.replace_range(start..end, "");
+        self.titled &= to < self.page.rows.len();
+        let Some(heads) = &mut self.heads else { return };
+        heads.drain(line + from..line + to);
+        let (rows, mut kept) = (self.page.rows.len(), Vec::new());
+        for mut p in self.places.drain(place..) {
+            if p.line >= line + to {
+                (p.line, p.at) = (p.line - (to - from), p.at - (end - start));
+            } else if p.line >= line + from {
+                if to == rows {
+                    self.next.push(p.entry);
+                    continue;
+                }
+                (p.line, p.at) = (line + from, if start == 0 { 0 } else { start + 1 });
+            }
+            kept.push(p);
+        }
+        self.places.append(&mut kept);
     }
 
     /// The text with a `# Title` line where each chapter of the contents opens, or None when it has fewer than two.
@@ -491,7 +571,7 @@ fn read(pages: &[(String, String)], printed: &HashSet<String>, entries: &[Entry]
     for ((path, xhtml), ids) in pages.iter().zip(ids) {
         let before = (book.out.len(), book.titled, book.heads.as_ref().map_or(0, Vec::len), book.places.len());
         book.add(xhtml, path, &files, ids)?;
-        if book.page.is_contents(printed.contains(path)) {
+        if book.page.is_contents(printed.contains(path), pages.len()) {
             book.out.truncate(before.0);
             book.titled = before.1;
             if let Some(heads) = &mut book.heads {
@@ -500,6 +580,8 @@ fn read(pages: &[(String, String)], printed: &HashSet<String>, entries: &[Entry]
             // a part whose page only lists its chapters still gives its title to the first of them
             let left: Vec<usize> = book.places.drain(before.3..).map(|p| p.entry).collect();
             book.next.extend(left);
+        } else if let Some(rows) = book.page.list(pages.len()) {
+            book.cut(rows, before.2, before.3);
         }
     }
     if entries.is_empty() { Ok(Some(book.out)) } else { book.with_chapters(entries) }
@@ -580,10 +662,16 @@ pub fn epub_text(zip: &[u8]) -> Result<String, String> {
             printed.extend(pages);
         }
     }
+    let chapters = |text: &str| text.lines().filter(|l| l.starts_with("# ")).count();
+    let mut thin = None;
     for entries in lists.iter().filter(|l| !l.is_empty()) {
         if let Some(text) = read(&pages, &printed, entries)? {
-            return Ok(text);
+            if chapters(&text) > THIN {
+                return Ok(text);
+            }
+            thin = thin.or(Some(text));
         }
     }
-    read(&pages, &printed, &[]).map(Option::unwrap_or_default)
+    let headings = read(&pages, &printed, &[])?.unwrap_or_default();
+    Ok(thin.filter(|text| chapters(&headings) < 5 * chapters(text)).unwrap_or(headings))
 }

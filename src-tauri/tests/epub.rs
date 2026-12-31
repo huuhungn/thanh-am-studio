@@ -266,6 +266,48 @@ fn keeps_every_page_that_is_no_list_of_the_chapters() {
 }
 
 #[test]
+fn keeps_a_page_that_lets_the_reader_choose() {
+    let choices = "<p><a href=\"a.xhtml\">Rẽ trái</a></p><p><a href=\"b.xhtml\">Rẽ phải</a></p><p><a href=\"c.xhtml\">Quay lại</a></p>";
+    assert_eq!(before_four(&format!("<p>Bạn đứng ở ngã ba.</p>{choices}"), ""), "Bạn đứng ở ngã ba.\nRẽ trái\nRẽ phải\nQuay lại");
+    // only links under a heading, but to a few of many files
+    let many: Vec<(String, String)> = (0..20).map(|n| (format!("{n}.xhtml"), format!("<p>Đoạn {n}.</p>"))).collect();
+    let page = format!("<h1>Ngã ba</h1>{}", choices.replace("a.x", "1.x").replace("b.x", "2.x").replace("c.x", "3.x"));
+    let files: Vec<(&str, &str)> = [("p.xhtml", &*page)].into_iter().chain(many.iter().map(|(n, t)| (&**n, &**t))).collect();
+    assert!(epub_text(&book(&files, "", "", "")).unwrap().starts_with("# Ngã ba\nRẽ trái\nRẽ phải\nQuay lại\nĐoạn 0."));
+}
+
+#[test]
+fn leaves_out_a_contents_printed_between_other_text() {
+    let names = ["a", "b", "c", "d", "e", "f"];
+    let links: String = names.map(|f| format!("<p><a href=\"{f}.xhtml\">Chương {f}</a></p>")).concat();
+    let bodies = names.map(|f| (format!("{f}.xhtml"), format!("<h2>Chương {f}</h2><p>Câu {f}.</p>")));
+    let told = names.map(|f| format!("# Chương {f}\nCâu {f}.")).join("\n");
+    let entries = names.map(|f| (format!("Chương {f}"), format!("Text/{f}.xhtml")));
+    let listed: Vec<(&str, &str)> = [("Mục lục", "Text/p.xhtml#toc")].into_iter().chain(entries.iter().map(|(t, h)| (&**t, &**h))).collect();
+    for (page, before) in [
+        (format!("<p>Bến sông</p><h2 id=\"toc\">Mục lục</h2>{links}<p>Tặng mẹ.</p>"), "Bến sông\nTặng mẹ.\n"),
+        (format!("<h2 id=\"toc\">Mục lục</h2>{links}<p>Tặng mẹ.</p><p>Và cha.</p>"), "Tặng mẹ.\nVà cha.\n"),
+        (format!("<p>Bến sông</p><p>Tặng mẹ.</p><p id=\"toc\">Mục lục</p>{links}"), "Bến sông\nTặng mẹ.\n"),
+    ] {
+        let files: Vec<(&str, &str)> = [("p.xhtml", &*page)].into_iter().chain(bodies.iter().map(|(n, b)| (&**n, &**b))).collect();
+        assert_eq!(epub_text(&book(&files, "", "", "")).unwrap(), format!("{before}{told}"), "by headings");
+        let by_list = read(&files, &toc(&listed));
+        assert_eq!(by_list.replace("# Mục lục\n", ""), format!("{before}{told}"), "by the contents: {by_list}");
+    }
+}
+
+#[test]
+fn a_thin_contents_gives_way_to_many_headings() {
+    let chapters = |n: usize| (1..=n).map(|i| format!("<h1>Chương {i}</h1><p>Câu {i}.</p>")).collect::<String>();
+    let list = toc(&[("Bìa", "Text/a.xhtml"), ("Nội dung", "Text/b.xhtml")]);
+    for (headings, opened) in [(30, 30), (4, 2)] {
+        let text = read(&[("a.xhtml", "<p>Bến sông</p>"), ("b.xhtml", &chapters(headings))], &list);
+        assert_eq!(text.lines().filter(|l| l.starts_with("# ")).count(), opened, "{text}");
+        assert!(text.contains(&format!("Câu {headings}.")));
+    }
+}
+
+#[test]
 fn a_hostile_contents_takes_no_longer_than_a_long_one() {
     let started = std::time::Instant::now();
     let ids: String = (0..100_000).map(|n| format!("<p id=\"i{n}\">x</p>")).collect();
