@@ -142,6 +142,8 @@ main:focus{outline:none}
 .composer-foot{position:absolute;right:14px;bottom:14px;left:22px;display:flex;align-items:center;justify-content:flex-end;gap:14px}
 .composer-foot .hint{margin-right:auto}
 .start-links{display:flex;flex-wrap:wrap;gap:12px 28px;margin-top:22px}
+.start-hotkey{margin:22px 0 0}
+kbd{padding:2px 7px;border-radius:6px;background:var(--surface);color:var(--ink);font:inherit;font-weight:500;white-space:nowrap}
 .recent{margin-top:44px}
 .recent h3{margin-bottom:4px;color:var(--muted);font-size:13px;font-weight:400}
 
@@ -439,6 +441,17 @@ html:has(.transcript-panel .search input:not(:placeholder-shown)){scroll-padding
 .runtime-checks .is-ready{color:var(--ink)}
 .update-settings .check+.update-actions{margin-top:14px}
 .update-settings p{margin:0 0 14px;color:var(--muted);font-size:14px}
+.read-anywhere .check+.check,.hotkey-row+.check,.read-anywhere .hint+.check{margin-top:14px}
+.hotkey-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin-top:14px}
+.hotkey-row .outlined{min-width:148px}
+/* The reader: a small window of its own over the other applications (reader.tsx). The window is SIZE in read.rs; the 8px around the card hold its shadow. */
+.reader-page{overflow:hidden;background:transparent}
+.reader{flex:none;flex-direction:row;box-sizing:border-box;align-items:center;gap:12px;width:444px;height:68px;margin:8px;padding:0 10px 0 14px;border-radius:999px;background:var(--bg);box-shadow:0 0 0 1px var(--border),0 2px 7px #14130f33;cursor:default;user-select:none}
+.reader p{flex:1;min-width:0;display:-webkit-box;margin:0;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2;font-size:14px;line-height:1.45;overflow-wrap:anywhere;pointer-events:none}
+.reader p.waiting{color:var(--muted)}
+.reader .voice-mark{pointer-events:none}
+.reader .primary{flex:none}
+.reader .icon-button+.icon-button{margin-left:-8px}
 .update-actions,.modal-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .about p{color:var(--muted);font-size:14px}
 .engine-rows~button{margin-top:4px}

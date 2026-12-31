@@ -5,6 +5,8 @@ pub mod engine;
 pub mod docx;
 pub mod epub;
 pub mod titlebar;
+pub mod read;
+#[cfg(windows)] pub mod selection;
 pub mod update;
 #[cfg(windows)] pub mod single_instance;
 use serde_json::{json,Value};
@@ -23,7 +25,7 @@ pub struct AppState {store:Arc<Store>,runtime:Arc<Runtime>}
 #[tauri::command(async)] fn list_project_versions(project_id:String,s:State<AppState>)->Result<Vec<Value>>{s.store.list_versions(&project_id)}
 #[tauri::command(async)] fn restore_project_version(project_id:String,version_id:String,revision:i64,s:State<AppState>)->Result<Value>{s.store.restore_version(&project_id,&version_id,revision)}
 #[tauri::command(async)] fn get_settings(s:State<AppState>)->Result<Value>{s.store.settings()}
-#[tauri::command(async)] fn save_settings(settings:Value,s:State<AppState>)->Result<Value>{s.store.save_settings(settings)}
+#[tauri::command(async)] fn save_settings(settings:Value,app:tauri::AppHandle,s:State<AppState>)->Result<Value>{let old=s.store.settings()?;let new=s.store.save_settings(settings)?;if old["hotkey"]!=new["hotkey"]||old["background"]!=new["background"]{read::apply(&app,&new);}Ok(new)}
 #[tauri::command(async)] fn list_jobs(s:State<AppState>)->Result<Vec<Value>>{s.store.list_jobs()}
 #[tauri::command(async)] fn enqueue_job(kind:String,project_id:Option<String>,payload:Value,s:State<AppState>)->Result<Value>{
  if kind=="tts" {let pid=project_id.as_deref().ok_or("PROJECT_REQUIRED")?;let p=s.store.load_project(pid)?;if !p["segments"].as_array().ok_or("INVALID_SEGMENTS")?.iter().any(|seg|seg["id"]==payload["segment_id"]){return Err("SEGMENT_NOT_FOUND".into())}}
@@ -70,6 +72,15 @@ pub fn startup_hook(dir:PathBuf,notify:impl Fn(&str)+Send+Sync+'static)->Box<dyn
 #[cfg(windows)] fn message_box(text:&str){use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW,MB_ICONERROR,MB_OK,MB_SETFOREGROUND};let w=|s:&str|s.encode_utf16().chain([0]).collect::<Vec<u16>>();unsafe{MessageBoxW(std::ptr::null_mut(),w(text).as_ptr(),w("Vang").as_ptr(),MB_OK|MB_ICONERROR|MB_SETFOREGROUND);}}
 #[cfg(not(windows))] fn message_box(_:&str){}
 
+/// Tauri's default WebView2 flags, sound without a click first (the reader window never gets one), and an opt-in localhost DevTools port for
+/// the packaged acceptance harness (some WebView2 runtimes ignore WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS). Every window must use the same ones:
+/// WebView2 refuses a second set on one data folder.
+fn browser_args()->String{
+ let mut args="--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required".to_string();
+ if let Some(port)=std::env::var("VANG_E2E_CDP_PORT").ok().and_then(|p|p.parse::<u16>().ok()){args+=&format!(" --remote-debugging-port={port}");}
+ args
+}
+
 pub fn run() {
  let ctx=tauri::generate_context!();
  // Before the plugin, whose own wait on a hung first instance is 10 s and silent.
@@ -79,23 +90,21 @@ pub fn run() {
  std::panic::set_hook(Box::new(move|i|{default(i);hook(i)}));
  // First, so a second launch exits in plugin init, before `.setup` opens the store (which would mark the first instance's running jobs interrupted).
  // No `unwrap`: a forwarded launch can arrive before `.setup` has built the window.
- let app=tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app,_,_|{if let Some(w)=app.get_webview_window("main"){let _=w.unminimize();let _=w.show();let _=w.set_focus();}})).plugin(tauri_plugin_notification::init()).plugin(tauri_plugin_dialog::init()).plugin(tauri_plugin_updater::Builder::new().build()).manage(update::Updates::default()).setup(|app|{
+ let app=tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app,_,_|read::show_main(app))).plugin(tauri_plugin_notification::init()).plugin(tauri_plugin_dialog::init()).plugin(tauri_plugin_updater::Builder::new().build()).manage(update::Updates::default()).manage(read::Reader::default()).on_window_event(|w,e|if matches!(e,tauri::WindowEvent::Destroyed){read::window_gone(w.app_handle(),w.label())}).setup(|app|{
   let root=app.path().app_local_data_dir()?;
   let resource=app.path().resource_dir()?;
   let source=PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_owned();
   let store=Arc::new(Store::open(&root).map_err(std::io::Error::other)?);
   let runtime=Arc::new(Runtime::new(resource,source));
   app.manage(AppState{store:store.clone(),runtime:runtime.clone()});
-  // Tauri's default WebView2 flags, plus an opt-in localhost DevTools port for the packaged acceptance harness
-  // (some WebView2 runtimes ignore WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS).
-  let mut args="--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection".to_string();
-  if let Some(port)=std::env::var("VANG_E2E_CDP_PORT").ok().and_then(|p|p.parse::<u16>().ok()){args+=&format!(" --remote-debugging-port={port}");}
   #[cfg(windows)] single_instance::end_orphaned_webview(&root.join("EBWebView"));
-  let mut window=tauri::WebviewWindowBuilder::from_config(app.handle(),&app.config().app.windows[0])?.additional_browser_args(&args);
+  let mut window=tauri::WebviewWindowBuilder::from_config(app.handle(),&app.config().app.windows[0])?.additional_browser_args(&browser_args());
   if titlebar::system_dark(){window=window.background_color(titlebar::DARK_GROUND);}
   window.build()?;
   // Jobs start once the window is up, so none runs unseen behind a failed start's error box.
-  runtime.start(store);Ok(())
- }).invoke_handler(tauri::generate_handler![list_projects,create_project,load_project,save_project,delete_project,list_project_versions,restore_project_version,get_settings,save_settings,list_jobs,enqueue_job,cancel_queued,cancel_job,retry_job,runtime_status,export_diagnostics,read_text_file,import_asset,get_asset,list_models,download_model,export_text,export_asset,export_asset_new,list_voices,save_voice,reveal_path,update::update_check,update::update_download,update::update_install,update::update_last_install,titlebar::set_titlebar]).build(ctx).expect("Khởi tạo Vang");
+  runtime.start(store.clone());
+  // The key can wait for its registration; the window cannot.
+  let handle=app.handle().clone();std::thread::spawn(move||if let Ok(v)=store.settings(){read::apply(&handle,&v);});Ok(())
+ }).invoke_handler(tauri::generate_handler![list_projects,create_project,load_project,save_project,delete_project,list_project_versions,restore_project_version,get_settings,save_settings,list_jobs,enqueue_job,cancel_queued,cancel_job,retry_job,runtime_status,export_diagnostics,read_text_file,import_asset,get_asset,list_models,download_model,export_text,export_asset,export_asset_new,list_voices,save_voice,reveal_path,update::update_check,update::update_download,update::update_install,update::update_last_install,titlebar::set_titlebar,read::read_active,read::read_take,read::read_speak,read::read_place,read::read_done,read::read_close]).build(ctx).expect("Khởi tạo Vang");
  app.run(|handle,event|match event{tauri::RunEvent::Ready=>drop(std::panic::take_hook()),tauri::RunEvent::Exit=>{handle.state::<AppState>().runtime.shutdown.store(true,Ordering::Relaxed);std::thread::sleep(std::time::Duration::from_millis(250));},_=>{}});
 }

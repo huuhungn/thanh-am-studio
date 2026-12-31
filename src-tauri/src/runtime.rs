@@ -7,6 +7,8 @@ use std::{fs,io::{BufRead,BufReader,Write},path::{Path,PathBuf},process::{Comman
 pub const MODELS:&[(&str,&str,&str,&str)] = &[("vieneu-v3","VieNeu v3 Turbo","tts","Apache-2.0"),("whisper-small","Whisper Small","stt","MIT"),("whisper-turbo","Whisper Large v3 Turbo","stt","MIT"),("diarization","Phân biệt người nói (pyannote + CAM++)","stt","MIT, Apache-2.0"),("htdemucs","Tách giọng và nhạc nền (HTDemucs)","separation","Mã MIT; trọng số chưa rõ giấy phép (huấn luyện trên MusDB-HQ, chỉ cho nghiên cứu, và 800 bài hát chưa công bố)"),("separation-runtime","Gói chạy tách nhạc nền (Python + PyTorch)","runtime","BSD-3-Clause (PyTorch), MIT (Demucs), Giấy phép Phần mềm Đơn giản của Intel (oneMKL), Apache-2.0 kèm ngoại lệ LLVM (LLVM OpenMP), PSF-2.0 (Python)")];
 /// Queued TTS jobs share one worker process so the model loads once (~13 s on CPU).
 pub const TTS_BATCH:usize=32;
+/// Folders in `jobs` that belong to `Runtime::speak`, which no job names.
+const READING:&str="read-";
 /// Workers join a kill-on-close job object so a crashed or killed app never leaves Python running.
 #[cfg(windows)] fn worker_job()->usize{static JOB:std::sync::OnceLock<usize>=std::sync::OnceLock::new();*JOB.get_or_init(||unsafe{use windows_sys::Win32::System::JobObjects::*;let h=CreateJobObjectW(std::ptr::null(),std::ptr::null());let mut info:JOBOBJECT_EXTENDED_LIMIT_INFORMATION=std::mem::zeroed();info.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;SetInformationJobObject(h,JobObjectExtendedLimitInformation,&info as *const _ as *const _,std::mem::size_of_val(&info) as u32);h as usize})}
 /// A job object of its own per worker, nested in the global one: ending or cancelling a worker takes down everything it started.
@@ -62,6 +64,8 @@ pub fn transcript_rows(segments:&[Value])->Result<Vec<Value>>{let mut transcript
 pub fn remove_stems(dir:&Path){for e in fs::read_dir(dir).into_iter().flatten().flatten(){if e.path().extension().is_some_and(|x|x.eq_ignore_ascii_case("flac")){let _=fs::remove_file(e.path());}}}
 /// Versions up to 1.0.31 left a second copy of every take and export in `jobs/<id>/`. Deletes a file there only when its exact bytes are an asset (assets are named by their SHA-256, checked again here).
 pub fn remove_imported_copies(root:&Path){
+ // What a reading left behind when the app was killed in the middle of it.
+ for dir in fs::read_dir(root.join("jobs")).into_iter().flatten().flatten(){if dir.file_name().to_string_lossy().starts_with(READING){let _=fs::remove_dir_all(dir.path());}}
  let sha=|p:&Path|{let mut h=Sha256::new();fs::File::open(p).and_then(|mut f|std::io::copy(&mut f,&mut h)).ok().map(|_|format!("{:x}",h.finalize()))};
  for dir in fs::read_dir(root.join("jobs")).into_iter().flatten().flatten().filter(|d|d.file_type().is_ok_and(|t|t.is_dir())){for e in fs::read_dir(dir.path()).into_iter().flatten().flatten(){
   let p=e.path();let Some(ext)=p.extension().and_then(|x|x.to_str()).filter(|x|*x!="log") else{continue};if !e.file_type().is_ok_and(|t|t.is_file()){continue}
@@ -128,16 +132,7 @@ impl Runtime{
  fn attempt(&self,s:&Store,engine:Engine,fell_back:bool,request:&Value,out:&Path,ids:&[String])->Result<Attempt>{
   let id=request["id"].as_str().ok_or("INVALID_REQUEST")?.to_string();let is_tts=!ids.is_empty();
   let mut run=Attempt{pending:(0..ids.len()).collect(),..Attempt::default()};
-  let log=fs::OpenOptions::new().create(true).append(true).open(out.join("worker.log")).map_err(|e|e.to_string())?;
-  let mut cmd=match engine{
-   Engine::Python=>{let separating=request["operation"]=="separate";let python=if separating{crate::pack::ready_python(&s.root,&self.worker().with_file_name("models.json"))?}else{self.python().ok_or("RUNTIME_MISSING: Cài runtime Python riêng trước.")?};let mut c=Command::new(python);if separating{c.arg("-B");}c.arg("-I").arg("-X").arg("utf8").arg(self.worker()).env("PYTHONUTF8","1").env("PYTHONIOENCODING","utf-8");c},
-   Engine::Rust=>Command::new(self.native_worker().ok_or("RUNTIME_MISSING: Thiếu bộ xử lý gốc.")?)};
-  if let Some(f)=self.ffmpeg(){cmd.env("VANG_FFMPEG",&f).env("VANG_FFPROBE",f.with_file_name("ffprobe.exe"));}cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::from(log)).env("HF_HUB_DISABLE_TELEMETRY","1");
-  #[cfg(windows)] cmd.creation_flags(0x08000000);
-  let mut child=cmd.spawn().map_err(|e|format!("WORKER_START: {e}"))?;
-  let job=Job::new();job.adopt(&child);
-  let mut input=child.stdin.take().ok_or("WORKER_STDIN")?;if let Err(e)=writeln!(input,"{request}"){job.kill();let _=child.kill();let _=child.wait();return Err(format!("WORKER_REQUEST: {e}"))}drop(input);
-  let stdout=child.stdout.take().ok_or("WORKER_STDOUT")?;let(tx,rx)=std::sync::mpsc::channel();thread::spawn(move||{for line in BufReader::new(stdout).lines(){match line{Ok(s)=>{if tx.send(s).is_err(){break}},Err(_)=>break}}});
+  let (mut child,job,rx)=self.spawn_worker(s,engine,request,out)?;
   loop{
    let all_cancelled=if is_tts{run.pending.iter().all(|&i|s.job(&ids[i]).map(|x|x["status"]=="cancelled").unwrap_or(true))}else{s.job(&id)?["status"]=="cancelled"};
    if self.shutdown.load(Ordering::Relaxed)||all_cancelled{job.kill();let _=child.kill();let _=child.wait();
@@ -153,6 +148,57 @@ impl Runtime{
     return Ok(run)}
    thread::sleep(Duration::from_millis(100));
   }
+ }
+ /// Starts one worker process on `request`; its output lines arrive on the channel, which closes when the process ends.
+ fn spawn_worker(&self,s:&Store,engine:Engine,request:&Value,out:&Path)->Result<(std::process::Child,Job,std::sync::mpsc::Receiver<String>)>{
+  let log=fs::OpenOptions::new().create(true).append(true).open(out.join("worker.log")).map_err(|e|e.to_string())?;
+  let mut cmd=match engine{
+   Engine::Python=>{let separating=request["operation"]=="separate";let python=if separating{crate::pack::ready_python(&s.root,&self.worker().with_file_name("models.json"))?}else{self.python().ok_or("RUNTIME_MISSING: Cài runtime Python riêng trước.")?};let mut c=Command::new(python);if separating{c.arg("-B");}c.arg("-I").arg("-X").arg("utf8").arg(self.worker()).env("PYTHONUTF8","1").env("PYTHONIOENCODING","utf-8");c},
+   Engine::Rust=>Command::new(self.native_worker().ok_or("RUNTIME_MISSING: Thiếu bộ xử lý gốc.")?)};
+  if let Some(f)=self.ffmpeg(){cmd.env("VANG_FFMPEG",&f).env("VANG_FFPROBE",f.with_file_name("ffprobe.exe"));}cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::from(log)).env("HF_HUB_DISABLE_TELEMETRY","1");
+  #[cfg(windows)] cmd.creation_flags(0x08000000);
+  let mut child=cmd.spawn().map_err(|e|format!("WORKER_START: {e}"))?;
+  let job=Job::new();job.adopt(&child);
+  let mut input=child.stdin.take().ok_or("WORKER_STDIN")?;if let Err(e)=writeln!(input,"{request}"){job.kill();let _=child.kill();let _=child.wait();return Err(format!("WORKER_REQUEST: {e}"))}drop(input);
+  let stdout=child.stdout.take().ok_or("WORKER_STDOUT")?;let(tx,rx)=std::sync::mpsc::channel();thread::spawn(move||{for line in BufReader::new(stdout).lines(){match line{Ok(s)=>{if tx.send(s).is_err(){break}},Err(_)=>break}}});
+  Ok((child,job,rx))
+ }
+ /// Reads `texts` aloud without a job: `send` gets one WAV per text, in order (empty for a text without anything to say). Nothing goes into
+ /// the database, and the folder with the audio is gone when it ends. What a failing native worker could not finish runs on Python, once.
+ pub fn speak(&self,s:&Store,texts:&[String],voice:Option<&str>,stopped:&dyn Fn()->bool,send:&mut dyn FnMut(Vec<u8>))->Result<()>{
+  if texts.is_empty(){return Ok(())}
+  let model=model_path(s,"vieneu-v3")?;if !model.join("installed.json").is_file(){return Err("MODEL_MISSING".into())}
+  let id=format!("{READING}{}",uuid::Uuid::new_v4());let ffmpeg=self.ffmpeg();
+  let items=texts.iter().enumerate().map(|(i,t)|prepare_request(s,&json!({"kind":"tts","id":i.to_string(),"payload":{"text":t,"voice_id":voice}}),ffmpeg.as_deref()).map(|r|r["payload"].clone())).collect::<Result<Vec<_>>>()?;
+  struct Gone(PathBuf);impl Drop for Gone{fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
+  let folder=Gone(s.root.join("jobs").join(&id));let out=&folder.0;fs::create_dir_all(out).map_err(|e|e.to_string())?;
+  let mut request=json!({"protocol":1,"id":id,"operation":"tts","payload":{"model_path":model,"items":items},"output_dir":out,"models_dir":s.root.join("models")});
+  let mut engine=self.engine_for(s,&request);
+  let (mut audio,mut next,mut said,mut refused)=(vec![None;texts.len()],0,false,None);
+  let error=|e:&Value|{let code=e["code"].as_str().unwrap_or("WORKER_ERROR");(code.to_string(),format!("{code}: {}",e["message"].as_str().unwrap_or("Lỗi worker")))};
+  loop{
+   let todo:Vec<usize>=(0..texts.len()).filter(|&i|audio[i].is_none()).collect();request["payload"]["items"]=json!(todo.iter().map(|&i|&items[i]).collect::<Vec<_>>());
+   let (mut child,job,rx)=self.spawn_worker(s,engine,&request,out)?;let (mut code,mut failure)=(None,None);
+   loop{
+    if stopped()||self.shutdown.load(Ordering::Relaxed){job.kill();let _=child.kill();let _=child.wait();return Err("CANCELLED".into())}
+    let line=match rx.recv_timeout(Duration::from_millis(50)){Ok(l)=>l,Err(std::sync::mpsc::RecvTimeoutError::Timeout)=>continue,Err(_)=>break};
+    let Some(e)=serde_json::from_str::<Value>(&line).ok().filter(|e|e["id"]==id.as_str()&&e["protocol"]==1) else{continue};
+    match e["event"].as_str(){
+     Some("item")=>{let Some(&i)=e["index"].as_u64().and_then(|k|todo.get(k as usize)) else{continue};
+      if e["error"].is_null(){let path=validate_output(out,Path::new(&required(&e["result"],"path")?))?;audio[i]=Some(fs::read(&path).map_err(|e|e.to_string())?);said=true;let _=fs::remove_file(path);}
+      else{let (c,text)=error(&e["error"]);if engine==Engine::Rust&&engine::eligible_code(&c){code=Some(c);}else{audio[i]=Some(Vec::new());refused=Some(text);}}
+      while let Some(wav)=audio.get_mut(next).and_then(Option::as_mut){send(std::mem::take(wav));next+=1;}}
+     Some("error")=>{let (c,text)=error(&e);failure=Some(text);code=Some(c);}
+     _=>{}}
+   }
+   let exit=child.wait().map_err(|e|e.to_string())?.code();job.kill();
+   if next==texts.len(){break}
+   if engine==Engine::Rust&&code.as_deref().map_or_else(||engine::eligible_exit(exit),engine::eligible_code){
+    engine::log_fallback(&s.root,"tts",code.as_deref().unwrap_or("WORKER_EXIT"),exit,"rerun",items.iter().any(|i|i["reference_path"].is_string()));engine=Engine::Python;continue}
+   return Err(failure.unwrap_or_else(||format!("WORKER_EXIT: {exit:?}. {}",exit_hint(exit))))
+  }
+  // A text without words among others is skipped; when nothing at all could be said, say why.
+  match refused{Some(e) if !said=>Err(e),_=>Ok(())}
  }
  #[allow(clippy::too_many_arguments)]
  fn on_event(&self,s:&Store,engine:Engine,fell_back:bool,run:&mut Attempt,e:&Value,id:&str,ids:&[String],request:&Value,live:bool){

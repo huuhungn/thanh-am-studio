@@ -1,0 +1,68 @@
+import {useEffect,useRef,useState} from 'react';
+import ReactDOM from 'react-dom/client';
+import {Channel,invoke} from '@tauri-apps/api/core';
+import {listen} from '@tauri-apps/api/event';
+import {Pause,Play,X} from 'lucide-react';
+import {VoiceMark} from './mark';
+import {readingParts,spoken} from './reading';
+import {applyTheme,readTheme} from './theme';
+import type {AppSettings,Voice} from './types';
+import {DEFAULT_VOICE} from './voices';
+import './styles.css';
+const pref=(key:string)=>{try{return localStorage.getItem(key);}catch{return null;}};
+/** Parts asked for at a time, and how many may be left before the next ones are asked for: a long text is not synthesized long before anyone hears it. */
+const BATCH=8,AHEAD=3;
+/** Seconds of quiet between two parts. */
+const GAP=.25;
+type View={line:string;state:'wait'|'read'|'note';needsVoice?:boolean};
+/** One reading: asks for the audio in batches and plays it without gaps. `onView` gets what to show, `onEnd` is called when the last word was said. */
+function read(parts:string[],voice:string|null,settings:AppSettings,onView:(v:View)=>void,onEnd:()=>void){
+ const ctx=new AudioContext(),plan:{at:number;line:string}[]=[],codeSwitch=pref('thanh-am-codeswitch')==='1';
+ let live=true,asked=0,got=0,busy=false,end=0,shown='',decoding=Promise.resolve();
+ const stop=()=>{live=false;clearInterval(timer);void ctx.close();};
+ const fail=(e:unknown)=>{if(!live)return;stop();const missing=String(e).startsWith('MODEL_MISSING');onView({state:'note',needsVoice:missing,line:missing?'Cần tải gói giọng đọc trước.':'Chưa đọc được đoạn này. Bấm phím lại để thử lần nữa.'});};
+ const ask=()=>{
+  const from=asked,texts=parts.slice(from,from+BATCH);asked+=texts.length;busy=true;
+  const onAudio=new Channel<ArrayBuffer>(wav=>{const i=got++;decoding=decoding.then(async()=>{
+   if(!live||!wav.byteLength)return;const sound=await ctx.decodeAudioData(wav);if(!live)return;
+   const source=ctx.createBufferSource();source.buffer=sound;source.connect(ctx.destination);const at=Math.max(ctx.currentTime+.02,end);source.start(at);end=at+sound.duration+GAP;plan.push({at,line:parts[i]});}).catch(fail);});
+  invoke('read_speak',{texts:texts.map(t=>spoken(t,settings.dictionary,codeSwitch)),voiceId:voice,onAudio}).then(()=>{busy=false;},fail);
+ };
+ const timer=setInterval(()=>{
+  const now=ctx.currentTime;while(plan.length&&plan[0].at<=now){shown=plan.shift()!.line;onView({state:'read',line:shown});}
+  if(!busy&&asked<parts.length&&got-plan.length>=asked-AHEAD)ask();
+  // Every part asked for has arrived and been decoded into `end`, and `end` has passed.
+  if(!busy&&asked===parts.length&&got===asked&&!plan.length)void decoding.then(()=>{if(live&&!plan.length&&ctx.currentTime>=end-GAP){stop();onEnd();}});
+ },100);
+ ask();return {stop,pause:(on:boolean)=>void(on?ctx.suspend():ctx.resume())};
+}
+/** The small window over the other applications: whose voice, the words being said, pause and close. */
+function Reader(){
+ const [view,setView]=useState<View>({line:'',state:'wait'}),[voice,setVoice]=useState(DEFAULT_VOICE),[paused,setPaused]=useState(false),now=useRef<ReturnType<typeof read>>(undefined);
+ const close=(openMain=false)=>void invoke('read_close',{openMain});
+ useEffect(()=>{
+  let turn=0,leave=0;
+  const start=async()=>{
+   const mine=++turn;clearTimeout(leave);now.current?.stop();now.current=undefined;setPaused(false);setView({line:'',state:'wait'});
+   const [text,settings,voices]=await Promise.all([invoke<string|null>('read_take'),invoke<AppSettings>('get_settings'),invoke<Voice[]>('list_voices')]);if(mine!==turn)return;
+   const parts=readingParts(text??'');
+   if(!parts.length){void invoke('read_done');setView({line:'Không thấy chữ nào được bôi đen.',state:'note'});leave=window.setTimeout(close,2600);return;}
+   const chosen=voices.find(v=>v.id===pref('thanh-am-voice'));setVoice(chosen?.name??DEFAULT_VOICE);setView({line:parts[0],state:'wait'});
+   now.current=read(parts,chosen?.id??null,settings,v=>{setView(v);if(v.state==='note')void invoke('read_done');},()=>{void invoke('read_done');leave=window.setTimeout(close,700);});
+  };
+  const listening=listen('read',()=>void start());void listening.then(start);
+  // The window is as big as its content whatever the screen's scale and the text size in Windows.
+  let scale=0;const place=()=>{if(devicePixelRatio!==scale){scale=devicePixelRatio;void invoke('read_place',{scale});}};place();window.addEventListener('resize',place);
+  return()=>{turn=-1;clearTimeout(leave);now.current?.stop();window.removeEventListener('resize',place);void listening.then(off=>off());};
+ },[]);
+ const toggle=()=>{now.current?.pause(!paused);setPaused(!paused);};
+ return <main className="reader" data-tauri-drag-region>
+  <VoiceMark name={voice} ready={view.state==='read'} size={40}/>
+  <p role={view.state==='note'?'alert':undefined} className={view.state==='wait'?'waiting':undefined}>{view.line||'Đang lấy chữ…'}</p>
+  {view.needsVoice?<button type="button" className="primary" onClick={()=>close(true)}>Mở Vang</button>
+   :view.state==='read'&&<button type="button" className="icon-button" aria-label={paused?'Đọc tiếp':'Tạm dừng'} title={paused?'Đọc tiếp':'Tạm dừng'} onClick={toggle}>{paused?<Play size={18}/>:<Pause size={18}/>}</button>}
+  <button type="button" className="icon-button" aria-label="Đóng" title="Đóng" onClick={()=>close()}><X size={18}/></button>
+ </main>;
+}
+applyTheme(document.documentElement,readTheme(),matchMedia('(prefers-color-scheme: dark)').matches);
+ReactDOM.createRoot(document.getElementById('root')!).render(<Reader/>);

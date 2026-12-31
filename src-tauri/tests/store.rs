@@ -203,6 +203,17 @@ fn app_settings_default_roundtrip_and_validation() {
 }
 
 #[test]
+fn the_reading_key_and_the_background_choice_are_checked_and_kept() {
+    let tmp = tempfile::tempdir().unwrap();
+    let s = Store::open(tmp.path()).unwrap();
+    s.save_settings(json!({"dictionary":{},"hotkey":"Ctrl+Shift+9","background":true})).unwrap();
+    // a dictionary-only save keeps both; "" turns the key off
+    assert_eq!(s.save_settings(json!({"dictionary":{"a":"b"}})).unwrap(), json!({"dictionary":{"a":"b"},"hotkey":"Ctrl+Shift+9","background":true}));
+    assert_eq!(s.save_settings(json!({"dictionary":{},"hotkey":"","background":false})).unwrap(), json!({"dictionary":{},"hotkey":"","background":false}));
+    for bad in [json!({"dictionary":{},"hotkey":"Ctrl+C"}), json!({"dictionary":{},"hotkey":7}), json!({"dictionary":{},"background":"yes"})] { assert!(s.save_settings(bad).unwrap_err().starts_with("INVALID_SETTINGS")); }
+}
+
+#[test]
 fn a_segment_chapter_survives_save_and_load() {
     let tmp = tempfile::tempdir().unwrap();
     let store = Store::open(tmp.path()).unwrap();

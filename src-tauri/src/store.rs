@@ -219,6 +219,10 @@ impl Store {
    for op in crate::engine::OPS{let (from,to)=(old["worker_engines"][op].as_str().unwrap_or("auto"),m.get(*op).and_then(Value::as_str).unwrap_or("auto"));if from!=to{crate::engine::log_change(&self.root,op,from,to);}}
    e.clone()}};
   let mut s=json!({"dictionary":d});if !engines.is_null(){s["worker_engines"]=engines;}
+  // The reading key ("" is off) and staying open in the background: kept when absent, like the engines.
+  if v["hotkey"].as_str().is_some_and(|k|!k.is_empty()&&crate::read::parse_hotkey(k).is_none())||!matches!(v["hotkey"],Value::Null|Value::String(_)){return Err("INVALID_SETTINGS: hotkey".into())}
+  if !matches!(v["background"],Value::Null|Value::Bool(_)){return Err("INVALID_SETTINGS: background".into())}
+  for k in ["hotkey","background"]{let x=if v[k].is_null(){&old[k]}else{&v[k]};if !x.is_null(){s[k]=x.clone();}}
   self.db.lock().map_err(err)?.execute("INSERT INTO settings VALUES('app',?1) ON CONFLICT(key) DO UPDATE SET data=excluded.data",[s.to_string()]).map_err(err)?;Ok(s)
  }
 }
