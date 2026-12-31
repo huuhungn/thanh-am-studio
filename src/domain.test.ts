@@ -116,7 +116,7 @@ describe('subtitle and text contracts',()=>{
  it('reads days of one month whatever follows, unless it counts them',()=>{
   for(const after of [' với nhiều hoạt động',' theo lịch',' cho học sinh',' trên cả nước',' hằng năm',' năm nay',' tháng này',' người dân được nghỉ',' em nghỉ học','.'])reads([[`Hội chợ diễn ra từ 20-25/12${after}`,`Hội chợ diễn ra từ 20 đến 25 tháng 12${after}`]]);
   reads([['Tuần 20-26/5 học online','Tuần 20 đến 26 tháng 5 học online']]);
-  for(const text of ['từ 25-30/1 lớp','từ 25-30/1 người','trong 8-10/7 ngày','trong 10-15/1 phút','Tỉ lệ: từ 25-30/1','từ 3-5/10 điểm','mỗi tuần 5-6/7 ngày','Tuần 8-9/10 điểm'])expect(normalizeText(text,{}),text).not.toContain('tháng');
+  for(const text of ['từ 25-30/1 lớp','từ 25-30/1 người','trong 8-10/7 ngày','trong 10-15/1 phút','Tỉ lệ: từ 25-30/1','Tỷ lệ : từ 25-30/1','từ 3-5/10 điểm','mỗi tuần 5-6/7 ngày','Tuần 8-9/10 điểm'])expect(normalizeText(text,{}),text).not.toContain('tháng');
  });
  it('reads a two-digit year after a word for a day',()=>{
   reads([['ngày 2/9/45','ngày 2 tháng 9 năm 1945'],['Sáng 30.4.75.','Sáng ngày 30 tháng tư năm 1975.'],['sinh 1/5/09','sinh ngày 1 tháng 5 năm 2009'],['Hạn sử dụng đến ngày 31/12/30','Hạn sử dụng đến ngày 31 tháng 12 năm 30'],['Ngày 3/2/30 Đảng ra đời.','Ngày 3 tháng 2 năm 30 Đảng ra đời.'],['Ngày 1/9/39','Ngày 1 tháng 9 năm 39'],['sinh 1/9/39','sinh ngày 1 tháng 9 năm 1939'],['ngày 1/9/29','ngày 1 tháng 9 năm 2029'],['ngày 1/9/40','ngày 1 tháng 9 năm 1940'],['từ ngày 1/1/27 đến 1/1/32','từ ngày 1 tháng 1 năm 2027 đến ngày 1 tháng 1 năm 32'],['từ ngày 2/9/45 đến 30/4/75','từ ngày 2 tháng 9 năm 1945 đến ngày 30 tháng tư năm 1975']]);
