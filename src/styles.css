@@ -119,6 +119,8 @@ main:focus{outline:none}
 .alert p{white-space:pre-wrap;overflow-wrap:anywhere}
 .alert.error{background:var(--danger-soft);color:var(--danger)}
 .alert .primary{min-height:36px}
+.alert.update{flex-wrap:wrap;justify-content:flex-end}
+.alert.update>span{flex-basis:280px}
 .toast{position:fixed;right:24px;bottom:128px;z-index:25;display:flex;align-items:center;gap:8px;max-width:min(520px,calc(100vw - 48px));padding:8px 8px 8px 18px;border-radius:14px;background:var(--ink);color:var(--bg);font-size:14px;line-height:1.5;animation:rise .2s var(--ease-out)}
 .toast>span{flex:1}
 .toast :is(.quiet,.icon-button){color:inherit}
@@ -440,7 +442,13 @@ html:has(.transcript-panel .search input:not(:placeholder-shown)){scroll-padding
 .runtime-checks span{display:inline-flex;align-items:center;gap:6px}
 .runtime-checks .is-ready{color:var(--ink)}
 .update-settings .check+.update-actions{margin-top:14px}
-.update-settings p{margin:0 0 14px;color:var(--muted);font-size:14px}
+.update-settings p{margin:0 0 14px;font-size:14px}
+.update-settings p+:is(.checked,.update-progress){margin-top:-10px}
+.update-settings .checked{color:var(--muted)}
+.update-progress{display:flex;align-items:center;gap:12px;max-width:460px;height:22px;margin-bottom:14px;color:var(--muted);font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}
+/* A new version is waiting; the button's name says which. */
+.has-news{position:relative}
+.has-news::after{content:'';position:absolute;top:4px;left:22px;width:8px;height:8px;border:2px solid var(--bg);box-sizing:content-box;border-radius:50%;background:var(--ink)}
 .read-anywhere .check+.check,.hotkey-row+.check,.read-anywhere .hint+.check{margin-top:14px}
 .hotkey-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin-top:14px}
 .hotkey-row .outlined{min-width:148px}

@@ -2,16 +2,23 @@
 //! The updater plugin verifies every package against the public key in tauri.conf.json before running it. Workers
 //! need no stopping first: they sit in a kill-on-close job object, so they end with the app when the installer starts.
 use serde_json::{json,Value};
-use std::{path::{Path,PathBuf},sync::Mutex,time::Duration};
-use tauri::{AppHandle,Emitter,Manager,State};
+use std::{io::Write,path::{Path,PathBuf},sync::Mutex,time::Duration};
+use tauri::{async_runtime::{spawn,JoinHandle},AppHandle,Emitter,Manager,State};
 use tauri_plugin_updater::{Update,UpdaterBuilder,UpdaterExt};
 use crate::store::Result;
 
 #[derive(Default)]
-pub struct Updates {found:Mutex<Option<Update>>,ready:Mutex<Option<(Update,PathBuf)>>}
+pub struct Updates {found:Mutex<Option<Update>>,ready:Mutex<Option<(Update,PathBuf)>>,stop:Mutex<Option<Stop>>}
+type Stop=Box<dyn Fn()+Send>;
 
 /// A stalled connection fails instead of keeping the check or download pending all session; no total timeout, the installer is ~200 MB.
-fn builder(app:&AppHandle)->UpdaterBuilder{app.updater_builder().configure_client(|c|c.connect_timeout(Duration::from_secs(30)).read_timeout(Duration::from_secs(60)))}
+fn patient(c:reqwest::ClientBuilder)->reqwest::ClientBuilder{c.connect_timeout(Duration::from_secs(30)).read_timeout(Duration::from_secs(60))}
+fn builder(app:&AppHandle)->UpdaterBuilder{app.updater_builder().configure_client(patient)}
+fn client()->Result<reqwest::Client>{
+ // The plugin installs its TLS provider in check(), which the acceptance manifest (restore_update) skips.
+ let _=rustls::crypto::ring::default_provider().install_default();
+ patient(reqwest::Client::builder().user_agent("Vang")).build().map_err(|e|e.to_string())
+}
 /// Downloaded installers wait here, not in memory, until the app closes; `installing` marks an install in progress.
 fn dir(app:&AppHandle)->Result<PathBuf>{Ok(app.path().app_local_data_dir().map_err(|e|e.to_string())?.join("updates"))}
 fn summary(u:&Update)->Value{json!({"version":u.version,"notes":u.body,"date":u.date.map(|d|d.unix_timestamp())})}
@@ -27,26 +34,83 @@ pub async fn update_check(app:AppHandle,u:State<'_,Updates>)->Result<Value>{
   Err(_)=>builder(&app).build().map_err(|e|e.to_string())?.check().await.map_err(|e|e.to_string())?,
  };
  // Nothing newer: the installer kept for an earlier update (or the one just installed) is no longer needed.
- if found.is_none(){let _=std::fs::remove_dir_all(dir(&app)?);}
- let out=found.as_ref().map(summary).unwrap_or(Value::Null);*u.found.lock().map_err(|e|e.to_string())?=found;Ok(out)
+ // That includes a release withdrawn while its installer waited here.
+ if found.is_none(){*u.ready.lock().map_err(|e|e.to_string())?=None;let _=std::fs::remove_dir_all(dir(&app)?);}
+ let mut out=found.as_ref().map(summary).unwrap_or(Value::Null);
+ // On a connection billed by volume the window asks before the download, and says how large it is.
+ if let (Some(update),true)=(&found,metered()){
+  let head=client()?.head(update.download_url.clone()).send().await.ok().filter(|r|r.status().is_success());
+  out["metered"]=json!(true);out["size"]=json!(head.and_then(|r|r.headers().get("content-length")?.to_str().ok()?.parse::<u64>().ok()));
+ }
+ *u.found.lock().map_err(|e|e.to_string())?=found;Ok(out)
 }
 
-/// Downloads (and verifies) the update found by `update_check` to disk, reporting `update-progress` once per percent;
-/// an installer kept from an earlier session is reused when it still matches this update's signature.
+/// Whether Windows says this connection is billed by volume: mobile data, a phone hotspot, or a network the user marked as
+/// metered. Unknown counts as not metered.
+fn metered()->bool{
+ use windows::Networking::Connectivity::{NetworkCostType,NetworkInformation};
+ let cost=||NetworkInformation::GetInternetConnectionProfile()?.GetConnectionCost()?.NetworkCostType();
+ cost().is_ok_and(|c|c==NetworkCostType::Fixed||c==NetworkCostType::Variable)
+}
+
+/// Downloads `url` into `part`, continuing after the bytes already there when the server allows it. `progress` gets the bytes
+/// on disk and the full size. The caller verifies the result: nothing here proves that old and new bytes belong together.
+pub async fn fetch(client:&reqwest::Client,url:reqwest::Url,part:&Path,mut progress:impl FnMut(u64,Option<u64>))->Result<()>{
+ let have=std::fs::metadata(part).map_or(0,|m|m.len());
+ let mut request=client.get(url).header("accept","application/octet-stream");
+ if have>0{request=request.header("range",format!("bytes={have}-"));}
+ let mut response=request.send().await.map_err(|e|e.to_string())?;
+ // Nothing after the last byte: the file was complete, only its check was still to come.
+ if have>0&&response.status()==reqwest::StatusCode::RANGE_NOT_SATISFIABLE{return Ok(())}
+ if !response.status().is_success(){return Err(format!("Download request failed with status: {}",response.status()))}
+ let resumed=response.status()==reqwest::StatusCode::PARTIAL_CONTENT;
+ let mut done=if resumed{have}else{0};let total=response.content_length().map(|n|n+done);
+ let mut file=std::fs::OpenOptions::new().create(true).write(true).append(resumed).truncate(!resumed).open(part).map_err(|e|e.to_string())?;
+ progress(done,total);
+ while let Some(chunk)=response.chunk().await.map_err(|e|e.to_string())?{
+  file.write_all(&chunk).map_err(|e|e.to_string())?;done+=chunk.len() as u64;progress(done,total);
+ }
+ file.sync_all().map_err(|e|e.to_string())
+}
+
+/// Downloads (and verifies) the update found by `update_check` to disk, reporting `update-progress` once per percent; an
+/// installer kept from an earlier session is reused when it still matches this update's signature, and a download that was
+/// cut off or stopped continues where it ended.
 #[tauri::command]
 pub async fn update_download(app:AppHandle,u:State<'_,Updates>)->Result<Value>{
  let update=u.found.lock().map_err(|e|e.to_string())?.clone().ok_or("NO_UPDATE")?;
  let dir=dir(&app)?;let file=dir.join(format!("{}.exe",update.version));
  if !std::fs::read(&file).is_ok_and(|b|update.verify(&b).is_ok()){
-  // The plugin installs its TLS provider in check(), which the acceptance manifest (restore_update) skips.
-  let _=rustls::crypto::ring::default_provider().install_default();
-  let (mut done,mut shown)=(0usize,None);
-  let bytes=update.download(|chunk,total|{done+=chunk;let pct=total.map(|t|done as u64*100/t.max(1));if pct!=shown{shown=pct;let _=app.emit("update-progress",json!({"downloaded":done,"total":total}));}},||{}).await.map_err(|e|e.to_string())?;
-  let _=std::fs::remove_dir_all(&dir);std::fs::create_dir_all(&dir).map_err(|e|e.to_string())?;
-  let part=file.with_extension("partial");std::fs::write(&part,&bytes).map_err(|e|e.to_string())?;std::fs::rename(&part,&file).map_err(|e|e.to_string())?;
+  std::fs::create_dir_all(&dir).map_err(|e|e.to_string())?;
+  let part=file.with_extension("partial");
+  loop{
+   let resumed=part.exists();
+   let (app,url,to)=(app.clone(),update.download_url.clone(),part.clone());
+   let job=spawn(async move{
+    let mut shown=None;
+    fetch(&client()?,url,&to,|done,total|{let pct=total.map(|t|done*100/t.max(1));if shown!=Some(pct){shown=Some(pct);let _=app.emit("update-progress",json!({"downloaded":done,"total":total}));}}).await
+   });
+   let JoinHandle::Tokio(task)=&job;let handle=task.abort_handle();
+   *u.stop.lock().map_err(|e|e.to_string())?=Some(Box::new(move||handle.abort()));
+   let end=job.await;*u.stop.lock().map_err(|e|e.to_string())?=None;
+   end.map_err(|_|"UPDATE_STOPPED".to_string())??;
+   match update.verify(&std::fs::read(&part).map_err(|e|e.to_string())?){
+    Ok(())=>break,
+    // Bytes of an earlier try can be the bad ones, so only a download made in one go settles it.
+    Err(e)=>{std::fs::remove_file(&part).map_err(|e|e.to_string())?;if !resumed{return Err(e.to_string())}}
+   }
+  }
+  std::fs::rename(&part,&file).map_err(|e|e.to_string())?;
  }
- let out=summary(&update);*u.ready.lock().map_err(|e|e.to_string())?=Some((update,file));Ok(out)
+ let out=summary(&update);*u.ready.lock().map_err(|e|e.to_string())?=Some((update,file.clone()));
+ // An older installer stays until this one is ready: the user may close the app during the download.
+ for old in std::fs::read_dir(&dir).into_iter().flatten().flatten(){if old.path()!=file{let _=std::fs::remove_file(old.path());}}
+ Ok(out)
 }
+
+/// Stops the running download; what is on disk stays for the next one.
+#[tauri::command]
+pub fn update_stop(u:State<'_,Updates>)->Result<()>{if let Some(stop)=u.stop.lock().map_err(|e|e.to_string())?.take(){stop();}Ok(())}
 
 /// Runs the downloaded installer (passive, keeps app data) and exits; `restart` reopens the app afterwards. On failure
 /// nothing is lost: the app keeps running and the installer stays ready for another try.
