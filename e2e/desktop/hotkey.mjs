@@ -36,7 +36,7 @@ try{
  const copy=start('powershell',['-NoProfile','-STA','-ExecutionPolicy','Bypass','-File',ps1,'-Target',file('copy.txt',text('CopyOnly'))]);await wait(3000);// Twice: the second time Vang itself was the last to fill the clipboard.
  for(let i=0;i<2;i++)await check('CopyOnly',['-Title','Vang hotkey target']);copy.kill();
  file('vang-hotkey-notepad.txt',text('Notepad'));start('notepad',[path.join(out,'vang-hotkey-notepad.txt')]);await wait(3000);await check('Notepad',['-Title','*vang-hotkey-notepad*'],'^a');
- const edge='C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',html=file('page.html',`<meta charset="utf-8"><title>vang-hotkey-edge</title><p>${text('Edge')}</p>`);
+ const edge=['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','C:/Program Files/Google/Chrome/Application/chrome.exe'].find(f=>fs.existsSync(f)),html=file('page.html',`<meta charset="utf-8"><title>vang-hotkey-edge</title><p>${text('Edge')}</p>`);
  start(edge,[`--user-data-dir=${path.join(out,'edge')}`,'--no-first-run',`--app=${pathToFileURL(html)}`]);await wait(5000);await check('Edge',['-Title','*vang-hotkey-edge*'],'^a');
  // A click-free page with nothing selected.
  file('empty.html','<meta charset="utf-8"><title>vang-hotkey-empty</title>');start(edge,[`--user-data-dir=${path.join(out,'edge')}`,`--app=${pathToFileURL(path.join(out,'empty.html'))}`]);await wait(2500);
