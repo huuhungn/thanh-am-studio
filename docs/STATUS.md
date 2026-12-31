@@ -1370,6 +1370,24 @@ aligned from both ends).
 - Unverified until the host check of the release: the update from an installed 1.0.32 with `/P /UPDATE /R`, a pinned taskbar shortcut after it, and
   the redirect of the renamed repository.
 
+### In v2.0.0: the packaged harness runs against the rebuilt interface on a normal PC (2026-12-31)
+
+`e2e/desktop/*` drives the new top bar, start page, adjust panel, save options and settings. It ran with a test profile (docs/RELEASE.md, "On a
+normal PC") against a release `vang.exe` in a copy of the installed 1.0.32 folder with the current `worker/*.py`. The native worker was the 1.0.32
+one, so the native part of the number comparison above was not exercised. The user's data folder was the same before and after.
+
+- Passed: `full`, `reopen`, `export`, `scripts`, `features`, `ux`, `clone` (WER 7.3 %), `dub`, `turbo`, `longstt` (70.5 minutes of audio in 3256 s on a
+  busy PC, worker peak 889 MB, WER 9.14 %), `dpi` (now down to 720x560 px and with the adjust panel open), `ab`, `textscale.mjs --current` (100 %)
+  and `gate.mjs` with 60 segments. The first gate run failed on its own expected length, which ignored the trims of the takes; the gate now counts them
+  (502057 ms both ways) and was repeated from the render step.
+- Dropped with the features they checked: focus mode and the first-run checklist. New: the start page's one-press reading, and the phase `shots`.
+- Not run: `offline`, `update`, `update-seeded`, `nvda`, `hc`, and text sizes above 100 %. The page-side checks of `nvda` ran without the screen reader.
+- Fixed in the app: the dock said there is no audio while the waveform of a take was still loading, and the queue showed a running transcription as a
+  package check.
+- Open: `font-variant-numeric: tabular-nums` has no effect, because Be Vietnam Pro has no `tnum` feature, so times and counters change width and the
+  text of transcript rows starts up to 16 px apart; the reading highlight of a checked take stays on one word when Whisper wrote the number words as
+  digits; a file imported again under another name shows its first name.
+
 ## Not verified / known gaps
 
 - Self-update through GitHub was observed twice, in clean Sandboxes (1.0.11 to 1.0.12 and 1.0.13 to 1.0.15, above); the per-release gate
