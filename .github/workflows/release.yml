@@ -86,9 +86,25 @@ jobs:
       # From src-tauri, so the tests run on the compiler the app ships with (rustup reads rust-toolchain.toml from here).
       - run: cargo test --tests --locked
         working-directory: src-tauri
+      - run: node scripts/small-update.mjs manifest
       - run: npm run tauri build -- --ci
         env:
           # Signs the installer for the in-app updater; the public key is in tauri.conf.json.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      # The same app without Python and FFmpeg, for installs that have exactly this runtime already.
+      - name: Small update package
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          New-Item -ItemType Directory release/small | Out-Null
+          Move-Item src-tauri/target/release/bundle/nsis/*-setup.exe* release/small
+          "VANG_RUNTIME=$(node scripts/small-update.mjs config)" >> $env:GITHUB_ENV
+          npm run tauri bundle -- --ci --bundles nsis --config src-tauri/target/small-update/tauri.conf.json
+          Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe* | Rename-Item -NewName { $_.Name -replace '-setup', '-update' }
+          Move-Item release/small/* src-tauri/target/release/bundle/nsis
+          Remove-Item release/small
+        env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       # The compilers that built the app and the native worker: cargo's cached `rustc -vV` from the last build in each target folder.
@@ -100,6 +116,8 @@ jobs:
           $exe = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe
           $name = $exe.Name  # Vang_<version>_x64-setup.exe
           Copy-Item $exe.FullName release
+          $small = Get-ChildItem src-tauri/target/release/bundle/nsis/*-update.exe
+          Copy-Item $small.FullName release
           # The in-app updater reads latest.json from the newest published release; its notes are the
           # bundled Vietnamese changelog entry, and the signature must name the tagged version.
           $tag = if ($env:GITHUB_REF -like 'refs/tags/v*') { $env:GITHUB_REF_NAME } else { 'v' + (Get-Content package.json -Raw | ConvertFrom-Json).version }
@@ -113,7 +131,11 @@ jobs:
             pub_date = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
             platforms = @{ 'windows-x86_64' = [ordered]@{
               signature = (Get-Content "$($exe.FullName).sig" -Raw).Trim()
-              url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/$name" } }
+              url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/$name" }
+              # Read by apps from 2.3.0 on; older ones and any other runtime take the full installer above.
+              "windows-x86_64-runtime-$env:VANG_RUNTIME" = [ordered]@{
+              signature = (Get-Content "$($small.FullName).sig" -Raw).Trim()
+              url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/$($small.Name)" } }
           }
           [IO.File]::WriteAllText((Join-Path $PWD 'release/latest.json'), ($feed | ConvertTo-Json -Depth 4))
           # LF line endings so `sha256sum -c SHA256SUMS.txt` works as published.
@@ -132,7 +154,7 @@ jobs:
       - name: Install over and uninstall with vang-cli open
         shell: pwsh
         timeout-minutes: 20
-        run: node e2e/desktop/install.mjs (Get-Item release/*-setup.exe).FullName silent:respawn orphan:respawn update:respawn uninstall:respawn uninstall:starting
+        run: node e2e/desktop/install.mjs (Get-Item release/*-setup.exe).FullName silent:respawn orphan:respawn update:respawn small:respawn uninstall:respawn small:none uninstall:starting
       - name: Draft release
         if: startsWith(github.ref, 'refs/tags/v')
         env:

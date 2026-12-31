@@ -229,6 +229,20 @@ Var VangOwned
 
 !macro NSIS_HOOK_PREINSTALL
   System::Store "s"
+  !ifdef VANG_RUNTIME
+    ; The small update package (scripts/small-update.mjs) has no Python and FFmpeg: it only fits over an install with the same ones.
+    ClearErrors
+    FileOpen $R0 "$INSTDIR\runtime\python\vang-runtime.txt" r
+    FileRead $R0 $R1 16
+    FileClose $R0
+    ${If} $R1 != "${VANG_RUNTIME}"
+      MessageBox MB_OK|MB_ICONSTOP "${VANG_NEEDS_SETUP}" /SD IDOK
+      SetOutPath $TEMP
+      RMDir "$INSTDIR"
+      SetErrorLevel 2
+      Quit
+    ${EndIf}
+  !endif
   ; The newest old install decides the folder: one in a folder of the user's choice is updated there, unless this run was given
   ; a folder of its own or the new name is already installed.
   ${If} $INSTDIR == "$LOCALAPPDATA\${PRODUCTNAME}"

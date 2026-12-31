@@ -67,17 +67,18 @@ let bad = 0, interrupts = 0;
 process.on('SIGINT', () => { interrupts++; });
 const report = (name, ok, facts) => { ok &&= !interrupts; bad += ok ? 0 : 1; console.log(`${ok ? 'PASS' : 'FAIL'} ${name} ${JSON.stringify({...facts, interrupts})}`); interrupts = 0; };
 
+const small = setup.replace(/-setup\.exe$/, '-update.exe'); // the package without Python and FFmpeg, built beside the full one
 const KINDS = {idle: [{}, {}], busy: [{busy: true}], respawn: [{respawn: true}], starting: []}; // starting: no client, the app has just been opened
-const install = async (kind, args, before = () => {}) => {
+const install = async (kind, args, before = () => {}, exe = setup) => {
   mark();
   for (const o of KINDS[kind]) await client(o);
   before();
-  const mine = clients.slice(), r = await run(setup, args), d = compare(), left = running();
+  const mine = clients.slice(), r = await run(exe, args), d = compare(), left = running();
   const starts = mine.map((c) => c.starts), failed = mine.map((c) => c.failed);
   closeClients();
   await sleep(500);
   const fresh = spawnSync(cli, ['status']).status;
-  report(`install ${args.join(' ')} over${before.name === 'orphan' ? ' a folder without the app' : ''}, ${kind}`, r.code === 0 && !d.missing.length && !d.stale.length && !d.extra.length && fresh === 0 && entry(), {...r, ...d, left, starts, failed, status: fresh});
+  report(`install ${exe === small ? 'small ' : ''}${args.join(' ')} over${before.name === 'orphan' ? ' a folder without the app' : ''}, ${kind}`, r.code === 0 && !d.missing.length && !d.stale.length && !d.extra.length && fresh === 0 && entry(), {...r, ...d, left, starts, failed, status: fresh});
   if (args.includes('/R')) report('the app is open again', await until(() => running().some((x) => x.startsWith('vang.exe')), 20_000), {});
 };
 const uninstall = async (kind) => {
@@ -101,6 +102,12 @@ const PHASES = {
   silent: (k) => install(k, ['/S']),
   orphan: (k) => install(k, ['/S'], function orphan() { rmSync(join(dir, 'vang.exe')); }), // what an uninstaller up to 2.2.0 can leave
   update: (k) => install(k, ['/P', '/UPDATE', '/R']), // the updater's arguments; from the second on the app is open too
+  small: async (k) => {
+    if (k !== 'none') return install(k, ['/P', '/UPDATE', '/R'], undefined, small);
+    // Without an install that has its runtime it must refuse and leave nothing.
+    const r = await run(small, ['/S']);
+    report('small package without an install is refused', r.code !== 0 && !existsSync(dir) && !entry(), {...r, folder: existsSync(dir)});
+  },
   uninstall,
 };
 const runs = (only.length ? only : Object.keys(PHASES)).flatMap((p) => { const [phase, kind] = p.split(':'); return (kind ? [kind] : Object.keys(KINDS)).map((k) => [phase, k]); });

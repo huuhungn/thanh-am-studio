@@ -1,7 +1,7 @@
 //! The update download continues after a lost connection instead of starting over.
 use std::{io::{Read,Write},net::TcpListener,sync::{Arc,Mutex}};
 use tauri::async_runtime::block_on;
-use vang::update::fetch;
+use vang::update::{fetch,runtime_id};
 
 /// Answers one request per entry of `script`: whether it honours ranges, and after how many body bytes the connection drops.
 /// Returns the address and the `range` header of every request.
@@ -43,4 +43,15 @@ fn a_server_without_ranges_starts_the_file_over(){
  let tmp=tempfile::tempdir().unwrap();let part=tmp.path().join("9.0.0.partial");std::fs::write(&part,vec![7u8;5000]).unwrap();
  let (url,_)=server(body(),vec![(false,usize::MAX)]);
  block_on(fetch(&client(),url,&part,|_,_|{})).unwrap();assert_eq!(std::fs::read(&part).unwrap(),body());
+}
+
+#[test]
+fn the_small_package_is_only_for_a_complete_runtime(){
+ let tmp=tempfile::tempdir().unwrap();let (dir,list)=(tmp.path().join("runtime"),"00b5bf29727abad0\nab12 3 ffmpeg/a b.txt\ncd34 0 python/python.exe\n");
+ assert_eq!(runtime_id(&dir),None,"an install from before 2.3.0 has no list");
+ for d in ["python","ffmpeg"]{std::fs::create_dir_all(dir.join(d)).unwrap();}
+ std::fs::write(dir.join("python/vang-runtime.txt"),list).unwrap();std::fs::write(dir.join("python/python.exe"),"").unwrap();
+ assert_eq!(runtime_id(&dir),None,"a file is missing");
+ std::fs::write(dir.join("ffmpeg/a b.txt"),"ab").unwrap();assert_eq!(runtime_id(&dir),None,"a file is cut short");
+ std::fs::write(dir.join("ffmpeg/a b.txt"),"abc").unwrap();assert_eq!(runtime_id(&dir).as_deref(),Some("00b5bf29727abad0"));
 }
