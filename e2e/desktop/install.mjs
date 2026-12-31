@@ -67,7 +67,7 @@ let bad = 0, interrupts = 0;
 process.on('SIGINT', () => { interrupts++; });
 const report = (name, ok, facts) => { ok &&= !interrupts; bad += ok ? 0 : 1; console.log(`${ok ? 'PASS' : 'FAIL'} ${name} ${JSON.stringify({...facts, interrupts})}`); interrupts = 0; };
 
-const KINDS = {idle: [{}, {}], busy: [{busy: true}], respawn: [{respawn: true}]};
+const KINDS = {idle: [{}, {}], busy: [{busy: true}], respawn: [{respawn: true}], starting: []}; // starting: no client, the app has just been opened
 const install = async (kind, args, before = () => {}) => {
   mark();
   for (const o of KINDS[kind]) await client(o);
@@ -83,6 +83,7 @@ const install = async (kind, args, before = () => {}) => {
 const uninstall = async (kind) => {
   if (!existsSync(cli)) await run(setup, ['/S']);
   for (const o of KINDS[kind]) await client(o);
+  if (kind === 'starting') { spawn(join(dir, 'vang.exe'), {stdio: 'ignore', detached: true}).unref(); await until(() => running().some((x) => x.startsWith('vang.exe')), 10_000); }
   mkdirSync(data, {recursive: true});
   writeFileSync(join(data, 'kept.txt'), 'x');
   const mine = clients.slice(), began = Date.now(), r = await run(join(dir, 'uninstall.exe'), ['/S']);
@@ -90,7 +91,8 @@ const uninstall = async (kind) => {
   await sleep(1500);
   const left = walk(dir), procs = running();
   closeClients();
-  report(`uninstall /S, ${kind}`, gone && !left.length && !existsSync(dir) && !LINKS.some(existsSync) && existsSync(join(data, 'kept.txt')), {code: r.code, goneAfter: s, folder: existsSync(dir), left: left.slice(0, 8), entry: entry(), links: LINKS.filter(existsSync), procs, starts: mine.map((c) => c.starts)});
+  // The Restart Manager waits 30 s for a program that does not end.
+  report(`uninstall /S, ${kind}`, gone && +s < 25 && !left.length && !existsSync(dir) && !LINKS.some(existsSync) && existsSync(join(data, 'kept.txt')), {code: r.code, goneAfter: s, folder: existsSync(dir), left: left.slice(0, 8), entry: entry(), links: LINKS.filter(existsSync), procs, starts: mine.map((c) => c.starts)});
 };
 
 const first = await run(setup, ['/S']);

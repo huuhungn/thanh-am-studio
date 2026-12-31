@@ -80,6 +80,20 @@ pub fn startup_hook(dir:PathBuf,notify:impl Fn(&str)+Send+Sync+'static)->Box<dyn
 #[cfg(windows)] fn message_box(text:&str){use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW,MB_ICONERROR,MB_OK,MB_SETFOREGROUND};let w=|s:&str|s.encode_utf16().chain([0]).collect::<Vec<u16>>();unsafe{MessageBoxW(std::ptr::null_mut(),w(text).as_ptr(),w("Vang").as_ptr(),MB_OK|MB_ICONERROR|MB_SETFOREGROUND);}}
 #[cfg(not(windows))] fn message_box(_:&str){}
 
+/// For the start only: ends the process when Windows ends its windows (an installer, an uninstall, signing out). Until the event loop runs, tao
+/// panics on that message, and the error box of `startup_hook` then held the uninstaller for 30 seconds. Nothing needs saving yet: jobs start
+/// with the window. Watches the windows of the calling thread until the returned function is called.
+#[cfg(windows)] pub fn end_with_session()->impl FnOnce(){
+ use windows_sys::Win32::{Foundation::{LPARAM,LRESULT,WPARAM},System::Threading::GetCurrentThreadId,UI::WindowsAndMessaging::{CallNextHookEx,SetWindowsHookExW,UnhookWindowsHookEx,CWPSTRUCT,HC_ACTION,WH_CALLWNDPROC,WM_ENDSESSION}};
+ unsafe extern "system" fn watch(code:i32,w:WPARAM,l:LPARAM)->LRESULT{unsafe{
+  if code==HC_ACTION as i32{let m=&*(l as *const CWPSTRUCT);if m.message==WM_ENDSESSION&&m.wParam!=0{std::process::exit(0)}}
+  CallNextHookEx(std::ptr::null_mut(),code,w,l)
+ }}
+ let hook=unsafe{SetWindowsHookExW(WH_CALLWNDPROC,Some(watch),std::ptr::null_mut(),GetCurrentThreadId())};
+ move||if !hook.is_null(){unsafe{UnhookWindowsHookEx(hook);}}
+}
+#[cfg(not(windows))] pub fn end_with_session()->impl FnOnce(){||{}}
+
 /// Tauri's default WebView2 flags, sound without a click first (the reader window never gets one), and an opt-in localhost DevTools port for
 /// the packaged acceptance harness (some WebView2 runtimes ignore WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS). Every window must use the same ones:
 /// WebView2 refuses a second set on one data folder.
@@ -95,7 +109,7 @@ pub fn run() {
  #[cfg(windows)] single_instance::exit_if_unresponsive(&ctx.config().identifier);
  // Until RunEvent::Ready; the default hook runs first so a debug build still prints the panic.
  let (default,hook)=(std::panic::take_hook(),startup_hook(std::env::var_os("LOCALAPPDATA").filter(|v|!v.is_empty()).map_or_else(std::env::temp_dir,PathBuf::from).join(&ctx.config().identifier),message_box));
- std::panic::set_hook(Box::new(move|i|{default(i);hook(i)}));
+ std::panic::set_hook(Box::new(move|i|{default(i);hook(i)}));let mut started=Some(end_with_session());
  // First, so a second launch exits in plugin init, before `.setup` opens the store (which would mark the first instance's running jobs interrupted).
  // No `unwrap`: a forwarded launch can arrive before `.setup` has built the window.
  let app=tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app,args,_|if !read::starts_hidden(&args){read::show_main(app)})).plugin(tauri_plugin_notification::init()).plugin(tauri_plugin_dialog::init()).plugin(tauri_plugin_updater::Builder::new().build()).manage(update::Updates::default()).manage(read::Reader::default()).on_menu_event(read::menu).on_window_event(|w,e|if matches!(e,tauri::WindowEvent::Destroyed){read::window_gone(w.app_handle(),w.label())}).setup(|app|{
@@ -118,5 +132,5 @@ pub fn run() {
   // The key can wait for its registration; the window cannot.
   let handle=app.handle().clone();std::thread::spawn(move||if let Ok(v)=store.settings(){read::apply(&handle,&v);if hidden&&handle.tray_by_id("vang").is_none(){read::show_main(&handle);}let _=read::autostart(&v,false);});Ok(())
  }).invoke_handler(tauri::generate_handler![list_projects,create_project,load_project,save_project,delete_project,list_project_versions,restore_project_version,get_settings,save_settings,list_jobs,enqueue_job,cancel_queued,cancel_job,retry_job,runtime_status,export_diagnostics,read_text_file,import_asset,get_asset,list_models,download_model,export_text,export_asset,export_asset_new,list_voices,save_voice,reveal_path,update::update_check,update::update_download,update::update_install,update::update_last_install,titlebar::set_titlebar,read::read_active,read::read_take,read::read_speak,read::read_place,read::read_done,read::read_close]).build(ctx).expect("Khởi tạo Vang");
- app.run(|handle,event|match event{tauri::RunEvent::Ready=>drop(std::panic::take_hook()),tauri::RunEvent::Exit=>{handle.state::<AppState>().runtime.shutdown.store(true,Ordering::Relaxed);std::thread::sleep(std::time::Duration::from_millis(250));},_=>{}});
+ app.run(move|handle,event|match event{tauri::RunEvent::Ready=>{drop(std::panic::take_hook());if let Some(f)=started.take(){f()}},tauri::RunEvent::Exit=>{handle.state::<AppState>().runtime.shutdown.store(true,Ordering::Relaxed);std::thread::sleep(std::time::Duration::from_millis(250));},_=>{}});
 }
