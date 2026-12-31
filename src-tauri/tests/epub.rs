@@ -305,6 +305,7 @@ fn a_link_without_an_end_ends_with_its_paragraph() {
     assert_eq!(before_four(page, ""), "Chương trước: Một\nTrời tối.\nGió lên.\nMưa rơi.");
     let list = "<p>Mục lục</p><p><a href=\"a.xhtml\">Một</p><p><a href=\"b.xhtml\">Hai</p><p><a href=\"c.xhtml\">Ba</p><p>Trời tối.</p><p>Gió lên.</p>";
     assert_eq!(before_four(list, ""), "Trời tối.\nGió lên.");
+    assert_eq!(before_four(&list.replace("Ba</p>", "Ba<br></p>"), ""), "Trời tối.\nGió lên.");
 }
 
 #[test]
@@ -325,6 +326,51 @@ fn a_contents_with_only_the_numbers_linked_is_left_out() {
     let nav = toc(&[("I. Cơn bão lớn", "Text/a.xhtml"), ("II. Đêm trên sông", "Text/b.xhtml"), ("III. Người trở về", "Text/c.xhtml"), ("IV. Bến cũ", "Text/d.xhtml")]);
     let out = read(&files, &nav);
     assert!(out.contains("Lời tựa.") && out.matches("Đêm trên sông").count() == 1, "{out}");
+}
+
+#[test]
+fn a_link_back_to_the_contents_is_not_the_word_above_a_list() {
+    let back = |word: &str, rest: &str| format!("<p><a href=\"d.xhtml\">{word}</a></p>{rest}");
+    let list = |t: [&str; 3]| format!("<p><a href=\"a.xhtml\">{}</a></p><p><a href=\"b.xhtml\">{}</a></p><p><a href=\"c.xhtml\">{}</a></p>", t[0], t[1], t[2]);
+    let choice = back("Mục lục", &format!("<h1>Ngã ba</h1>{}", list(["Rẽ trái", "Rẽ phải", "Quay lại"])));
+    assert_eq!(before_four(&choice, "").replace("# ", ""), "Mục lục\nNgã ba\nRẽ trái\nRẽ phải\nQuay lại");
+    let index = back("Contents", &format!("<h1>Bảng tra</h1>{}<p>Hết.</p>", list(["Cây", "Biển", "Gió"])));
+    assert_eq!(before_four(&index, "").replace("# ", ""), "Contents\nBảng tra\nCây\nBiển\nGió\nHết.");
+}
+
+#[test]
+fn text_beside_the_list_of_a_declared_page_stays() {
+    let toc_here = "<reference type=\"toc\" href=\"Text/p.xhtml\"/>";
+    let list = "<p><a href=\"a.xhtml\">Một</a></p><p><a href=\"b.xhtml\">Hai</a></p><p><a href=\"c.xhtml\">Ba</a></p><p><a href=\"d.xhtml\">Bốn</a></p>";
+    let foreword = "<h2>Lời tựa</h2><p>Trời tối rồi.</p><p>Gió đã lên.</p><p>Mưa rơi mau.</p>";
+    let front = |page: &str| before_four(page, toc_here).replace("# ", "");
+    assert!(front(&format!("<h1>Mục lục</h1>{list}{foreword}<p><a href=\"a.xhtml\">Trang sau</a></p>")).starts_with("Lời tựa\nTrời tối rồi.\nGió đã lên.\nMưa rơi mau."));
+    let lines: String = (1..=9).map(|n| format!("<p>Câu {n}.</p>")).collect();
+    let said: Vec<String> = (1..=9).map(|n| format!("Câu {n}.")).collect();
+    assert!(front(&format!("<h1>Nội dung</h1>{lines}{list}")).contains(&said.join("\n")));
+    assert!(front(&format!("<p><a href=\"a.xhtml\">Vào đọc</a></p><p>Tặng mẹ tôi.</p><p>Người đã đi xa.</p><h2>Mục lục</h2>{list}")).contains("Tặng mẹ tôi.\nNgười đã đi xa."));
+    assert!(front("<p><a href=\"a.xhtml\">Chương trước</a></p><p>Anh ở đâu?</p><p>Ở nhà.</p><p><a href=\"b.xhtml\">Chương sau</a></p>").contains("Anh ở đâu?\nỞ nhà."));
+}
+
+#[test]
+fn a_part_title_stays_when_the_headings_open_the_chapters() {
+    let list = "<p><a href=\"a.xhtml\">Một</a></p><p><a href=\"b.xhtml\">Hai</a></p><p><a href=\"c.xhtml\">Ba</a></p>";
+    let page = format!("<h1>Phần một</h1>{list}<p>Lời dẫn.</p>");
+    let nav = toc(&[("Phần một", "x/p.xhtml"), ("Một", "x/a.xhtml"), ("Hai", "x/b.xhtml"), ("Ba", "x/c.xhtml")]);
+    let out = epub_text(&book(&[&[("p.xhtml", &*page)], &FOUR[..]].concat(), &nav, "", "")).unwrap();
+    assert!(out.starts_with("# Phần một\n") && out.contains("Lời dẫn."), "{out}");
+}
+
+#[test]
+fn many_entries_named_like_a_contents_take_no_time() {
+    let pages: Vec<(String, String)> = (0..400).map(|n| (format!("{n}.xhtml"), format!("<p>Contents</p>{}", (1..4).map(|k| format!("<p><a href=\"{}.xhtml\">x</a></p>", (n + k) % 400)).collect::<String>()))).collect();
+    let files: Vec<(&str, &str)> = pages.iter().map(|(n, t)| (&**n, &**t)).collect();
+    let title = "Contents ".repeat(70);
+    let nav = toc(&vec![(&*title, "Text/0.xhtml"); 10_000]);
+    let zip = book(&files, &nav, "", "");
+    let start = std::time::Instant::now();
+    let _ = epub_text(&zip);
+    assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
 }
 
 #[test]

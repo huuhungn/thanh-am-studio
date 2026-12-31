@@ -21,6 +21,8 @@ const THIN: usize = 3;
 const MIN_LIST: usize = 3;
 /// What a printed contents page calls itself where its title is no heading.
 const CONTENTS: &[&str] = &["contents", "table of contents", "mục lục", "nội dung"];
+/// Elements that old HTML writes without an end, so they do not count as open.
+const VOID: &[&str] = &["br", "hr", "img", "col"];
 /// Bytes of text (some six minutes read aloud) that a nested entry holds on average to be a chapter, not a small section.
 const MIN_CHAPTER: usize = 6_000;
 /// Bytes from which a line is prose, never an entry of a printed contents page.
@@ -223,10 +225,14 @@ impl Page {
     /// The first and the last-plus-one of the rows of a printed contents, with the word or heading above it. A list of
     /// links alone is none: it may be an index, notes, or a page that lets the reader choose how the story goes on. The book
     /// says that the page is its contents (`declared`), the word for one stands above, or most links have the names of
-    /// chapters. In doubt it is text.
-    fn list(&self, declared: bool) -> Option<(usize, usize)> {
-        let mut from = 0;
-        for block in self.rows.split_inclusive(|r| !declared && matches!(r.kind, Kind::Text | Kind::Prose)) {
+    /// chapters. In doubt it is text, as are two lines of text in a row on any page. A heading that names a chapter goes with
+    /// the list only when that chapter will be opened by its entry (`entries`).
+    fn list(&self, declared: bool, entries: bool) -> Option<(usize, usize)> {
+        let (mut from, mut text) = (0, false);
+        for block in self.rows.split_inclusive(|r| {
+            let again = std::mem::replace(&mut text, r.kind == Kind::Text) && text;
+            again || !declared && matches!(r.kind, Kind::Text | Kind::Prose)
+        }) {
             let start = from;
             from += block.len();
             let (Some(first), Some(last)) = (block.iter().position(|r| r.kind == Kind::Link), block.iter().rposition(|r| r.kind == Kind::Link)) else { continue };
@@ -236,7 +242,7 @@ impl Page {
             let targets = block[last].targets - (start + first).checked_sub(1).map_or(0, |i| self.rows[i].targets);
             let between = |r: &Row| r.kind == Kind::Heading || declared && r.kind == Kind::Text;
             let word = block[..first].iter().rposition(|r| !between(r)).filter(|&i| block[i].kind == Kind::Contents);
-            let above = word.or(first.checked_sub(1).filter(|&i| block[i].kind == Kind::Heading && (declared || block[i].named)));
+            let above = word.or(first.checked_sub(1).filter(|&i| block[i].kind == Kind::Heading && (declared || entries && block[i].named)));
             let sure = if declared {
                 targets > 1 && others <= links && list.iter().all(|r| r.kind != Kind::Prose)
             } else {
@@ -279,7 +285,7 @@ impl Book<'_> {
         let named = text.len() < PROSE && self.names.binary_search(&words(&text)).is_ok();
         let kind = match () {
             _ if text.len() >= PROSE => Kind::Prose,
-            _ if is_contents(&text) => Kind::Contents,
+            _ if linked.is_none_or(|n| n == 0) && is_contents(&text) => Kind::Contents, // a link of that name leads back to it
             _ if linked.is_some_and(|n| named || n * 2 > letters(&text)) => Kind::Link,
             _ if heading => Kind::Heading,
             _ => Kind::Text,
@@ -403,7 +409,7 @@ impl Book<'_> {
                         }
                     } else if !INLINE.contains(&&*name) {
                         end_line!();
-                        blocks += 1;
+                        blocks += usize::from(!VOID.contains(&&*name));
                         if let [b'h', level @ b'1'..=b'6'] = name.as_bytes() {
                             heading = Some(level - b'0');
                         }
@@ -428,7 +434,7 @@ impl Book<'_> {
                         raised = raised.saturating_sub(1);
                     } else if !matches!(&*name, "td" | "th") && !INLINE.contains(&&*name) {
                         end_line!();
-                        blocks = blocks.saturating_sub(1);
+                        blocks = blocks.saturating_sub(usize::from(!VOID.contains(&&*name)));
                         away = away.filter(|a| a.1 <= blocks); // a link without an end tag ends with its paragraph
                         if matches!(name.as_bytes(), [b'h', b'1'..=b'6']) {
                             heading = None;
@@ -544,7 +550,7 @@ impl Book<'_> {
 }
 
 fn is_contents(title: &str) -> bool {
-    CONTENTS.contains(&&*title.to_lowercase())
+    title.len() < 40 && CONTENTS.contains(&&*title.to_lowercase())
 }
 
 fn letters(text: &str) -> usize {
@@ -591,7 +597,7 @@ fn read(pages: &[(String, String)], printed: &HashSet<String>, names: &[String],
     for ((path, xhtml), ids) in pages.iter().zip(ids) {
         let before = (book.out.len(), book.titled, book.heads.as_ref().map_or(0, Vec::len), book.places.len());
         book.add(xhtml, path, &files, ids)?;
-        let Some(rows) = book.page.list(printed.contains(path)) else { continue };
+        let Some(rows) = book.page.list(printed.contains(path), book.heads.is_some()) else { continue };
         if rows == (0, book.page.rows.len()) {
             book.out.truncate(before.0);
             book.titled = before.1;
