@@ -21,7 +21,7 @@ function read(parts:string[],voice:string|null,settings:AppSettings,onView:(v:Vi
  let live=true,asked=0,got=0,busy=false,end=0,shown='',decoding=Promise.resolve();
  const stop=()=>{live=false;clearInterval(timer);void ctx.close();};
  const fail=(e:unknown)=>{if(!live)return;stop();const missing=String(e).startsWith('MODEL_MISSING');onView({state:'note',needsVoice:missing,line:missing?'Cần tải gói giọng đọc trước.':'Chưa đọc được đoạn này. Bấm phím lại để thử lần nữa.'});};
- const ask=()=>{
+ const fetchBatch=()=>{
   const from=asked,texts=parts.slice(from,from+BATCH);asked+=texts.length;busy=true;
   const onAudio=new Channel<ArrayBuffer>(wav=>{const i=got++;decoding=decoding.then(async()=>{
    if(!live||!wav.byteLength)return;const sound=await ctx.decodeAudioData(wav);if(!live)return;
@@ -30,11 +30,11 @@ function read(parts:string[],voice:string|null,settings:AppSettings,onView:(v:Vi
  };
  const timer=setInterval(()=>{
   const now=ctx.currentTime;while(plan.length&&plan[0].at<=now){shown=plan.shift()!.line;onView({state:'read',line:shown});}
-  if(!busy&&asked<parts.length&&got-plan.length>=asked-AHEAD)ask();
+  if(!busy&&asked<parts.length&&got-plan.length>=asked-AHEAD)fetchBatch();
   // Every part asked for has arrived and been decoded into `end`, and `end` has passed.
   if(!busy&&asked===parts.length&&got===asked&&!plan.length)void decoding.then(()=>{if(live&&!plan.length&&ctx.currentTime>=end-GAP){stop();onEnd();}});
  },100);
- ask();return {stop,pause:(on:boolean)=>void(on?ctx.suspend():ctx.resume())};
+ fetchBatch();return {stop,pause:(on:boolean)=>void(on?ctx.suspend():ctx.resume())};
 }
 /** The small window over the other applications: whose voice, the words being said, pause and close. */
 function Reader(){

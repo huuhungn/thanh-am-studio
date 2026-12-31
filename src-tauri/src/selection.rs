@@ -13,21 +13,27 @@ const UNICODE_TEXT:u32=13;
 /// What is selected, or None. `owner` is a window of this thread, which owns the clipboard while it is put back; COM is initialised here.
 pub fn selected_text(owner:HWND)->Option<String>{
  let clean=|t:String|{let t=tidy(&t);(!t.is_empty()).then_some(t)};
- from_automation().ok().and_then(clean).or_else(||from_clipboard(owner).and_then(clean))
+ match from_automation(){
+  Ok(Focused::Password)=>None,
+  Ok(Focused::Text(t))=>clean(t).or_else(||from_clipboard(owner).and_then(clean)),
+  Err(_)=>from_clipboard(owner).and_then(clean),
+ }
 }
 /// Line ends as `\n`, no embedded-object marks or NULs, trimmed, at most `MAX_TEXT` characters.
 pub fn tidy(text:&str)->String{text.replace("\r\n","\n").replace(['\r','\u{b}','\u{c}','\u{2028}','\u{2029}'],"\n").replace(['\u{fffc}','\0'],"").trim().chars().take(MAX_TEXT).collect()}
 
-fn from_automation()->windows::core::Result<String>{unsafe{
+/// A password field is never read, not through the clipboard either.
+enum Focused{Password,Text(String)}
+fn from_automation()->windows::core::Result<Focused>{unsafe{
  let ui:IUIAutomation2=CoCreateInstance(&CUIAutomation8,None,CLSCTX_INPROC_SERVER)?;
  // An application that hangs must not hold the key back.
  ui.SetConnectionTimeout(400)?;ui.SetTransactionTimeout(400)?;
  let focused=ui.GetFocusedElement()?;
- if focused.CurrentIsPassword()?.as_bool(){return Ok(String::new())}
+ if focused.CurrentIsPassword()?.as_bool(){return Ok(Focused::Password)}
  let ranges=focused.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)?.GetSelection()?;
  let mut text=String::new();
  for i in 0..ranges.Length()?{if i>0{text.push('\n');}text+=&ranges.GetElement(i)?.GetText(MAX_TEXT as i32)?.to_string();}
- Ok(text)
+ Ok(Focused::Text(text))
 }}
 
 /// The clipboard, open until this is dropped.
