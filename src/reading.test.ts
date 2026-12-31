@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {readingParts} from './reading';
+import {batchEnd,readingParts} from './reading';
 describe('readingParts',()=>{
  it('starts with a short part and keeps every word in order',()=>{
   const text='Câu đầu ngắn thôi. '+'Câu này dài hơn một chút để đầy phần tiếp theo. '.repeat(12)+'\nĐoạn hai.',parts=readingParts(text);
@@ -11,4 +11,8 @@ describe('readingParts',()=>{
   expect(readingParts('Mục lục\nChương một')).toEqual(['Mục lục','Chương một']);
  });
  it('has nothing to read without letters or digits',()=>{for(const t of ['','  \n ','--- *** ---'])expect(readingParts(t)).toEqual([]);expect(readingParts('***\n7')).toEqual(['7']);});
+ it('asks for enough short lines at a time to talk while the engine loads again',()=>{
+  const short=Array.from({length:200},(_,i)=>`Mục ${i}`),long=Array(20).fill('x'.repeat(200));
+  expect(short.slice(0,batchEnd(short,0)).join('').length).toBeGreaterThanOrEqual(900);expect(batchEnd(long,0)).toBe(8);expect(batchEnd(long,16)).toBe(20);expect(batchEnd([],0)).toBe(0);
+ });
 });

@@ -1,10 +1,9 @@
-import {useEffect,useState} from 'react';
-import {call,desktop} from './bridge';
+import {useState} from 'react';
+import {desktop} from './bridge';
 import {DEFAULT_HOTKEY,hotkeyFrom,hotkeyLabel} from './hotkey';
 /** Settings of the key that reads the selected text in any application. */
-export function ReadAnywhere({hotkey,background,onChange}:{hotkey:string;background:boolean;onChange:(patch:{hotkey?:string;background?:boolean})=>Promise<unknown>}){
- const [active,setActive]=useState(true),[picking,setPicking]=useState(false),[refused,setRefused]=useState(false),on=!!hotkey;
- useEffect(()=>{if(desktop)void call<boolean>('read_active').then(v=>setActive(v!==false)).catch(()=>{});},[hotkey]);
+export function ReadAnywhere({hotkey,background,active,onChange}:{hotkey:string;background:boolean;/** The key is Vang's: no other application holds it. */active:boolean;onChange:(patch:{hotkey?:string;background?:boolean})=>Promise<unknown>}){
+ const [picking,setPicking]=useState(false),[refused,setRefused]=useState(false),on=!!hotkey;
  const problem=refused?'Phím này dễ trùng với việc gõ chữ. Bấm một phím kèm hai trong ba phím Ctrl, Alt, Shift, hoặc một phím F.':on&&!active?'Phím này đang được ứng dụng khác dùng. Chọn phím khác.':'';
  return <section className="read-anywhere"><h2>Đọc ở mọi nơi</h2>
   <label className="check"><input type="checkbox" checked={on} disabled={!desktop} onChange={e=>void onChange({hotkey:e.target.checked?DEFAULT_HOTKEY:''})}/>Bôi đen chữ ở bất kỳ ứng dụng nào rồi bấm phím để nghe</label>

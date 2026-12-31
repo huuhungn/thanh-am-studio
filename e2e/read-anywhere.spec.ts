@@ -29,22 +29,27 @@ test('reads the selected text with the last voice, shows the words being said an
  expect(await calls(page,'read_place')).toEqual([{scale:1}]);
 });
 test('asks for a long text in batches, not all at once',async({page})=>{
- await reader(page,{seconds:.3,text:Array.from({length:20},(_,i)=>`Đoạn số ${i}.`).join('\n')});
- await expect(page.locator('.reader p')).toHaveText('Đoạn số 1.');expect((await calls(page,'read_speak')).map((a:any)=>a.texts.length)).toEqual([8]);
- await expect.poll(async()=>(await calls(page,'read_speak')).map((a:any)=>a.texts.length),{timeout:15000}).toEqual([8,8,4]);
- await expect.poll(async()=>(await calls(page,'read_close')).length,{timeout:15000}).toBe(1);
+ await reader(page,{seconds:3,text:Array.from({length:24},(_,i)=>`Đoạn số ${i} ${'dài '.repeat(30)}`).join('\n')});
+ await expect(page.locator('.reader p')).toContainText('Đoạn số 0');expect((await calls(page,'read_speak')).map((a:any)=>a.texts.length)).toEqual([8]);
+ // The next ones when 20 of the 27 or so seconds are left, and then none for as long again.
+ await expect.poll(async()=>(await calls(page,'read_speak')).length,{timeout:15000}).toBe(2);await page.waitForTimeout(2000);expect(await calls(page,'read_speak')).toHaveLength(2);
+});
+test('short lines go together, so the voice does not wait for the next batch',async({page})=>{
+ await reader(page,{seconds:.3,text:Array.from({length:60},(_,i)=>`Mục ${i}`).join('\n')});await expect(page.locator('.reader p')).toHaveText('Mục 1');
+ expect((await calls(page,'read_speak')).map((a:any)=>a.texts.length)).toEqual([60]);
 });
 test('pauses and goes on, and a new press reads the new text',async({page})=>{
- await reader(page,{seconds:1,text:'Một.\nHai.\nBa.'});await expect(page.locator('.reader p')).toHaveText('Một.');
- await page.getByRole('button',{name:'Tạm dừng'}).click();await page.waitForTimeout(1800);await expect(page.locator('.reader p')).toHaveText('Một.');
+ await reader(page,{seconds:3,text:'Một.\nHai.\nBa.'});await expect(page.locator('.reader p')).toHaveText('Một.');
+ await page.getByRole('button',{name:'Tạm dừng'}).click();await page.waitForTimeout(3500);await expect(page.locator('.reader p')).toHaveText('Một.');
  await page.getByRole('button',{name:'Đọc tiếp'}).click();await expect(page.locator('.reader p')).toHaveText('Hai.');
  await page.evaluate(()=>{(window as any).__text='Khác hẳn.';(window as any).__fire('read',null);});await expect(page.locator('.reader p')).toHaveText('Khác hẳn.');
  await page.waitForTimeout(400);await page.getByRole('button',{name:'Đóng'}).click();expect((await calls(page,'read_close')).length).toBeGreaterThan(0);
 });
 test('says why nothing is read',async({page,browser})=>{
  await reader(page,{text:null});await expect(page.getByRole('alert')).toHaveText('Không thấy chữ nào được bôi đen.');await expect.poll(async()=>(await calls(page,'read_close')).length).toBe(1);
- const other=await (await browser.newContext()).newPage();await reader(other,{text:'Chữ.',fail:'MODEL_MISSING'});await expect(other.getByRole('alert')).toHaveText('Cần tải gói giọng đọc trước.');
- await other.getByRole('button',{name:'Mở Vang'}).click();expect(await calls(other,'read_close')).toEqual([{openMain:true}]);await other.context().close();
+ const other=await (await browser.newContext()).newPage();await reader(other,{text:'Chữ.',fail:'MODEL_MISSING'});await expect(other.getByRole('alert')).toHaveText('Cần tải gói giọng đọc trước. Bấm phím lại để mở Vang.');
+ await other.getByRole('button',{name:'Mở Vang'}).click();expect(await calls(other,'read_close')).toEqual([{openMain:true}]);
+ await other.evaluate(()=>(window as any).__fire('read',null));await expect.poll(()=>calls(other,'read_close')).toEqual([{openMain:true},{openMain:true}]);await other.context().close();
 });
 test('the reader keeps its size with the longest words, in both themes',async({page})=>{
  for(const theme of ['light','dark']){
@@ -56,19 +61,19 @@ test('the reader keeps its size with the longest words, in both themes',async({p
 
 const app=async(page:Page,o:Parameters<typeof mock>[0]={})=>{await page.addInitScript(mock,{label:'main',...o});await page.goto('/');};
 test('the start page names the key, and not when it is off',async({page,browser})=>{
- await app(page);await expect(page.locator('.start-hotkey')).toContainText('Ctrl + Alt + D');
+ await app(page);await expect(page.locator('.start-hotkey')).toContainText('Ctrl + Alt + G');
  const off=await (await browser.newContext()).newPage();await app(off,{settings:{hotkey:''}});await expect(off.locator('.start-links')).toBeVisible();await expect(off.locator('.start-hotkey')).toHaveCount(0);await off.context().close();
 });
 test('the key can be changed, refuses what other applications need, and can be turned off',async({page})=>{
  await app(page);await page.getByRole('button',{name:'Cài đặt'}).click();const box=page.locator('.read-anywhere'),key=box.getByRole('button');
- await expect(key).toHaveText('Ctrl + Alt + D');await key.click();await expect(key).toHaveText('Bấm phím mới…');
+ await expect(key).toHaveText('Ctrl + Alt + G');await key.click();await expect(key).toHaveText('Bấm phím mới…');
  await page.keyboard.press('Control+c');await expect(box.getByRole('alert')).toContainText('dễ trùng');await page.keyboard.press('Control+Shift+KeyR');await expect(key).toHaveText('Ctrl + Shift + R');await expect(box.getByRole('alert')).toHaveCount(0);
  await key.click();await page.keyboard.press('Escape');await expect(key).toHaveText('Ctrl + Shift + R');
  await box.getByRole('checkbox',{name:/Bôi đen chữ/}).uncheck();await expect(key).toHaveCount(0);
  expect((await calls(page,'save_settings')).map((a:any)=>a.settings.hotkey)).toEqual(['Ctrl+Shift+R','']);
 });
 test('a key another application holds is named as the reason',async({page})=>{
- await app(page,{active:false});await page.getByRole('button',{name:'Cài đặt'}).click();await expect(page.locator('.read-anywhere').getByRole('alert')).toHaveText('Phím này đang được ứng dụng khác dùng. Chọn phím khác.');
+ await app(page,{active:false});await expect(page.locator('.start-links')).toBeVisible();await expect(page.locator('.start-hotkey')).toHaveCount(0);await page.getByRole('button',{name:'Cài đặt'}).click();await expect(page.locator('.read-anywhere').getByRole('alert')).toHaveText('Phím này đang được ứng dụng khác dùng. Chọn phím khác.');
 });
 test('closing the window only hides it when Vang stays in the background, and Quit still ends it',async({page})=>{
  await app(page,{settings:{background:true},project:true});await expect(page.locator('.start-links,.segment').first()).toBeVisible();

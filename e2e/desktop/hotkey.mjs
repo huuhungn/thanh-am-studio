@@ -18,12 +18,12 @@ const text=name=>`Câu của ${name} rất ngắn. ${'Câu sau dài hơn một c
 const file=(name,body)=>{const f=path.join(out,name);fs.writeFileSync(f,body);return f;};
 async function check(name,target,select){
  const before=await ps('-Clip');if(select){await ps('-Press',select,...target);await wait(300);}
- const t0=performance.now();await ps('-Press','^%d',...target);
+ const t0=performance.now();await ps('-Press','^%g',...target);
  try{
   await until(async()=>(await line()).startsWith(`Câu của ${name}`),6000,'the words');await until(sounding,45000,'the voice');report(true,`${name}: reads the selection`,`${Math.round(performance.now()-t0)} ms to the voice, PowerShell's start included`);
   await readerPage().screenshot({path:path.join(out,`${name}.png`)});
   report(await ps('-Clip')===before,`${name}: the clipboard is as it was`);
-  await ps('-Press','^%d',...target);await until(()=>!readerPage(),6000,'the reader to close');report(true,`${name}: the key again stops it`);
+  await ps('-Press','^%g',...target);await until(()=>!readerPage(),6000,'the reader to close');report(true,`${name}: the key again stops it`);
  }catch(e){report(false,name,`${e.message}; shown: ${(await line()).slice(0,80)}`);await readerPage()?.getByRole('button',{name:'Đóng'}).click().catch(()=>{});}
 }
 try{
@@ -38,7 +38,7 @@ try{
  start(edge,[`--user-data-dir=${path.join(out,'edge')}`,'--no-first-run',`--app=${pathToFileURL(html)}`]);await wait(5000);await check('Edge',['-Title','*vang-hotkey-edge*'],'^a');
  // A click-free page with nothing selected.
  file('empty.html','<meta charset="utf-8"><title>vang-hotkey-empty</title>');start(edge,[`--user-data-dir=${path.join(out,'edge')}`,`--app=${pathToFileURL(path.join(out,'empty.html'))}`]);await wait(2500);
- await ps('-Press','^%d','-Title','*vang-hotkey-empty*');await until(async()=>(await line()).startsWith('Không thấy chữ'),6000,'the message').then(()=>report(true,'nothing selected: says so'),e=>report(false,'nothing selected',e.message));
+ await ps('-Press','^%g','-Title','*vang-hotkey-empty*');await until(async()=>(await line()).startsWith('Không thấy chữ'),6000,'the message').then(()=>report(true,'nothing selected: says so'),e=>report(false,'nothing selected',e.message));
  await until(()=>!readerPage(),6000,'the message to go').then(()=>report(true,'the message goes away'),e=>report(false,'the message goes away',e.message));
 }catch(e){report(false,'run',String(e));}
 finally{

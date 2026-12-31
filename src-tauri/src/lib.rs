@@ -25,7 +25,7 @@ pub struct AppState {store:Arc<Store>,runtime:Arc<Runtime>}
 #[tauri::command(async)] fn list_project_versions(project_id:String,s:State<AppState>)->Result<Vec<Value>>{s.store.list_versions(&project_id)}
 #[tauri::command(async)] fn restore_project_version(project_id:String,version_id:String,revision:i64,s:State<AppState>)->Result<Value>{s.store.restore_version(&project_id,&version_id,revision)}
 #[tauri::command(async)] fn get_settings(s:State<AppState>)->Result<Value>{s.store.settings()}
-#[tauri::command(async)] fn save_settings(settings:Value,app:tauri::AppHandle,s:State<AppState>)->Result<Value>{let old=s.store.settings()?;let new=s.store.save_settings(settings)?;if old["hotkey"]!=new["hotkey"]||old["background"]!=new["background"]{read::apply(&app,&new);}Ok(new)}
+#[tauri::command(async)] fn save_settings(settings:Value,app:tauri::AppHandle,s:State<AppState>)->Result<Value>{let key=!settings["hotkey"].is_null()||!settings["background"].is_null();let new=s.store.save_settings(settings)?;/* The same key again too: it may be free by now. */if key{read::apply(&app,&new);}Ok(new)}
 #[tauri::command(async)] fn list_jobs(s:State<AppState>)->Result<Vec<Value>>{s.store.list_jobs()}
 #[tauri::command(async)] fn enqueue_job(kind:String,project_id:Option<String>,payload:Value,s:State<AppState>)->Result<Value>{
  if kind=="tts" {let pid=project_id.as_deref().ok_or("PROJECT_REQUIRED")?;let p=s.store.load_project(pid)?;if !p["segments"].as_array().ok_or("INVALID_SEGMENTS")?.iter().any(|seg|seg["id"]==payload["segment_id"]){return Err("SEGMENT_NOT_FOUND".into())}}

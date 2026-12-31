@@ -179,13 +179,15 @@ impl Runtime{
   loop{
    let todo:Vec<usize>=(0..texts.len()).filter(|&i|audio[i].is_none()).collect();request["payload"]["items"]=json!(todo.iter().map(|&i|&items[i]).collect::<Vec<_>>());
    let (mut child,job,rx)=self.spawn_worker(s,engine,&request,out)?;let (mut code,mut failure)=(None,None);
+   // The worker must be gone before its folder can be deleted.
+   let end=|child:&mut std::process::Child|{job.kill();let _=child.kill();let _=child.wait();};
    loop{
-    if stopped()||self.shutdown.load(Ordering::Relaxed){job.kill();let _=child.kill();let _=child.wait();return Err("CANCELLED".into())}
+    if stopped()||self.shutdown.load(Ordering::Relaxed){end(&mut child);return Err("CANCELLED".into())}
     let line=match rx.recv_timeout(Duration::from_millis(50)){Ok(l)=>l,Err(std::sync::mpsc::RecvTimeoutError::Timeout)=>continue,Err(_)=>break};
     let Some(e)=serde_json::from_str::<Value>(&line).ok().filter(|e|e["id"]==id.as_str()&&e["protocol"]==1) else{continue};
     match e["event"].as_str(){
      Some("item")=>{let Some(&i)=e["index"].as_u64().and_then(|k|todo.get(k as usize)) else{continue};
-      if e["error"].is_null(){let path=validate_output(out,Path::new(&required(&e["result"],"path")?))?;audio[i]=Some(fs::read(&path).map_err(|e|e.to_string())?);said=true;let _=fs::remove_file(path);}
+      if e["error"].is_null(){match required(&e["result"],"path").and_then(|p|validate_output(out,Path::new(&p))).and_then(|p|fs::read(&p).map(|a|(a,p)).map_err(|e|e.to_string())){Ok((a,path))=>{audio[i]=Some(a);said=true;let _=fs::remove_file(path);},Err(e)=>{end(&mut child);return Err(e)}}}
       else{let (c,text)=error(&e["error"]);if engine==Engine::Rust&&engine::eligible_code(&c){code=Some(c);}else{audio[i]=Some(Vec::new());refused=Some(text);}}
       while let Some(wav)=audio.get_mut(next).and_then(Option::as_mut){send(std::mem::take(wav));next+=1;}}
      Some("error")=>{let (c,text)=error(&e);failure=Some(text);code=Some(c);}
