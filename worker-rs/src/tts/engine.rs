@@ -196,6 +196,11 @@ pub(crate) fn cpu_count() -> usize {
     std::thread::available_parallelism().map_or(4, |n| n.get())
 }
 
+/// The result of a thread; its panic goes on in this one.
+fn joined<T>(thread: std::thread::ScopedJoinHandle<T>) -> T {
+    thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
 /// Python's `repr()` of a list of strings, for the "voice not found" message.
 fn py_list_repr(items: &[&str]) -> String {
     let quoted: Vec<String> = items.iter().map(|s| crate::pyfmt::str_repr(s)).collect();
@@ -234,23 +239,31 @@ impl Engine {
             local_heads,
             local_head_dim: HIDDEN / local_heads,
         };
-        let weights =
-            Weights::load(&onnx_dir.join("vieneu_v3_heads.npz")).map_err(|e| WorkerError::py("OSError", e))?;
-        let front = Front::load(&p.sea_g2p_bin, &onnx_dir.join("tokenizer.json"))?;
-
         // threads=min(8, cpu_count) from the worker; inter_op 1; allow_spinning 0; ORT_ENABLE_ALL.
-        let mut so = SessionOptions::new(&env)?;
-        so.graph_optimization_level(GraphOptimizationLevel::All)
-            .and_then(|s| s.inter_op_threads(1))
-            .and_then(|s| s.config_entry("session.intra_op.allow_spinning", "0"))
-            .and_then(|s| s.intra_op_threads(cpu_count().min(8) as i32))
-            .and_then(|s| s.execution_mode(ExecutionMode::Sequential))?;
-        let open = |path: PathBuf| Session::from_file(&env, &path, &so);
-        let sess_pre = open(onnx_dir.join("vieneu_prefill.onnx"))?;
-        let sess_dec = open(onnx_dir.join("vieneu_decode_step.onnx"))?;
-        let sess_ac = open(onnx_dir.join("vieneu_acoustic_cached.onnx"))?;
+        let options = || -> Result<SessionOptions> {
+            let mut so = SessionOptions::new(&env)?;
+            so.graph_optimization_level(GraphOptimizationLevel::All)
+                .and_then(|s| s.inter_op_threads(1))
+                .and_then(|s| s.config_entry("session.intra_op.allow_spinning", "0"))
+                .and_then(|s| s.intra_op_threads(cpu_count().min(8) as i32))
+                .and_then(|s| s.execution_mode(ExecutionMode::Sequential))?;
+            Ok(so)
+        };
+        let so = options()?;
         let codec_dir = p.model_dir.join("codec");
-        let sess_codec = open(codec_dir.join("moss_audio_tokenizer_decode_step.onnx"))?;
+        // Opening a session is mostly one thread's work and the parts do not depend on each other: at once they take as long as the
+        // slowest one. The errors keep the order in which the parts were once loaded.
+        let open = |path: PathBuf| Ok::<_, WorkerError>(Session::from_file(&env, &path, &options()?)?);
+        let (weights, front, sess_pre, sess_dec, sess_ac, sess_codec) = std::thread::scope(|s| {
+            let weights = s.spawn(|| Weights::load(&onnx_dir.join("vieneu_v3_heads.npz")));
+            let front = s.spawn(|| Front::load(&p.sea_g2p_bin, &onnx_dir.join("tokenizer.json")));
+            let pre = s.spawn(|| open(onnx_dir.join("vieneu_prefill.onnx")));
+            let dec = s.spawn(|| open(onnx_dir.join("vieneu_decode_step.onnx")));
+            let ac = s.spawn(|| open(onnx_dir.join("vieneu_acoustic_cached.onnx")));
+            let codec = open(codec_dir.join("moss_audio_tokenizer_decode_step.onnx"));
+            let weights = joined(weights).map_err(|e| WorkerError::py("OSError", e))?;
+            Ok::<_, WorkerError>((weights, joined(front)?, joined(pre)?, joined(dec)?, joined(ac)?, codec?))
+        })?;
         let (codec_states, names_codec) = codec_states(&read_json(&codec_dir.join("codec_browser_onnx_meta.json"))?)?;
         let names = |s: &Session| s.outputs().iter().map(|o| o.name.clone()).collect::<Vec<_>>();
         // `_load_v3_voices`, then `_load_repo_voices(backbone)`: a voices file shipped with the model adds or overrides presets.

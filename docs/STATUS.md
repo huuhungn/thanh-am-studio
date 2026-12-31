@@ -1496,3 +1496,17 @@ Published on 2026-12-31. The sections "In v2.0.0" and "After v1.0.32" above desc
   `word/document.xml` and `word/styles.xml` with the `w:` prefix; v1.0.12 and older read hidden (`w:vanish`) text, and
   a table style's conditional formatting (for example a hidden first row) is still not applied. Per-chapter export cannot be
   combined with the subtitle timing, and the save-all button offers only the newest batch.
+
+## v2.1.0
+
+- Reading key (`Ctrl+Alt+G`): on the maintainer's desktop, `e2e/desktop/hotkey.mjs` passes 19 of 19 checks in an application that only answers
+  Ctrl+C, in Notepad and in Chrome: the selection is read, the key again stops it, and the clipboard is unchanged after each of eight presses.
+  3.3-4.7 s from the key to the voice, the start of the test's own PowerShell included. A posted key press on a hidden desktop also covers a
+  closed window with reading in the background on, and quitting.
+- Parts of the voice engine are opened at the same time: first audio 6.39/7.29/6.23 s before, 2.74/5.12/2.42 s after; peak memory 1,634 to 1,639 MB;
+  six seeded sentences are byte-identical to the old build. On a machine with one logical CPU the load is slower (4.43 to 5.49 s).
+- Chapters: 28 real EPUB files give the text of the book with every printed contents left out (12 files have one) and nothing else.
+- NVDA 2026.3.1 against the published 2.0.0: all 12 speech checks pass on a clean profile.
+- Windows text size: 2.0.0 is clean at 100, 125 and 150 %; at 225 % the controls of the top bar covered each other and the page scrolled
+  sideways. Fixed here: no issue at any of the four sizes on the six pages.
+- Not covered: elevated windows (Windows does not let a normal application read them), several monitors with different scales, and starting with Windows.

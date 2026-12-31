@@ -114,6 +114,8 @@ async function overflow(factor) {
     });
     await page.screenshot({path: join(out, `textscale-${factor}-page${i + 1}.png`)});
     if (bad.length) issues.push(`${p}: ${bad.join('; ')}`);
+    // At the largest text size the queue covers the whole window until it is closed.
+    if (p === 'Hàng đợi') await page.locator('#queue-drawer').getByRole('button', {name: /^Đóng/}).first().click({timeout: 5000}).catch((e) => issues.push(`${p}: does not close (${String(e).split('\n')[0].slice(0, 120)})`));
   }
   return issues;
 }

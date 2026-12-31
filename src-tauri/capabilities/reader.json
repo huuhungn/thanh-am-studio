@@ -1,0 +1,1 @@
+{"identifier":"reader","description":"The small window that reads the selected text: events, and being moved","windows":["reader"],"permissions":["core:event:default","core:window:allow-start-dragging"]}

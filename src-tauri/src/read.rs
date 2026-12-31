@@ -1,0 +1,148 @@
+//! Reading what is selected in any application: the system-wide key, the small window that shows the sentence being read, and the tray
+//! icon that keeps the key working while the main window is closed. What is read never reaches the database or a log.
+use crate::{store::Result,AppState};
+use serde_json::Value;
+use std::sync::{mpsc,Arc,Mutex,atomic::{AtomicBool,AtomicU64,Ordering}};
+use tauri::{ipc::{Channel,Response},AppHandle,Emitter,Manager,PhysicalPosition,PhysicalSize,State};
+
+/// Free in Word, which has most of the Ctrl+Alt letters itself (D puts in an endnote).
+pub const DEFAULT_HOTKEY:&str="Ctrl+Alt+G";
+const WINDOW:&str="reader";
+/// The reader window in CSS pixels; keep it equal to `.reader` in styles.css.
+const SIZE:(f64,f64)=(460.0,84.0);
+
+/// `Ctrl+Alt+G` as `RegisterHotKey` wants it (modifiers, virtual key). Two modifiers and a letter or digit, or a function key: anything less
+/// would take a key away from every other application. F12 belongs to the debugger, Alt+F4 closes windows.
+pub fn parse_hotkey(text:&str)->Option<(u32,u32)>{
+ let mut parts:Vec<&str>=text.split('+').collect();let key=parts.pop()?;let mut mods=0;
+ for p in &parts{let m=match *p{"Ctrl"=>2,"Alt"=>1,"Shift"=>4,_=>return None};if mods&m!=0{return None}mods|=m;}
+ match key.as_bytes(){
+  [c@(b'A'..=b'Z'|b'0'..=b'9')] if parts.len()>1=>Some((mods,*c as u32)),
+  [b'F',rest@..] if !rest.starts_with(b"0")=>{let n:u32=key[1..].parse().ok().filter(|n|(1..=24).contains(n)&&*n!=12)?;(!(n==4&&mods&1!=0)).then_some((mods,0x6f+n))}
+  _=>None}
+}
+/// The key in the settings: absent means the default, empty means off.
+pub fn hotkey_of(settings:&Value)->&str{settings["hotkey"].as_str().unwrap_or(DEFAULT_HOTKEY)}
+
+type Change=(Option<(u32,u32)>,mpsc::Sender<bool>);
+#[derive(Default)]
+pub struct Reader{
+ #[cfg_attr(not(windows),allow(dead_code))] keys:Mutex<Option<(u32,mpsc::Sender<Change>)>>,
+ /// The key in the settings is registered; false when another application holds it, None until the first try.
+ active:Mutex<Option<bool>>,
+ /// The text being read, or waiting for the window to pick it up. None when nothing is read.
+ text:Mutex<Option<String>>,
+ /// The last press took nothing because the clipboard could not have been put back.
+ kept:AtomicBool,
+ /// Counts readings: one that is not the latest stops.
+ run:Arc<AtomicU64>,
+}
+impl Reader{
+ fn stop(&self){self.end(&mut self.text.lock().unwrap());}
+ fn end(&self,text:&mut Option<String>){self.run.fetch_add(1,Ordering::Relaxed);*text=None;}
+}
+
+/// Puts the settings into effect: the key, and the tray icon while Vang stays open in the background.
+pub fn apply(app:&AppHandle,settings:&Value){
+ let reader=app.state::<Reader>();
+ #[cfg(windows)] {
+  let mut keys=reader.keys.lock().unwrap();if keys.is_none(){*keys=listen(app.clone());}
+  let done=keys.as_ref().and_then(|(thread,tx)|{let (reply,answer)=mpsc::channel();tx.send((parse_hotkey(hotkey_of(settings)),reply)).ok()?;
+   unsafe{windows_sys::Win32::UI::WindowsAndMessaging::PostThreadMessageW(*thread,windows_sys::Win32::UI::WindowsAndMessaging::WM_APP,0,0);}
+   // A press being handled can hold the thread for a moment.
+   answer.recv_timeout(std::time::Duration::from_secs(5)).ok()});
+  *reader.active.lock().unwrap()=Some(done==Some(true));
+ }
+ #[cfg(not(windows))] {*reader.active.lock().unwrap()=Some(false);}
+ if settings["background"]==true&&!hotkey_of(settings).is_empty(){if app.tray_by_id("vang").is_none(){let _=tray(app);}}else{app.remove_tray_by_id("vang");}
+}
+fn tray(app:&AppHandle)->tauri::Result<()>{
+ use tauri::{menu::{Menu,MenuItem},tray::{MouseButton,MouseButtonState,TrayIconBuilder,TrayIconEvent}};
+ let menu=Menu::with_items(app,&[&MenuItem::with_id(app,"open","Mở Vang",true,None::<&str>)?,&MenuItem::with_id(app,"quit","Thoát",true,None::<&str>)?])?;
+ let mut icon=TrayIconBuilder::with_id("vang").tooltip("Vang").menu(&menu).show_menu_on_left_click(false)
+  .on_tray_icon_event(|icon,e|if let TrayIconEvent::Click{button:MouseButton::Left,button_state:MouseButtonState::Up,..}=e{show_main(icon.app_handle())});
+ if let Some(i)=app.default_window_icon(){icon=icon.icon(i.clone());}
+ icon.build(app)?;Ok(())
+}
+/// The menu of the tray icon. Set once for the app: Tauri keeps the handler of every icon that was ever made.
+pub fn menu(app:&AppHandle,e:tauri::menu::MenuEvent){show_main(app);if e.id()=="quit"{let _=app.emit_to("main","quit",());}}
+pub fn show_main(app:&AppHandle){if let Some(w)=app.get_webview_window("main"){let _=w.unminimize();let _=w.show();let _=w.set_focus();}}
+
+/// The thread that owns the key: Windows sends the press to the thread that registered it. It also takes the selected text, so a slow
+/// application never holds up the main window.
+#[cfg(windows)] fn listen(app:AppHandle)->Option<(u32,mpsc::Sender<Change>)>{
+ use windows_sys::{Win32::{System::Threading::GetCurrentThreadId,UI::{Input::KeyboardAndMouse::{RegisterHotKey,UnregisterHotKey,MOD_NOREPEAT},WindowsAndMessaging::*}}};
+ let (tx,rx)=mpsc::channel::<Change>();let (ready,started)=mpsc::channel();
+ std::thread::spawn(move||unsafe{
+  let _=windows::Win32::System::Com::CoInitializeEx(None,windows::Win32::System::Com::COINIT_MULTITHREADED);
+  // The first look at the queue makes it; before that nothing can be posted to this thread.
+  let mut m:MSG=std::mem::zeroed();PeekMessageW(&mut m,std::ptr::null_mut(),0,0,PM_NOREMOVE);let _=ready.send(GetCurrentThreadId());
+  while GetMessageW(&mut m,std::ptr::null_mut(),0,0)>0{match m.message{
+   WM_HOTKEY=>{let reader=app.state::<Reader>();let reading=reader.text.lock().unwrap().is_some();let taken=crate::selection::selected_text(reading);reader.kept.store(taken.is_err(),Ordering::Relaxed);pressed(&app,taken.unwrap_or(None));}
+   WM_APP=>while let Ok((key,reply))=rx.try_recv(){UnregisterHotKey(std::ptr::null_mut(),1);let _=reply.send(key.is_some_and(|(mods,vk)|RegisterHotKey(std::ptr::null_mut(),1,mods|MOD_NOREPEAT,vk)!=0));},
+   _=>{DispatchMessageW(&m);}}}
+ });
+ Some((started.recv().ok()?,tx))
+}
+
+/// The key was pressed with this text selected. While Vang reads, the key with nothing new selected stops it.
+fn pressed(app:&AppHandle,text:Option<String>){
+ let reader=app.state::<Reader>();let window=app.get_webview_window(WINDOW);
+ {let mut now=reader.text.lock().unwrap();
+  if let (Some(w),Some(reading))=(&window,&*now){if text.as_ref().is_none_or(|t|t==reading){drop(now);reader.stop();let _=w.destroy();return}}
+  *now=text;}
+ match window{Some(_)=>{let _=app.emit_to(WINDOW,"read",());},None=>{let _=open(app);}}
+}
+/// A window that never takes the focus, so the selection and the caret stay where they are; it shows itself once it is drawn (`read_place`).
+fn open(app:&AppHandle)->tauri::Result<()>{
+ tauri::WebviewWindowBuilder::new(app,WINDOW,tauri::WebviewUrl::App("reader.html".into())).title("Vang đang đọc").inner_size(SIZE.0,SIZE.1)
+  .decorations(false).transparent(true).shadow(false).resizable(false).maximizable(false).minimizable(false).always_on_top(true).skip_taskbar(true).focusable(false).focused(false).visible(false)
+  .additional_browser_args(&crate::browser_args()).build().map(|_|())
+}
+/// The main window takes the reader with it, or the app would live on without a window; a closed reader stops the voice.
+pub fn window_gone(app:&AppHandle,label:&str){
+ if label==WINDOW{app.state::<Reader>().stop();}else if let Some(w)=app.get_webview_window(WINDOW){let _=w.destroy();}
+}
+
+/// Whether the key in the settings works right now; at the start of the app the answer waits for the first try.
+#[tauri::command(async)] pub fn read_active(r:State<Reader>)->bool{
+ for _ in 0..100{if let Some(a)=*r.active.lock().unwrap(){return a}std::thread::sleep(std::time::Duration::from_millis(50));}
+ false
+}
+/// The text to read; None when nothing was selected, `CLIPBOARD_KEPT` when the clipboard kept Vang from looking.
+#[tauri::command(async)] pub fn read_take(r:State<Reader>)->Result<Option<String>>{let text=r.text.lock().unwrap().clone();if text.is_none()&&r.kept.load(Ordering::Relaxed){return Err("CLIPBOARD_KEPT".into())}Ok(text)}
+/// Reads `texts` one after another: `on_audio` gets one WAV each, in order, an empty one for a text without anything to say.
+#[tauri::command] pub async fn read_speak(texts:Vec<String>,voice_id:Option<String>,on_audio:Channel<Response>,s:State<'_,AppState>,r:State<'_,Reader>)->Result<()>{
+ let mine=r.run.fetch_add(1,Ordering::Relaxed)+1;let (store,runtime,run)=(s.store.clone(),s.runtime.clone(),r.run.clone());
+ tauri::async_runtime::spawn_blocking(move||runtime.speak(&store,&texts,voice_id.as_deref(),&||run.load(Ordering::Relaxed)!=mine,&mut|wav|{let _=on_audio.send(Response::new(wav));})).await.map_err(|e|e.to_string())?
+}
+/// Sizes the window for `scale` (device pixels per CSS pixel, text size included) and, the first time, shows it above the taskbar of the
+/// screen the pointer is on.
+#[tauri::command(async)] pub fn read_place(scale:f64,window:tauri::WebviewWindow)->Result<()>{
+ let scale=scale.clamp(0.5,8.0);
+ let place=||{
+  window.set_size(PhysicalSize::new((SIZE.0*scale).round() as u32,(SIZE.1*scale).round() as u32))?;
+  if window.is_visible()?{return Ok(())}
+  let at=window.cursor_position()?;
+  if let Some(m)=window.monitor_from_point(at.x,at.y)?.or(window.primary_monitor()?){let a=m.work_area();
+   // Windows sizes the window anew when it comes to a screen with another scale.
+   let scale=scale*m.scale_factor()/window.scale_factor()?;let (w,h)=(SIZE.0*scale,SIZE.1*scale);
+   window.set_position(PhysicalPosition::new(a.position.x+(a.size.width as f64-w) as i32/2,a.position.y+a.size.height as i32-(h+24.0*scale) as i32))?;}
+  window.show()
+ };
+ place().map_err(|e:tauri::Error|e.to_string())
+}
+/// The voice has said all of `text`: from here on the key reads again, the same text too. A press that came in between has a new text, which stays.
+#[tauri::command(async)] pub fn read_done(text:String,r:State<Reader>){let mut now=r.text.lock().unwrap();if now.as_ref()==Some(&text){r.end(&mut now);}}
+#[tauri::command(async)] pub fn read_close(open_main:bool,app:AppHandle){if let Some(w)=app.get_webview_window(WINDOW){let _=w.destroy();}if open_main{show_main(&app);}}
+
+#[cfg(test)] mod tests{
+ use super::*;use serde_json::json;
+ #[test] fn a_key_never_takes_ordinary_typing_or_copying(){
+  assert_eq!(parse_hotkey(DEFAULT_HOTKEY),Some((3,0x47)));assert_eq!(parse_hotkey("Ctrl+Shift+9"),Some((6,0x39)));
+  assert_eq!(parse_hotkey("F8"),Some((0,0x77)));assert_eq!(parse_hotkey("Shift+F24"),Some((4,0x87)));
+  for bad in ["","D","Ctrl+C","Alt+F4","Ctrl+Alt+F4","F12","F0","F08","F25","Ctrl+Ctrl+D","Win+Alt+D","Ctrl+Alt+","Ctrl+Alt+d","Ctrl+Alt+Đ","ctrl+alt+D","Ctrl+Alt"]{assert_eq!(parse_hotkey(bad),None,"{bad}");}
+ }
+ #[test] fn the_key_is_on_until_it_is_turned_off(){assert_eq!(hotkey_of(&json!({})),DEFAULT_HOTKEY);assert_eq!(hotkey_of(&json!({"hotkey":""})),"");assert_eq!(hotkey_of(&json!({"hotkey":"F8"})),"F8");
+  assert!(include_str!("../../src/hotkey.ts").contains(&format!("DEFAULT_HOTKEY='{DEFAULT_HOTKEY}'")));}
+}

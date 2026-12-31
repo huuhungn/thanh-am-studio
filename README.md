@@ -10,6 +10,8 @@ your projects, voices and downloaded models.
 
 - **Read.** 25 preset voices, or your own cloned voice. Paste text or open TXT, Word, EPUB, SRT or VTT (a book keeps its chapters); the word
   being read lights up in the text. Save as MP3, WAV, M4A, FLAC, Opus or an M4B audiobook with chapters.
+- **Read anywhere.** Select text in any other application, press `Ctrl+Alt+G`, and Vang reads it. Press it again to stop.
+  The key can be changed or turned off in the settings.
 - **Transcribe.** Audio or video to text, with speakers told apart. Save as TXT, SRT or VTT, or have it
   read back in other voices.
 - **Adjust, when you need to.** One voice per speaker, takes to compare, trim, fades, pauses, a pronunciation
@@ -63,6 +65,10 @@ Check that this fits your use before you download it.
 - **A model download stops.** Start it again in the settings; it resumes where it stopped and
   checks every file against its pinned digest. A `NETWORK` error means the download host was not
   reachable (a proxy or firewall); `DISK_FULL` means the drive that holds the app's data is out of space.
+- **The key does not read what is selected.** An application that runs as administrator hides its selection from
+  Vang. Another program may also hold the same key; the settings say so, and you can pick another one. Some
+  applications only give their text through the clipboard: Vang puts back what was there, but the text may stay in
+  the Windows clipboard history (Win+V) if you turned that on. Password fields are never read.
 - **A job fails with `WORKER_EXIT`.** The job folder holds `worker.log`; attach it when you report
   the problem. The message names the likely cause for common crash codes (for example a CPU without
   an instruction set the engine needs, or running out of memory). TTS needs about 1.5 GB of RAM (3.1 GB with a cloned voice) on

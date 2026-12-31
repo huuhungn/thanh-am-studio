@@ -57,6 +57,36 @@ impl Env{
   let job=self.store.claim_next().unwrap().unwrap();let r=self.rt.execute(&self.store,&[job]);let id=j["id"].as_str().unwrap();if let Err(e)=&r{self.store.fail(id,e).unwrap()} // as the queue loop
   (self.store.job(id).unwrap(),r)}
 }
+fn read(e:&Env,n:usize,stopped:&dyn Fn()->bool)->(Vec<String>,Result<(),String>){
+ let model=e.store.root.join("models/vieneu-v3");fs::create_dir_all(&model).unwrap();fs::write(model.join("installed.json"),"{}").unwrap();
+ let texts:Vec<String>=(0..n).map(|i|format!("câu {i}")).collect();let mut heard=Vec::new();
+ let r=e.rt.speak(&e.store,&texts,None,stopped,&mut|wav|heard.push(String::from_utf8(wav).unwrap()));
+ // Whatever happened, the audio is gone and neither the database nor the assets know about it.
+ assert_eq!(fs::read_dir(e.store.root.join("jobs")).unwrap().count(),0);assert!(e.store.list_jobs().unwrap().is_empty());assert_eq!(fs::read_dir(e.store.root.join("assets")).unwrap().count(),0);
+ (heard,r)}
+fn a_reading_arrives_in_order_and_leaves_nothing_behind(){
+ let e=setup(json!([item(0),item(1),item(2),ok(json!({}))]),json!([]));
+ let (heard,r)=read(&e,3,&||false);r.unwrap();assert_eq!(heard,["rust";3]);assert!(e.calls("python").is_empty());
+}
+fn a_reading_the_native_worker_fails_goes_on_in_order_on_python(){
+ let e=setup(json!([item(0),item_error(1,"WORKER_ERROR"),item(2),ok(json!({}))]),json!([item(0),ok(json!({}))]));
+ let (heard,r)=read(&e,3,&||false);r.unwrap();assert_eq!(heard,["rust","python","rust"]);
+ assert_eq!((e.log().len(),e.calls("python")[0]["outputs"].clone()),(1,json!(["1.wav"])));assert!(!e.log()[0].to_string().contains("câu"));
+ let e=setup(json!([item(0),{"do":"exit","code":101}]),json!([item(0),item(1),ok(json!({}))]));
+ let (heard,r)=read(&e,3,&||false);r.unwrap();assert_eq!(heard,["rust","python","python"]);
+}
+fn a_reading_skips_what_has_no_words_and_says_why_when_nothing_has(){
+ let e=setup(json!([item_error(0,"INVALID_TEXT"),item(1),ok(json!({}))]),json!([]));let (heard,r)=read(&e,2,&||false);r.unwrap();assert_eq!(heard,["","rust"]);
+ let e=setup(json!([item_error(0,"INVALID_TEXT"),ok(json!({}))]),json!([]));assert!(read(&e,1,&||false).1.unwrap_err().starts_with("INVALID_TEXT"));
+ let e=setup(json!([{"do":"error","code":"INVALID_MODEL","message":"x"},{"do":"exit","code":1}]),json!([]));assert!(read(&e,1,&||false).1.unwrap_err().starts_with("INVALID_MODEL"));assert!(e.calls("python").is_empty());
+}
+fn a_stopped_reading_ends_its_worker_and_a_missing_voice_is_named(){
+ let e=setup(json!([item(0),{"do":"sleep","ms":60000}]),json!([]));let start=std::time::Instant::now();
+ let (heard,r)=read(&e,2,&||start.elapsed()>Duration::from_millis(1500));assert_eq!((heard.len(),r.unwrap_err().as_str()),(1,"CANCELLED"));assert!(start.elapsed()<Duration::from_secs(20));
+ let e=setup(json!([]),json!([]));assert_eq!(e.rt.speak(&e.store,&["a".into()],None,&||false,&mut|_|{}).unwrap_err(),"MODEL_MISSING");
+}
+fn item(i:usize)->Value{json!({"do":"item","index":i})}
+fn item_error(i:usize,code:&str)->Value{json!({"do":"item","index":i,"error":{"code":code,"message":"x"}})}
 fn ok(v:Value)->Value{json!({"do":"result","result":v})}
 fn took(job:&Value)->String{fs::read_to_string(job["result"]["path"].as_str().unwrap()).unwrap()}
 
@@ -301,7 +331,11 @@ fn main(){
   ("diagnostics_hold_the_settings_and_both_logs",diagnostics_hold_the_settings_and_both_logs),
   ("a_job_cancelled_and_retried_while_its_batch_runs_stays_queued",a_job_cancelled_and_retried_while_its_batch_runs_stays_queued),
   ("a_failed_item_keeps_its_reason_when_its_worker_is_stopped_after_the_last_item",a_failed_item_keeps_its_reason_when_its_worker_is_stopped_after_the_last_item),
-  ("cancelling_a_job_kills_what_its_worker_started",cancelling_a_job_kills_what_its_worker_started)];
+  ("cancelling_a_job_kills_what_its_worker_started",cancelling_a_job_kills_what_its_worker_started),
+  ("a_reading_arrives_in_order_and_leaves_nothing_behind",a_reading_arrives_in_order_and_leaves_nothing_behind),
+  ("a_reading_the_native_worker_fails_goes_on_in_order_on_python",a_reading_the_native_worker_fails_goes_on_in_order_on_python),
+  ("a_reading_skips_what_has_no_words_and_says_why_when_nothing_has",a_reading_skips_what_has_no_words_and_says_why_when_nothing_has),
+  ("a_stopped_reading_ends_its_worker_and_a_missing_voice_is_named",a_stopped_reading_ends_its_worker_and_a_missing_voice_is_named)];
  let filter=std::env::args().skip(1).find(|a|!a.starts_with('-'));let mut failed=0;
  for (name,case) in cases.iter().filter(|(n,_)|filter.as_ref().is_none_or(|f|n.contains(f.as_str()))){
   match std::panic::catch_unwind(case){Ok(())=>println!("test {name} ... ok"),Err(_)=>{failed+=1;println!("test {name} ... FAILED")}}

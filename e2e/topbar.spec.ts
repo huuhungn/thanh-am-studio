@@ -129,3 +129,16 @@ for(const [width,height] of [[1440,900],[1200,800],[1101,800],[1100,800],[921,72
   await expect(queue(page),'the whole text stays in the name and the tooltip').toHaveAttribute('title','Đang chép lời phong-van-co-giao-lang-chai-buoi-sang.wav 40 %');await expect(queue(page).locator('.ring')).toBeVisible();
  }
 });
+// Windows text size 225 % turns the smallest window into 320 x 249 CSS px, less 15 px for the scroll bar that headless Chromium hides.
+test('at 320 px no control of the bar covers another and no page scrolls sideways',async({page})=>{
+ await open(page,{},[305,249]);
+ for(const name of ['Đọc','Chỉnh','Chép lời','Thư viện','Cài đặt']){
+  await go(page,name);
+  const found=await page.evaluate(()=>{
+   const d=document.documentElement,b=[...document.querySelectorAll('.topbar button,.topbar .wordmark')].map(e=>({name:e.getAttribute('aria-label')||e.textContent,r:e.getBoundingClientRect()})).filter(x=>x.r.width>1);
+   const covers=b.flatMap((x,i)=>b.slice(i+1).filter(y=>x.r.left<y.r.right-1&&y.r.left<x.r.right-1&&x.r.top<y.r.bottom-1&&y.r.top<x.r.bottom-1).map(y=>`${x.name} / ${y.name}`));
+   const wide=d.scrollWidth>d.clientWidth?[...document.querySelectorAll('body *')].filter(e=>e.getBoundingClientRect().right>d.clientWidth+1).map(e=>e.tagName+'.'+e.className).slice(0,8):[];
+   return {covers,wide,out:b.filter(x=>x.r.left<0||x.r.right>d.clientWidth).map(x=>x.name),over:d.scrollWidth-d.clientWidth};});
+  expect(found,name).toEqual({covers:[],wide:[],out:[],over:0});
+ }
+});

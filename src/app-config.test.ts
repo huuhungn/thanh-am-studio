@@ -10,6 +10,12 @@ describe('app config',()=>{
   expect(conf.app.windows[0].title).toBe('Vang');
   expect(conf.identifier).toBe('studio.thanham.desktop');
  });
+ // A window command that is not allowed is refused at run time only, and the browser tests answer every one of them.
+ it('allows every window command the page calls',()=>{
+  const code=Object.values(import.meta.glob('./*.{ts,tsx}',{query:'?raw',import:'default',eager:true}) as Record<string,string>).join('\n'),asked=new Set([...code.matchAll(/getCurrentWindow\(\)\.(\w+)\(/g)].map(m=>m[1]));
+  for(const own of ['onCloseRequested','listen'])asked.delete(own); // events, in core:default
+  expect(asked.has('close')).toBe(true);for(const c of asked)expect(capability.permissions).toContain(`core:window:allow-${c.replace(/[A-Z]/g,x=>`-${x.toLowerCase()}`)}`);
+ });
  // The dialog plugin replaces window.confirm with an async one that calls its message command: a prompt that is not awaited, or not allowed, never asks.
  it('asks only through askUser, awaits every answer and allows the command behind it',()=>{
   const files=import.meta.glob<string>(['./*.ts','./*.tsx','!./*.test.ts'],{query:'?raw',import:'default',eager:true}),code=Object.values(files).join('\n');

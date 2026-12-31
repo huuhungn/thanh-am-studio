@@ -1,4 +1,12 @@
 [
+ {"version": "2.1.0", "date": "2026-12-31", "changes": [
+  "Đọc chữ ở bất kỳ ứng dụng nào: bôi đen rồi bấm Ctrl + Alt + G. Một ô nhỏ hiện câu đang đọc; bấm lại phím đó để dừng. Đổi hoặc tắt phím trong Cài đặt.",
+  "Có thể để Vang chạy cạnh đồng hồ sau khi đóng cửa sổ, để phím này luôn dùng được.",
+  "Bấm Đọc là nghe thấy tiếng sớm hơn vài giây: app mở các phần của bộ giọng cùng lúc.",
+  "Sách EPUB chia chương theo đúng mục lục của sách và bỏ qua trang mục lục in sẵn. Tệp Word chia chương theo các tiêu đề.",
+  "Mở lại một tệp sau khi đổi tên thì app hiện tên mới.",
+  "Khi Windows đặt cỡ chữ lớn nhất, các nút ở đầu cửa sổ không còn chồng lên nhau."
+ ]},
  {"version": "2.0.0", "date": "2026-12-31", "changes": [
   "App có tên mới là Vang, biểu tượng mới và giao diện làm lại từ đầu. Dự án, giọng và gói đã tải của bạn vẫn còn nguyên.",
   "Mở app là thấy ngay một ô để dán chữ. Bấm Đọc, app tự chia đoạn, tạo giọng và phát liền mạch từ trên xuống dưới; đoạn sau được tạo sẵn trong lúc bạn nghe đoạn trước.",

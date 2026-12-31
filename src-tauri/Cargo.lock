@@ -4308,7 +4308,7 @@ dependencies = [
 
 [[package]]
 name = "vang"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "chrono",
  "miniz_oxide 0.8.9",
@@ -4326,6 +4326,7 @@ dependencies = [
  "tauri-plugin-updater",
  "tempfile",
  "uuid",
+ "windows",
  "windows-sys 0.61.2",
 ]
 
