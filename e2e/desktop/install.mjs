@@ -17,6 +17,8 @@ const walk = (d) => existsSync(d) ? readdirSync(d, {recursive: true, withFileTyp
 const sha = (f) => createHash('sha256').update(readFileSync(f)).digest('hex');
 const running = () => execFileSync('tasklist', ['/fo', 'csv', '/nh']).toString().split(/\r?\n/).map((l) => l.split('","')).filter((c) => /^"vang/i.test(c[0])).map((c) => `${c[0].slice(1)}:${c[1]}`);
 const entry = () => spawnSync('reg', ['query', UNINSTALL]).status === 0;
+// MiB: what Windows shows as the app's size, and what its folder holds.
+const sizes = () => ({shown: Math.round(parseInt(/EstimatedSize\s+REG_DWORD\s+(\S+)/.exec(spawnSync('reg', ['query', UNINSTALL, '/v', 'EstimatedSize']).stdout.toString())?.[1]) / 1024), real: Math.round(walk(dir).reduce((n, f) => n + statSync(join(dir, f)).size, 0) / 2 ** 20)});
 const until = async (f, ms) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) if (await f()) return true; return false; };
 
 // What the package holds, taken from the setup itself.
@@ -77,8 +79,8 @@ const install = async (kind, args, before = () => {}, exe = setup) => {
   const starts = mine.map((c) => c.starts), failed = mine.map((c) => c.failed);
   closeClients();
   await sleep(500);
-  const fresh = spawnSync(cli, ['status']).status;
-  report(`install ${exe === small ? 'small ' : ''}${args.join(' ')} over${before.name === 'orphan' ? ' a folder without the app' : ''}, ${kind}`, r.code === 0 && !d.missing.length && !d.stale.length && !d.extra.length && fresh === 0 && entry(), {...r, ...d, left, starts, failed, status: fresh});
+  const fresh = spawnSync(cli, ['status']).status, MiB = sizes();
+  report(`install ${exe === small ? 'small ' : ''}${args.join(' ')} over${before.name === 'orphan' ? ' a folder without the app' : ''}, ${kind}`, r.code === 0 && !d.missing.length && !d.stale.length && !d.extra.length && fresh === 0 && entry() && Math.abs(MiB.shown / MiB.real - 1) < 0.1, {...r, ...d, MiB, left, starts, failed, status: fresh});
   if (args.includes('/R')) report('the app is open again', await until(() => running().some((x) => x.startsWith('vang.exe')), 20_000), {});
 };
 const uninstall = async (kind) => {
@@ -103,6 +105,14 @@ const PHASES = {
   orphan: (k) => install(k, ['/S'], function orphan() { rmSync(join(dir, 'vang.exe')); }), // what an uninstaller up to 2.2.0 can leave
   update: (k) => install(k, ['/P', '/UPDATE', '/R']), // the updater's arguments; from the second on the app is open too
   small: async (k) => {
+    if (k === 'hand') {
+      // Opened by hand over an install: one message, and the installed Vang stays as it was.
+      mark();
+      const answer = spawn('powershell', ['-NoProfile', '-Command', `Add-Type -Name W -Namespace N -MemberDefinition '[DllImport("user32",CharSet=CharSet.Unicode)]public static extern IntPtr FindWindow(string c,string t);[DllImport("user32")]public static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);'; for ($i = 0; $i -lt 120; $i++) { $h = [N.W]::FindWindow('#32770', 'Vang Setup'); if ($h -ne 0) { [void][N.W]::PostMessage($h, 16, 0, 0) }; Start-Sleep -Milliseconds 500 }`], {stdio: 'ignore'});
+      const r = await run(small, [], 60_000), d = compare();
+      answer.kill();
+      return report('small package opened by hand is refused', r.code === 2 && !d.missing.length && !d.extra.length && d.stale.length === MARKED.length && !!entry(), {...r, ...d});
+    }
     if (k !== 'none') return install(k, ['/P', '/UPDATE', '/R'], undefined, small);
     // Without an install that has its runtime it must refuse and leave nothing.
     const r = await run(small, ['/S']);

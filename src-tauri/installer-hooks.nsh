@@ -227,6 +227,26 @@ Var VangOwned
   FindClose $R0
 !macroend
 
+!ifdef VANG_RUNTIME
+  ; Opened by hand, the small update package would show the page that uninstalls the old Vang first, and only then find that it
+  ; does not fit. It has no wizard: only the app starts it, with /UPDATE. A silent run (/S) meets the check below instead.
+  !define MUI_CUSTOMFUNCTION_GUIINIT VangOnlyFromTheApp
+  Function VangOnlyFromTheApp
+    Push $R0
+    Push $R1
+    ${GetParameters} $R0
+    ClearErrors
+    ${GetOptions} $R0 "/UPDATE" $R1
+    ${If} ${Errors}
+      MessageBox MB_OK|MB_ICONSTOP "${VANG_NEEDS_SETUP}"
+      SetErrorLevel 2
+      Quit
+    ${EndIf}
+    Pop $R1
+    Pop $R0
+  FunctionEnd
+!endif
+
 !macro NSIS_HOOK_PREINSTALL
   System::Store "s"
   !ifdef VANG_RUNTIME
@@ -297,6 +317,11 @@ Var VangOwned
   !insertmacro VangRemoveOld "${VANG_OLD2}"
   !insertmacro VangDeleteOldKeys "${VANG_OLD1}"
   !insertmacro VangDeleteOldKeys "${VANG_OLD2}"
+  !ifdef VANG_RUNTIME
+    ; The template counted only what this package brings; Windows shows the size of the whole app.
+    ${GetSize} "$INSTDIR" "/S=0K" $R0 $R1 $R2
+    WriteRegDWORD SHCTX "${UNINSTKEY}" "EstimatedSize" $R0
+  !endif
   System::Store "l"
 !macroend
 
