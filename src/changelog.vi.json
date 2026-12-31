@@ -9,6 +9,7 @@
   "Nút Lưu tự tạo nốt các đoạn còn thiếu rồi mới lưu tệp, bạn không phải tạo từng đoạn trước.",
   "Mọi tùy chỉnh chi tiết nằm trong bảng Chỉnh, mở khi cần (Ctrl+Shift+F). Bảng này mở sẵn hay không là do bạn chọn lần trước.",
   "Bản chép lời có nút Đọc bản này: đưa thẳng phần chữ sang trang Đọc, mỗi người nói một giọng.",
+  "App bị tắt đột ngột giờ mở lại được ngay, không còn báo lỗi khởi động.",
   "Cửa sổ thu nhỏ được tới 720 × 560, và thanh tiêu đề trên Windows 11 theo màu nền của app."
  ]},
  {"version": "1.0.32", "date": "2026-12-30", "changes": [

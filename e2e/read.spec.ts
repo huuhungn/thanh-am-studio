@@ -73,6 +73,13 @@ test('changed text is read as it is now, not as it was',async({page})=>{
  await expect.poll(()=>db(page,d=>d.projects[0].segments[0].selected_take_id)).toBe('take-j2');
 });
 
+test('turning the reading of English words on or off does not make the audio again',async({page})=>{
+ await page.addInitScript(()=>localStorage.setItem('thanh-am-codeswitch','1'));
+ await start(page);await read(page,'Gửi file qua Facebook nhé.');await expect.poll(()=>db(page,d=>d.played.length),{timeout:15000}).toBe(1);await idle(page);
+ expect(await db(page,d=>d.jobs[0].payload.text)).toContain('<en>');
+ await page.getByRole('button',{name:'Chỉnh',exact:true}).click();await page.getByRole('checkbox',{name:'Đọc từ tiếng Anh'}).uncheck();
+ await page.locator('.play-button').click();await expect.poll(()=>db(page,d=>d.played),{timeout:15000}).toEqual(['j1','j1']);await idle(page);expect(await db(page,d=>d.jobs.length)).toBe(1);
+});
 test('a changed pause is heard too, although the words are the same',async({page})=>{
  await start(page);await read(page,'Câu một. [nghỉ 0.5s] Câu hai.');await expect.poll(()=>db(page,d=>d.played.length),{timeout:15000}).toBe(1);await idle(page);
  await row(page,1).getByRole('textbox',{name:'Nội dung đoạn 1'}).fill('Câu một. [nghỉ 2s] Câu hai.');await page.locator('.play-button').click();await expect.poll(()=>db(page,d=>d.played),{timeout:15000}).toEqual(['j1','j2']);await idle(page);

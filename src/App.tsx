@@ -9,7 +9,7 @@ import {askUser,SAVED_EVENT,call,desktop,jobError,vietnamese,mediaUrl,openCsv,pi
 import {dictionaryToCsv,importSummary,mergeDictionary,parseDictionaryCsv} from './csv';
 import {mergeSpeaker,slotsOf,speakerColors,speakerPayload,speakerStats,speakerVars,speakingTime,withSpeakerSlots} from './speakers';
 import type {SpeakerStat} from './speakers';
-import {addTranscriptRow,audiobook,castLines,chapterFileName,chapterGroups,chapterOf,countExact,dubOverruns,dubPlan,dubSummary,exportSubtitles,failedSegments,fileName,fuzzyRank,hasWords,insertAtCursor,jsonEqual,karaokeParts,madeWith,makeSegment,mergeSegments,normalizeText,normalizedParts,otherVoice,parseSubtitles,replaceInTranscript,restoreSnapshot,rowAt,scriptChunks,searchParts,seconds,segmentJobs,sentTexts,speakerSlots,splitSegment,staleTake,suspiciousRows,switchOffset,takeTrim,taskbarProgress,titleFrom,transcriptToScript,ttsTranscript,uid,validRange,validateRecipe} from './domain';
+import {addTranscriptRow,audiobook,castLines,chapterFileName,chapterGroups,chapterOf,countExact,dubOverruns,dubPlan,dubSummary,exportSubtitles,failedSegments,fileName,fuzzyRank,hasWords,heardKey,insertAtCursor,jsonEqual,karaokeParts,madeWith,makeSegment,mergeSegments,normalizeText,normalizedParts,otherVoice,parseSubtitles,replaceInTranscript,restoreSnapshot,rowAt,scriptChunks,searchParts,seconds,segmentJobs,sentTexts,speakerSlots,splitSegment,staleTake,suspiciousRows,switchOffset,takeTrim,taskbarProgress,titleFrom,transcriptToScript,ttsTranscript,uid,validRange,validateRecipe} from './domain';
 import {JobProgress,ModelCard,activeDownload} from './ModelCards';
 import {DEMO_NAME,demoProject} from './demo';
 import {InstallOnClose,Modal,UpdateBanner,UpdateSettings,WhatsNew,feedEntry,useEscape,useUpdates} from './Updates';
@@ -52,6 +52,7 @@ const errorText=(e:unknown)=>String(e instanceof Error?e.message:e);
 const live=(j:Job)=>j.status==='queued'||j.status==='running';
 /** Text, voice and speed as one string: two readings with the same one sound the same. */
 const readingKey=(text:unknown,voice:unknown,speed:unknown)=>[text,voice??DEFAULT_VOICE,speed??1].join('\0');
+const heardKeys=new Map<string,string>(),heard=(sent:string)=>{let k=heardKeys.get(sent);if(k===undefined){if(heardKeys.size>20000)heardKeys.clear();heardKeys.set(sent,k=heardKey(sent));}return k;};
 type Saying={text:string;n:number};
 const FORMATS={mp3:'MP3',wav:'WAV',m4a:'M4A',flac:'FLAC',opus:'Opus',m4b:'M4B (sách nói, có chương)'};
 type Format=keyof typeof FORMATS;
@@ -373,7 +374,7 @@ export default function App(){
 
  // ---- Reading: one press reads from a segment to the end, and makes what is missing a few segments ahead of the voice.
  const words=useMemo(()=>new Map<string,string>(),[dictKey,codeSwitch]),spoken=(text:string)=>{let t=words.get(text);if(t===undefined){if(words.size>Math.max(2000,2*(project?.segments.length??0)))words.clear();t=normalizeText(text,dictionary,{codeSwitch});words.set(text,t);}return t;};
- const keyOf=(s:Segment)=>readingKey(spoken(s.text),s.voice_id,s.speed),madeKey=(asset:string)=>{const text=sent.get(asset),m=made.get(asset);return text===undefined||!m?null:readingKey(text,m.voice_id,m.speed);};
+ const keyOf=(s:Segment)=>readingKey(heard(spoken(s.text)),s.voice_id,s.speed),madeKey=(asset:string)=>{const text=sent.get(asset),m=made.get(asset);return text===undefined||!m?null:readingKey(heard(text),m.voice_id,m.speed);};
  const using=(s:Segment)=>s.takes.find(t=>t.id===s.selected_take_id);
  const needsAudio=(s:Segment)=>{if(!hasWords(s.text))return false;const t=using(s);if(!t)return true;if(ttsBlock)return false;const key=keyOf(s),was=madeKey(t.asset_id);return (was===null?isStale(s):was!==key)&&s.kept!==`${t.id}\0${key}`;}; // another pause or punctuation mark counts too; `kept`: the user chose this take although it reads something else
  const canRead=(s:Segment)=>!!using(s)||hasWords(s.text)&&(!ttsBlock||voiceDownloading);
@@ -412,7 +413,7 @@ export default function App(){
   }
   if(ttsBlock){if(!voiceDownloading&&models.length&&(pendingSave?want.length:from>=0&&needsAudio(p.segments[from])))halt(error?'':ttsBlock);return;} // a download that just failed has its own alert
   if(doneTts&&doneTts!==completedTtsRef.current)return; // the take of a job that just ended is still on its way from the store: do not ask for it again
-  const now=new Set(jobs.filter(j=>j.kind==='tts'&&j.project_id===p.id&&live(j)).map(j=>`${j.payload.segment_id}\0${readingKey(j.payload.text,j.payload.voice_id,j.payload.speed)}`)),ask:Segment[]=[],outdated:string[]=[];
+  const now=new Set(jobs.filter(j=>j.kind==='tts'&&j.project_id===p.id&&live(j)).map(j=>`${j.payload.segment_id}\0${readingKey(heard(String(j.payload.text)),j.payload.voice_id,j.payload.speed)}`)),ask:Segment[]=[],outdated:string[]=[];
   for(const s of want){
    const key=keyOf(s),a=asked.current.get(s.id);if(now.has(`${s.id}\0${key}`))continue;
    if(a?.key===key){const job=jobs.find(j=>j.id===a.job);if(!job||!ENDED_BADLY.includes(job.status))continue;if(!pendingSave&&s.id!==reading)continue;halt(job.status==='cancelled'?'':`Đoạn ${p.segments.indexOf(s)+1} chưa đọc được${job.error?`: ${jobError(job.error)}`:'.'}`);return;}
