@@ -1,4 +1,8 @@
 [
+ {"version": "2.2.1", "date": "2027-01-01", "changes": [
+  "Cập nhật hoặc gỡ Vang không còn bị kẹt hay để sót tệp khi một trợ lý AI đang dùng vang-cli.",
+  "Gỡ Vang ngay sau khi vừa mở app giờ chỉ mất vài giây, không còn hiện nhầm hộp báo không khởi động được."
+ ]},
  {"version": "2.2.0", "date": "2026-12-31", "changes": [
   "Vang có thể mở sẵn cạnh đồng hồ khi bật máy, để phím đọc nhanh dùng được ngay. Bật trong Cài đặt, mục Đọc nhanh.",
   "Đọc và chép lời từ dòng lệnh bằng vang-cli, không mở cửa sổ. Các trợ lý AI hỗ trợ MCP cũng dùng được, vẫn chạy trên máy bạn."

@@ -1522,13 +1522,17 @@ Published on 2026-12-31. The sections "In v2.0.0" and "After v1.0.32" above desc
   the app without a window, a second start shows it, a lost entry is put back, another copy's entry is left alone, "disabled" in Task Manager
   is lifted only by turning the setting on, and the window is shown right after an update. A real sign-out and sign-in was not tried.
 - A line with a gap of 100,000 spaces is read in 3 ms instead of 4 s.
-- The published package on throwaway GitHub machines with `vang-cli mcp` open (2026-12-31): installing over it, updating it and uninstalling it
+- Not covered: a model download that the app and `vang-cli` start within the same instant.
+
+## v2.2.1
+
+- v2.2.0 was published on 2026-12-31. The installed 2.1.0 found it, downloaded it and reopened as 2.2.0 in 84 s on a hidden desktop.
+- The published 2.2.0 package on throwaway GitHub machines with `vang-cli mcp` open (2026-12-31): installing over it, updating it and uninstalling it
   pass with an agent that is idle or making a long reading. With an agent that starts its server again at once they fail: `/S` keeps the old
   `vang-cli.exe` and still returns 0, the update hangs, the uninstall leaves `vang-cli.exe` and the folder, and the Restart Manager's Ctrl+C
-  reaches the agent. Fixed after 2.2.0: the installer and the uninstaller rename `vang-cli.exe` before they end it. All these cases pass with
+  reaches the agent. Fixed: the installer and the uninstaller rename `vang-cli.exe` before they end it. All these cases pass with
   a dry-run package, also over a folder that has `vang-cli.exe` but not the app, and `release.yml` now repeats the restart cases on every package.
 - Uninstalling 2.2.0 with the app open takes about 5 s, but 40 s when the app was opened up to 3 s earlier (GitHub machines, 2027-01-01): Windows'
   message to end reached tao during the setup, tao panicked, and the box "could not start" held the process until the Restart Manager gave up
-  after 30 s. Fixed after 2.2.0: the app ends at once in that phase. With a dry-run package such an uninstall takes 4 to 7 s in 9 of 10 runs; one took
+  after 30 s. Fixed: the app ends at once in that phase. With a dry-run package such an uninstall takes 4 to 7 s in 9 of 10 runs; one took
   16 s, with the app gone after 0.4 s and two WebView2 processes still there 3 s later, and did not repeat.
-- Not covered: a model download that the app and `vang-cli` start within the same instant.
