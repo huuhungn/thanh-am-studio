@@ -3,8 +3,8 @@ test.use({storageState:{cookies:[],origins:[]}});
 // The main path of the app: paste text, press one button, hear it from top to bottom, save it as one file. Tauri is mocked by a small store that behaves like the
 // real one where it matters here: jobs run one after another, a finished one adds a take to the saved project, and only a segment's first take is selected by it.
 const wav=(ms:number)=>{const rate=8000,n=Math.round(rate*ms/1000),b=Buffer.alloc(44+n*2);b.write('RIFF',0);b.writeUInt32LE(36+n*2,4);b.write('WAVEfmt ',8);b.writeUInt32LE(16,16);b.writeUInt16LE(1,20);b.writeUInt16LE(1,22);b.writeUInt32LE(rate,24);b.writeUInt32LE(rate*2,28);b.writeUInt16LE(2,32);b.writeUInt16LE(16,34);b.write('data',36);b.writeUInt32LE(n*2,40);return b;};
-type Options={voice?:boolean;jobMs?:number;fail?:string;askMs?:number};
-const mock=({voice=true,jobMs=60,fail,askMs=0}:Options)=>{
+type Options={voice?:boolean;jobMs?:number;fail?:string;askMs?:number;full?:number}; // `full`: so many jobs can be stored before the disk is full
+const mock=({voice=true,jobMs=60,fail,askMs=0,full=Infinity}:Options)=>{
  const w=window as any;w.isTauri=true;w.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:()=>{}};
  const now=()=>new Date().toISOString(),copy=(v:any)=>JSON.parse(JSON.stringify(v)),stored=JSON.parse(sessionStorage.getItem('store')??'{}'),projects:any[]=stored.projects??[],jobs:any[]=stored.jobs??[],played:string[]=[];addEventListener('pagehide',()=>sessionStorage.setItem('store',JSON.stringify({projects,jobs}))); // what is stored outlives a restart of the app
  const model=(id:string,engine:string,installed:boolean)=>({id,name:id,engine,installed,revision:'r',license:'MIT',description:'',kind:'model'}),models=[model('vieneu-v3','tts',voice),model('whisper-small','stt',false),model('whisper-turbo','stt',false)];
@@ -12,7 +12,7 @@ const mock=({voice=true,jobMs=60,fail,askMs=0}:Options)=>{
  const play=AudioBufferSourceNode.prototype.start;AudioBufferSourceNode.prototype.start=function(...at:any[]){played.push(`j${Math.round((this.buffer!.duration*1000-300)/10)}`);return play.apply(this,at as any);}; // job n makes a take of 300+10n ms, so its length says which one sounds
  const pump=()=>{const j=jobs.findLast(x=>x.status==='queued'); // the oldest first, as the store does
   if(!j||jobs.some(x=>x.status==='running'))return;j.status='running';setTimeout(()=>{if(j.status!=='running')return pump();
-  if(j.kind==='tts'){if(fail&&j.payload.text.includes(fail)||!/[\p{L}\p{N}]/u.test(j.payload.text)){j.status='failed';j.error='INVALID_AUDIO';}
+  if(j.kind==='tts'){if(fail&&j.payload.text.includes(fail)||!/[\p{L}\p{N}]/u.test(j.payload.text.replace(/\[nghỉ[^\]]*\]/g,''))){j.status='failed';j.error='INVALID_AUDIO';}
    else{j.status='succeeded';const p=projects.find(x=>x.id===j.project_id),s=p.segments.find((x:any)=>x.id===j.payload.segment_id),t={id:`take-${j.id}`,asset_id:`a-${j.id}`,path:`/tone-${j.id}.wav`,duration_ms:300+10*Number(j.id.slice(1)),sample_rate:8000,created_at:now()};
     j.result={asset_id:t.asset_id};if(s){s.takes.push(t);s.selected_take_id??=t.id;p.revision++;}}}
   else if(j.kind==='model_download'){models.find(m=>m.id===j.payload.model_id)!.installed=true;j.status='succeeded';j.result={};}
@@ -25,7 +25,7 @@ const mock=({voice=true,jobMs=60,fail,askMs=0}:Options)=>{
    case 'create_project':{const p={id:`p${projects.length+1}`,name:args.name,updated_at:now(),revision:1,segments:[],transcript:[],dictionary:{},source_asset_id:null};projects.unshift(p);return copy(p);}
    case 'load_project':return copy(projects.find(p=>p.id===args.id));
    case 'save_project':{const p=copy(args.project),old=projects.find(x=>x.id===p.id);for(const s of p.segments){const was=old.segments.find((x:any)=>x.id===s.id);if(was){for(const t of was.takes)if(!s.takes.some((x:any)=>x.id===t.id))s.takes.push(t);s.selected_take_id??=was.selected_take_id;}}p.revision=old.revision+1;p.updated_at=now();projects[projects.indexOf(old)]=p;return copy(p);}
-   case 'enqueue_job':if(askMs)await new Promise(r=>setTimeout(r,askMs));return add(args.kind,args.projectId,args.payload);case 'cancel_job':jobs.find(j=>j.id===args.id).status='cancelled';return null;case 'download_model':return add('model_download',null,{model_id:args.id});
+   case 'enqueue_job':if(askMs)await new Promise(r=>setTimeout(r,askMs));if(jobs.length>=full)throw 'DISK_FULL';return add(args.kind,args.projectId,args.payload);case 'cancel_job':jobs.find(j=>j.id===args.id).status='cancelled';return null;case 'download_model':return add('model_download',null,{model_id:args.id});
    case 'list_jobs':return copy(jobs);case 'list_voices':return ['Trúc Ly','Bình An'].map(name=>({id:name,name,kind:'preset',reference_asset_id:null,consent:true,engine_voice_id:name}));
    case 'list_models':return copy(models);case 'get_settings':return {dictionary:{}};case 'get_asset':return {id:args.id,path:'/mix.mp3',duration_ms:1000,name:'mix.mp3'};
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
@@ -132,7 +132,7 @@ test('opening another project while a save waits gives the save up and says so',
 
 test('a segment of marks alone is passed by when reading and saving',async({page})=>{
  await start(page);await read(page,'Câu một.');await expect.poll(()=>db(page,d=>d.played.length),{timeout:15000}).toBe(1);await idle(page);
- for(const [n,text] of [[2,'❦'],[3,'Câu ba.']] as const){await page.getByRole('button',{name:'Thêm đoạn'}).click();await row(page,n).getByRole('textbox',{name:`Nội dung đoạn ${n}`}).fill(text);}
+ for(const [n,text] of [[2,'❦'],[3,'<br>'],[4,'[nghỉ 1s]'],[5,'Câu ba.']] as const){await page.getByRole('button',{name:'Thêm đoạn'}).click();await row(page,n).getByRole('textbox',{name:`Nội dung đoạn ${n}`}).fill(text);}
  await row(page,1).getByRole('textbox',{name:'Nội dung đoạn 1'}).click();await page.locator('.play-button').click();await expect.poll(()=>db(page,d=>d.played.length),{timeout:15000}).toBe(3);await idle(page);
  await page.getByRole('button',{name:'Lưu âm thanh'}).click();await expect.poll(()=>db(page,d=>d.saved),{timeout:15000}).not.toBeNull();
  expect(await db(page,d=>[...d.jobs].reverse().map((j:any)=>j.kind==='tts'?j.payload.text:j.kind))).toEqual(['Câu một.','Câu ba.','render']);await expect(page.getByRole('alert')).toHaveCount(0);
@@ -144,6 +144,11 @@ test('giving up a save takes back the audio nobody has started to make',async({p
  await page.getByRole('button',{name:'Thôi lưu'}).click();await expect.poll(()=>db(page,d=>d.jobs.filter((j:any)=>j.status==='queued').length)).toBe(0);
  await expect.poll(()=>db(page,d=>d.jobs.some((j:any)=>j.status==='running'))).toBe(false);expect(await db(page,d=>d.jobs.filter((j:any)=>j.status==='cancelled').length)).toBeGreaterThan(9);await expect(page.getByRole('alert')).toHaveCount(0);
  await page.getByRole('button',{name:'Lưu âm thanh'}).click();await expect(page.getByRole('button',{name:'Thôi lưu'})).toBeVisible();await expect.poll(()=>db(page,d=>d.jobs.filter((j:any)=>j.status==='queued').length),'the next save asks for them again').toBeGreaterThan(9);
+});
+
+test('a save that cannot ask for everything takes back what it asked for',async({page})=>{
+ await start(page,{jobMs:700,full:14});await read(page,LONG);await page.locator('.play-button').click();await page.getByRole('button',{name:'Lưu âm thanh'}).click();await expect(page.getByRole('alert')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Lưu âm thanh'})).toBeVisible();await expect.poll(()=>db(page,d=>d.jobs.filter((j:any)=>j.status==='queued').length)).toBe(0);
 });
 
 test('words changed while a save is still asking are asked for once, as they are now',async({page})=>{

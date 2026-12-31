@@ -148,8 +148,8 @@ const tagEnglish=(text:string)=>text.split(/(?<=[.!?…])(\s+)/u).map((s,i)=>i%2
 // Book text the engine reads aloud ("một," for [1], "sao sao sao" for ***): a numeric footnote [1] right after a letter, digit or punctuation (a lone [1] is kept), superscript digits except the ² and ³ of units like m² and cm³, and lines that are only a scene break. Footnote idea after bunyu/VieNeu-TTS 1dd0a8d0 VietnameseText.kt (Apache-2.0).
 // A scene break is dropped, not turned into [nghỉ]: the worker rejects a segment of nothing but a pause, and the 300 ms gap between segments already separates the scenes.
 const SCENE_BREAK=/^[ \t]*(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,}|⁂)[ \t\r]*$/gmu;
-/** Whether there is anything to say: the engine makes no sound of marks alone ("…", "❦") and calls the empty audio an error. */
-export const hasWords=(text:string)=>/[\p{L}\p{N}]/u.test(text);
+/** Whether there is anything to say: the engine refuses marks alone ("…", "❦"), markup alone ("<br>") and pauses alone. */
+export const hasWords=(text:string)=>/^\s*[\p{L}\p{N}]/u.test(text)||/[\p{L}\p{N}]/u.test(stripMarkup(text.normalize('NFC')).replace(PAUSE_MARK,''));
 const stripBook=(s:string)=>s.replace(SCENE_BREAK,'').replace(/(?<=[\p{L}\p{N}.,;:!?"'”’…)])\[\d{1,3}\]/gu,'').replace(/[¹⁰⁴-⁹]|(?<!(?<![\p{L}\p{M}])[kcdm]?m)[²³]/gu,'');
 // Markup the engine reads aloud ("sao sao", "thăng", "nhỏ hơn font"): Markdown bold, headings and quotes at a line start, links (the text stays), HTML/subtitle tags other than our <en>, ASS overrides such as {\an8}, and ♪.
 // Right after a letter or digit a "<" may be a comparison ("x<y và y>z"), so there only a bare name, real name=value attributes or a link in brackets make a tag.
@@ -217,7 +217,9 @@ const HEADING=/^\s*(#{1,6})\s+(.*)$/s,bare=(s:string)=>{let n=s.length;while(n&&
 const labelOf=(line:string)=>{const m=line.trim().match(LABEL),name=(m?.[1]??m?.[2])?.trim();if(!m||!name||name.length>30)return null;if(!/\d|www\.|@/i.test(name))return {name,rest:m[3]};return OWN_LABEL.test(line.normalize('NFC'))?{name:name.normalize('NFC'),rest:m[3]}:null;};
 /** Script chunks of pasted text. A cast has at least two labelled lines and, unless `cast` says so, one in four lines labelled, so a "Lưu ý:" here and there in a long text stays text: each label then starts a block (continuing until the next label) spoken by that name. Otherwise, or with `cast` false, one speaker reads everything. */
 export function scriptChunks(text:string,{dash=false,cast}:{dash?:boolean;cast?:boolean}={}):{speaker:string;text:string;chapter?:string}[]{
- const lines=text.split(/\r?\n/).filter(l=>!l.trim()||hasWords(l)).map(raw=>{
+ // Lines without words are left out; a pause on a line of its own belongs to the text before it, unless that is a title.
+ const rows:string[]=[];let last=-1;for(const l of text.split(/\r?\n/)){if(!l.trim())rows.push(l);else if(hasWords(l))last=rows.push(l)-1;else if(last>=0&&!HEADING.test(rows[last]))rows[last]+=(l.normalize('NFC').match(PAUSE_MARK)??[]).map(m=>` ${m}`).join('');}
+ const lines=rows.map(raw=>{
   // "[P1] text" or "[P1]: text", or the marker right after a speaker label: "Lan: [P1] text"
   const h=raw.match(HEADING);if(h){const name=bare(h[2]);return {line:name,label:null,chapter:h[1].length<3&&name?name:undefined};}
   const m=raw.match(CHAPTER);let line=m?m[2].replace(/^\s*[:：]/,'').trim():raw,label=labelOf(line)??(dash?dashLabelOf(line):null),chapter=m?`P${m[1]}`:undefined;
