@@ -158,6 +158,20 @@ fn import_is_content_addressed_and_rejects_non_media() {
     let b = s.import_asset(&source).unwrap();
     assert_eq!(a["id"], b["id"]);
     assert_eq!(std::fs::read(source).unwrap(), b"RIFF1234WAVE");
+    // the same recording under another name is the same asset, shown by the name it came in with last
+    let renamed = tmp.path().join("đổi tên.WAV");
+    std::fs::copy(tmp.path().join("nguồn.wav"), &renamed).unwrap();
+    db(tmp.path()).execute("UPDATE assets SET data=json_set(data,'$.duration_ms',7)", []).unwrap();
+    let mut c = s.import_asset(&renamed).unwrap();
+    assert_eq!((c["name"].as_str(), c["duration_ms"].as_i64()), (Some("đổi tên.WAV"), Some(7)));
+    assert_eq!(s.asset(a["id"].as_str().unwrap()).unwrap(), c);
+    // what the app makes itself never takes the name of the user's file
+    let made = tmp.path().join("0f3a.wav");
+    std::fs::copy(&renamed, &made).unwrap();
+    assert_eq!(s.keep_asset(&made).unwrap(), c);
+    c["name"] = a["name"].clone();
+    c["duration_ms"] = a["duration_ms"].clone();
+    assert_eq!(c, a);
     let bad = tmp.path().join("config.env");
     std::fs::write(&bad, b"secret").unwrap();
     assert!(s.import_asset(&bad).unwrap_err().starts_with("UNSUPPORTED_MEDIA"));
