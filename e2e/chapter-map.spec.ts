@@ -39,8 +39,8 @@ const box=async(l:ReturnType<Page['locator']>)=>(await l.boundingBox())!;
 const landed=async(page:Page,k:number,near=true)=>{
  const textarea=page.getByRole('textbox',{name:`Nội dung đoạn ${k}`,exact:true}),row=page.locator('article.segment').nth(k-1);
  await expect(textarea).toBeFocused();await expect(row).toHaveClass(/selected/);
- await expect.poll(async()=>(await box(row)).y-(await box(map(page))).y-(await box(map(page))).height,{message:'the row starts at or below the map and within a row of it'}).toBeGreaterThanOrEqual(0);
- if(near)expect((await box(row)).y-(await box(map(page))).y-(await box(map(page))).height).toBeLessThan(40);
+ // Both ends are polled: the page can still be scrolling to the row.
+ await expect.poll(async()=>{const gap=(await box(row)).y-(await box(map(page))).y-(await box(map(page))).height;return gap>=0&&(!near||gap<40)?'ok':gap;},{message:'the row starts at or below the map and within a row of it'}).toBe('ok');
 };
 
 test('the demo project shows a map of its two chapters: one tab stop that the arrows move, and Enter on a chapter selects its first segment and focuses its text',async({page})=>{

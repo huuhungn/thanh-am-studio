@@ -72,7 +72,7 @@ test('the palette command "Mở Hàng đợi" opens the drawer on the page the u
 test('at 1024 px the drawer lies over the page: a press inside keeps it, a press outside or focus moving outside closes it',async({page})=>{
  await page.setViewportSize({width:1024,height:720});await open(page);const button=queueButton(page),drawer=drawerOf(page);
  await button.click();await expect(drawer).toBeFocused();
- const m=await box(page,'main'),d=await box(page,'#queue-drawer');expect(d.x,'the drawer lies over the page').toBeLessThan(m.x+m.width);
+ const m=await box(page,'main');await expect.poll(async()=>(await box(page,'#queue-drawer')).x,{message:'the drawer, once it has slid in, lies over the page'}).toBeLessThan(m.x+m.width);
  await drawer.locator('.job-row').first().click();await expect(drawer).toBeVisible();
  await page.locator('.script-footer').click({position:{x:5,y:40}});await expect(drawer).toBeHidden();await expect(button).toHaveAttribute('aria-expanded','false');
  await button.click();await expect(drawer).toBeFocused();
@@ -134,7 +134,7 @@ test('a drawer open as a column closes when the window narrows to overlay width 
 
 test('with the drawer open as a column, the undo toast and the busy indicator sit left of it',async({page})=>{
  await open(page);const drawer=drawerOf(page);
- await queueButton(page).click();await expect(drawer).toBeVisible();const d=await box(page,'#queue-drawer');
+ await queueButton(page).click();await expect(drawer).toBeVisible();await drawer.evaluate(d=>Promise.all(d.getAnimations().map(a=>a.finished)));const d=await box(page,'#queue-drawer');
  await page.getByRole('button',{name:'Xóa đoạn',exact:true}).first().click();await expect(page.locator('.toast')).toBeVisible();
  const t=await box(page,'.toast');expect(t.x+t.width,'the toast ends left of the drawer').toBeLessThanOrEqual(d.x);
  await page.evaluate(()=>{const w=window as any;w.__gate=new Promise(r=>{w.__open=r;});});
