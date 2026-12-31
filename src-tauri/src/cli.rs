@@ -154,7 +154,7 @@ fn copy_unless(from:&Path,to:&Path,stopped:&dyn Fn()->bool)->std::io::Result<()>
 pub struct Speak{pub source:Source,pub output:PathBuf,pub voice:Option<String>,pub speed:f64,pub force:bool}
 fn document(path:&Path)->Result<String>{
  if !["txt","docx","epub"].contains(&path.extension().and_then(|e|e.to_str()).unwrap_or("").to_lowercase().as_str()){return Err("UNSUPPORTED_TEXT: only .txt, .docx and .epub files can be read".into())}
- if !path.is_file(){return Err(format!("INPUT_MISSING: {}",path.display()))}read_text(path.to_string_lossy().into_owned())
+ if !path.is_file(){return Err(format!("INPUT_MISSING: {}",path.display()))}read_text(path.to_string_lossy().into_owned()).map(|t|t.0)
 }
 /// A voice for each speaker as in the app (castVoices in src/voices.ts): `first` for the first one, then presets nobody has yet, a man's after a woman's.
 fn cast(chunks:&[Chunk],first:Option<&str>,voices:&[Value],catalog:&Value,ctl:&Control)->Result<Vec<(String,Option<String>)>>{
