@@ -1767,12 +1767,12 @@ ConvertTo-Json -Compress -InputObject $items`));
         await focusIs('Nghe và lưu');
       });
       await nvdaStep('S2 toolbar', async (r) => {
-        r.input = 'CDP: focus segment 1 textarea, Shift+Tab; ArrowRight x3; Enter; ArrowDown x4; Escape';
+        r.input = 'CDP: focus segment 1 textarea, Tab; ArrowRight x3; Enter; ArrowDown x4; Escape';
         const more = page.getByRole('button', {name: 'Thao tác khác cho đoạn 1', exact: true});
         await focus(segmentText(1));
         try {
           mark();
-          await page.keyboard.press('Shift+Tab');
+          await page.keyboard.press('Tab');
           await hear([['Thao tác đoạn 1', 'tool bar'], ['Tạo giọng', 'button']], 5000); // NVDA's role label is "tool bar"; segment 1 has no take, so the first button is "Tạo giọng"
           await focusIs('Tạo giọng');
           mark();
