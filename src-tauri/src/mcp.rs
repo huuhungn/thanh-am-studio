@@ -51,9 +51,9 @@ fn answer(id:&Value,mut result:Value){result["resultType"]=json!("complete");sen
 /// The outcome of a call; a tool that failed is a result the model can read, not a protocol error.
 fn outcome(r:Result<Value>)->Value{match r{Ok(v)=>json!({"content":[{"type":"text","text":v.to_string()}],"structuredContent":v,"isError":false}),Err(e)=>json!({"content":[{"type":"text","text":e}],"isError":true})}}
 
-/// The calls that run or wait, by their JSON id: whether each needs a model, and what tells it to stop.
-type Running=Mutex<HashMap<String,(bool,Arc<AtomicBool>)>>;
-/// Serves until standard input ends or `stopped`. Either way the calls that need a model are cancelled and cleaned up first and the others answered.
+/// The calls that run or wait, by their JSON id: whether each needs a model, what tells it to stop, and whether the client cancelled it and waits for no answer.
+type Running=Mutex<HashMap<String,(bool,Arc<AtomicBool>,bool)>>;
+/// Serves until standard input ends or `stopped`. Either way the calls that need a model are stopped and cleaned up first, and every call is answered.
 /// Five seconds after the end of standard input the process ends whatever still runs; the workers end with it and the next start deletes its folder.
 pub fn serve(host:&Host,stopped:&dyn Fn()->bool)->Result<()>{
  let (tx,lines)=mpsc::channel();
@@ -63,14 +63,14 @@ pub fn serve(host:&Host,stopped:&dyn Fn()->bool)->Result<()>{
   loop{match lines.recv_timeout(Duration::from_millis(200)){
    Ok(line)=>{if line.iter().all(u8::is_ascii_whitespace){continue}match serde_json::from_slice::<Value>(&line){Err(_)=>refuse(&Value::Null,-32700,"Parse error"),Ok(m)=>handle(s,host,&running,&engine,m)}},
    Err(mpsc::RecvTimeoutError::Timeout)=>if stopped(){break},Err(_)=>break}}
-  for (_,flag) in running.lock().unwrap().values().filter(|c|c.0){flag.store(true,Ordering::Relaxed);}
+  for (_,flag,_) in running.lock().unwrap().values().filter(|c|c.0){flag.store(true,Ordering::Relaxed);}
  });
  Ok(())
 }
 fn handle<'s>(s:&'s std::thread::Scope<'s,'_>,host:&'s Host,running:&'s Running,engine:&'s Mutex<()>,m:Value){
  let (id,params)=(m["id"].clone(),m["params"].clone());
  let Some(method)=m["method"].as_str().filter(|_|m["jsonrpc"]=="2.0") else{if m.get("result").is_none()&&m.get("error").is_none(){refuse(&if id.is_string()||id.is_number(){id}else{Value::Null},-32600,"Invalid Request: one JSON-RPC 2.0 message per line");}return};
- if m.get("id").is_none(){if method=="notifications/cancelled"{if let Some((_,flag))=running.lock().unwrap().get(&params["requestId"].to_string()){flag.store(true,Ordering::Relaxed);}}return}
+ if m.get("id").is_none(){if method=="notifications/cancelled"{if let Some((_,flag,cancelled))=running.lock().unwrap().get_mut(&params["requestId"].to_string()){*cancelled=true;flag.store(true,Ordering::Relaxed);}}return}
  if !id.is_string()&&!id.is_number(){return refuse(&Value::Null,-32600,"Invalid Request: the id must be a string or a number")}
  let meta=&params["_meta"];
  if method!="initialize"{match &meta[META_VERSION]{
@@ -86,7 +86,7 @@ fn handle<'s>(s:&'s std::thread::Scope<'s,'_>,host:&'s Host,running:&'s Running,
   "tools/call"=>{
    let name=params["name"].as_str().unwrap_or("").to_string();if !tools().as_array().unwrap().iter().any(|t|t["name"]==name){return refuse(&id,-32602,&format!("Unknown tool: {name}"))}
    let args=match &params["arguments"]{Value::Null=>Map::new(),Value::Object(o)=>o.clone(),_=>return refuse(&id,-32602,"Invalid params: arguments must be an object")};
-   let heavy=name.ends_with("_file");let key=id.to_string();let stop=Arc::new(AtomicBool::new(false));{let mut r=running.lock().unwrap();if r.contains_key(&key){return refuse(&id,-32600,"Invalid Request: this id is in use")}r.insert(key.clone(),(heavy,stop.clone()));}
+   let heavy=name.ends_with("_file");let key=id.to_string();let stop=Arc::new(AtomicBool::new(false));{let mut r=running.lock().unwrap();if r.contains_key(&key){return refuse(&id,-32600,"Invalid Request: this id is in use")}r.insert(key.clone(),(heavy,stop.clone(),false));}
    let token=meta["progressToken"].clone();
    s.spawn(move||{
     let stopped=||stop.load(Ordering::Relaxed);let last=Cell::new(0.0);
@@ -96,7 +96,7 @@ fn handle<'s>(s:&'s std::thread::Scope<'s,'_>,host:&'s Host,running:&'s Running,
     let work=||{let _turn=if heavy{loop{match engine.try_lock(){Ok(g)=>break Some(g),Err(TryLockError::Poisoned(g))=>break Some(g.into_inner()),Err(TryLockError::WouldBlock)=>{}}if stopped(){return Err("CANCELLED".into())}std::thread::sleep(Duration::from_millis(100));}}else{None};call(host,&name,Args(args),&ctl)};
     let r=std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or_else(|_|Err("FAILED: vang-cli hit a bug; standard error has the details".into()));
     // The id is free before its answer is out, and a cancelled call has none.
-    running.lock().unwrap().remove(&key);if !stopped(){answer(&id,outcome(r));}
+    let cancelled=running.lock().unwrap().remove(&key).is_some_and(|c|c.2);if !cancelled{answer(&id,outcome(r));}
    });}
   _=>refuse(&id,-32601,&format!("Method not found: {method}"))
  }

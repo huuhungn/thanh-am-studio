@@ -293,7 +293,9 @@ Var VangOwned
   ${AndIf} ${FileExists} "$INSTDIR\runtime\python\python.exe"
     StrCpy $VangOwned 1
   ${EndIf}
-  ; The template closes the app alone, and a file in use would stay behind with its folder.
+  ; The template closes the app alone, and a file in use would stay behind with its folder. The app is asked first: whoever
+  ; cancels there keeps what vang-cli is doing too.
+  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
   Push $R9
   !insertmacro VangCloseCli "$INSTDIR"
   Pop $R9

@@ -36,7 +36,7 @@ pub struct AppState {store:Arc<Store>,runtime:Arc<Runtime>}
 }
 #[tauri::command(async)] fn cancel_queued(s:State<AppState>)->Result<usize>{s.store.cancel_queued()}
 #[tauri::command(async)] fn cancel_job(id:String,s:State<AppState>)->Result<Value>{s.store.cancel(&id)}
-#[tauri::command(async)] fn retry_job(id:String,s:State<AppState>)->Result<Value>{s.store.retry(&id)}
+#[tauri::command(async)] fn retry_job(id:String,s:State<AppState>)->Result<Value>{if let Some(m)=s.store.job(&id)?["payload"]["model_id"].as_str(){not_in_cli(m)?;}s.store.retry(&id)}
 #[tauri::command(async)] fn runtime_status(s:State<AppState>)->Value{let mut v=s.runtime.status();v["fallback_count"]=json!(engine::fallback_count(&s.store.root));v}
 /// One UTF-8 text file with the settings, both worker logs, the startup error log and the version-write error log, for a bug report.
 #[tauri::command(async)] fn export_diagnostics(path:String,s:State<AppState>)->Result<()>{let p=Path::new(&path);if !p.is_absolute()||p.extension().and_then(|e|e.to_str()).unwrap_or("").to_lowercase()!="txt"{return Err("UNSUPPORTED_TEXT".into())}let text=s.store.diagnostics()?;save_over(p,|f|std::fs::write(f,&text)).map_err(|e|e.to_string())}
@@ -64,7 +64,8 @@ pub fn model_description(engine:&str)->&'static str{match engine{"tts"=>"TTS tiá
 #[tauri::command(async)] fn list_models(s:State<AppState>)->Vec<Value>{models(&s.store.root,&s.runtime)}
 /// Every model of the registry and whether the data folder `root` holds it.
 pub fn models(root:&Path,runtime:&Runtime)->Vec<Value>{let models_json=runtime.worker().parent().unwrap().join("models.json");let registry=std::fs::read_to_string(&models_json).ok().and_then(|v|serde_json::from_str::<Value>(&v).ok()).unwrap_or(Value::Null);let entries=registry["models"].as_array().cloned().unwrap_or_default();runtime::MODELS.iter().map(|(id,name,engine,license)|{let marker=root.join("models").join(id).join("installed.json");let revision=entries.iter().find(|m|m["id"]==*id).and_then(|m|m["revision"].as_str()).unwrap_or("manifest-pinned");json!({"id":id,"name":name,"engine":engine,"kind":entries.iter().find(|m|m["id"]==*id).and_then(|m|m["kind"].as_str()).unwrap_or("model"),"installed":if *id==pack::PACK_ID{pack::installed(root,&models_json)}else{marker.is_file()},"revision":revision,"license":license,"description":model_description(engine)})}).collect()}
-#[tauri::command] fn download_model(id:String,license_accepted:Option<bool>,s:State<AppState>)->Result<Value>{if !runtime::MODELS.iter().any(|m|m.0==id){return Err("INVALID_MODEL".into())}for j in s.store.list_jobs()?{if j["kind"]=="model_download"&&j["payload"]["model_id"]==id&&["queued","running"].contains(&j["status"].as_str().unwrap_or("")){return Ok(j)}}s.store.enqueue("model_download",None,pack::download_payload(&s.store.root,&s.runtime.worker().with_file_name("models.json"),&id,license_accepted==Some(true))?)}
+fn not_in_cli(model:&str)->Result<()>{if cli::downloading(model){Err("MODEL_BUSY".into())}else{Ok(())}}
+#[tauri::command] fn download_model(id:String,license_accepted:Option<bool>,s:State<AppState>)->Result<Value>{if !runtime::MODELS.iter().any(|m|m.0==id){return Err("INVALID_MODEL".into())}for j in s.store.list_jobs()?{if j["kind"]=="model_download"&&j["payload"]["model_id"]==id&&["queued","running"].contains(&j["status"].as_str().unwrap_or("")){return Ok(j)}}not_in_cli(&id)?;s.store.enqueue("model_download",None,pack::download_payload(&s.store.root,&s.runtime.worker().with_file_name("models.json"),&id,license_accepted==Some(true))?)}
 
 /// For the start only: a panic (Tauri turns a failed setup into one) is appended to `<dir>/startup-errors.log`, and one on the thread
 /// that made the hook is also shown by `notify`, as the windowed build has no console.

@@ -212,14 +212,15 @@ fn mcp_cancels_a_call_and_stops_when_its_input_ends(){
  m.send(speak(1,"x","x.wav"));assert_eq!(m.next()["error"]["code"],-32600);assert!(m.ask(4,"ping",json!({}))["result"].is_object());
  // The first is stopped, the second never started, the third gets its turn: the only answer.
  m.send(cancel(1));let r=m.next();assert_eq!((&r["id"],&r["result"]["isError"]),(&json!(3),&json!(false)),"{r}");assert_eq!(e.files(),["c.wav"]);
- m.send(speak(5,"Xin chờ.","d.wav"));e.wait_for_worker();let t=Instant::now();assert!(m.end().is_empty());assert!(t.elapsed()<Duration::from_secs(5));assert_eq!((e.files().len(),e.private()),(1,0));
+ m.send(speak(5,"Xin chờ.","d.wav"));e.wait_for_worker();let t=Instant::now();let r=m.end();assert!(r.len()==1&&r[0]["id"]==5&&stopped(&r[0]),"{r:?}");assert!(t.elapsed()<Duration::from_secs(5));assert_eq!((e.files().len(),e.private()),(1,0));
 }
-/// A client may write everything at once and close: what only looks things up is still answered.
+fn stopped(answer:&Value)->bool{answer["result"]["isError"]==true&&answer["result"]["content"][0]["text"].as_str().unwrap().contains("CANCELLED")}
+/// A client may write everything at once and close: every call is answered, and what needs a model is not done.
 fn mcp_answers_what_was_asked_before_its_input_ended(){
  let e=setup(&["vieneu-v3"]);let call=|id:u64,name:&str,args:Value|json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":name,"arguments":args}}).to_string();
- let asked=[json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}).to_string(),call(2,"speak_to_file",json!({"text":"Xin chờ.","output_path":e.at("work/a.wav")})),call(3,"status",json!({})),call(4,"list_voices",json!({}))].join("\n")+"\n";
- let (code,out,err)=e.piped(&["mcp"],asked.as_bytes());let mut ids:Vec<u64>=out.lines().map(|l|{let v:Value=serde_json::from_str(l).unwrap();assert!(v["result"].is_object()&&v["result"]["isError"]!=true,"{v}");v["id"].as_u64().unwrap()}).collect();ids.sort();
- assert_eq!((code,ids,e.files().len(),e.private()),(0,vec![1,3,4],0,0),"{err}");
+ let asked=[json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}).to_string(),call(2,"speak_to_file",json!({"text":"Xin chờ.","output_path":e.at("work/a.wav")})),call(3,"status",json!({})),call(4,"list_voices",json!({})),call(5,"transcribe_file",json!({"input_path":e.at("work/a.wav")}))].join("\n")+"\n";
+ let (code,out,err)=e.piped(&["mcp"],asked.as_bytes());let mut ids:Vec<u64>=out.lines().map(|l|{let v:Value=serde_json::from_str(l).unwrap();assert!(v["result"].is_object()&&(v["result"]["isError"]==true)==(v["id"]==2||v["id"]==5),"{v}");v["id"].as_u64().unwrap()}).collect();ids.sort();
+ assert_eq!((code,ids,e.files().len(),e.private()),(0,vec![1,2,3,4,5],0,0),"{err}");
 }
 fn mcp_hears_a_cancel_whatever_it_is_doing(){
  let e=setup(&["vieneu-v3","whisper-small"]);let mut m=Mcp::start(&e);let cancel=|id:u64|json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":id}});let soon=Duration::from_secs(20);
@@ -233,7 +234,7 @@ fn mcp_hears_a_cancel_whatever_it_is_doing(){
  let t=Instant::now();m.send(cancel(3));assert!(m.tool(4,"speak_to_file",json!({"text":"Chào.","output_path":out("d.wav")}))["isError"]==false&&t.elapsed()<soon,"{:?}",t.elapsed());
  // A line with a hundred thousand spaces is no work at all; the end of the input stops a preparation as well.
  let t=Instant::now();assert!(m.tool(5,"speak_to_file",json!({"text":format!("a{}b"," ".repeat(100_000)),"output_path":out("e.wav")}))["isError"]==false&&t.elapsed()<soon,"{:?}",t.elapsed());
- send(&mut m,6,"speak_to_file",json!({"text":quotes,"output_path":out("c.wav")}));thread::sleep(Duration::from_millis(500));let t=Instant::now();assert!(m.end().is_empty());assert!(t.elapsed()<soon,"{:?}",t.elapsed());assert_eq!((e.private(),e.files()),(0,["a.wav","b.srt","b.wav","d.wav","e.wav"].map(String::from).to_vec()));
+ send(&mut m,6,"speak_to_file",json!({"text":quotes,"output_path":out("c.wav")}));thread::sleep(Duration::from_millis(500));let t=Instant::now();let r=m.end();assert!(r.len()==1&&stopped(&r[0]),"{r:?}");assert!(t.elapsed()<soon,"{:?}",t.elapsed());assert_eq!((e.private(),e.files()),(0,["a.wav","b.srt","b.wav","d.wav","e.wav"].map(String::from).to_vec()));
 }
 /// A client that no longer reads blocks every answer; the process must not outlive its input for that, nor its worker the process.
 fn mcp_ends_with_its_input_even_when_nobody_reads(){

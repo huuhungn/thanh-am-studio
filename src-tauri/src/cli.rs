@@ -140,8 +140,13 @@ fn exists(out:&Path)->String{format!("OUTPUT_EXISTS: {} already exists and was l
 /// Puts the finished file in place at once. Without `force` the name is claimed right before that, so a file that came up meanwhile stays.
 fn save(out:&Path,force:bool,write:impl FnOnce(&Path)->std::io::Result<()>)->Result<()>{
  let claimed=Cell::new(false);
- let r=save_over(out,|part|{write(part)?;if !force{File::options().write(true).create_new(true).open(out)?;claimed.set(true);}Ok(())});
+ let r=save_over(out,|part|{write(part)?;if !force{File::options().write(true).open(part)?.sync_all()?;File::options().write(true).create_new(true).open(out)?;claimed.set(true);}Ok(())});
  r.map_err(|e|{if claimed.get(){let _=fs::remove_file(out);}if e.kind()==std::io::ErrorKind::AlreadyExists{exists(out)}else{format!("OUTPUT_FAILED: {}: {e}",out.display())}})
+}
+/// Copies into a new file, given up once `stopped`: a long book on a slow drive takes a while.
+fn copy_unless(from:&Path,to:&Path,stopped:&dyn Fn()->bool)->std::io::Result<()>{
+ let (mut input,mut out,mut buf)=(File::open(from)?,File::options().write(true).create_new(true).open(to)?,vec![0;1<<20]);
+ loop{let n=input.read(&mut buf)?;if n==0{return Ok(())}if stopped(){return Err(std::io::Error::other("CANCELLED"))}out.write_all(&buf[..n])?;}
 }
 
 /// What to read: a text, or a document by its path.
@@ -152,15 +157,15 @@ fn document(path:&Path)->Result<String>{
  if !path.is_file(){return Err(format!("INPUT_MISSING: {}",path.display()))}read_text(path.to_string_lossy().into_owned())
 }
 /// A voice for each speaker as in the app (castVoices in src/voices.ts): `first` for the first one, then presets nobody has yet, a man's after a woman's.
-fn cast(chunks:&[Chunk],first:Option<&str>,voices:&[Value],catalog:&Value)->Vec<(String,Option<String>)>{
+fn cast(chunks:&[Chunk],first:Option<&str>,voices:&[Value],catalog:&Value,ctl:&Control)->Result<Vec<(String,Option<String>)>>{
  let default=catalog["default_voice"].as_str().unwrap_or("");let kind=|id:&str|catalog["voices"].as_array().into_iter().flatten().find(|v|v["id"]==id).and_then(|v|v["description"].as_str()?.split(" · ").next());
  let mut cast:Vec<(String,Option<String>)>=Vec::new();
- for c in chunks{if cast.iter().any(|(s,_)|*s==c.speaker){continue}
+ for c in chunks{ctl.go_on()?;if cast.iter().any(|(s,_)|*s==c.speaker){continue}
   let voice=if cast.is_empty(){first.map(str::to_string)}else{let taken:Vec<&str>=cast.iter().map(|(_,v)|v.as_deref().unwrap_or(default)).collect();
    let free:Vec<&str>=voices.iter().filter(|v|v["kind"]!="reference").filter_map(|v|v["id"].as_str()).filter(|id|!taken.contains(id)).collect();
    free.iter().find(|id|kind(id)!=kind(taken[taken.len()-1])).or(free.first()).map(|id|id.to_string())};
   cast.push((c.speaker.clone(),voice));}
- cast
+ Ok(cast)
 }
 pub fn speak(host:&Host,a:&Speak,ctl:&Control)->Result<Value>{
  let format=check_output(&a.output,AUDIO,a.force)?;if !(0.5..=2.0).contains(&a.speed){return Err("USAGE: the speed is a number from 0.5 to 2".into())}
@@ -175,7 +180,7 @@ pub fn speak(host:&Host,a:&Speak,ctl:&Control)->Result<Value>{
  let book=if format=="m4b"{Some(script::audiobook(&name.unwrap_or_else(||script::title_from(&chunks[0].text)),&chunks.iter().map(|c|c.chapter.clone()).collect::<Vec<_>>())?)}else{None};
  host.need("vieneu-v3")?;let session=Session::new(host)?;let store=&session.store;let dictionary=script::Dictionary::new(&store.settings()?["dictionary"]);
  if let Some(v)=voice.filter(|v|v["kind"]=="reference"){let asset=host.app_row("SELECT data FROM assets WHERE id=?1",v["reference_asset_id"].as_str().unwrap_or(""))?;let mut own=v.clone();own["reference_asset_id"]=store.import_asset(Path::new(asset["path"].as_str().unwrap_or(""))).map_err(|e|format!("VOICE_NOT_FOUND: the recording of this voice cannot be read: {e}"))?["id"].clone();store.save_voice(own)?;}
- let cast=cast(&chunks,voice.and_then(|v|v["id"].as_str()),&voices,&catalog);let voice_of=|speaker:&str|cast.iter().find(|(s,_)|s==speaker).and_then(|(_,v)|v.clone());
+ let cast=cast(&chunks,voice.and_then(|v|v["id"].as_str()),&voices,&catalog,ctl)?;let voice_of=|speaker:&str|cast.iter().find(|(s,_)|s==speaker).and_then(|(_,v)|v.clone());
  // The project gives each job a segment to put its take on, which sets the trim the render uses.
  let mut project=store.create_project("vang-cli")?;let pid=project["id"].as_str().unwrap_or("").to_string();
  project["segments"]=chunks.iter().enumerate().map(|(i,c)|json!({"id":i.to_string(),"text":c.text,"speaker":c.speaker,"voice_id":voice_of(&c.speaker),"gap_ms":300,"takes":[],"selected_take_id":null,"trim_start_ms":0,"trim_end_ms":null,"fade_in_ms":0,"fade_out_ms":0,"gain_db":0})).collect();store.save_project(project)?;
@@ -184,7 +189,7 @@ pub fn speak(host:&Host,a:&Speak,ctl:&Control)->Result<Value>{
  let mut render=json!({"segments":store.load_project(&pid)?["segments"],"normalize":true,"format":format});let mut marks=0;
  if let Some((title,list))=book{marks=list.len();if let Some(t)=title{render["title"]=json!(t);}render["chapters"]=list.into_iter().map(|(index,title)|json!({"index":index,"title":title})).collect();}
  let done=session.run(&[session.enqueue("render",None,render)?],(0.95,1.0),ctl)?.remove(0);let from=done["result"]["path"].as_str().ok_or("WORKER_PROTOCOL: no output")?;
- save(&a.output,a.force,|part|fs::copy(from,part).map(|_|()))?;
+ save(&a.output,a.force,|part|copy_unless(Path::new(from),part,ctl.stopped)).map_err(|e|ctl.go_on().err().unwrap_or(e))?;
  Ok(json!({"output":a.output,"duration_ms":done["result"]["duration_ms"],"segments":chunks.len(),"chapters":marks,"voices":cast.into_iter().map(|(s,v)|json!({"speaker":s,"voice":v.or_else(||catalog["default_voice"].as_str().map(str::to_string))})).collect::<Vec<_>>()}))
 }
 
@@ -215,11 +220,15 @@ pub fn status(host:&Host)->Value{
  json!({"version":env!("CARGO_PKG_VERSION"),"ready":{"speak":worker&&is("ffmpeg_ready")&&host.installed("vieneu-v3"),"transcribe":worker&&is("ffmpeg_ready")&&whisper,"speakers":worker&&whisper&&host.installed("diarization")},
   "runtime":{"worker":worker,"ffmpeg":is("ffmpeg_ready"),"folder":host.resource},"data_folder":host.data,"models":model_list(host)})
 }
+/// Held while `models install` downloads this model.
+fn install_lock(id:&str)->PathBuf{Folder::base().join(format!("install-{id}.lock"))}
+/// Whether a vang-cli downloads this model right now, for the app: both would write the same partial files.
+pub fn downloading(id:&str)->bool{const SHARING_VIOLATION:i32=32;File::open(install_lock(id)).is_err_and(|e|e.raw_os_error()==Some(SHARING_VIOLATION))}
 fn install(host:&Host,id:&str,accepted:bool,ctl:&Control)->Result<Value>{
  let Some((_,_,_,license))=MODELS.iter().find(|m|m.0==id) else{return Err(format!("INVALID_MODEL: {id}; `vang-cli models` lists them"))};
  let there=||model_list(host).as_array().is_some_and(|l|l.iter().any(|m|m["id"]==id&&m["installed"]==true));if there(){return Ok(json!({"id":id,"installed":true,"downloaded":false}))}
  if !accepted{return Err(format!("LICENSE_NOT_ACCEPTED: {id} comes under this licence: {license}. Add --accept-license to accept it."))}
- let session=Session::new(host)?;let _one=hold(&Folder::base().join(format!("install-{id}.lock"))).map_err(|_|format!("MODEL_BUSY: another vang-cli is downloading {id}"))?;
+ let session=Session::new(host)?;let _one=hold(&install_lock(id)).map_err(|_|format!("MODEL_BUSY: another vang-cli is downloading {id}"))?;
  // Both would write the same partial files. A crash of the app leaves its job as running until the app starts again.
  if !host.app_row("SELECT data FROM jobs WHERE kind='model_download' AND status IN ('queued','running') AND json_extract(data,'$.payload.model_id')=?1",id)?.is_null(){return Err(format!("MODEL_BUSY: the app is downloading {id}, or was when it last ended; open the app to see"))}
  let payload=pack::download_payload(&host.data,&host.runtime().worker().with_file_name("models.json"),id,true)?;let job=session.enqueue("model_download",None,payload)?;session.run(&[job],(0.0,1.0),ctl)?;
@@ -291,7 +300,15 @@ pub fn main()->i32{
  #[test] fn each_speaker_gets_a_voice_nobody_has(){
   let catalog=json!({"default_voice":"M1","voices":[{"id":"M1","description":"Nam · Bắc · x"},{"id":"M2","description":"Nam · Bắc · x"},{"id":"F1","description":"Nữ · Bắc · x"}]});
   let voices:Vec<Value>=["M1","M2","F1"].iter().map(|v|json!({"id":v,"kind":"preset"})).collect();let chunks:Vec<Chunk>=["A","B","A","C","D"].iter().map(|s|Chunk{speaker:s.to_string(),text:"x".into(),chapter:None}).collect();
-  let v=|s:&str|Some(s.to_string());assert_eq!(cast(&chunks,None,&voices,&catalog).into_iter().map(|c|c.1).collect::<Vec<_>>(),[None,v("F1"),v("M2"),None]);
-  assert_eq!(cast(&chunks[..2],Some("F1"),&voices,&catalog)[1].1,v("M1"));
+  let ctl=Control{stopped:&||false,progress:&|_|()};let v=|s:&str|Some(s.to_string());assert_eq!(cast(&chunks,None,&voices,&catalog,&ctl).unwrap().into_iter().map(|c|c.1).collect::<Vec<_>>(),[None,v("F1"),v("M2"),None]);
+  assert_eq!(cast(&chunks[..2],Some("F1"),&voices,&catalog,&ctl).unwrap()[1].1,v("M1"));
+ }
+ #[test] fn a_copy_that_is_stopped_leaves_nothing_beside_the_output(){
+  let d=tempfile::tempdir().unwrap();let (from,out)=(d.path().join("from"),d.path().join("a.wav"));fs::write(&from,vec![7;5<<20]).unwrap();let left=||fs::read_dir(d.path()).unwrap().count();
+  let read=Cell::new(0);let stop=||{read.set(read.get()+1);read.get()>2};assert!(save(&out,false,|part|copy_unless(&from,part,&stop)).unwrap_err().contains("CANCELLED"));assert_eq!((read.get(),left()),(3,1));
+  save(&out,false,|part|copy_unless(&from,part,&||false)).unwrap();assert_eq!((left(),fs::read(&out).unwrap()==fs::read(&from).unwrap()),(2,true));
+ }
+ #[test] fn the_app_sees_what_vang_cli_downloads(){
+  let id=format!("test-{}",uuid::Uuid::new_v4());assert!(!downloading(&id));fs::create_dir_all(Folder::base()).unwrap();let one=hold(&install_lock(&id)).unwrap();assert_eq!(downloading(&id),cfg!(windows));drop(one);assert!(!downloading(&id));
  }
 }
