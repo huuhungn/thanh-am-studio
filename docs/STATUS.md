@@ -1,6 +1,6 @@
 # Vang status
 
-Last updated 2026-11-27. Evidence below was observed, not inferred; anything not listed is unverified.
+Last updated 2026-12-31. Evidence below was observed, not inferred; anything not listed is unverified.
 
 ## Implemented
 
@@ -1358,7 +1358,7 @@ aligned from both ends).
   still false reports.
 - Takes checked before the update keep their old result until they are generated again.
 
-### In v2.0.0: the app is named Vang (2026-12-31, not released yet)
+### In v2.0.0: the app is named Vang (2026-12-31)
 
 - Product name `Vang`, exe `vang.exe`, install folder `%LOCALAPPDATA%\Vang`, window title, shortcuts, Apps & Features entry, error boxes, licence
   page, SBOM name and release assets (`Vang_<version>_x64-setup.exe`). The sections above keep the names the app had then.
@@ -1367,8 +1367,8 @@ aligned from both ends).
 - The installer hooks move an install of either old name (RELEASE.md, "Release process"). The update feed is read from `huuhungn/vang`; installed
   1.0.x copies reach it through GitHub's redirect.
 - The smallest window is 720x560 (was 1024x720). A new command, `set_titlebar`, colours the Windows 11 title bar.
-- Unverified until the host check of the release: the update from an installed 1.0.32 with `/P /UPDATE /R`, a pinned taskbar shortcut after it, and
-  the redirect of the renamed repository.
+- Checked with the release (below): the update from an installed 1.0.32 and the redirect of the renamed repository. Unverified: a pinned taskbar
+  shortcut after the update.
 
 ### In v2.0.0: starting again after the app was killed (2026-12-31)
 
@@ -1398,9 +1398,24 @@ one, so the native part of the number comparison above was not exercised. The us
   now share the time between their neighbours. Be Vietnam Pro has no equal-width digits (`tnum`), so the transcript's time column has a fixed width.
 - Open: a file imported again under another name shows its first name.
 
+### v2.0.0 release (built by `.github/workflows/release.yml` from tag `v2.0.0` at `deb46f2`)
+
+Published on 2026-12-31. The sections "In v2.0.0" and "After v1.0.32" above describe the changes; #398 to #401 hold the details.
+
+| Check | Result |
+|---|---|
+| Tests | CI green on the exact head of #401 (`f53d9f8`), which has the same tree as the tag, and on `main` at the tag. Dry run of `release.yml` on `632d462`: 52882809788; tag run: 52890266071. Between the two only two browser tests and an approval file changed |
+| Installer SHA-256 | `48ee69e49d03fbb5d5ece0d08a841f01b2d81ce47007534a9f79ad8167322885` (220,744,645 bytes). `sha256sum -c` OK on the draft assets |
+| Update feed | the anonymous `latest.json` is identical to the draft asset (SHA-256 `59684ffc...4cad`) and names 2.0.0, both at `huuhungn/vang` and through the redirect of the old address; the installer URL answers 200 with the full length |
+| Maintainer's PC, self-update of the installed 1.0.32 through GitHub | the old app found 2.0.0, downloaded it in 5 s, checked the signature and offered "install now and reopen"; Vang ran 80 s after the press. One uninstall entry (Vang 2.0.0), the old folder and entry are gone, Start menu and desktop shortcuts point to `vang.exe`, worker `ready:true`, FFmpeg runs, no startup or Application errors, the same rows in the database as in the backup, integrity check ok |
+| Maintainer's PC, dry-run installer | update from 1.0.32 with `/P /UPDATE /R`: exit 0 in 79 s, data unchanged; `uninstall.exe /S` keeps the data folder |
+| Packaged desktop harness, installer of the dry run | `full` 16, `reopen` 3 and `dpi` 11 checks passed; `gate` passed (60 of 60 takes, killed after 40, WER 7.78 %, RTF 0.62, cold start 680 ms); `features` 10 passed and 1 failed: V3 needs a window it can bring to the front, which a hidden desktop does not have. V3 passed on a visible desktop in the earlier run |
+| Quick restarts, the same build | 26 with no start error, half of them after killing only the app |
+| Not run | Windows Sandbox, `offline`, `update`, `update-seeded`, `nvda`, `hc`, text sizes above 100 % in the built app, the harness on the release installer itself, and listening to the voices |
+
 ## Not verified / known gaps
 
-- Self-update through GitHub was observed twice, in clean Sandboxes (1.0.11 to 1.0.12 and 1.0.13 to 1.0.15, above); the per-release gate
+- Self-update through GitHub was observed three times: in clean Sandboxes (1.0.11 to 1.0.12 and 1.0.13 to 1.0.15, above) and on the maintainer's PC (1.0.32 to 2.0.0); the per-release gate
   still uses a local copy of the feed (`THANHAM_UPDATE_MANIFEST`), because it runs before the release is published.
   Each update downloads the whole installer (about 214-220 MB from 1.0.18 on; 1.0.15 and 1.0.16, with PyTorch, were about 297 MB and 294 MB); from 1.0.12 the app removes the installer copy the updater
   leaves in `%TEMP%` shortly after it starts.
