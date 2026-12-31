@@ -375,7 +375,7 @@ export default function App(){
  const words=useMemo(()=>new Map<string,string>(),[dictKey,codeSwitch]),spoken=(text:string)=>{let t=words.get(text);if(t===undefined){if(words.size>Math.max(2000,2*(project?.segments.length??0)))words.clear();t=normalizeText(text,dictionary,{codeSwitch});words.set(text,t);}return t;};
  const keyOf=(s:Segment)=>readingKey(spoken(s.text),s.voice_id,s.speed),madeKey=(asset:string)=>{const text=sent.get(asset),m=made.get(asset);return text===undefined||!m?null:readingKey(text,m.voice_id,m.speed);};
  const using=(s:Segment)=>s.takes.find(t=>t.id===s.selected_take_id);
- const needsAudio=(s:Segment)=>{if(!hasWords(s.text))return false;const t=using(s);return !t||!ttsBlock&&isStale(s)&&madeKey(t.asset_id)!==keyOf(s)&&s.kept!==`${t.id}\0${keyOf(s)}`;}; // `kept`: the user chose this take although it reads other words
+ const needsAudio=(s:Segment)=>{if(!hasWords(s.text))return false;const t=using(s);if(!t)return true;if(ttsBlock)return false;const key=keyOf(s),was=madeKey(t.asset_id);return (was===null?isStale(s):was!==key)&&s.kept!==`${t.id}\0${key}`;}; // another pause or punctuation mark counts too; `kept`: the user chose this take although it reads something else
  const canRead=(s:Segment)=>!!using(s)||hasWords(s.text)&&(!ttsBlock||voiceDownloading);
  const sounding=playing||!!reading,waiting=!!reading&&!playing&&!!active&&needsAudio(active);
  function endReading(){readRef.current=null;setReading(null);}

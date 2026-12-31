@@ -73,6 +73,12 @@ test('changed text is read as it is now, not as it was',async({page})=>{
  await expect.poll(()=>db(page,d=>d.projects[0].segments[0].selected_take_id)).toBe('take-j2');
 });
 
+test('a changed pause is heard too, although the words are the same',async({page})=>{
+ await start(page);await read(page,'Câu một. [nghỉ 0.5s] Câu hai.');await expect.poll(()=>db(page,d=>d.played.length),{timeout:15000}).toBe(1);await idle(page);
+ await row(page,1).getByRole('textbox',{name:'Nội dung đoạn 1'}).fill('Câu một. [nghỉ 2s] Câu hai.');await page.locator('.play-button').click();await expect.poll(()=>db(page,d=>d.played),{timeout:15000}).toEqual(['j1','j2']);await idle(page);
+ await page.locator('.play-button').click();await expect.poll(()=>db(page,d=>d.played)).toEqual(['j1','j2','j2']);expect(await db(page,d=>d.jobs.length),'nothing else is made').toBe(2);
+});
+
 test('a new project starts with the voice picked last',async({page})=>{
  await start(page);await box(page).fill('Câu của bài một.');await page.locator('.composer').getByRole('button',{name:'Đọc'}).click();
  await expect.poll(()=>db(page,d=>d.played.length),{timeout:15000}).toBe(1);
