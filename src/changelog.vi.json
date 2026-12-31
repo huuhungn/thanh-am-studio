@@ -1,4 +1,11 @@
 [
+ {"version": "2.3.0", "date": "2027-01-01", "changes": [
+  "Từ bản sau, một lần cập nhật thường chỉ tải khoảng 20 MB thay vì hơn 200 MB: Vang chỉ tải phần thật sự thay đổi.",
+  "Mất mạng khi đang tải bản mới thì Vang tự tải tiếp từ chỗ dừng. Bạn cũng dừng và tải tiếp được trong Cài đặt.",
+  "Dùng 4G hoặc mạng tính theo dung lượng thì Vang hỏi trước khi tải bản mới.",
+  "Cài đặt, mục Cập nhật cho biết bạn đã ở bản mới nhất chưa, lần kiểm tra gần nhất và đã tải được bao nhiêu.",
+  "Thông báo có bản mới cất đi được; nút Cài đặt giữ một chấm nhỏ để bạn mở lại khi rảnh."
+ ]},
  {"version": "2.2.1", "date": "2027-01-01", "changes": [
   "Cập nhật hoặc gỡ Vang không còn bị kẹt hay để sót tệp khi một trợ lý AI đang dùng vang-cli.",
   "Gỡ Vang ngay sau khi vừa mở app giờ chỉ mất vài giây, không còn hiện nhầm hộp báo không khởi động được."

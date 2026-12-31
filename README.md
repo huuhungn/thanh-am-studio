@@ -30,7 +30,10 @@ After that the app works offline. Installers are not code-signed, so SmartScreen
 
 From 1.0.11 the app updates itself: it checks GitHub for a newer release, downloads it in the
 background, verifies its signature and installs it when you close the window (projects, takes and
-models are kept). **Cài đặt → Cập nhật** turns this off or checks on request. Versions
+models are kept). A download that was cut off continues where it ended, a connection billed by
+volume is asked about first, and from 2.3.0 on an update whose Python and FFmpeg did not change
+is about 20 MB instead of 220. **Cài đặt → Cập nhật** shows the state, turns the automatic
+check off or checks on request. Versions
 1.0.10 and older have no updater, so install 1.0.11 from the release page once.
 
 ## Models and preset voices

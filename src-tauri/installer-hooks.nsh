@@ -227,8 +227,42 @@ Var VangOwned
   FindClose $R0
 !macroend
 
+!ifdef VANG_RUNTIME
+  ; Opened by hand, the small update package would show the page that uninstalls the old Vang first, and only then find that it
+  ; does not fit. It has no wizard: only the app starts it, with /UPDATE. A silent run (/S) meets the check below instead.
+  !define MUI_CUSTOMFUNCTION_GUIINIT VangOnlyFromTheApp
+  Function VangOnlyFromTheApp
+    Push $R0
+    Push $R1
+    ${GetParameters} $R0
+    ClearErrors
+    ${GetOptions} $R0 "/UPDATE" $R1
+    ${If} ${Errors}
+      MessageBox MB_OK|MB_ICONSTOP "${VANG_NEEDS_SETUP}"
+      SetErrorLevel 2
+      Quit
+    ${EndIf}
+    Pop $R1
+    Pop $R0
+  FunctionEnd
+!endif
+
 !macro NSIS_HOOK_PREINSTALL
   System::Store "s"
+  !ifdef VANG_RUNTIME
+    ; The small update package (scripts/small-update.mjs) has no Python and FFmpeg: it only fits over an install with the same ones.
+    ClearErrors
+    FileOpen $R0 "$INSTDIR\runtime\python\vang-runtime.txt" r
+    FileRead $R0 $R1 16
+    FileClose $R0
+    ${If} $R1 != "${VANG_RUNTIME}"
+      MessageBox MB_OK|MB_ICONSTOP "${VANG_NEEDS_SETUP}" /SD IDOK
+      SetOutPath $TEMP
+      RMDir "$INSTDIR"
+      SetErrorLevel 2
+      Quit
+    ${EndIf}
+  !endif
   ; The newest old install decides the folder: one in a folder of the user's choice is updated there, unless this run was given
   ; a folder of its own or the new name is already installed.
   ${If} $INSTDIR == "$LOCALAPPDATA\${PRODUCTNAME}"
@@ -283,6 +317,11 @@ Var VangOwned
   !insertmacro VangRemoveOld "${VANG_OLD2}"
   !insertmacro VangDeleteOldKeys "${VANG_OLD1}"
   !insertmacro VangDeleteOldKeys "${VANG_OLD2}"
+  !ifdef VANG_RUNTIME
+    ; The template counted only what this package brings; Windows shows the size of the whole app.
+    ${GetSize} "$INSTDIR" "/S=0K" $R0 $R1 $R2
+    WriteRegDWORD SHCTX "${UNINSTKEY}" "EstimatedSize" $R0
+  !endif
   System::Store "l"
 !macroend
 

@@ -93,6 +93,8 @@ try {
         elseif ($line -cmatch '^\s+Type\s*:\s*(code|data)$') { "    $name=libomp.$name" + $(if ($Matches[1] -eq 'data') { ' DATA' }) }
     }
     Set-Content -LiteralPath (Join-Path $omp 'libiomp5md.def') -Encoding ascii -Value (@('LIBRARY libiomp5md', 'EXPORTS') + $forwarded)
+    # The same source gives the same bytes (no time stamp), so the runtime keeps its id for the small update package.
+    $env:CL = $env:LINK = '/Brepro'
     & (Join-Path $PSScriptRoot 'openmp-shim\build.cmd') (Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat') (Join-Path $omp 'Library\lib') $omp
     if ($LASTEXITCODE -ne 0) { throw 'OpenMP shim build failed.' }
     Copy-Item -LiteralPath $libomp -Destination $omp
