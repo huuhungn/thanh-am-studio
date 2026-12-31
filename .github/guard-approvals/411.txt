@@ -1,0 +1,4 @@
+reviewed 5e0f7319449b3130c1af381a586ada096f79946b
+.github/workflows/release.yml 529a2b99bae5b62fb998aa1d9c840d7d62ff8107
+src-tauri/src/lib.rs bae1d2f79f587fd9fbaec3a504808d8f5106d423
+src-tauri/src/update.rs e2eaa3da2bc2bafa5635116bd8424e50848ada42
