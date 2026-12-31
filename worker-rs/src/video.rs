@@ -147,13 +147,20 @@ fn chunks(clip: &Clip) -> Result<Vec<Chunk>> {
     Ok(out)
 }
 
-/// Cuts what is wider than a line, after a mark where an address has one, else between two letters.
+/// Cuts what is wider than a line, after a mark where an address has one, else between two letters. The parts of one word share
+/// its time: they may stand on several screens, and each of those needs some.
 fn cut(chunk: Chunk, line: f64) -> Vec<Chunk> {
     if width(chunk.chars()) <= line {
         return vec![chunk];
     }
     let letters: Vec<(usize, char)> =
         chunk.pieces.iter().enumerate().flat_map(|(i, p)| p.text.chars().map(move |c| (i, c))).collect();
+    let first = |i: usize| letters.partition_point(|l| l.0 < i);
+    // when the letter `k` of a piece begins
+    let moment = |piece: &Piece, k: usize| {
+        let start = piece.start.unwrap_or(piece.end);
+        start + (piece.end - start) * k as i64 / piece.text.chars().count() as i64
+    };
     let (mut out, mut from) = (Vec::new(), 0);
     while from < letters.len() {
         let (mut to, mut used) = (from, 0.0);
@@ -167,7 +174,12 @@ fn cut(chunk: Chunk, line: f64) -> Vec<Chunk> {
         let mut pieces: Vec<Piece> = Vec::new();
         for (k, &(i, c)) in letters[from..to].iter().enumerate() {
             if k == 0 || letters[from + k - 1].0 != i {
-                pieces.push(Piece { text: String::new(), ..chunk.pieces[i].clone() });
+                let piece = &chunk.pieces[i];
+                pieces.push(Piece {
+                    text: String::new(),
+                    start: piece.start.map(|_| moment(piece, from + k - first(i))),
+                    end: moment(piece, to.min(first(i + 1)) - first(i)),
+                });
             }
             pieces.last_mut().unwrap().text.push(c);
         }
@@ -500,6 +512,27 @@ mod tests {
             let shown = events(&script(shape("9:16").unwrap(), &[], &[clip], 5000).unwrap());
             assert_eq!(lit(&shown).iter().map(|w| w.0.as_str()).collect::<Vec<_>>().join(" "), "Xin chào các bạn");
             assert_eq!((shown[0].0, shown[0].1), (0, 1200), "{shown:?}");
+        }
+    }
+
+    #[test]
+    fn every_part_of_a_word_longer_than_a_screen_is_shown() {
+        for word in ["a".repeat(100), format!("bạn{}", "😀".repeat(40))] {
+            let parts = [
+                json!({"text": word, "start_ms": 1000}),
+                json!({"text": " "}),
+                json!({"text": "hết", "start_ms": 5000}),
+            ];
+            let clip = Clip { speech_end: 6000.0, ..clip(&parts, 0.0) };
+            let shown = events(&script(shape("9:16").unwrap(), &[], &[clip], 7000).unwrap());
+            let words = lit(&shown);
+            assert_eq!(
+                words.iter().map(|w| w.0.replace("\\N", "")).collect::<String>(),
+                format!("{word}hết"),
+                "{shown:?}"
+            );
+            assert_eq!((words[0].1, words.last().unwrap().1), (1000, 5000));
+            assert!(shown.len() > 1 && shown.windows(2).all(|w| w[0].1 == w[1].0), "{shown:?}");
         }
     }
 
