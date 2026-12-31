@@ -1527,4 +1527,8 @@ Published on 2026-12-31. The sections "In v2.0.0" and "After v1.0.32" above desc
   `vang-cli.exe` and still returns 0, the update hangs, the uninstall leaves `vang-cli.exe` and the folder, and the Restart Manager's Ctrl+C
   reaches the agent. Fixed after 2.2.0: the installer and the uninstaller rename `vang-cli.exe` before they end it. All these cases pass with
   a dry-run package, also over a folder that has `vang-cli.exe` but not the app, and `release.yml` now repeats the restart cases on every package.
+- Uninstalling 2.2.0 with the app open takes about 5 s, but 40 s when the app was opened up to 3 s earlier (GitHub machines, 2027-01-01): Windows'
+  message to end reached tao during the setup, tao panicked, and the box "could not start" held the process until the Restart Manager gave up
+  after 30 s. Fixed after 2.2.0: the app ends at once in that phase. With a dry-run package such an uninstall takes 4 to 7 s in 9 of 10 runs; one took
+  16 s, with the app gone after 0.4 s and two WebView2 processes still there 3 s later, and did not repeat.
 - Not covered: a model download that the app and `vang-cli` start within the same instant.
