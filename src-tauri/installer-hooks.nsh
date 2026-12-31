@@ -70,14 +70,19 @@ Var VangOwned
 
 ; Ends vang-cli, which AI agents keep open as an MCP server. It has no window to ask and nothing to save, and the Restart Manager
 ; would wait 30 seconds for it. Its workers end with it; the pause lets Windows release their files. The plugin goes by the name
-; alone, so it is asked only when dir has one. Changes $R9.
+; alone, so it is asked only when dir has one. An agent may start it again at once, which locks the file, and the Restart Manager's
+; Ctrl+C then ends the agent too, in the console they share: so its name goes first (Windows renames a running program), and comes
+; back with the last file of an install. Changes $R9.
 !macro VangCloseCli dir
   ${If} ${FileExists} "${dir}\vang-cli.exe"
+    Delete "${dir}\vang-cli.old.exe"
+    Rename "${dir}\vang-cli.exe" "${dir}\vang-cli.old.exe"
     nsis_tauri_utils::KillProcessCurrentUser "vang-cli.exe"
     Pop $R9
     ${If} $R9 <> 2 ; 2: none runs
       Sleep 1000
     ${EndIf}
+    Delete "${dir}\vang-cli.old.exe"
   ${EndIf}
 !macroend
 
@@ -258,6 +263,7 @@ Var VangOwned
   Delete "$INSTDIR\${VANG_OLDEXE}"
   ; Again, for a file that something (a virus scanner) held open before the copy.
   !insertmacro VangDeleteOldWorkers
+  Delete "$INSTDIR\vang-cli.old.exe"
   !insertmacro VangSwapLnk "$SMPROGRAMS" "${VANG_OLD1}"
   !insertmacro VangSwapLnk "$SMPROGRAMS" "${VANG_OLD2}"
   !insertmacro VangSwapLnk "$DESKTOP" "${VANG_OLD1}"
@@ -313,6 +319,7 @@ Var VangOwned
       RMDir /r "$INSTDIR\worker\__pycache__"
       !insertmacro VangDeleteOldWorkers
       RMDir "$INSTDIR\worker"
+      Delete "$INSTDIR\vang-cli.old.exe"
       RMDir "$INSTDIR"
     ${EndIf}
     !insertmacro VangForgetOld "${VANG_OLD1}"

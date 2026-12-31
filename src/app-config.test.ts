@@ -27,9 +27,10 @@ describe('app config',()=>{
  // An agent keeps `vang-cli mcp` open. The Restart Manager waits 30 s for a program without a window, and the template's uninstaller never looks for it.
  it('ends vang-cli before its files are replaced or removed',()=>{
   const macro=(name:string)=>hooks.split(`!macro ${name}`)[1].split('!macroend')[0];
-  expect(macro('VangCloseCli dir')).toMatch(/FileExists} "\${dir}\\vang-cli\.exe"\s+nsis_tauri_utils::KillProcessCurrentUser "vang-cli\.exe"\s+Pop \$R9\s/);
+  expect(macro('VangCloseCli dir')).toMatch(/FileExists} "\${dir}\\vang-cli\.exe"\s+Delete "\${dir}\\vang-cli\.old\.exe"\s+Rename "\${dir}\\vang-cli\.exe" "\${dir}\\vang-cli\.old\.exe"\s+nsis_tauri_utils::KillProcessCurrentUser "vang-cli\.exe"\s+Pop \$R9\s/);
   const close=macro('VangCloseApp'),at=(s:string)=>{expect(close).toContain(s);return close.indexOf(s);};
   expect(at('"${dir}\\${exe}" "${title}"')).toBeLessThan(at('VangCloseCli'));for(const f of ['runtime\\python\\python.exe','vang-cli.exe','worker\\vang-worker.exe'])expect(at('VangCloseCli')).toBeLessThan(at(f));
   expect(macro('NSIS_HOOK_PREINSTALL')).toContain('VangCloseApp "$INSTDIR"');expect(macro('NSIS_HOOK_PREUNINSTALL')).toContain('VangCloseCli "$INSTDIR"');
+  for(const hook of ['VangCloseCli dir','NSIS_HOOK_POSTINSTALL','NSIS_HOOK_POSTUNINSTALL'])expect(macro(hook)).toMatch(/Delete "[^"]+\\vang-cli\.old\.exe"/);
  });
 });
