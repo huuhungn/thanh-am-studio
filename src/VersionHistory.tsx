@@ -5,7 +5,9 @@ import {Modal,useEscape} from './Updates';
 import {ReasonButton} from './ui';
 import type {ProjectVersion} from './types';
 
-const two=(n:number)=>String(n).padStart(2,'0'),clock=(d:Date)=>`${two(d.getHours())}:${two(d.getMinutes())}`,date=(d:Date)=>`${two(d.getDate())}/${two(d.getMonth()+1)}`;
+const two=(n:number)=>String(n).padStart(2,'0');
+export const clock=(d:Date)=>`${two(d.getHours())}:${two(d.getMinutes())}`;
+const date=(d:Date)=>`${two(d.getDate())}/${two(d.getMonth()+1)}`;
 const BUSY='Dự án đang có việc chạy hoặc chờ. Chờ xong hoặc hủy rồi khôi phục.';
 // The calendar day of `d` as seen from `now`: "Hôm nay", "Hôm qua", else dd/MM.
 const day=(d:Date,now:Date)=>{const n=Math.round((new Date(now.getFullYear(),now.getMonth(),now.getDate()).getTime()-new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime())/864e5);return n===0?'Hôm nay':n===1?'Hôm qua':date(d);};

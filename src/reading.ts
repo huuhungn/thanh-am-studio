@@ -9,3 +9,15 @@ export function readingParts(text:string):string[]{
 /** Where the batch that starts at part `from` ends. Every batch loads the voice engine anew, so short lines go together until there is about a minute to hear meanwhile. */
 export function batchEnd(parts:string[],from:number):number{let to=from;for(let n=0;to<parts.length&&(to-from<8||n<900);to++)n+=parts[to].length;return to;}
 export const spoken=(part:string,dictionary:Record<string,string>,codeSwitch:boolean)=>normalizeText(part,dictionary,{codeSwitch});
+
+/** Where the listener left a project: the segment, the take that sounded and where in its audio (ms, so another trim does not move it). Kept on this PC, per project. */
+export interface Place {seg:string;take:string|null;ms:number}
+const PLACES='vang-places',MOST=200;
+const places=():[string,Place][]=>{try{const v=JSON.parse(localStorage.getItem(PLACES)??'[]');return Array.isArray(v)?v.filter(e=>Array.isArray(e)&&!!e[1]&&typeof e[1]==='object'):[];}catch{return [];}};
+export const placeOf=(project:string):Place|null=>places().find(([id])=>id===project)?.[1]??null;
+/** Newest first; the oldest go once there are too many. `null` forgets the project's place: it was heard to the end. */
+export function keepPlace(project:string,place:Place|null){try{const rest=places().filter(([id])=>id!==project);localStorage.setItem(PLACES,JSON.stringify((place?[[project,place],...rest]:rest).slice(0,MOST)));}catch{/* the place just does not persist */}}
+/** How far after the trimmed start to go on: 0 when it is not the take that was left, or when so little was heard, or is left, that it reads better from its start. */
+export function resumeAt(place:Place|null,seg:string|undefined,take:string|undefined,startMs:number,endMs:number):number{return place&&seg===place.seg&&!!take&&take===place.take&&place.ms-startMs>=1500&&endMs-place.ms>=1000?place.ms-startMs:0;}
+/** Whole minutes until the rest of the text is made, at the speed so far; null while that is only a guess. */
+export function minutesLeft(total:number,left:number,elapsedMs:number):number|null{const done=total-left;return left>0&&done>0&&done/total>=0.02&&elapsedMs>=20e3?Math.max(1,Math.round(elapsedMs*left/done/60e3)):null;}
