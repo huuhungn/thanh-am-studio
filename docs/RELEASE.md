@@ -47,7 +47,8 @@ makensis cannot open paths longer than 260 characters. If the checkout path is l
 from a short drive: `subst T: <repo>; cd T:\; npm run tauri build -- --ci; subst T: /d`.
 Do not run `src-tauri/target/release/vang.exe` while bundling (the bundler patches it).
 The bundler puts every other binary of the crate next to it, so `vang-cli.exe` (`src-tauri/src/bin/`) ships and is uninstalled without an entry in
-`tauri.conf.json`; `default-run` in `Cargo.toml` says which one is the app.
+`tauri.conf.json`; `default-run` in `Cargo.toml` says which one is the app. An install and an uninstall end a running `vang-cli.exe` without asking
+(an agent keeps `vang-cli mcp` open, and the Restart Manager waits 30 seconds for a program without a window).
 
 After its worker health check the base profile compiles every `.py` (timestamp mode) and writes
 `runtime/python/pyc-sha256.txt`, the SHA-256 of every shipped `.pyc`: NSIS restores each file's build-time write

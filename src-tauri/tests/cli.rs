@@ -70,7 +70,7 @@ impl Mcp{
 fn wrong_arguments_exit_with_2_and_say_why(){
  let e=setup(&["vieneu-v3","whisper-small"]);fs::write(e.at("work/a.txt"),"Xin chào.").unwrap();
  for (args,why) in [(&["dance"][..],"unknown command"),(&["speak","x"],"-o OUT"),(&["speak","-o","a.wav"],"TEXT"),(&["speak","xin","chào","-o","a.wav"],"in quotes"),(&["speak","x","--file","a.txt","-o","a.wav"],"TEXT"),(&["speak","x","-o"],"needs a value"),(&["speak","x","-o","a.ogg"],".wav, .mp3"),
-  (&["speak","x","-o","none/a.wav"],"does not exist"),(&["speak","x","-o","a.wav","--speed","3"],"0.5 to 2"),(&["speak","x","-o","a.wav","--speed","fast"],"0.5 to 2"),(&["speak","x","-o","a.wav","--volume","3"],"unknown option --volume"),(&["speak","x","-o","a.wav","--voice","Nobody"],"VOICE_NOT_FOUND"),
+  (&["speak","x","-o","none/a.wav"],"does not exist"),(&["speak","x","-o","new.txt:evil.wav"],"a file name"),(&["speak","x","-o","a?.wav"],"a file name"),(&["transcribe","a.txt","-o","a|b.srt"],"a file name"),(&["speak","x","-o","a.wav","--speed","3"],"0.5 to 2"),(&["speak","x","-o","a.wav","--speed","fast"],"0.5 to 2"),(&["speak","x","-o","a.wav","--volume","3"],"unknown option --volume"),(&["speak","x","-o","a.wav","--voice","Nobody"],"VOICE_NOT_FOUND"),
   (&["transcribe","-o","a.srt"],"one recording"),(&["transcribe","a.txt","-o","a.wav"],".txt, .srt, .vtt"),(&["voices","x"],"unexpected"),(&["models","remove","x"],"models install"),(&["models","install","gpt"],"INVALID_MODEL"),(&["models","install","diarization"],"--accept-license"),(&["mcp","x"],"unexpected")]{
   let (code,out,err)=e.run(args);assert!(code==2&&out.is_empty()&&err.starts_with("error: ")&&err.contains(why),"{args:?}: {code} {out} {err}");}
  let (code,out,err)=e.run(&["speak","-o","a.wav","--json"]);let v:Value=serde_json::from_str(&out).unwrap();assert!(code==2&&v["error"]["code"]=="USAGE"&&err.starts_with("error: USAGE"),"{out} {err}");
@@ -117,6 +117,25 @@ fn an_existing_output_stays_and_a_failure_leaves_nothing(){
  let (code,_,err)=e.run(&["speak","Lan: Chào.\nNam: Câu hỏng.","-o","a.wav","--force"]);assert!(code==1&&err.contains("INVALID_TEXT: không đọc được"),"{err}");assert_eq!(e.read("a.wav"),"cũ");
  e.json(&["speak","Chào.","-o","a.wav","--force"]);assert_eq!((e.read("a.wav").as_str(),e.files().len(),e.private()),("-|1.0|Chào.\n",1,0));
 }
+/// What only shows at the end of the work would waste all of it.
+#[cfg(windows)] fn an_output_that_cannot_be_written_is_refused_before_the_work(){
+ let e=setup(&["vieneu-v3","whisper-small"]);fs::write(e.at("work/a.mp3"),"Xin chào.").unwrap();fs::create_dir(e.at("work/shut")).unwrap();let everyone="*S-1-1-0";
+ let acl=|args:&[&str]|assert!(Command::new("icacls").arg(e.at("work/shut")).args(args).output().unwrap().status.success());acl(&["/deny",&format!("{everyone}:(WD,AD)")]);
+ for args in [["speak","Chào.","-o","shut/a.wav"],["transcribe","a.mp3","-o","shut/a.srt"]]{let (code,_,err)=e.run(&args);assert!(code==1&&err.contains("OUTPUT_FAILED"),"{code} {err}");}
+ acl(&["/remove:d",everyone]);
+ // One that is replaced: held by another program.
+ fs::write(e.at("work/b.wav"),"cũ").unwrap();{use std::os::windows::fs::OpenOptionsExt;let _held=fs::OpenOptions::new().read(true).share_mode(1).open(e.at("work/b.wav")).unwrap();let (code,_,err)=e.run(&["speak","Chào.","-o","b.wav","--force"]);assert!(code==1&&err.contains("OUTPUT_FAILED"),"{code} {err}");}
+ let read_only=|on:bool|{let mut p=fs::metadata(e.at("work/b.wav")).unwrap().permissions();p.set_readonly(on);fs::set_permissions(e.at("work/b.wav"),p).unwrap();};read_only(true);let (code,_,err)=e.run(&["speak","Chào.","-o","b.wav","--force"]);assert!(code==1&&err.contains("OUTPUT_FAILED"),"{code} {err}");read_only(false);
+ // More chapters than an audiobook holds.
+ fs::write(e.at("work/c.txt"),(0..1001).map(|i|format!("# Chương {i}\nChào.\n")).collect::<String>()).unwrap();let (code,_,err)=e.run(&["speak","--file","c.txt","-o","c.m4b"]);assert!(code==5&&err.contains("INVALID_CHAPTERS"),"{code} {err}");
+ assert_eq!((e.calls().len(),e.read("b.wav").as_str(),fs::read_dir(e.at("work/shut")).unwrap().count(),e.files().len()),(0,"cũ",0,4));e.json(&["speak","Chào.","-o","shut/a.wav"]);
+}
+fn every_command_uses_the_engines_chosen_in_the_app(){
+ let e=setup(&["vieneu-v3","whisper-small"]);fs::write(e.at("work/a.mp3"),"Xin chào.").unwrap();let python=e.at("res/runtime/python/python.exe");fs::create_dir_all(python.parent().unwrap()).unwrap();fs::copy(std::env::current_exe().unwrap(),&python).unwrap();
+ Store::open(&e.data()).unwrap().save_settings(json!({"dictionary":{},"worker_engines":{"tts":"python","stt":"python","download":"python"}})).unwrap();
+ e.json(&["speak","Chào.","-o","a.wav"]);e.json(&["transcribe","a.mp3","-o","a.srt"]);e.json(&["models","install","diarization","--accept-license"]);
+ let on_python:Vec<String>=fs::read_to_string(python.with_file_name("calls.jsonl")).unwrap().lines().map(|l|serde_json::from_str::<Value>(l).unwrap()["operation"].as_str().unwrap().into()).collect();assert_eq!(on_python,["tts","stt","download"]);
+}
 fn the_app_and_its_data_are_only_read(){
  let e=setup(&["vieneu-v3"]);let own=e.at("mẫu.wav");fs::write(&own,"giọng").unwrap();
  let app=Store::open(&e.data()).unwrap();let asset=app.import_asset(&own).unwrap();app.save_voice(json!({"id":"v1","name":"Giọng tôi","kind":"reference","reference_asset_id":asset["id"],"consent":true})).unwrap();
@@ -150,6 +169,11 @@ fn a_model_is_installed_only_with_its_licence_accepted(){
  let e=setup(&["vieneu-v3"]);assert_eq!(e.json(&["models","install","vieneu-v3"]),json!({"id":"vieneu-v3","installed":true,"downloaded":false}));assert!(e.calls().is_empty());
  assert_eq!(e.json(&["models","install","whisper-small","--accept-license"]),json!({"id":"whisper-small","installed":true,"downloaded":true}));
  let list=e.json(&["models"]);let on:Vec<&str>=list["models"].as_array().unwrap().iter().filter(|m|m["installed"]==true).map(|m|m["id"].as_str().unwrap()).collect();assert_eq!(on,["vieneu-v3","whisper-small"]);assert_eq!(e.private(),0);
+}
+fn a_model_the_app_is_downloading_is_left_to_it(){
+ let e=setup(&[]);let app=Store::open(&e.data()).unwrap();let job=app.enqueue("model_download",None,json!({"model_id":"whisper-small"})).unwrap();let install=|id:&str|e.run(&["models","install",id,"--accept-license"]);
+ for state in ["queued","running"]{if state=="running"{app.claim_next().unwrap();}let (code,_,err)=install("whisper-small");assert!(code==1&&err.contains("MODEL_BUSY"),"{state}: {code} {err}");}
+ assert!(e.calls().is_empty());assert_eq!(install("diarization").0,0);app.finish(job["id"].as_str().unwrap(),json!({})).unwrap();assert_eq!(install("whisper-small").0,0);
 }
 fn mcp_speaks_both_revisions(){
  let e=setup(&["vieneu-v3"]);let mut m=Mcp::start(&e);
@@ -190,13 +214,42 @@ fn mcp_cancels_a_call_and_stops_when_its_input_ends(){
  m.send(cancel(1));let r=m.next();assert_eq!((&r["id"],&r["result"]["isError"]),(&json!(3),&json!(false)),"{r}");assert_eq!(e.files(),["c.wav"]);
  m.send(speak(5,"Xin chờ.","d.wav"));e.wait_for_worker();let t=Instant::now();assert!(m.end().is_empty());assert!(t.elapsed()<Duration::from_secs(5));assert_eq!((e.files().len(),e.private()),(1,0));
 }
+/// A client may write everything at once and close: what only looks things up is still answered.
+fn mcp_answers_what_was_asked_before_its_input_ended(){
+ let e=setup(&["vieneu-v3"]);let call=|id:u64,name:&str,args:Value|json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":name,"arguments":args}}).to_string();
+ let asked=[json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}).to_string(),call(2,"speak_to_file",json!({"text":"Xin chờ.","output_path":e.at("work/a.wav")})),call(3,"status",json!({})),call(4,"list_voices",json!({}))].join("\n")+"\n";
+ let (code,out,err)=e.piped(&["mcp"],asked.as_bytes());let mut ids:Vec<u64>=out.lines().map(|l|{let v:Value=serde_json::from_str(l).unwrap();assert!(v["result"].is_object()&&v["result"]["isError"]!=true,"{v}");v["id"].as_u64().unwrap()}).collect();ids.sort();
+ assert_eq!((code,ids,e.files().len(),e.private()),(0,vec![1,3,4],0,0),"{err}");
+}
+fn mcp_hears_a_cancel_whatever_it_is_doing(){
+ let e=setup(&["vieneu-v3","whisper-small"]);let mut m=Mcp::start(&e);let cancel=|id:u64|json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":id}});let soon=Duration::from_secs(20);
+ let send=|m:&mut Mcp,id:u64,name:&str,args:Value|m.send(json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":name,"arguments":args}}));let out=|f:&str|e.at("work").join(f);
+ // While the recording is copied. The file is one big hole, which takes no room.
+ let hole=fs::File::create(out("a.wav")).unwrap();assert!(Command::new("fsutil").args(["sparse","setflag"]).arg(out("a.wav")).output().unwrap().status.success());hole.set_len(16<<30).unwrap();drop(hole);fs::write(out("b.wav"),"Chào.").unwrap();
+ send(&mut m,1,"transcribe_file",json!({"input_path":out("a.wav"),"output_path":out("a.srt")}));until(||e.private()==2);thread::sleep(Duration::from_millis(300));
+ let t=Instant::now();m.send(cancel(1));assert!(m.tool(2,"transcribe_file",json!({"input_path":out("b.wav"),"output_path":out("b.srt")}))["isError"]==false&&t.elapsed()<soon,"{:?}",t.elapsed());
+ // While a text is prepared: quotes without an end are what the sentence rule is slowest at.
+ let quotes="\"".repeat(200_000)+"a";send(&mut m,3,"speak_to_file",json!({"text":quotes,"output_path":out("c.wav")}));thread::sleep(Duration::from_millis(500));
+ let t=Instant::now();m.send(cancel(3));assert!(m.tool(4,"speak_to_file",json!({"text":"Chào.","output_path":out("d.wav")}))["isError"]==false&&t.elapsed()<soon,"{:?}",t.elapsed());
+ // A line with a hundred thousand spaces is no work at all; the end of the input stops a preparation as well.
+ let t=Instant::now();assert!(m.tool(5,"speak_to_file",json!({"text":format!("a{}b"," ".repeat(100_000)),"output_path":out("e.wav")}))["isError"]==false&&t.elapsed()<soon,"{:?}",t.elapsed());
+ send(&mut m,6,"speak_to_file",json!({"text":quotes,"output_path":out("c.wav")}));thread::sleep(Duration::from_millis(500));let t=Instant::now();assert!(m.end().is_empty());assert!(t.elapsed()<soon,"{:?}",t.elapsed());assert_eq!((e.private(),e.files()),(0,["a.wav","b.srt","b.wav","d.wav","e.wav"].map(String::from).to_vec()));
+}
+/// A client that no longer reads blocks every answer; the process must not outlive its input for that, nor its worker the process.
+fn mcp_ends_with_its_input_even_when_nobody_reads(){
+ let e=setup(&["vieneu-v3"]);let mut c=e.command(&["mcp"]).stdin(Stdio::piped()).spawn().unwrap();let mut input=c.stdin.take().unwrap();
+ writeln!(input,"{}",json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"speak_to_file","arguments":{"text":"Xin chờ.","output_path":e.at("work/a.wav")}}})).unwrap();e.wait_for_worker();
+ for id in 2..500{writeln!(input,"{}",json!({"jsonrpc":"2.0","id":id,"method":"tools/list"})).unwrap();}drop(input);
+ let t=Instant::now();until(||c.try_wait().unwrap().is_some());assert!(t.elapsed()<Duration::from_secs(20),"{:?}",t.elapsed());until(||fs::remove_file(e.at("res/worker/vang-worker.exe")).is_ok());
+}
 
 mod common;
 fn main(){
- let exe=std::env::current_exe().unwrap();if exe.file_stem().unwrap()=="vang-worker"{return worker(&exe)}
+ let exe=std::env::current_exe().unwrap();if ["vang-worker","python"].iter().any(|n|exe.file_stem().unwrap()==*n){return worker(&exe)}
  let filter=std::env::args().skip(1).find(|a|!a.starts_with("--")).unwrap_or_default();
  let tests:&[(&str,fn())]=&[("wrong_arguments_exit_with_2_and_say_why",wrong_arguments_exit_with_2_and_say_why),("a_text_becomes_the_audio_the_app_would_make",a_text_becomes_the_audio_the_app_would_make),("documents_keep_their_chapters",documents_keep_their_chapters),("a_recording_becomes_the_text_the_app_would_save",a_recording_becomes_the_text_the_app_would_save),
-  ("an_existing_output_stays_and_a_failure_leaves_nothing",an_existing_output_stays_and_a_failure_leaves_nothing),("the_app_and_its_data_are_only_read",the_app_and_its_data_are_only_read),("two_at_once_do_not_disturb_each_other_and_a_killed_one_is_cleaned_up",two_at_once_do_not_disturb_each_other_and_a_killed_one_is_cleaned_up),
+  ("an_existing_output_stays_and_a_failure_leaves_nothing",an_existing_output_stays_and_a_failure_leaves_nothing),#[cfg(windows)] ("an_output_that_cannot_be_written_is_refused_before_the_work",an_output_that_cannot_be_written_is_refused_before_the_work),("every_command_uses_the_engines_chosen_in_the_app",every_command_uses_the_engines_chosen_in_the_app),("a_model_the_app_is_downloading_is_left_to_it",a_model_the_app_is_downloading_is_left_to_it),
+  ("mcp_answers_what_was_asked_before_its_input_ended",mcp_answers_what_was_asked_before_its_input_ended),("mcp_hears_a_cancel_whatever_it_is_doing",mcp_hears_a_cancel_whatever_it_is_doing),("mcp_ends_with_its_input_even_when_nobody_reads",mcp_ends_with_its_input_even_when_nobody_reads),("the_app_and_its_data_are_only_read",the_app_and_its_data_are_only_read),("two_at_once_do_not_disturb_each_other_and_a_killed_one_is_cleaned_up",two_at_once_do_not_disturb_each_other_and_a_killed_one_is_cleaned_up),
   #[cfg(windows)] ("ctrl_break_stops_cleanly",ctrl_break_stops_cleanly),("a_model_is_installed_only_with_its_licence_accepted",a_model_is_installed_only_with_its_licence_accepted),("mcp_speaks_both_revisions",mcp_speaks_both_revisions),("mcp_runs_the_tools",mcp_runs_the_tools),("mcp_cancels_a_call_and_stops_when_its_input_ends",mcp_cancels_a_call_and_stops_when_its_input_ends)];
  let failed=thread::scope(|s|tests.iter().filter(|(n,_)|n.contains(&filter)).map(|&(n,t)|(n,s.spawn(t))).collect::<Vec<_>>().into_iter().filter_map(|(n,h)|{let ok=h.join().is_ok();println!("test {n} ... {}",if ok{"ok"}else{"FAILED"});(!ok).then_some(n)}).count());
  if failed>0{eprintln!("{failed} failed");std::process::exit(1)}

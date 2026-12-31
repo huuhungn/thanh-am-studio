@@ -4,7 +4,7 @@
 use crate::{docx,mcp,models,pack,read_text,runtime::{total_memory_mb,Runtime,MODELS},save_over,script::{self,Chunk},store::{Result,Store},with_presets};
 use rusqlite::{config::DbConfig,Connection,OpenFlags,OptionalExtension};
 use serde_json::{json,Value};
-use std::{cell::Cell,collections::HashMap,fs::{self,File},io::{Read,Write},path::{Path,PathBuf},sync::atomic::{AtomicBool,Ordering},time::Duration};
+use std::{cell::Cell,collections::HashMap,fs::{self,File},io::{Read,Write},path::{Path,PathBuf},sync::{atomic::{AtomicBool,Ordering},mpsc},time::Duration};
 
 const HELP:&str="\
 Vang on the command line: Vietnamese text to speech and speech to text, offline.
@@ -38,7 +38,7 @@ fn exit_code(e:&str)->i32{match code(e){
  "USAGE"|"INVALID_MODEL"|"LICENSE_NOT_ACCEPTED"|"VOICE_NOT_FOUND"=>2,
  "OUTPUT_EXISTS"=>3,
  "MODEL_MISSING"|"MODEL_NOT_READY"|"RUNTIME_MISSING"=>4,
- "INPUT_MISSING"|"NO_TEXT"|"UNSUPPORTED_TEXT"|"UNSUPPORTED_MEDIA"|"TEXT_FILE_TOO_LARGE"|"UTF8_REQUIRED"|"DOCX_TOO_LARGE"|"INVALID_DOCX"|"INVALID_EPUB"|"EPUB_LOCKED"|"INVALID_MEDIA"|"INVALID_AUDIO"|"NO_AUDIO"=>5,
+ "INPUT_MISSING"|"NO_TEXT"|"UNSUPPORTED_TEXT"|"UNSUPPORTED_MEDIA"|"TEXT_FILE_TOO_LARGE"|"UTF8_REQUIRED"|"DOCX_TOO_LARGE"|"INVALID_DOCX"|"INVALID_EPUB"|"EPUB_LOCKED"|"INVALID_MEDIA"|"INVALID_AUDIO"|"NO_AUDIO"|"INVALID_CHAPTERS"=>5,
  "CANCELLED"=>130,_=>1}}
 fn code(e:&str)->&str{let c=e.split(':').next().unwrap_or("");if !c.is_empty()&&c.bytes().all(|b|b.is_ascii_uppercase()||b.is_ascii_digit()||b==b'_'){c}else{"FAILED"}}
 
@@ -80,6 +80,14 @@ fn app_data(e:impl std::fmt::Display)->String{format!("APP_DATA: the app's voice
 
 /// How a command hears that it should stop and tells how far it is (0 to 1).
 pub struct Control<'a>{pub stopped:&'a dyn Fn()->bool,pub progress:&'a dyn Fn(f64)}
+impl Control<'_>{
+ fn go_on(&self)->Result<()>{if (self.stopped)(){Err("CANCELLED: stopped before it was done".into())}else{Ok(())}}
+ /// Waits for work that cannot be interrupted. A stop leaves it behind on its thread, so it must only read; it ends with the process.
+ fn wait<T:Send+'static>(&self,work:impl FnOnce()->Result<T>+Send+'static)->Result<T>{
+  let (tx,rx)=mpsc::channel();std::thread::spawn(move||tx.send(work()));
+  loop{match rx.recv_timeout(Duration::from_millis(100)){Ok(r)=>return r,Err(mpsc::RecvTimeoutError::Timeout)=>self.go_on()?,Err(_)=>return Err("FAILED: vang-cli hit a bug; standard error has the details".into())}}
+ }
+}
 
 /// A file only this process holds and that Windows deletes with it, however it ends; an error means another process has it.
 fn hold(path:&Path)->std::io::Result<File>{let mut o=fs::OpenOptions::new();o.write(true).create(true).truncate(false);#[cfg(windows)]{use std::os::windows::fs::OpenOptionsExt;const DELETE_ON_CLOSE:u32=0x0400_0000;o.share_mode(0).custom_flags(DELETE_ON_CLOSE);}o.open(path)}
@@ -97,16 +105,17 @@ impl Folder{
 }
 impl Drop for Folder{fn drop(&mut self){let _=fs::remove_dir_all(&self.path);}}
 
-/// The app's queue for one command: a private store on the app's models, closed before its folder is deleted.
+/// The app's queue for one command: a private store on the app's models with the app's dictionary and engines, closed before its folder is deleted.
 struct Session{runtime:Runtime,store:Store,_folder:Folder}
 impl Session{
- fn new(host:&Host)->Result<Self>{let folder=Folder::new()?;let mut store=Store::open(&folder.path)?;store.models=host.data.join("models");Ok(Self{runtime:host.runtime(),store,_folder:folder})}
+ fn new(host:&Host)->Result<Self>{let folder=Folder::new()?;let mut store=Store::open(&folder.path)?;store.models=host.data.join("models");
+  let settings=host.app_row("SELECT data FROM settings WHERE key=?1","app")?;let mut own=json!({"dictionary":{}});for k in ["dictionary","worker_engines"]{if settings[k].is_object(){own[k]=settings[k].clone();}}store.save_settings(own)?;
+  Ok(Self{runtime:host.runtime(),store,_folder:folder})}
  /// Runs everything that waits and returns the jobs `ids`, all succeeded; the first that is not ends the run. `span` is the part of the whole they are.
  fn run(&self,ids:&[String],span:(f64,f64),ctl:&Control)->Result<Vec<Value>>{std::thread::scope(|s|{
   let queue=s.spawn(||loop{if self.runtime.shutdown.load(Ordering::Relaxed)||!matches!(self.runtime.run_next(&self.store),Ok(true)){break}});
   let watch=||->Result<Vec<Value>>{let mut done=Vec::new();loop{
-   if (ctl.stopped)(){return Err("CANCELLED: stopped before it was done".into())}
-   let ended=queue.is_finished();let mut part=0.0;
+   ctl.go_on()?;let ended=queue.is_finished();let mut part=0.0;
    while let Some(id)=ids.get(done.len()){let j=self.store.job(id)?;match j["status"].as_str(){Some("succeeded")=>done.push(j),Some("queued"|"running")=>{part=j["progress"].as_f64().unwrap_or(0.0);break},_=>return Err(j["error"].as_str().unwrap_or("WORKER_ERROR").into())}}
    (ctl.progress)(span.0+(span.1-span.0)*(done.len() as f64+part)/ids.len() as f64);
    if done.len()==ids.len(){return Ok(done)}if ended{return Err("WORKER_PROTOCOL: the queue ended early".into())}
@@ -119,9 +128,14 @@ impl Session{
 fn check_output(out:&Path,formats:&[&str],force:bool)->Result<String>{
  let format=out.extension().and_then(|e|e.to_str()).unwrap_or("").to_lowercase();if !formats.contains(&format.as_str()){return Err(format!("USAGE: the output must end in .{}",formats.join(", .")))}
  if !out.parent().is_some_and(Path::is_dir){return Err(format!("USAGE: the folder of {} does not exist",out.display()))}
+ // `a.txt:b.wav` would write a hidden stream into a.txt.
+ if out.file_name().is_some_and(|n|n.to_string_lossy().contains(|c|c<' '||r#"<>:"|?*"#.contains(c))){return Err(format!("USAGE: {} does not end in a file name Windows allows (none of < > : \" | ? *)",out.display()))}
  if out.is_dir(){return Err(format!("USAGE: {} is a folder",out.display()))}
- if out.exists()&&!force{return Err(exists(out))}Ok(format)
+ if out.exists()&&!force{return Err(exists(out))}
+ let probe=out.with_file_name(format!("{}.vang.part",uuid::Uuid::new_v4()));File::options().write(true).create_new(true).open(&probe).map(drop).and_then(|()|fs::remove_file(&probe)).and_then(|()|if out.exists(){replaceable(out)}else{Ok(())}).map_err(|e|format!("OUTPUT_FAILED: {}: {e}",out.display()))?;Ok(format)
 }
+/// Whether a file can be renamed onto this one: not a read-only file, nor one another program holds.
+fn replaceable(out:&Path)->std::io::Result<()>{if out.metadata()?.permissions().readonly(){return Err(std::io::ErrorKind::PermissionDenied.into())}#[cfg(windows)]{use std::os::windows::fs::OpenOptionsExt;const DELETE:u32=0x1_0000;File::options().access_mode(DELETE).open(out)?;}Ok(())}
 fn exists(out:&Path)->String{format!("OUTPUT_EXISTS: {} already exists and was left alone; ask for it to be replaced (--force, or overwrite in MCP)",out.display())}
 /// Puts the finished file in place at once. Without `force` the name is claimed right before that, so a file that came up meanwhile stays.
 fn save(out:&Path,force:bool,write:impl FnOnce(&Path)->std::io::Result<()>)->Result<()>{
@@ -131,7 +145,7 @@ fn save(out:&Path,force:bool,write:impl FnOnce(&Path)->std::io::Result<()>)->Res
 }
 
 /// What to read: a text, or a document by its path.
-pub enum Source{Text(String),File(PathBuf)}
+#[derive(Clone)] pub enum Source{Text(String),File(PathBuf)}
 pub struct Speak{pub source:Source,pub output:PathBuf,pub voice:Option<String>,pub speed:f64,pub force:bool}
 fn document(path:&Path)->Result<String>{
  if !["txt","docx","epub"].contains(&path.extension().and_then(|e|e.to_str()).unwrap_or("").to_lowercase().as_str()){return Err("UNSUPPORTED_TEXT: only .txt, .docx and .epub files can be read".into())}
@@ -152,22 +166,23 @@ pub fn speak(host:&Host,a:&Speak,ctl:&Control)->Result<Value>{
  let format=check_output(&a.output,AUDIO,a.force)?;if !(0.5..=2.0).contains(&a.speed){return Err("USAGE: the speed is a number from 0.5 to 2".into())}
  let voices=with_presets(host.own_voices()?,&host.runtime());let catalog=host.catalog();
  let voice=a.voice.as_ref().map(|wanted|{let key=|s:&str|script::nfc(s).to_lowercase();voices.iter().find(|v|v["id"]==wanted.as_str()).or_else(||voices.iter().find(|v|["id","name"].iter().any(|k|v[k].as_str().is_some_and(|n|key(n)==key(wanted))))).ok_or_else(||format!("VOICE_NOT_FOUND: {wanted}; `vang-cli voices` (list_voices in MCP) lists them"))}).transpose()?;
- let (text,name,book)=match &a.source{Source::Text(t)=>(t.clone(),None,false),Source::File(f)=>(document(f)?,f.file_stem().map(|s|s.to_string_lossy().into_owned()),f.extension().is_some_and(|e|e.eq_ignore_ascii_case("epub")))};
- // A piece without words is not read; the chapter it starts moves to the next one.
- let (mut chunks,mut pending)=(Vec::new(),None);for mut c in script::chunks(&text,book){pending=c.chapter.take().or(pending);if script::has_words(&c.text){c.chapter=pending.take();chunks.push(c);}}
+ let source=a.source.clone();let (chunks,name)=ctl.wait(move||{
+  let (text,name,book)=match source{Source::Text(t)=>(t,None,false),Source::File(f)=>(document(&f)?,f.file_stem().map(|s|s.to_string_lossy().into_owned()),f.extension().is_some_and(|e|e.eq_ignore_ascii_case("epub")))};
+  // A piece without words is not read; the chapter it starts moves to the next one.
+  let (mut chunks,mut pending)=(Vec::new(),None);for mut c in script::chunks(&text,book){pending=c.chapter.take().or(pending);if script::has_words(&c.text){c.chapter=pending.take();chunks.push(c);}}
+  Ok((chunks,name))})?;
  if chunks.is_empty(){return Err("NO_TEXT: there are no words to read".into())}
- host.need("vieneu-v3")?;let session=Session::new(host)?;let store=&session.store;
- let settings=host.app_row("SELECT data FROM settings WHERE key=?1","app")?;let dictionary=if settings["dictionary"].is_object(){settings["dictionary"].clone()}else{json!({})};
- store.save_settings(if settings["worker_engines"].is_object(){json!({"dictionary":dictionary,"worker_engines":settings["worker_engines"]})}else{json!({"dictionary":dictionary})})?;let dictionary=script::Dictionary::new(&dictionary);
+ let book=if format=="m4b"{Some(script::audiobook(&name.unwrap_or_else(||script::title_from(&chunks[0].text)),&chunks.iter().map(|c|c.chapter.clone()).collect::<Vec<_>>())?)}else{None};
+ host.need("vieneu-v3")?;let session=Session::new(host)?;let store=&session.store;let dictionary=script::Dictionary::new(&store.settings()?["dictionary"]);
  if let Some(v)=voice.filter(|v|v["kind"]=="reference"){let asset=host.app_row("SELECT data FROM assets WHERE id=?1",v["reference_asset_id"].as_str().unwrap_or(""))?;let mut own=v.clone();own["reference_asset_id"]=store.import_asset(Path::new(asset["path"].as_str().unwrap_or(""))).map_err(|e|format!("VOICE_NOT_FOUND: the recording of this voice cannot be read: {e}"))?["id"].clone();store.save_voice(own)?;}
  let cast=cast(&chunks,voice.and_then(|v|v["id"].as_str()),&voices,&catalog);let voice_of=|speaker:&str|cast.iter().find(|(s,_)|s==speaker).and_then(|(_,v)|v.clone());
  // The project gives each job a segment to put its take on, which sets the trim the render uses.
  let mut project=store.create_project("vang-cli")?;let pid=project["id"].as_str().unwrap_or("").to_string();
  project["segments"]=chunks.iter().enumerate().map(|(i,c)|json!({"id":i.to_string(),"text":c.text,"speaker":c.speaker,"voice_id":voice_of(&c.speaker),"gap_ms":300,"takes":[],"selected_take_id":null,"trim_start_ms":0,"trim_end_ms":null,"fade_in_ms":0,"fade_out_ms":0,"gain_db":0})).collect();store.save_project(project)?;
- let ids=chunks.iter().enumerate().map(|(i,c)|session.enqueue("tts",Some(&pid),json!({"segment_id":i.to_string(),"text":script::normalize(&c.text,&dictionary),"voice_id":voice_of(&c.speaker),"speed":a.speed}))).collect::<Result<Vec<_>>>()?;
+ let ids=chunks.iter().enumerate().map(|(i,c)|{ctl.go_on()?;session.enqueue("tts",Some(&pid),json!({"segment_id":i.to_string(),"text":script::normalize(&c.text,&dictionary),"voice_id":voice_of(&c.speaker),"speed":a.speed}))}).collect::<Result<Vec<_>>>()?;
  session.run(&ids,(0.0,0.95),ctl)?;
- let chapters:Vec<_>=chunks.iter().map(|c|c.chapter.clone()).collect();let mut render=json!({"segments":store.load_project(&pid)?["segments"],"normalize":true,"format":format});let mut marks=0;
- if format=="m4b"{let (title,list)=script::audiobook(&name.unwrap_or_else(||script::title_from(&chunks[0].text)),&chapters)?;marks=list.len();if let Some(t)=title{render["title"]=json!(t);}render["chapters"]=list.into_iter().map(|(index,title)|json!({"index":index,"title":title})).collect();}
+ let mut render=json!({"segments":store.load_project(&pid)?["segments"],"normalize":true,"format":format});let mut marks=0;
+ if let Some((title,list))=book{marks=list.len();if let Some(t)=title{render["title"]=json!(t);}render["chapters"]=list.into_iter().map(|(index,title)|json!({"index":index,"title":title})).collect();}
  let done=session.run(&[session.enqueue("render",None,render)?],(0.95,1.0),ctl)?.remove(0);let from=done["result"]["path"].as_str().ok_or("WORKER_PROTOCOL: no output")?;
  save(&a.output,a.force,|part|fs::copy(from,part).map(|_|()))?;
  Ok(json!({"output":a.output,"duration_ms":done["result"]["duration_ms"],"segments":chunks.len(),"chapters":marks,"voices":cast.into_iter().map(|(s,v)|json!({"speaker":s,"voice":v.or_else(||catalog["default_voice"].as_str().map(str::to_string))})).collect::<Vec<_>>()}))
@@ -181,7 +196,7 @@ pub fn transcribe(host:&Host,a:&Transcribe,ctl:&Control)->Result<Value>{
  let model=best.into_iter().find(|m|host.installed(m)).unwrap_or(best[0]);host.need(model)?;if a.speakers{host.need("diarization")?;}
  let session=Session::new(host)?;
  // shortcut: the recording is copied into the private folder, as the app copies what it imports; hand the worker the original once big videos make that hurt
- let asset=session.store.import_asset(&a.input)?;
+ let asset=session.store.keep_asset_unless(&a.input,ctl.stopped)?;
  let job=session.enqueue("stt",None,json!({"asset_id":asset["id"],"model_id":model,"language":"vi","diarize":a.speakers}))?;let result=session.run(&[job],(0.0,1.0),ctl)?.remove(0)["result"].take();
  let rows:Vec<script::Row>=result["transcript"].as_array().into_iter().flatten().map(|r|{let start=r["start_ms"].as_f64().unwrap_or(0.0) as u64;script::Row{start_ms:start,end_ms:(r["end_ms"].as_f64().unwrap_or(0.0) as u64).max(start+1),text:r["text"].as_str().unwrap_or("").into(),speaker:r["speaker"].as_u64()}}).collect();
  if rows.is_empty(){return Err("NO_SPEECH: nothing is said in this recording".into())}
@@ -205,6 +220,8 @@ fn install(host:&Host,id:&str,accepted:bool,ctl:&Control)->Result<Value>{
  let there=||model_list(host).as_array().is_some_and(|l|l.iter().any(|m|m["id"]==id&&m["installed"]==true));if there(){return Ok(json!({"id":id,"installed":true,"downloaded":false}))}
  if !accepted{return Err(format!("LICENSE_NOT_ACCEPTED: {id} comes under this licence: {license}. Add --accept-license to accept it."))}
  let session=Session::new(host)?;let _one=hold(&Folder::base().join(format!("install-{id}.lock"))).map_err(|_|format!("MODEL_BUSY: another vang-cli is downloading {id}"))?;
+ // Both would write the same partial files. A crash of the app leaves its job as running until the app starts again.
+ if !host.app_row("SELECT data FROM jobs WHERE kind='model_download' AND status IN ('queued','running') AND json_extract(data,'$.payload.model_id')=?1",id)?.is_null(){return Err(format!("MODEL_BUSY: the app is downloading {id}, or was when it last ended; open the app to see"))}
  let payload=pack::download_payload(&host.data,&host.runtime().worker().with_file_name("models.json"),id,true)?;let job=session.enqueue("model_download",None,payload)?;session.run(&[job],(0.0,1.0),ctl)?;
  Ok(json!({"id":id,"installed":there(),"downloaded":true}))
 }

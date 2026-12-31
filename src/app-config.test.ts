@@ -2,6 +2,7 @@
 import {describe,it,expect} from 'vitest';
 import conf from '../src-tauri/tauri.conf.json';
 import capability from '../src-tauri/capabilities/default.json';
+import hooks from '../src-tauri/installer-hooks.nsh?raw';
 // productName names the install folder, its registry keys, the Start Menu shortcut and the updater's temp copies. The identifier names the
 // data folder: it keeps the first name's value, or an updated app would open without the user's projects, voices and models.
 describe('app config',()=>{
@@ -22,5 +23,13 @@ describe('app config',()=>{
   expect(code.match(/\b(?:confirm|alert|prompt)\(/g)).toEqual(['confirm(']);
   const asks=code.match(/.*?\bask(?:User)?\(/g)!;expect(asks.length).toBeGreaterThan(4);expect(asks.filter(a=>!/await ask(?:User)?\($/.test(a))).toEqual([]);
   expect(capability.permissions).toContain('dialog:allow-message');
+ });
+ // An agent keeps `vang-cli mcp` open. The Restart Manager waits 30 s for a program without a window, and the template's uninstaller never looks for it.
+ it('ends vang-cli before its files are replaced or removed',()=>{
+  const macro=(name:string)=>hooks.split(`!macro ${name}`)[1].split('!macroend')[0];
+  expect(macro('VangCloseCli dir')).toMatch(/FileExists} "\${dir}\\vang-cli\.exe"\s+nsis_tauri_utils::KillProcessCurrentUser "vang-cli\.exe"\s+Pop \$R9\s/);
+  const close=macro('VangCloseApp'),at=(s:string)=>{expect(close).toContain(s);return close.indexOf(s);};
+  expect(at('"${dir}\\${exe}" "${title}"')).toBeLessThan(at('VangCloseCli'));for(const f of ['runtime\\python\\python.exe','vang-cli.exe','worker\\vang-worker.exe'])expect(at('VangCloseCli')).toBeLessThan(at(f));
+  expect(macro('NSIS_HOOK_PREINSTALL')).toContain('VangCloseApp "$INSTDIR"');expect(macro('NSIS_HOOK_PREUNINSTALL')).toContain('VangCloseCli "$INSTDIR"');
  });
 });

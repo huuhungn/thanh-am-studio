@@ -131,11 +131,20 @@ fn split_text(s:&str)->Vec<String>{
 }
 #[derive(Debug,Clone,PartialEq)] pub struct Chunk{pub speaker:String,pub text:String,pub chapter:Option<String>}
 fn chapter()->&'static Regex{re!("i",r"^\s*\[\s*P(\d+)\s*\](.*)$")}
+/// `LABEL` of src/domain.ts, which is written out here because the pattern takes minutes for a line with a hundred thousand spaces.
+#[cfg(test)] const LABEL:&str=r"^\s*(?:\[([^\][:\n]+)\]|([^:[\]\n]+?))\s*[:：](?!\/\/)\s*(.*)$";
+/// What `LABEL` finds in a trimmed line, its name trimmed; None as well for an empty name or one over 30 units, which are no names.
+fn label_parts(line:&str)->Option<(&str,&str)>{
+ let words=|s:&str|{if s.starts_with("//"){return None}let at=s.len()-s.trim_start_matches(space).len();(!s[at..].contains(['\n','\r','\u{2028}','\u{2029}'])).then_some(line.len()-s.len()+at)};let short=|s|{let s=trim(s);(!s.is_empty()&&len(s)<=30).then_some(s)};
+ if let Some(l)=line.strip_prefix('['){let (name,after)=l.split_at(l.find(['[',']',':','\n'])?);return Some((short(name)?,&line[words(after.strip_prefix(']')?.trim_start_matches(space).strip_prefix([':','：'])?)?..]))}
+ for (p,c) in line.char_indices(){match c{
+  ':'|'：' if p>0=>{let name=short(&line[..p])?;if let Some(at)=words(&line[p+c.len_utf8()..]){return Some((name,&line[at..]))}if c==':'{return None}}
+  ':'|'['|']'|'\n'=>return None,_=>{}}}
+ None
+}
 /// "Name: words" or "[Name]: words" as (name, words).
 fn label_of(line:&str)->Option<(String,String)>{
- let line_=trim(line);let m=re!("u",r"^\s*(?:\[([^\][:\n]+)\]|([^:[\]\n]+?))\s*[:：](?!\/\/)\s*(.*)$").find(line_)?;
- let name=format!("{}{}",group(&m,line_,1),group(&m,line_,2));let (name,rest)=(trim(&name).to_string(),group(&m,line_,3).to_string());
- if name.is_empty()||len(&name)>30{return None}
+ let (name,rest)=label_parts(trim(line))?;let (name,rest)=(name.to_string(),rest.to_string());
  if !has(re!("i",r"\d|www\.|@"),&name){return Some((name,rest))}
  has(re!("u",r"^\s*\[?Người \d{1,3}\]?\s*[:：]\s"),&nfc(line)).then(||(nfc(&name),rest))
 }
@@ -201,4 +210,20 @@ pub fn subtitles(rows:&[Row],format:&str)->String{
  let cue=|t:&str|t.split('\n').map(|l|l.strip_suffix('\r').unwrap_or(l)).filter(|l|!trim(l).is_empty()).collect::<Vec<_>>().join("\n");
  let cues:Vec<String>=rows.iter().enumerate().map(|(i,r)|format!("{}{} --> {}\n{}",if vtt{String::new()}else{format!("{}\n",i+1)},timestamp(r.start_ms,point),timestamp(r.end_ms,point),cue(&r.text))).collect();
  format!("{}{}\n",if vtt{"WEBVTT\n\n"}else{""},cues.join("\n\n"))
+}
+
+#[cfg(test)] mod tests{use super::*;
+ #[test] fn a_label_is_read_as_its_pattern_reads_it(){
+  assert!(include_str!("../../src/domain.ts").contains(&format!("LABEL=/{LABEL}/u")));let re=Regex::with_flags(LABEL,"u").unwrap();let signs=['a','1',' ','[',']',':','：','/','\r','\u{2028}'];let mut seen=0;
+  for n in 0..10usize.pow(6){let mut n=n;let mut raw=String::new();while n>0{raw.push(signs[n%10]);n/=10;}
+   let line=trim(&raw);let want=re.find(line).map(|m|(trim(group(&m,line,1)).to_string()+trim(group(&m,line,2)),group(&m,line,3).to_string())).filter(|(name,_)|!name.is_empty());seen+=usize::from(want.is_some());
+   assert_eq!(label_parts(line).map(|(a,b)|(a.to_string(),b.to_string())),want,"{line:?}");}
+  assert!(seen>10_000);
+  for (line,want) in [(format!("{}: x","a".repeat(30)),true),(format!("{}: x","a".repeat(31)),false),(format!("{}：//a: x","a".repeat(28)),false)]{assert_eq!(label_of(&line).is_some(),want,"{line}");}
+ }
+ #[test] fn a_line_full_of_spaces_is_no_work(){
+  let gap=" ".repeat(1_000_000);let t=std::time::Instant::now();
+  for (line,label) in [(format!("a{gap}b"),false),(format!("a{gap}b: c"),false),(format!("a{gap}: b"),true),(format!("a:{gap}b\rc"),false),(format!("[a]{gap}b"),false),(format!("a：//{gap}：//{gap}b"),false)]{assert_eq!(label_of(&line).is_some(),label);}
+  assert!(t.elapsed().as_secs()<5,"{:?}",t.elapsed());
+ }
 }
