@@ -277,6 +277,57 @@ fn keeps_a_page_that_lets_the_reader_choose() {
 }
 
 #[test]
+fn keeps_lists_of_links_that_are_no_contents() {
+    let row = |f: &str, t: &str| format!("<p><a href=\"{f}.xhtml\">{t}</a></p>");
+    let list = |head: &str, t: [&str; 4]| format!("{head}{}{}{}{}", row("a", t[0]), row("b", t[1]), row("c", t[2]), row("d", t[3]));
+    for (page, says) in [
+        (list("<h1>Chọn đường</h1>", ["Rẽ trái", "Rẽ phải", "Đi thẳng", "Quay lại"]), "Chọn đường\nRẽ trái\nRẽ phải\nĐi thẳng\nQuay lại"),
+        (list("<h1>Nhân vật</h1>", ["Lan", "Minh", "Bà Tư", "Ông Năm"]), "Nhân vật\nLan\nMinh\nBà Tư\nÔng Năm"),
+        (list("", ["Biển, 12", "Gió, 30", "Mưa, 41", "Trăng, 55"]), "Biển, 12\nGió, 30\nMưa, 41\nTrăng, 55"),
+        // one link has the name of a chapter, most do not
+        (list("<h1>Thơ</h1>", ["Một", "Chiều xuống", "Đêm lên", "Sáng ra"]), "Thơ\nMột\nChiều xuống\nĐêm lên\nSáng ra"),
+    ] {
+        assert_eq!(before_four(&page, "").replace("# ", ""), says);
+    }
+}
+
+#[test]
+fn leaves_out_only_the_list_of_a_declared_contents() {
+    let toc_here = "<reference type=\"toc\" href=\"Text/p.xhtml\"/>";
+    let links = "<p><a href=\"a.xhtml\">I</a></p><p><a href=\"b.xhtml\">II</a></p><p><a href=\"c.xhtml\">III</a></p>";
+    let page = format!("<h1>Bến sông</h1><p>Nguyễn Văn A</p><p>Tặng mẹ</p><h2>Mục lục</h2>{links}<p>In lần thứ hai</p>");
+    assert_eq!(before_four(&page, toc_here).replace("# ", ""), "Bến sông\nNguyễn Văn A\nTặng mẹ\nIn lần thứ hai");
+}
+
+#[test]
+fn a_link_without_an_end_ends_with_its_paragraph() {
+    let page = "<p>Chương trước: <a href=\"a.xhtml\">Một</p><p>Trời tối.</p><p>Gió lên.</p><p>Mưa rơi.</p>";
+    assert_eq!(before_four(page, ""), "Chương trước: Một\nTrời tối.\nGió lên.\nMưa rơi.");
+    let list = "<p>Mục lục</p><p><a href=\"a.xhtml\">Một</p><p><a href=\"b.xhtml\">Hai</p><p><a href=\"c.xhtml\">Ba</p><p>Trời tối.</p><p>Gió lên.</p>";
+    assert_eq!(before_four(list, ""), "Trời tối.\nGió lên.");
+}
+
+#[test]
+fn the_entry_of_a_left_out_contents_opens_nothing() {
+    let page = "<h2 id=\"toc\">Contents</h2><p><a href=\"a.xhtml\">Một</a></p><p><a href=\"b.xhtml\">Hai</a></p><p><a href=\"c.xhtml\">Ba</a></p>";
+    let nav = toc(&[("Contents", "Text/p.xhtml#toc"), ("Một", "Text/a.xhtml"), ("Hai", "Text/b.xhtml"), ("Ba", "Text/c.xhtml"), ("Bốn", "Text/d.xhtml")]);
+    let files = |p: &'static str| [&[("p.xhtml", p)], &FOUR[..]].concat();
+    assert_eq!(read(&files(page), &nav), FOUR_READ);
+    let mixed: &str = Box::leak(format!("<p>Lời tựa.</p>{page}<p>Lời cuối.</p>").into_boxed_str());
+    assert_eq!(read(&files(mixed), &nav), format!("Lời tựa.\nLời cuối.\n{FOUR_READ}"));
+}
+
+#[test]
+fn a_contents_with_only_the_numbers_linked_is_left_out() {
+    let row = |f: &str, n: &str, t: &str| format!("<p><a href=\"{f}.xhtml\">{n}</a>. {t}</p>");
+    let page = format!("<h2>Trong tập này</h2>{}{}{}{}<p>Lời tựa.</p>", row("a", "I", "Cơn bão lớn"), row("b", "II", "Đêm trên sông"), row("c", "III", "Người trở về"), row("d", "IV", "Bến cũ"));
+    let files = [&[("p.xhtml", &*page)], &FOUR[..]].concat();
+    let nav = toc(&[("I. Cơn bão lớn", "Text/a.xhtml"), ("II. Đêm trên sông", "Text/b.xhtml"), ("III. Người trở về", "Text/c.xhtml"), ("IV. Bến cũ", "Text/d.xhtml")]);
+    let out = read(&files, &nav);
+    assert!(out.contains("Lời tựa.") && out.matches("Đêm trên sông").count() == 1, "{out}");
+}
+
+#[test]
 fn leaves_out_a_contents_printed_between_other_text() {
     let names = ["a", "b", "c", "d", "e", "f"];
     let links: String = names.map(|f| format!("<p><a href=\"{f}.xhtml\">Chương {f}</a></p>")).concat();
@@ -292,7 +343,7 @@ fn leaves_out_a_contents_printed_between_other_text() {
         let files: Vec<(&str, &str)> = [("p.xhtml", &*page)].into_iter().chain(bodies.iter().map(|(n, b)| (&**n, &**b))).collect();
         assert_eq!(epub_text(&book(&files, "", "", "")).unwrap(), format!("{before}{told}"), "by headings");
         let by_list = read(&files, &toc(&listed));
-        assert_eq!(by_list.replace("# Mục lục\n", ""), format!("{before}{told}"), "by the contents: {by_list}");
+        assert_eq!(by_list, format!("{before}{told}"), "by the contents");
     }
 }
 
