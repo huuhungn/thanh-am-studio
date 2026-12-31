@@ -4308,7 +4308,7 @@ dependencies = [
 
 [[package]]
 name = "vang"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "chrono",
  "miniz_oxide 0.8.9",

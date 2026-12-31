@@ -26,6 +26,7 @@ the same projects and models, so uninstall the old one without deleting app data
 
 To go back to 1.0.x: uninstall Vang and keep the app data, then run the 1.0.32 installer. Vang's uninstaller leaves an old install
 whose exe is there alone. Projects saved by 2.0.0 open in 1.0.32, which ignores the fields it does not know.
+Installing 2.0.0 over a newer version leaves `worker\vang-worker.exe` and `worker\vang-diarize.exe` behind; they are unused and harmless.
 
 Installed 1.0.x copies read `latest.json` from the old repository address, which GitHub redirects to `huuhungn/vang` for as long
 as no repository takes the old name again: **never create `huuhungn/thanh-am-studio`**. The separation pack pinned in
