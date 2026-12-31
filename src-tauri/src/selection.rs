@@ -7,20 +7,26 @@ use windows_sys::{w,Win32::{Foundation::{GlobalFree,HWND},Graphics::Gdi::{Delete
 /// shortcut: the rest of a longer selection is not read (this is about two hours of speech); raise it when someone reads whole books this way.
 const MAX_TEXT:usize=100_000;
 /// A clipboard bigger than this is left alone, so nothing of it can be lost: the text is then only taken through UI Automation.
-const MAX_CLIPBOARD:usize=64_000_000;
+const MAX_CLIPBOARD:usize=256_000_000; // a 4K screenshot is 66 MB: Windows offers it in two forms
 /// How long an application may take to give what is on the clipboard: until then no other application can use it.
 const MAX_SAVE:Duration=Duration::from_secs(1);
 const UNICODE_TEXT:u32=13;
 const ENHMETAFILE:u32=14;
+const HDROP:u32=15;
+
+/// The clipboard holds something that could not be put back, so the application was not asked to copy.
+#[derive(Debug,PartialEq)]
+pub struct Kept;
+type Taken=Result<Option<String>,Kept>;
 
 /// What is selected, or None. While Vang is `reading`, an application that says nothing is selected is believed: some copy the whole line
 /// then, and the key was pressed to stop. COM is initialised on this thread.
-pub fn selected_text(reading:bool)->Option<String>{
- let clean=|t:String|{let t=tidy(&t);(!t.is_empty()).then_some(t)};
+pub fn selected_text(reading:bool)->Taken{
+ let clean=|t:String|{let t=tidy(&t);(!t.is_empty()).then_some(t)};let copied=||from_clipboard().map(|t|t.and_then(clean));
  match from_automation(){
-  Ok(Focused::Password)=>None,
-  Ok(Focused::Text(t))=>clean(t).or_else(||if reading{None}else{from_clipboard().and_then(clean)}),
-  Err(_)=>from_clipboard().and_then(clean),
+  Ok(Focused::Password)=>Ok(None),
+  Ok(Focused::Text(t))=>match clean(t){None if !reading=>copied(),t=>Ok(t)},
+  Err(_)=>copied(),
  }
 }
 /// Line ends as `\n`, no embedded-object marks or NULs, trimmed, at most `MAX_TEXT` characters.
@@ -52,12 +58,13 @@ impl Drop for Clipboard{fn drop(&mut self){unsafe{CloseClipboard();}}}
 type Saved=Vec<(u32,Vec<u8>)>;
 
 #[derive(Debug,PartialEq)]
-enum Format{/** Memory, or an enhanced metafile. */Kept,/** Windows makes it again from a kept one (bitmap, palette, old metafile), or it is OLE's own pointer into the application that copied. */Skipped,/** Owner-drawn, private or handed over piece by piece: it cannot be put back. */Lost}
+enum Format{/** Memory, or an enhanced metafile. */Kept,/** Windows makes it again from a kept one (bitmap, palette, old metafile), it only shows another one, or it is OLE's own pointer into the application that copied. */Skipped,/** Owner-drawn, private or handed over piece by piece: it cannot be put back. */Lost}
 fn kind(format:u32)->Format{
- if matches!(format,2|3|9){return Format::Skipped}
- if matches!(format,0x80..=0x8e|0x200..=0x3ff){return Format::Lost}
+ if matches!(format,2|3|9|0x81..=0x8e){return Format::Skipped}
+ if matches!(format,0x80|0x200..=0x3ff){return Format::Lost}
  let mut name=[0u16;64];let n=unsafe{GetClipboardFormatNameW(format,name.as_mut_ptr(),64)} as usize;
- match String::from_utf16_lossy(&name[..n]).as_str(){"DataObject"|"Ole Private Data"=>Format::Skipped,"FileContents"=>Format::Lost,_=>Format::Kept}
+ match String::from_utf16_lossy(&name[..n]).as_str(){"DataObject"|"Ole Private Data"=>Format::Skipped,// Explorer offers the contents of the files it also names; those of a mail attachment are nowhere else.
+  "FileContents"=>if unsafe{IsClipboardFormatAvailable(HDROP)}!=0{Format::Skipped}else{Format::Lost},_=>Format::Kept}
 }
 fn bytes(format:u32)->Option<Vec<u8>>{unsafe{
  let h=GetClipboardData(format);if h.is_null(){return None}
@@ -114,22 +121,22 @@ fn whole_line()->bool{unsafe{
  let vscode:Vec<u8>="\"isFromEmptySelection\":true".encode_utf16().flat_map(u16::to_le_bytes).collect();
  IsClipboardFormatAvailable(RegisterClipboardFormatW(w!("MSDEVLineSelect")))!=0||bytes(RegisterClipboardFormatW(w!("Chromium Web Custom MIME Data Format"))).is_some_and(|b|b.windows(vscode.len()).any(|x|x==vscode))
 }}
-fn from_clipboard()->Option<String>{
- if !modifiers_up(){return None}
+fn from_clipboard()->Taken{
+ if !modifiers_up(){return Ok(None)}
  let copy=copy_key();take(||send(&[key(VK_CONTROL,false),key(copy,false),key(copy,true),key(VK_CONTROL,true)]))
 }
 /// The text `copy` makes the application put on the clipboard, which is then put back.
 /// shortcut: a copy that comes later than a second stays on the clipboard, as if the user had copied it. Putting the old one back then could
 /// just as well undo a copy the user made in the meantime; the two look the same.
-fn take(copy:impl FnOnce())->Option<String>{
- let owner=Owner::new()?;let saved=save(&Clipboard::open(&owner,15)?)?;
+fn take(copy:impl FnOnce())->Taken{
+ let Some(owner)=Owner::new() else{return Ok(None)};let saved=save(&Clipboard::open(&owner,15).ok_or(Kept)?).ok_or(Kept)?;
  let before=unsafe{GetClipboardSequenceNumber()};copy();
  let end=Instant::now()+Duration::from_secs(1);
- while unsafe{GetClipboardSequenceNumber()}==before{if Instant::now()>end{return None}sleep(Duration::from_millis(10));}
+ while unsafe{GetClipboardSequenceNumber()}==before{if Instant::now()>end{return Ok(None)}sleep(Duration::from_millis(10));}
  sleep(Duration::from_millis(30)); // the application may still be adding formats
  // From here on something of the user's is missing: a clipboard manager may hold it for a while, so try for three seconds.
- let open=Clipboard::open(&owner,200)?;let text=if whole_line(){None}else{bytes(UNICODE_TEXT).map(|b|wide_text(&b))};
- restore(&open,&saved);text
+ let Some(open)=Clipboard::open(&owner,200) else{return Ok(None)};let text=if whole_line(){None}else{bytes(UNICODE_TEXT).map(|b|wide_text(&b))};
+ restore(&open,&saved);Ok(text)
 }
 
 #[cfg(test)] mod tests{
@@ -142,8 +149,8 @@ fn take(copy:impl FnOnce())->Option<String>{
  #[test] fn reads_clipboard_text_up_to_its_nul(){let b:Vec<u8>="Chữ\0rác".encode_utf16().flat_map(u16::to_le_bytes).collect();assert_eq!(wide_text(&b),"Chữ");assert_eq!(wide_text(&[]),"");}
  #[test] fn knows_which_formats_can_be_put_back(){
   let named=|name|kind(unsafe{RegisterClipboardFormatW(name)});
-  for f in [1,8,UNICODE_TEXT,ENHMETAFILE,15,17]{assert_eq!(kind(f),Format::Kept,"{f}");}for f in [2,3,9]{assert_eq!(kind(f),Format::Skipped,"{f}");}for f in [0x80,0x8e,0x200,0x300,0x3ff]{assert_eq!(kind(f),Format::Lost,"{f:#x}");}
-  assert_eq!(named(w!("DataObject")),Format::Skipped);assert_eq!(named(w!("FileContents")),Format::Lost);assert_eq!(named(w!("HTML Format")),Format::Kept);
+  for f in [1,8,UNICODE_TEXT,ENHMETAFILE,15,17]{assert_eq!(kind(f),Format::Kept,"{f}");}for f in [2,3,9,0x81,0x8e]{assert_eq!(kind(f),Format::Skipped,"{f}");}for f in [0x80,0x200,0x300,0x3ff]{assert_eq!(kind(f),Format::Lost,"{f:#x}");}
+  assert_eq!(named(w!("DataObject")),Format::Skipped);assert_eq!(named(w!("HTML Format")),Format::Kept);
  }
  /// On a window station of its own, which has its own clipboard: the one of whoever runs the tests is not touched.
  #[test] fn puts_the_clipboard_back_as_it_was(){
@@ -161,16 +168,18 @@ fn take(copy:impl FnOnce())->Option<String>{
    // A drawing survives, and what cannot be put back keeps the clipboard from being touched.
    SetClipboardData(ENHMETAFILE,CloseEnhMetaFile(CreateEnhMetaFileW(std::ptr::null_mut(),std::ptr::null(),std::ptr::null(),std::ptr::null())));
    let drawing=save(&open).unwrap();assert_eq!(drawing.len(),1);restore(&open,&drawing);assert_eq!(save(&open).unwrap()[0],drawing[0]);
-   put(RegisterClipboardFormatW(w!("FileContents")),b"x");assert!(save(&open).is_none());restore(&open,&saved);drop(open);drop(owner);
+   EmptyClipboard();put(RegisterClipboardFormatW(w!("FileContents")),b"x");assert!(save(&open).is_none());put(HDROP,b"x");assert_eq!(save(&open).unwrap().len(),1);restore(&open,&saved);drop(open);drop(owner);
    // An application, on a thread of its own, that copies when asked; it waits for the clipboard's last owner to answer, as every one does.
    let desktop=desktop as usize;let (ask,asked)=std::sync::mpsc::channel::<Vec<(u32,Vec<u8>)>>();
    let app=std::thread::spawn(move||{assert_ne!(SetThreadDesktop(desktop as _),0);for all in asked{let me=Owner::new().unwrap();let _open=Clipboard::open(&me,15).unwrap();EmptyClipboard();for (f,d) in &all{put(*f,d);}}});
    let mine=||{let o=Owner::new().unwrap();let _open=Clipboard::open(&o,15).unwrap();(bytes(UNICODE_TEXT).map(|b|wide_text(&b)),bytes(html).is_some_and(|b|b.starts_with(b"<b>x</b>")))};
    // Again and again: Vang put the clipboard back last, so it is the owner the application has to wait for.
-   for i in 0..3{assert_eq!(take(||ask.send(vec![(UNICODE_TEXT,utf16("đang chọn"))]).unwrap()).as_deref(),Some("đang chọn"),"{i}");assert_eq!(mine(),(Some("Của tôi".into()),true),"{i}");}
+   for i in 0..3{assert_eq!(take(||ask.send(vec![(UNICODE_TEXT,utf16("đang chọn"))]).unwrap()),Ok(Some("đang chọn".into())),"{i}");assert_eq!(mine(),(Some("Của tôi".into()),true),"{i}");}
    // A line an editor copied because nothing was selected is not read.
-   for (f,d) in [(w!("MSDEVLineSelect"),b"x".to_vec()),(w!("Chromium Web Custom MIME Data Format"),utf16(r#"{"version":1,"isFromEmptySelection":true}"#))]{assert_eq!(take(||ask.send(vec![(UNICODE_TEXT,utf16("cả dòng")),(RegisterClipboardFormatW(f),d)]).unwrap()),None);assert_eq!(mine(),(Some("Của tôi".into()),true));}
-   assert_eq!(take(||{}),None);assert_eq!(mine(),(Some("Của tôi".into()),true));drop(ask);app.join().unwrap();
+   for (f,d) in [(w!("MSDEVLineSelect"),b"x".to_vec()),(w!("Chromium Web Custom MIME Data Format"),utf16(r#"{"version":1,"isFromEmptySelection":true}"#))]{assert_eq!(take(||ask.send(vec![(UNICODE_TEXT,utf16("cả dòng")),(RegisterClipboardFormatW(f),d)]).unwrap()),Ok(None));assert_eq!(mine(),(Some("Của tôi".into()),true));}
+   assert_eq!(take(||{}),Ok(None));assert_eq!(mine(),(Some("Của tôi".into()),true));
+   {let o=Owner::new().unwrap();let _open=Clipboard::open(&o,15).unwrap();put(0x200,b"x");}assert_eq!(take(||panic!("asked to copy")),Err(Kept));
+   drop(ask);app.join().unwrap();
   }
  }
 }

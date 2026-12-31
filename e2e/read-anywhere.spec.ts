@@ -1,4 +1,6 @@
 import {test,expect,type Page} from '@playwright/test';
+// As the app starts WebView2 (browser_args in lib.rs): sound without a click first.
+test.use({launchOptions:{args:['--autoplay-policy=no-user-gesture-required']}});
 // The host as the reader window and the settings see it: the test sets the selected text and how the reading goes, and can fire window events.
 const mock=(o:{text?:string|null;fail?:string;seconds?:number;settings?:any;active?:boolean;label?:string;project?:boolean})=>{
  const w=window as any,calls:any[]=[],callbacks:any[]=[];w.isTauri=true;w.__calls=calls;w.__text=o.text??null;let settings:any={dictionary:{TTS:'tê tê ét'},...o.settings};
@@ -9,7 +11,7 @@ const mock=(o:{text?:string|null;fail?:string;seconds?:number;settings?:any;acti
  let project:any={id:'p1',name:'Bài',updated_at:new Date().toISOString(),revision:1,segments:[seg],transcript:[],dictionary:{},source_asset_id:null};
  w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:(cb:any)=>callbacks.push(cb)-1,unregisterCallback:()=>{},metadata:{currentWindow:{label},currentWebview:{label,windowLabel:label}},
   invoke:async(cmd:string,args:any)=>{calls.push({cmd,args});switch(cmd){
-   case 'read_take':return w.__text;case 'read_active':return o.active??true;
+   case 'read_take':if(o.fail==='CLIPBOARD_KEPT')throw o.fail;return w.__text;case 'read_active':return o.active??true;
    case 'read_speak':if(o.fail)throw o.fail;args.texts.forEach((_:string,i:number)=>callbacks[args.onAudio.id]({index:i,message:wav(o.seconds??.4)}));return null;
    case 'list_jobs':case 'list_models':return [];case 'list_voices':return [{id:'Ngọc Linh',name:'Ngọc Linh',kind:'preset',reference_asset_id:null,consent:true,engine_voice_id:'Ngọc Linh'}];
    case 'list_projects':return o.project?[project]:[];case 'load_project':return project;case 'save_project':project={...args.project,revision:args.project.revision+1};return project;
@@ -50,6 +52,8 @@ test('says why nothing is read',async({page,browser})=>{
  const other=await (await browser.newContext()).newPage();await reader(other,{text:'Chữ.',fail:'MODEL_MISSING'});await expect(other.getByRole('alert')).toHaveText('Cần tải gói giọng đọc trước. Bấm phím lại để mở Vang.');
  await other.getByRole('button',{name:'Mở Vang'}).click();expect(await calls(other,'read_close')).toEqual([{openMain:true}]);
  await other.evaluate(()=>(window as any).__fire('read',null));await expect.poll(()=>calls(other,'read_close')).toEqual([{openMain:true},{openMain:true}]);await other.context().close();
+ const kept=await (await browser.newContext()).newPage();await reader(kept,{fail:'CLIPBOARD_KEPT'});await expect(kept.getByRole('alert')).toContainText('Clipboard đang giữ');
+ expect(await kept.getByRole('alert').evaluate(p=>p.scrollHeight<=p.clientHeight+1)).toBe(true);await kept.context().close();
 });
 test('the reader keeps its size with the longest words, in both themes',async({page})=>{
  for(const theme of ['light','dark']){

@@ -43,15 +43,15 @@ function Reader(){
  useEffect(()=>{
   let turn=0,leave=0,needsVoice=false;
   const start=async()=>{
-   if(needsVoice){close(true);return;} // this window never has the keyboard, so the key does what its button does
+   const told=needsVoice;needsVoice=false; // this window never has the keyboard, so the key does what its button does: opens Vang for the voice pack
    const mine=++turn;clearTimeout(leave);now.current?.stop();now.current=undefined;setPaused(false);setView({line:'',state:'wait'});
    const [text,settings,voices]=await Promise.all([invoke<string|null>('read_take'),invoke<AppSettings>('get_settings'),invoke<Voice[]>('list_voices')]);if(mine!==turn)return;const done=()=>void(text&&invoke('read_done',{text}));
    const parts=readingParts(text??'');
-   if(!parts.length){done();setView({line:'Không thấy chữ nào được bôi đen.',state:'note'});leave=window.setTimeout(close,2600);return;}
+   if(!parts.length){if(told){close(true);return;}done();setView({line:'Không thấy chữ nào được bôi đen.',state:'note'});leave=window.setTimeout(close,2600);return;}
    const chosen=voices.find(v=>v.id===pref('thanh-am-voice'));setVoice(chosen?.name??DEFAULT_VOICE);setView({line:parts[0],state:'wait'});
-   now.current=read(parts,chosen?.id??null,settings,v=>{setView(v);if(v.state==='note'){needsVoice=!!v.needsVoice;done();}},()=>{done();leave=window.setTimeout(close,700);});
+   now.current=read(parts,chosen?.id??null,settings,v=>{if(v.needsVoice&&told){close(true);return;}setView(v);if(v.state==='note'){needsVoice=!!v.needsVoice;done();}},()=>{done();leave=window.setTimeout(close,700);});
   };
-  const begin=()=>{start().catch(e=>{console.error(e);setView({line:'Chưa đọc được. Đóng cửa sổ này rồi thử lại.',state:'note'});});};
+  const begin=()=>{start().catch(e=>{const kept=String(e).startsWith('CLIPBOARD_KEPT');if(!kept)console.error(e);setView({line:kept?'Clipboard đang giữ thứ Vang không trả lại được. Chép một chữ bất kỳ rồi bấm lại.':'Chưa đọc được. Đóng cửa sổ này rồi thử lại.',state:'note'});if(kept)leave=window.setTimeout(close,6000);});};
   const listening=listen('read',begin);void listening.then(begin);
   // The window is as big as its content whatever the screen's scale and the text size in Windows.
   let scale=0;const place=()=>{if(devicePixelRatio!==scale){scale=devicePixelRatio;void invoke('read_place',{scale});}};place();window.addEventListener('resize',place);

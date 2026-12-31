@@ -2,7 +2,7 @@
 //! icon that keeps the key working while the main window is closed. What is read never reaches the database or a log.
 use crate::{store::Result,AppState};
 use serde_json::Value;
-use std::sync::{mpsc,Arc,Mutex,atomic::{AtomicU64,Ordering}};
+use std::sync::{mpsc,Arc,Mutex,atomic::{AtomicBool,AtomicU64,Ordering}};
 use tauri::{ipc::{Channel,Response},AppHandle,Emitter,Manager,PhysicalPosition,PhysicalSize,State};
 
 /// Free in Word, which has most of the Ctrl+Alt letters itself (D puts in an endnote).
@@ -32,10 +32,15 @@ pub struct Reader{
  active:Mutex<Option<bool>>,
  /// The text being read, or waiting for the window to pick it up. None when nothing is read.
  text:Mutex<Option<String>>,
+ /// The last press took nothing because the clipboard could not have been put back.
+ kept:AtomicBool,
  /// Counts readings: one that is not the latest stops.
  run:Arc<AtomicU64>,
 }
-impl Reader{fn stop(&self){self.run.fetch_add(1,Ordering::Relaxed);*self.text.lock().unwrap()=None;}}
+impl Reader{
+ fn stop(&self){self.end(&mut self.text.lock().unwrap());}
+ fn end(&self,text:&mut Option<String>){self.run.fetch_add(1,Ordering::Relaxed);*text=None;}
+}
 
 /// Puts the settings into effect: the key, and the tray icon while Vang stays open in the background.
 pub fn apply(app:&AppHandle,settings:&Value){
@@ -55,11 +60,12 @@ fn tray(app:&AppHandle)->tauri::Result<()>{
  use tauri::{menu::{Menu,MenuItem},tray::{MouseButton,MouseButtonState,TrayIconBuilder,TrayIconEvent}};
  let menu=Menu::with_items(app,&[&MenuItem::with_id(app,"open","Mở Vang",true,None::<&str>)?,&MenuItem::with_id(app,"quit","Thoát",true,None::<&str>)?])?;
  let mut icon=TrayIconBuilder::with_id("vang").tooltip("Vang").menu(&menu).show_menu_on_left_click(false)
-  .on_menu_event(|app,e|{show_main(app);if e.id()=="quit"{let _=app.emit_to("main","quit",());}})
   .on_tray_icon_event(|icon,e|if let TrayIconEvent::Click{button:MouseButton::Left,button_state:MouseButtonState::Up,..}=e{show_main(icon.app_handle())});
  if let Some(i)=app.default_window_icon(){icon=icon.icon(i.clone());}
  icon.build(app)?;Ok(())
 }
+/// The menu of the tray icon. Set once for the app: Tauri keeps the handler of every icon that was ever made.
+pub fn menu(app:&AppHandle,e:tauri::menu::MenuEvent){show_main(app);if e.id()=="quit"{let _=app.emit_to("main","quit",());}}
 pub fn show_main(app:&AppHandle){if let Some(w)=app.get_webview_window("main"){let _=w.unminimize();let _=w.show();let _=w.set_focus();}}
 
 /// The thread that owns the key: Windows sends the press to the thread that registered it. It also takes the selected text, so a slow
@@ -72,7 +78,7 @@ pub fn show_main(app:&AppHandle){if let Some(w)=app.get_webview_window("main"){l
   // The first look at the queue makes it; before that nothing can be posted to this thread.
   let mut m:MSG=std::mem::zeroed();PeekMessageW(&mut m,std::ptr::null_mut(),0,0,PM_NOREMOVE);let _=ready.send(GetCurrentThreadId());
   while GetMessageW(&mut m,std::ptr::null_mut(),0,0)>0{match m.message{
-   WM_HOTKEY=>{let reading=app.state::<Reader>().text.lock().unwrap().is_some();pressed(&app,crate::selection::selected_text(reading));}
+   WM_HOTKEY=>{let reader=app.state::<Reader>();let reading=reader.text.lock().unwrap().is_some();let taken=crate::selection::selected_text(reading);reader.kept.store(taken.is_err(),Ordering::Relaxed);pressed(&app,taken.unwrap_or(None));}
    WM_APP=>while let Ok((key,reply))=rx.try_recv(){UnregisterHotKey(std::ptr::null_mut(),1);let _=reply.send(key.is_some_and(|(mods,vk)|RegisterHotKey(std::ptr::null_mut(),1,mods|MOD_NOREPEAT,vk)!=0));},
    _=>{DispatchMessageW(&m);}}}
  });
@@ -103,8 +109,8 @@ pub fn window_gone(app:&AppHandle,label:&str){
  for _ in 0..100{if let Some(a)=*r.active.lock().unwrap(){return a}std::thread::sleep(std::time::Duration::from_millis(50));}
  false
 }
-/// The text to read; None when nothing was selected.
-#[tauri::command(async)] pub fn read_take(r:State<Reader>)->Option<String>{r.text.lock().unwrap().clone()}
+/// The text to read; None when nothing was selected, `CLIPBOARD_KEPT` when the clipboard kept Vang from looking.
+#[tauri::command(async)] pub fn read_take(r:State<Reader>)->Result<Option<String>>{let text=r.text.lock().unwrap().clone();if text.is_none()&&r.kept.load(Ordering::Relaxed){return Err("CLIPBOARD_KEPT".into())}Ok(text)}
 /// Reads `texts` one after another: `on_audio` gets one WAV each, in order, an empty one for a text without anything to say.
 #[tauri::command] pub async fn read_speak(texts:Vec<String>,voice_id:Option<String>,on_audio:Channel<Response>,s:State<'_,AppState>,r:State<'_,Reader>)->Result<()>{
  let mine=r.run.fetch_add(1,Ordering::Relaxed)+1;let (store,runtime,run)=(s.store.clone(),s.runtime.clone(),r.run.clone());
@@ -127,7 +133,7 @@ pub fn window_gone(app:&AppHandle,label:&str){
  place().map_err(|e:tauri::Error|e.to_string())
 }
 /// The voice has said all of `text`: from here on the key reads again, the same text too. A press that came in between has a new text, which stays.
-#[tauri::command(async)] pub fn read_done(text:String,r:State<Reader>){let done=r.text.lock().unwrap().as_ref()==Some(&text);if done{r.stop();}}
+#[tauri::command(async)] pub fn read_done(text:String,r:State<Reader>){let mut now=r.text.lock().unwrap();if now.as_ref()==Some(&text){r.end(&mut now);}}
 #[tauri::command(async)] pub fn read_close(open_main:bool,app:AppHandle){if let Some(w)=app.get_webview_window(WINDOW){let _=w.destroy();}if open_main{show_main(&app);}}
 
 #[cfg(test)] mod tests{

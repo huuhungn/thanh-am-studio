@@ -90,7 +90,7 @@ pub fn run() {
  std::panic::set_hook(Box::new(move|i|{default(i);hook(i)}));
  // First, so a second launch exits in plugin init, before `.setup` opens the store (which would mark the first instance's running jobs interrupted).
  // No `unwrap`: a forwarded launch can arrive before `.setup` has built the window.
- let app=tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app,_,_|read::show_main(app))).plugin(tauri_plugin_notification::init()).plugin(tauri_plugin_dialog::init()).plugin(tauri_plugin_updater::Builder::new().build()).manage(update::Updates::default()).manage(read::Reader::default()).on_window_event(|w,e|if matches!(e,tauri::WindowEvent::Destroyed){read::window_gone(w.app_handle(),w.label())}).setup(|app|{
+ let app=tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app,_,_|read::show_main(app))).plugin(tauri_plugin_notification::init()).plugin(tauri_plugin_dialog::init()).plugin(tauri_plugin_updater::Builder::new().build()).manage(update::Updates::default()).manage(read::Reader::default()).on_menu_event(read::menu).on_window_event(|w,e|if matches!(e,tauri::WindowEvent::Destroyed){read::window_gone(w.app_handle(),w.label())}).setup(|app|{
   let root=app.path().app_local_data_dir()?;
   let resource=app.path().resource_dir()?;
   let source=PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_owned();
