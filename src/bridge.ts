@@ -72,7 +72,7 @@ export async function saveDiagnostics():Promise<void>{
  const path=await save({defaultPath:'vang-chan-doan.txt',filters:[{name:'Văn bản',extensions:['txt']}]});if(path){await call('export_diagnostics',{path});announceSaved(path);}
 }
 /** Asks where to save an audio file of `format`. Null when cancelled. */
-export const pickAudioPath=(format:string,name='vang'):Promise<string|null>=>save({defaultPath:`${name}.${format}`,filters:[{name:'Âm thanh',extensions:[format]}]});
+export const pickAudioPath=(format:string,name='vang'):Promise<string|null>=>save({defaultPath:`${name}.${format}`,filters:[{name:format==='mp4'?'Video':'Âm thanh',extensions:[format]}]});
 /** Copies a rendered audio asset to `path` and tells the app, which offers to show it in Explorer. */
 export async function saveAudio(assetId:string,path:string):Promise<void>{await call('export_asset',{assetId,path});announceSaved(path);}
 /** Asks for a folder and copies each audio asset there as `file`, leaving a file that already exists alone; a file that fails is reported and the rest still go on. Null when cancelled. */

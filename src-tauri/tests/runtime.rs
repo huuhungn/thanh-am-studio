@@ -111,12 +111,12 @@ fn worker_keeps_the_machine_awake_until_it_ends(){
  assert_eq!(unsafe{SetThreadExecutionState(ES_CONTINUOUS)}&ES_SYSTEM_REQUIRED,0);
 }
 #[test]
-fn render_format_is_allowlisted_to_the_six_export_formats(){
+fn render_format_is_allowlisted_to_the_export_formats(){
  let t=tempfile::tempdir().unwrap();let s=Store::open(t.path()).unwrap();
  let p=t.path().join("take.wav");std::fs::write(&p,b"RIFF0000WAVE").unwrap();let a=s.import_asset(&p).unwrap();
  let seg=json!({"selected_take_id":"t1","takes":[{"id":"t1","asset_id":a["id"]}],"gap_ms":300});
  let job=|f:serde_json::Value|s.enqueue("render",None,json!({"segments":[seg],"format":f})).unwrap();
- for f in ["wav","mp3","m4a","flac","opus","m4b"]{assert_eq!(prepare_request(&s,&job(json!(f)),None).unwrap()["payload"]["format"],f)}
+ for f in ["wav","mp3","m4a","flac","opus","m4b","mp4"]{assert_eq!(prepare_request(&s,&job(json!(f)),None).unwrap()["payload"]["format"],f)}
  for f in ["aac","ogg","wma"]{assert_eq!(prepare_request(&s,&job(json!(f)),None).unwrap_err(),"INVALID_FORMAT")}
  assert_eq!(prepare_request(&s,&s.enqueue("render",None,json!({"segments":[seg]})).unwrap(),None).unwrap()["payload"]["format"],"wav"); // no format: WAV as before
 }
@@ -140,6 +140,20 @@ fn audiobook_title_and_chapters_are_validated_and_forwarded_only_for_m4b(){
  assert_eq!(prepare_request(&s,&s.enqueue("render",None,json!({"segments":[dub],"format":"m4b","timeline":true,"pad_to_ms":1})).unwrap(),None).unwrap_err(),"INVALID_FORMAT");
  // the finished file is imported as an asset under its own extension
  let m=t.path().join("book.m4b");std::fs::write(&m,b"book").unwrap();assert!(s.import_asset(&m).unwrap()["path"].as_str().unwrap().ends_with(".m4b"));
+}
+/// The words come from the segment, their times from the take: heard ones when the self-check has them, else estimates.
+#[test]
+fn a_video_carries_its_shape_its_titles_and_the_words_of_every_take(){
+ let t=tempfile::tempdir().unwrap();let s=Store::open(t.path()).unwrap();
+ let p=t.path().join("take.wav");std::fs::write(&p,b"RIFF0000WAVE").unwrap();let a=s.import_asset(&p).unwrap();
+ let seg=|text:&str,take:serde_json::Value|{let mut k=json!({"id":"t1","asset_id":a["id"],"duration_ms":1200});for (n,v) in take.as_object().unwrap(){k[n]=v.clone();}json!({"text":text,"selected_take_id":"t1","takes":[{"id":"t0"},k]})};
+ let run=|extra:serde_json::Value|{let mut p=json!({"segments":[seg("Xin <en>hello</en>, [nghỉ 1s]\n**bạn**.",json!({"check":{"words":[{"text":"xin","start_ms":100},{"text":"bạn","start_ms":900}]}})),seg("một hai",json!({"speech_start_ms":200,"speech_end_ms":1000,"check":{"error":"x","words":[{"text":"một","start_ms":5}]}}))],"format":"mp4"});for (n,v) in extra.as_object().unwrap(){p[n]=v.clone();}prepare_request(&s,&s.enqueue("render",None,p).unwrap(),None).map(|r|r["payload"].clone())};
+ let r=run(json!({"title":" Sách ","chapters":[{"index":1,"title":"Hai"}]})).unwrap();assert_eq!((&r["video"],&r["title"],&r["chapters"][0]["title"]),(&json!("9:16"),&json!("Sách"),&json!("Hai")));
+ let first:Vec<_>=r["clips"][0]["words"].as_array().unwrap().iter().map(|w|(w["text"].as_str().unwrap(),w["start_ms"].as_i64())).collect();
+ assert_eq!((first[0],first[1],first[2].0,&first[3..]),(("Xin",Some(100)),(" ",None),"hello",&[(", ",None),("bạn",Some(900)),(".",None)][..]),"no tag, mark or markup is shown");
+ assert_eq!((&r["clips"][1]["words"],&r["clips"][1]["speech_end_ms"]),(&json!([{"text":"một","start_ms":200},{"text":" "},{"text":"hai","start_ms":600}]),&json!(1000.0)));
+ assert_eq!(run(json!({"video":"16:9"})).unwrap()["video"],"16:9");for bad in [json!("4:3"),json!(1)]{assert_eq!(run(json!({"video":bad})).unwrap_err(),"INVALID_FORMAT");}
+ let r=run(json!({"format":"m4a","video":"1:1"})).unwrap();assert!(r.get("video").is_none()&&r["clips"][0].get("words").is_none());
 }
 #[test]
 fn render_timeline_places_are_bounded_and_forwarded_only_when_asked(){
@@ -191,11 +205,11 @@ fn separate_resolves_the_asset_and_the_htdemucs_model_and_never_trusts_payload_p
  assert_eq!(vang::model_description("separation"),"Tách giọng nói khỏi nhạc nền • CPU PyTorch • local");
 }
 #[test]
-fn a_separation_leaves_only_its_log_in_the_job_folder(){
- let t=tempfile::tempdir().unwrap();for f in ["job.flac","job.partial.FLAC","worker.log"]{std::fs::write(t.path().join(f),b"x").unwrap();}
- vang::runtime::remove_stems(t.path());
+fn a_separation_or_a_render_leaves_only_its_log_in_the_job_folder(){
+ let t=tempfile::tempdir().unwrap();std::fs::create_dir(t.path().join("render-1")).unwrap();for f in ["job.flac","job.partial.FLAC","x.partial.mp4","render-1/voice.m4a","worker.log"]{std::fs::write(t.path().join(f),b"x").unwrap();}
+ vang::runtime::remove_partials(t.path());
  assert_eq!(std::fs::read_dir(t.path()).unwrap().map(|e|e.unwrap().file_name().into_string().unwrap()).collect::<Vec<_>>(),["worker.log"]);
- vang::runtime::remove_stems(&t.path().join("missing")); // a job that never started has no folder
+ vang::runtime::remove_partials(&t.path().join("missing")); // a job that never started has no folder
 }
 #[cfg(windows)]
 #[test]

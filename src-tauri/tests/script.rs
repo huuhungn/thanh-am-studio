@@ -12,6 +12,11 @@ fn chunks(text:&str,book:bool)->Value{script::chunks(text,book).into_iter().map(
   for (k,v) in c.as_object().unwrap(){if &got[k]!=v{wrong.push(format!("{k} of {text:?}\n app: {v}\n cli: {}",got[k]));}}}
  assert!(wrong.is_empty(),"{} differ:\n{}",wrong.len(),wrong[..wrong.len().min(20)].join("\n"));
 }
+#[test] fn every_word_is_timed_as_in_the_app(){
+ let f:Value=serde_json::from_str(include_str!("fixtures/script.json")).unwrap();
+ for c in f["karaoke"].as_array().unwrap(){let heard:Vec<(String,f64)>=c["words"].as_array().unwrap().iter().map(|w|(w["text"].as_str().unwrap().into(),w["start_ms"].as_f64().unwrap())).collect();
+  assert_eq!(json!(script::karaoke_parts(c["text"].as_str().unwrap(),&heard,c["from"].as_f64().unwrap(),c["to"].as_f64().unwrap())),c["parts"],"{}",c["text"]);}
+}
 #[test] fn every_transcript_is_written_as_in_the_app(){
  let f:Value=serde_json::from_str(include_str!("fixtures/script.json")).unwrap();
  for c in f["transcripts"].as_array().unwrap(){let rows:Vec<Row>=c["rows"].as_array().unwrap().iter().map(|r|Row{start_ms:r["start_ms"].as_u64().unwrap(),end_ms:r["end_ms"].as_u64().unwrap(),text:r["text"].as_str().unwrap().into(),speaker:r["speaker"].as_u64()}).collect();

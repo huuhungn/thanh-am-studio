@@ -4,6 +4,7 @@ use crate::error::{Result, WorkerError};
 use crate::media::{executable, loudness, probe, run_process, wav_frames};
 use crate::paths::{replace_with_retry, resolve};
 use crate::pyfmt::{float_repr, round_half_even, truthy};
+use crate::video;
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
@@ -101,23 +102,31 @@ fn metadata_value(text: &str) -> String {
     out
 }
 
+fn sample_ms(samples: i64) -> i64 {
+    round_half_even(samples as f64 / 48.0)
+}
+/// Where each chapter of the payload starts, in ms, and its title.
+fn chapter_starts<'a>(payload: &'a Map<String, Value>, starts: &[i64]) -> Result<Vec<(i64, &'a str)>> {
+    let invalid = || WorkerError::new("INVALID_RECIPE", "A chapter needs the index of a clip and a title.");
+    let list = payload.get("chapters").and_then(Value::as_array).into_iter().flatten();
+    list.map(|chapter| {
+        let index =
+            chapter["index"].as_u64().map(|i| i as usize).filter(|i| *i < starts.len() - 1).ok_or_else(invalid)?;
+        Ok((sample_ms(starts[index]), chapter["title"].as_str().ok_or_else(invalid)?))
+    })
+    .collect()
+}
+
 /// The FFMETADATA1 file of an audiobook: its title, and each chapter from its first clip to the next chapter. `starts` holds the first
 /// sample of every clip at 48 kHz, then the total length.
 fn chapter_metadata(payload: &Map<String, Value>, starts: &[i64]) -> Result<String> {
-    let invalid = || WorkerError::new("INVALID_RECIPE", "A chapter needs the index of a clip and a title.");
-    let ms = |samples: i64| round_half_even(samples as f64 / 48.0);
-    let mut chapters = Vec::new();
-    for chapter in payload.get("chapters").and_then(Value::as_array).into_iter().flatten() {
-        let index =
-            chapter["index"].as_u64().map(|i| i as usize).filter(|i| *i < starts.len() - 1).ok_or_else(invalid)?;
-        chapters.push((ms(starts[index]), chapter["title"].as_str().ok_or_else(invalid)?));
-    }
+    let chapters = chapter_starts(payload, starts)?;
     let mut out = ";FFMETADATA1\n".to_string();
     if let Some(title) = payload.get("title").and_then(Value::as_str) {
         out += &format!("title={}\n", metadata_value(title));
     }
     for (i, (start, title)) in chapters.iter().enumerate() {
-        let end = chapters.get(i + 1).map_or(ms(starts[starts.len() - 1]), |next| next.0);
+        let end = chapters.get(i + 1).map_or(sample_ms(starts[starts.len() - 1]), |next| next.0);
         out += &format!("[CHAPTER]\nTIMEBASE=1/1000\nSTART={start}\nEND={end}\ntitle={}\n", metadata_value(title));
     }
     Ok(out)
@@ -131,7 +140,12 @@ pub fn render(payload: &Map<String, Value>, output_dir: &Path, progress: &dyn Fn
         _ => return Err(invalid("Select at least one audio take to export.")),
     };
     let fmt = payload.get("format").map_or("wav", |f| f.as_str().unwrap_or(""));
-    let Some(&(_, codec)) = EXPORT_CODECS.iter().find(|(name, _)| *name == fmt) else {
+    // An `mp4` is the sound of an `m4a` under a picture. Only this worker makes it, so it is no row of the table both workers share.
+    let shape = (fmt == "mp4")
+        .then(|| video::shape(payload.get("video").map_or("9:16", |v| v.as_str().unwrap_or(""))))
+        .transpose()?;
+    let sound = if shape.is_some() { "m4a" } else { fmt };
+    let Some(&(_, codec)) = EXPORT_CODECS.iter().find(|(name, _)| *name == sound) else {
         let names: Vec<&str> = EXPORT_CODECS.iter().map(|(n, _)| *n).collect();
         return Err(invalid(&format!("Supported export formats: {}.", names.join(", "))));
     };
@@ -159,6 +173,8 @@ pub fn render(payload: &Map<String, Value>, output_dir: &Path, progress: &dyn Fn
         probe(background, Some(&ffmpeg))?; // a missing stem fails before the clips are rendered
     }
     let normalize = payload.get("normalize").is_some_and(truthy);
+    let encoder = shape.map(|shape| video::encoder(&ffmpeg, shape)).transpose()?;
+    let film = shape.zip(encoder).map(|(shape, encoder)| (shape, encoder, payload));
     std::fs::create_dir_all(output_dir).map_err(|e| WorkerError::py("OSError", e))?;
     let id = uuid::Uuid::new_v4();
     let final_path = output_dir.join(format!("{id}.{fmt}"));
@@ -169,7 +185,7 @@ pub fn render(payload: &Map<String, Value>, output_dir: &Path, progress: &dyn Fn
         output_dir,
         &final_path,
         &partial,
-        (timeline, pad_to, background, normalize, codec, book),
+        (timeline, pad_to, background, normalize, codec, book, film),
         progress,
     );
     let _ = std::fs::remove_file(&partial);
@@ -178,6 +194,10 @@ pub fn render(payload: &Map<String, Value>, output_dir: &Path, progress: &dyn Fn
 
 /// The payload of an audiobook render (`m4b`), which carries its title and chapters; None for the other formats.
 type Book<'a> = Option<&'a Map<String, Value>>;
+/// The shape and the encoder of a video render (`mp4`) with its payload; None for the other formats.
+type Film<'a> = Option<(&'static video::Shape, &'static [&'static str], &'a Map<String, Value>)>;
+/// Encoding the picture takes most of the time of a video; this much is for the sound.
+const SOUND_SHARE: f64 = 0.2;
 
 fn render_into(
     clips: &[Value],
@@ -185,13 +205,15 @@ fn render_into(
     output_dir: &Path,
     final_path: &Path,
     partial: &Path,
-    (timeline, pad_to, background, normalize, codec, book): (bool, i64, Option<&str>, bool, &[&str], Book),
+    (timeline, pad_to, background, normalize, codec, book, film): (bool, i64, Option<&str>, bool, &[&str], Book, Film),
     progress: &dyn Fn(f64, &str),
 ) -> Result<Value> {
+    let share = if film.is_some() { SOUND_SHARE } else { 1.0 };
     let temp = TempDir(output_dir.join(format!("render-{}", &uuid::Uuid::new_v4().simple().to_string()[..8])));
     std::fs::create_dir_all(&temp.0).map_err(|e| WorkerError::py("OSError", e))?;
     let mut written: i64 = 0; // samples of the clips rendered so far, at 48 kHz
-    let mut starts = vec![0]; // of an audiobook: `written` before each clip, then in all
+    let mut starts = vec![0]; // of an audiobook or a video: `written` before each clip, then in all
+    let mut words = Vec::new(); // of a video
     for (i, clip) in clips.iter().enumerate() {
         let clip =
             clip.as_object().ok_or_else(|| WorkerError::py("AttributeError", "'str' object has no attribute 'get'"))?;
@@ -223,9 +245,10 @@ fn render_into(
             let fade = recipe.fade_out_ms / 1000.0 * scale;
             filters.push(format!("afade=t=out:st={}:d={}", float_repr((length - fade).max(0.0)), float_repr(fade)));
         }
+        let mut wait = 0;
         if timeline {
             let at = number(clip.get("at_ms"), "at_ms", 0.0, DAY_MS)?;
-            let wait = (round_half_even(at * 48.0) - written).max(0);
+            wait = (round_half_even(at * 48.0) - written).max(0);
             if rate * scale != 1.0 {
                 filters.push(format!("atempo={}", float_repr(rate * scale)));
             }
@@ -243,11 +266,24 @@ fn render_into(
             ffmpeg_args(ffmpeg, &["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", source, "-vn", "-af"]);
         args.extend([filters.join(","), "-c:a".into(), "pcm_f32le".into(), clip_wav.to_string_lossy().into_owned()]);
         run_process(&args)?;
-        if timeline || book.is_some() {
+        if film.is_some() {
+            words.push(video::Clip {
+                parts: clip.get("words").and_then(Value::as_array).map_or(&[], Vec::as_slice),
+                speech_end: clip.get("speech_end_ms").and_then(Value::as_f64).unwrap_or(f64::MAX),
+                at: (written + wait) as f64 / 48.0,
+                trim: recipe.start_ms,
+                length: recipe.duration_ms,
+                rate,
+            });
+        }
+        if timeline || book.is_some() || film.is_some() {
             written += wav_frames(&clip_wav)?;
             starts.push(written);
         }
-        progress((i + 1) as f64 / (clips.len() + 1) as f64, &format!("Rendered {}/{} segments", i + 1, clips.len()));
+        progress(
+            share * (i + 1) as f64 / (clips.len() + 1) as f64,
+            &format!("Rendered {}/{} segments", i + 1, clips.len()),
+        );
     }
     let listing = temp.0.join("concat.txt");
     let list: String = (0..clips.len()).map(|i| format!("file '{i:06}.wav'\n")).collect();
@@ -291,8 +327,25 @@ fn render_into(
         args.extend(["-ar".into(), "48000".into(), "-ac".into(), "1".into()]);
     }
     args.extend(codec.iter().map(|s| s.to_string()));
-    args.push(partial.to_string_lossy().into_owned());
+    let voice = temp.0.join("voice.m4a");
+    args.push(if film.is_some() { &voice } else { partial }.to_string_lossy().into_owned());
     run_process(&args)?;
+    if let Some((shape, encoder, payload)) = film {
+        for i in 0..clips.len() {
+            let _ = std::fs::remove_file(temp.0.join(format!("{i:06}.wav"))); // a book's clips are gigabytes
+        }
+        let duration = probe(&voice.to_string_lossy(), Some(ffmpeg))?["duration_ms"].as_f64().unwrap_or(0.0);
+        let title = payload.get("title").and_then(Value::as_str);
+        let mut titles: Vec<(i64, &str)> = title.map(|t| (0, t)).into_iter().collect();
+        for (start, title) in chapter_starts(payload, &starts)? {
+            titles.push((start, title));
+        }
+        let script = video::script(shape, &titles, &words, duration as i64)?;
+        std::fs::write(temp.0.join("words.ass"), script).map_err(|e| WorkerError::py("OSError", e))?;
+        video::encode((ffmpeg, encoder), &temp.0, shape, (title, duration), partial, &|done| {
+            progress(share + (1.0 - share) * done, "Drawing the video")
+        })?;
+    }
     let mut info = probe(&partial.to_string_lossy(), Some(ffmpeg))?;
     replace_with_retry(partial, final_path).map_err(|e| WorkerError::py("OSError", e))?;
     info["path"] = Value::from(resolve(final_path).to_string_lossy().into_owned());
@@ -397,6 +450,129 @@ mod tests {
         let mut dub = clip(payload);
         dub.insert("timeline".into(), json!(true));
         assert_eq!(render(&dub, &dir.0, &|_, _| {}).unwrap_err().code, "INVALID_RECIPE");
+    }
+
+    /// Runs as the audiobook test does. Two clips with a pause between them: the word that is lit in the picture is the one that sounds.
+    #[test]
+    fn a_video_lights_each_word_where_it_sounds() {
+        let Some(ffmpeg) = executable("ffmpeg", None)
+            .ok()
+            .filter(|f| Path::new(f).with_file_name(if cfg!(windows) { "ffprobe.exe" } else { "ffprobe" }).is_file())
+        else {
+            eprintln!("skipped: no FFmpeg");
+            return;
+        };
+        let run = |args: &[&str]| run_process(&ffmpeg_args(&ffmpeg, args)).unwrap();
+        let dir = TempDir(std::env::temp_dir().join(format!("mp4 'thử', {}", uuid::Uuid::new_v4())));
+        std::fs::create_dir_all(&dir.0).unwrap();
+        let file = |name: &str| dir.0.join(name).to_string_lossy().into_owned();
+        // each take is 200 ms of silence, then a tone; the trim cuts the silence of the second one
+        for (name, hz) in [("một.wav", 300), ("hai.wav", 500)] {
+            let tone = format!("sine=frequency={hz}:duration=1:sample_rate=48000,adelay=200");
+            run(&["-v", "error", "-f", "lavfi", "-i", &tone, &file(name)]);
+        }
+        let words = |a: &str, b: &str| json!([{"text": a, "start_ms": 200}, {"text": " "}, {"text": b, "start_ms": 700}, {"text": "."}]);
+        let payload = json!({"format": "mp4", "video": "1:1", "normalize": true, "ffmpeg_path": ffmpeg, "title": "Truyện = \"ngắn\"", "clips": [
+            {"path": file("một.wav"), "gap_ms": 600, "words": words("Một", "hai"), "speech_end_ms": 1200},
+            {"path": file("hai.wav"), "trim_start_ms": 200, "words": words("ba", "bốn"), "speech_end_ms": 1200}]});
+        let seen = std::cell::RefCell::new(Vec::new());
+        let result = render(&clip(payload.clone()), &dir.0, &|p, _| seen.borrow_mut().push(p)).unwrap();
+        let path = result["path"].as_str().unwrap();
+        assert!(path.ends_with(".mp4") && (result["duration_ms"].as_i64().unwrap() - 2800).abs() <= 50, "{result}");
+        let seen = seen.into_inner();
+        assert!(
+            seen.is_sorted() && seen.iter().any(|p| *p > SOUND_SHARE) && seen.iter().all(|p| *p <= 1.0),
+            "{seen:?}"
+        );
+        let left: Vec<_> = std::fs::read_dir(&dir.0).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(left.len(), 3, "the takes and the video, nothing else: {left:?}");
+
+        let ffprobe = Path::new(&ffmpeg).with_file_name(if cfg!(windows) { "ffprobe.exe" } else { "ffprobe" });
+        let entries = "stream=codec_name,width,height,pix_fmt,r_frame_rate,color_space,color_range:format_tags=title:format=duration";
+        let probed = run_process(&ffmpeg_args(
+            &ffprobe.to_string_lossy(),
+            &["-v", "error", "-show_entries", entries, "-of", "json", path],
+        ));
+        let probed: Value = serde_json::from_str(&probed.unwrap()).unwrap();
+        let picture = &probed["streams"][0];
+        for (key, value) in [
+            ("codec_name", json!("h264")),
+            ("width", json!(1080)),
+            ("height", json!(1080)),
+            ("pix_fmt", json!("yuv420p")),
+            ("r_frame_rate", json!("30/1")),
+            ("color_space", json!("bt709")),
+            ("color_range", json!("tv")),
+        ] {
+            assert_eq!(picture[key], value, "{key}");
+        }
+        assert_eq!(
+            (&probed["streams"][1]["codec_name"], &probed["format"]["tags"]["title"]),
+            (&json!("aac"), &json!("Truyện = \"ngắn\""))
+        );
+        let head = std::fs::read(path).unwrap();
+        let place = |tag: &[u8]| head.windows(4).position(|w| w == tag).unwrap();
+        assert!(place(b"moov") < place(b"mdat"), "the index comes first");
+
+        // The side of the picture the yellow word is on, every 1/30 s: the first word of a clip is left of the second.
+        const SIDE: usize = 270;
+        let turns = |path: &str, to: bool| -> Vec<usize> {
+            let small = ["-vf", "scale=270:270", "-pix_fmt", "rgb24", "-f", "rawvideo"];
+            run(&[&["-v", "error", "-y", "-i", path][..], &small, &[&file("frames")]].concat());
+            let frames = std::fs::read(file("frames")).unwrap();
+            let side = |frame: &[u8]| {
+                let yellow = frame
+                    .chunks(3)
+                    .enumerate()
+                    .filter(|(_, p)| p[0] > 180 && p[1] > 130 && p[2] < 90)
+                    .map(|(i, _)| i % SIDE);
+                let (n, sum) = yellow.fold((0, 0), |(n, sum), x| (n + 1, sum + x));
+                (n > 0).then(|| sum / n > SIDE / 2)
+            };
+            let sides: Vec<Option<bool>> = frames.chunks(SIDE * SIDE * 3).map(side).collect();
+            (0..sides.len())
+                .filter(|&i| sides[i] == Some(to) && (i == 0 || sides[i - 1] != Some(to)))
+                .map(|i| i * 1000 / 30)
+                .collect()
+        };
+        // ... and where the tones start in its sound
+        run(&["-v", "error", "-i", path, "-ac", "1", "-ar", "48000", "-f", "f32le", &file("sound")]);
+        let sound = std::fs::read(file("sound")).unwrap();
+        let loud: Vec<bool> = sound
+            .chunks(4 * 480)
+            .map(|c| c.chunks_exact(4).any(|b| f32::from_le_bytes(b.try_into().unwrap()).abs() > 0.02))
+            .collect();
+        let onsets: Vec<usize> = (0..loud.len())
+            .filter(|&i| loud[i] && !loud[i.saturating_sub(5)..i].contains(&true))
+            .map(|i| i * 10)
+            .collect();
+        let near = |a: &[usize], b: &[usize]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.abs_diff(*b) <= 80);
+        assert!(near(&onsets, &[200, 1800]), "{onsets:?}");
+        let (first, second) = (turns(path, false), turns(path, true));
+        assert!(near(&first, &onsets), "first words {first:?}, sound {onsets:?}");
+        assert!(near(&second, &[700, 2300]), "second words {second:?}");
+
+        // under the subtitle timeline a word follows the wait and the faster reading of its clip
+        let mut dub = clip(payload.clone());
+        dub.extend(clip(json!({"timeline": true, "pad_to_ms": 4000})));
+        for (c, (at, rate)) in dub["clips"].as_array_mut().unwrap().iter_mut().zip([(500, 1.0), (2500, 2.0)]) {
+            c["at_ms"] = json!(at);
+            c["rate"] = json!(rate);
+        }
+        let result = render(&dub, &dir.0, &|_, _| {}).unwrap();
+        assert!((result["duration_ms"].as_i64().unwrap() - 4000).abs() <= 50, "{result}");
+        let path = result["path"].as_str().unwrap();
+        let (first, second) = (turns(path, false), turns(path, true));
+        assert!(near(&first, &[700, 2500]) && near(&second, &[1200, 2750]), "{first:?} {second:?}");
+
+        for (key, value, code) in
+            [("video", json!("4:3"), "INVALID_RECIPE"), ("clips", json!([{"path": file("một.wav")}]), "NO_WORDS")]
+        {
+            let mut bad = clip(payload.clone());
+            bad.insert(key.into(), value);
+            assert_eq!(render(&bad, &dir.0, &|_, _| {}).unwrap_err().code, code);
+        }
+        assert!(!std::fs::read_dir(&dir.0).unwrap().any(|e| e.unwrap().path().is_dir()), "an error leaves no folder");
     }
 
     #[test]
