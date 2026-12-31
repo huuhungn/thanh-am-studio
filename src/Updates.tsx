@@ -2,6 +2,7 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import type {ReactNode} from 'react';
 import {Download,RefreshCw,X} from 'lucide-react';
 import {listen} from '@tauri-apps/api/event';
+import {getCurrentWindow} from '@tauri-apps/api/window';
 import {call,desktop} from './bridge';
 import {CHANGELOG,changesSince,compareVersions} from './changelog';
 import type {ChangelogEntry} from './changelog';
@@ -27,7 +28,10 @@ export function useUpdates(current:string){
   try{const found=await call<{version:string;notes:string|null}|null>('update_check');
    if(!found){setState({phase:'idle'});return null;}
    setState({phase:'downloading',version:found.version,notes:found.notes,progress:0});
-   await call('update_download');setState({phase:'ready',version:found.version,notes:found.notes});return found.version;
+   await call('update_download');setState({phase:'ready',version:found.version,notes:found.notes});
+   // Behind the icon beside the clock nobody sees the banner, and Vang may stay there for weeks.
+   if(desktop)void getCurrentWindow().isVisible().then(seen=>seen?undefined:call('plugin:notification|notify',{options:{title:`Vang ${found.version} đã tải xong`,body:'Mở Vang để cài bản mới.'}})).catch(()=>{});
+   return found.version;
   }catch(e){setState(manual?{phase:'failed',title:'Không kiểm tra được bản mới',error:message(e)}:{phase:'idle'});if(manual)throw e;return null;}
  },[]);
  useEffect(()=>{if(!desktop)return;let off:(()=>void)|undefined,gone=false;void listen<{downloaded:number;total:number|null}>('update-progress',e=>setState(s=>s.phase==='downloading'&&e.payload.total?{...s,progress:e.payload.downloaded/e.payload.total}:s)).then(u=>{if(gone)u();else off=u;});return()=>{gone=true;off?.();};},[]);

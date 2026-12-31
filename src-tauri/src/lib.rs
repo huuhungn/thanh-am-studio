@@ -28,7 +28,7 @@ pub struct AppState {store:Arc<Store>,runtime:Arc<Runtime>}
 #[tauri::command(async)] fn list_project_versions(project_id:String,s:State<AppState>)->Result<Vec<Value>>{s.store.list_versions(&project_id)}
 #[tauri::command(async)] fn restore_project_version(project_id:String,version_id:String,revision:i64,s:State<AppState>)->Result<Value>{s.store.restore_version(&project_id,&version_id,revision)}
 #[tauri::command(async)] fn get_settings(s:State<AppState>)->Result<Value>{s.store.settings()}
-#[tauri::command(async)] fn save_settings(settings:Value,app:tauri::AppHandle,s:State<AppState>)->Result<Value>{let key=!settings["hotkey"].is_null()||!settings["background"].is_null();let new=s.store.save_settings(settings)?;/* The same key again too: it may be free by now. */if key{read::apply(&app,&new);}Ok(new)}
+#[tauri::command(async)] fn save_settings(settings:Value,app:tauri::AppHandle,s:State<AppState>)->Result<Value>{let key=["hotkey","background","autostart"].iter().any(|k|!settings[*k].is_null());let asked=settings["autostart"]==true;let new=s.store.save_settings(settings)?;/* The same key again too: it may be free by now. */if key{read::apply(&app,&new);read::autostart(&new,asked)?;}Ok(new)}
 #[tauri::command(async)] fn list_jobs(s:State<AppState>)->Result<Vec<Value>>{s.store.list_jobs()}
 #[tauri::command(async)] fn enqueue_job(kind:String,project_id:Option<String>,payload:Value,s:State<AppState>)->Result<Value>{
  if kind=="tts" {let pid=project_id.as_deref().ok_or("PROJECT_REQUIRED")?;let p=s.store.load_project(pid)?;if !p["segments"].as_array().ok_or("INVALID_SEGMENTS")?.iter().any(|seg|seg["id"]==payload["segment_id"]){return Err("SEGMENT_NOT_FOUND".into())}}
@@ -98,7 +98,7 @@ pub fn run() {
  std::panic::set_hook(Box::new(move|i|{default(i);hook(i)}));
  // First, so a second launch exits in plugin init, before `.setup` opens the store (which would mark the first instance's running jobs interrupted).
  // No `unwrap`: a forwarded launch can arrive before `.setup` has built the window.
- let app=tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app,_,_|read::show_main(app))).plugin(tauri_plugin_notification::init()).plugin(tauri_plugin_dialog::init()).plugin(tauri_plugin_updater::Builder::new().build()).manage(update::Updates::default()).manage(read::Reader::default()).on_menu_event(read::menu).on_window_event(|w,e|if matches!(e,tauri::WindowEvent::Destroyed){read::window_gone(w.app_handle(),w.label())}).setup(|app|{
+ let app=tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app,args,_|if !read::starts_hidden(&args){read::show_main(app)})).plugin(tauri_plugin_notification::init()).plugin(tauri_plugin_dialog::init()).plugin(tauri_plugin_updater::Builder::new().build()).manage(update::Updates::default()).manage(read::Reader::default()).on_menu_event(read::menu).on_window_event(|w,e|if matches!(e,tauri::WindowEvent::Destroyed){read::window_gone(w.app_handle(),w.label())}).setup(|app|{
   let root=app.path().app_local_data_dir()?;
   let resource=app.path().resource_dir()?;
   let source=PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_owned();
@@ -108,11 +108,15 @@ pub fn run() {
   #[cfg(windows)] single_instance::end_orphaned_webview(&root.join("EBWebView"));
   let mut window=tauri::WebviewWindowBuilder::from_config(app.handle(),&app.config().app.windows[0])?.additional_browser_args(&browser_args());
   if titlebar::system_dark(){window=window.background_color(titlebar::DARK_GROUND);}
-  window.build()?;
+  // Started by Windows: no window until the tray icon is clicked. Without the icon there would be no way to it.
+  // An update that reopens Vang passes the old arguments on: there the window is expected.
+  let hidden=read::starts_hidden(&std::env::args().collect::<Vec<_>>())&&!root.join("updates").join("installing").exists()&&store.settings().is_ok_and(|v|read::stays(&v));
+  if hidden{window=window.visible(false);}
+  window.build()?;if read::WANTED.load(Ordering::Relaxed){read::show_main(app.handle());}
   // Jobs start once the window is up, so none runs unseen behind a failed start's error box.
   runtime.start(store.clone());
   // The key can wait for its registration; the window cannot.
-  let handle=app.handle().clone();std::thread::spawn(move||if let Ok(v)=store.settings(){read::apply(&handle,&v);});Ok(())
+  let handle=app.handle().clone();std::thread::spawn(move||if let Ok(v)=store.settings(){read::apply(&handle,&v);if hidden&&handle.tray_by_id("vang").is_none(){read::show_main(&handle);}let _=read::autostart(&v,false);});Ok(())
  }).invoke_handler(tauri::generate_handler![list_projects,create_project,load_project,save_project,delete_project,list_project_versions,restore_project_version,get_settings,save_settings,list_jobs,enqueue_job,cancel_queued,cancel_job,retry_job,runtime_status,export_diagnostics,read_text_file,import_asset,get_asset,list_models,download_model,export_text,export_asset,export_asset_new,list_voices,save_voice,reveal_path,update::update_check,update::update_download,update::update_install,update::update_last_install,titlebar::set_titlebar,read::read_active,read::read_take,read::read_speak,read::read_place,read::read_done,read::read_close]).build(ctx).expect("Khởi tạo Vang");
  app.run(|handle,event|match event{tauri::RunEvent::Ready=>drop(std::panic::take_hook()),tauri::RunEvent::Exit=>{handle.state::<AppState>().runtime.shutdown.store(true,Ordering::Relaxed);std::thread::sleep(std::time::Duration::from_millis(250));},_=>{}});
 }

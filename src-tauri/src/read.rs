@@ -23,6 +23,41 @@ pub fn parse_hotkey(text:&str)->Option<(u32,u32)>{
 }
 /// The key in the settings: absent means the default, empty means off.
 pub fn hotkey_of(settings:&Value)->&str{settings["hotkey"].as_str().unwrap_or(DEFAULT_HOTKEY)}
+/// Vang stays open without its window, behind the icon beside the clock.
+pub fn stays(settings:&Value)->bool{settings["background"]==true&&!hotkey_of(settings).is_empty()}
+
+const HIDDEN:&str="--background";
+pub fn starts_hidden(args:&[String])->bool{args.iter().skip(1).any(|a|a==HIDDEN)}
+/// What Windows runs at sign-in: this program, quoted, without a window.
+fn run_line(exe:&std::path::Path)->String{format!("\"{}\" {HIDDEN}",exe.display())}
+/// The program an entry of Windows' list starts, when it is written the way Vang writes it.
+fn entry_exe(line:&str)->Option<&std::path::Path>{line.strip_prefix('"')?.split_once('"').map(|(exe,_)|std::path::Path::new(exe))}
+/// What to do with the entry: write it (true), delete it (false) or leave it. One of another copy that still exists is replaced only when the
+/// user has just asked for it.
+fn entry_change(now:Option<&str>,line:&str,on:bool,asked:bool)->Option<bool>{
+ let Some(now)=now else{return on.then_some(true)};
+ let mine=now.to_lowercase()==line.to_lowercase();let free=mine||entry_exe(now).is_some_and(|exe|!exe.exists());
+ if on{(!mine&&(asked||free)).then_some(true)}else{free.then_some(false)}
+}
+/// Adds Vang to the programs that start with Windows, or takes it out; at every start too, because an installer that removes the old version
+/// first takes the entry with it. `asked`: the user has just turned it on, which also lifts "disabled" in Task Manager. That is a mark of its own
+/// beside the entry, so nothing else here undoes it. The uninstaller deletes the value `Vang` by itself.
+#[cfg(windows)] pub fn autostart(settings:&Value,asked:bool)->Result<()>{
+ use windows_sys::Win32::{Foundation::ERROR_FILE_NOT_FOUND,System::Registry::*};
+ let wide=|s:&str|s.encode_utf16().chain([0]).collect::<Vec<u16>>();let (key,name)=(wide("Software\\Microsoft\\Windows\\CurrentVersion\\Run"),wide("Vang"));
+ let line=run_line(&std::env::current_exe().map_err(|e|e.to_string())?);let on=settings["autostart"]==true&&stays(settings);
+ let now={let mut buf=[0u16;2048];let mut size=std::mem::size_of_val(&buf) as u32;
+  let ok=unsafe{RegGetValueW(HKEY_CURRENT_USER,key.as_ptr(),name.as_ptr(),RRF_RT_REG_SZ,std::ptr::null_mut(),buf.as_mut_ptr().cast(),&mut size)}==0;
+  ok.then(||String::from_utf16_lossy(&buf[..(size as usize/2).saturating_sub(1)]))};
+ let done=|code|if code==0||code==ERROR_FILE_NOT_FOUND{Ok(())}else{Err(format!("AUTOSTART: {}",std::io::Error::from_raw_os_error(code as i32)))};
+ match entry_change(now.as_deref(),&line,on,asked){
+  Some(true)=>{let v=wide(&line);done(unsafe{RegSetKeyValueW(HKEY_CURRENT_USER,key.as_ptr(),name.as_ptr(),REG_SZ,v.as_ptr().cast(),(v.len()*2) as u32)})?}
+  Some(false)=>done(unsafe{RegDeleteKeyValueW(HKEY_CURRENT_USER,key.as_ptr(),name.as_ptr())})?,
+  None=>{}}
+ if on&&asked{let off=wide("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run");done(unsafe{RegDeleteKeyValueW(HKEY_CURRENT_USER,off.as_ptr(),name.as_ptr())})?;}
+ Ok(())
+}
+#[cfg(not(windows))] pub fn autostart(_:&Value,_:bool)->Result<()>{Ok(())}
 
 type Change=(Option<(u32,u32)>,mpsc::Sender<bool>);
 #[derive(Default)]
@@ -54,7 +89,7 @@ pub fn apply(app:&AppHandle,settings:&Value){
   *reader.active.lock().unwrap()=Some(done==Some(true));
  }
  #[cfg(not(windows))] {*reader.active.lock().unwrap()=Some(false);}
- if settings["background"]==true&&!hotkey_of(settings).is_empty(){if app.tray_by_id("vang").is_none(){let _=tray(app);}}else{app.remove_tray_by_id("vang");}
+ if stays(settings){if app.tray_by_id("vang").is_none(){let _=tray(app);}}else{app.remove_tray_by_id("vang");}
 }
 fn tray(app:&AppHandle)->tauri::Result<()>{
  use tauri::{menu::{Menu,MenuItem},tray::{MouseButton,MouseButtonState,TrayIconBuilder,TrayIconEvent}};
@@ -66,7 +101,9 @@ fn tray(app:&AppHandle)->tauri::Result<()>{
 }
 /// The menu of the tray icon. Set once for the app: Tauri keeps the handler of every icon that was ever made.
 pub fn menu(app:&AppHandle,e:tauri::menu::MenuEvent){show_main(app);if e.id()=="quit"{let _=app.emit_to("main","quit",());}}
-pub fn show_main(app:&AppHandle){if let Some(w)=app.get_webview_window("main"){let _=w.unminimize();let _=w.show();let _=w.set_focus();}}
+/// Vang was opened again before the window of a hidden start was there.
+pub static WANTED:AtomicBool=AtomicBool::new(false);
+pub fn show_main(app:&AppHandle){if let Some(w)=app.get_webview_window("main"){let _=w.unminimize();let _=w.show();let _=w.set_focus();}else{WANTED.store(true,Ordering::Relaxed);}}
 
 /// The thread that owns the key: Windows sends the press to the thread that registered it. It also takes the selected text, so a slow
 /// application never holds up the main window.
@@ -144,5 +181,17 @@ pub fn window_gone(app:&AppHandle,label:&str){
   for bad in ["","D","Ctrl+C","Alt+F4","Ctrl+Alt+F4","F12","F0","F08","F25","Ctrl+Ctrl+D","Win+Alt+D","Ctrl+Alt+","Ctrl+Alt+d","Ctrl+Alt+Đ","ctrl+alt+D","Ctrl+Alt"]{assert_eq!(parse_hotkey(bad),None,"{bad}");}
  }
  #[test] fn the_key_is_on_until_it_is_turned_off(){assert_eq!(hotkey_of(&json!({})),DEFAULT_HOTKEY);assert_eq!(hotkey_of(&json!({"hotkey":""})),"");assert_eq!(hotkey_of(&json!({"hotkey":"F8"})),"F8");
+  assert!(stays(&json!({"background":true}))&&!stays(&json!({"background":true,"hotkey":""}))&&!stays(&json!({})));
   assert!(include_str!("../../src/hotkey.ts").contains(&format!("DEFAULT_HOTKEY='{DEFAULT_HOTKEY}'")));}
+ #[test] fn windows_starts_the_app_without_a_window(){let args=|v:&[&str]|v.iter().map(|s|s.to_string()).collect::<Vec<_>>();
+  assert_eq!(run_line(std::path::Path::new(r"C:\Users\Nguyễn A\Vang\vang.exe")),"\"C:\\Users\\Nguyễn A\\Vang\\vang.exe\" --background");
+  assert!(starts_hidden(&args(&["vang.exe","--background"]))&&!starts_hidden(&args(&["vang.exe"]))&&!starts_hidden(&args(&["--background"])));}
+ #[test] fn the_entry_of_another_copy_is_left_alone_while_it_exists(){
+  let exe=std::env::current_exe().unwrap();let (line,other,gone)=(r#""C:\Vang\vang.exe" --background"#,run_line(&exe),r#""C:\no such folder\vang.exe" --background"#);
+  let change=|now:Option<&str>,on,asked|entry_change(now,line,on,asked);
+  assert_eq!([change(None,true,false),change(None,false,false)],[Some(true),None]);
+  assert_eq!([change(Some(&line.to_uppercase()),true,true),change(Some(&line.to_uppercase()),false,false)],[None,Some(false)]);
+  assert_eq!([change(Some(&other),true,false),change(Some(&other),true,true),change(Some(&other),false,true)],[None,Some(true),None]);
+  assert_eq!([change(Some(gone),true,false),change(Some(gone),false,false)],[Some(true),Some(false)]);
+  assert_eq!(change(Some("vang.exe"),false,false),None);}
 }

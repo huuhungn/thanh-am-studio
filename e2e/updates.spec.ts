@@ -2,7 +2,7 @@ import {test,expect} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 const {version}=JSON.parse(readFileSync('package.json','utf8')),next=version.replace(/\d+$/,(n:string)=>String(+n+1));
 // A desktop bridge whose update feed the test controls; event callbacks are kept so the test can fire window and progress events.
-const mock=(o:{found:any;fail?:string;badPackage?:boolean;seen?:string;theme?:boolean;installing?:string;jobs?:any[];project?:boolean})=>{
+const mock=(o:{found:any;fail?:string;badPackage?:boolean;seen?:string;theme?:boolean;installing?:string;jobs?:any[];project?:boolean;hidden?:boolean})=>{
  const w=window as any,calls:any[]=[],callbacks:any[]=[];w.isTauri=true;w.__calls=calls;
  if(!sessionStorage.getItem('seeded')){if(o.seen)localStorage.setItem('thanh-am-seen-version',o.seen);if(o.theme)localStorage.setItem('thanh-am-theme','light');sessionStorage.setItem('seeded','1');}
  w.__fire=(event:string,payload:any)=>{for(const c of calls)if(c.cmd==='plugin:event|listen'&&c.args.event===event)callbacks[c.args.handler]?.({event,id:1,payload});};
@@ -13,6 +13,7 @@ const mock=(o:{found:any;fail?:string;badPackage?:boolean;seen?:string;theme?:bo
    case 'list_jobs':return o.jobs??[];case 'list_projects':return o.project?[project]:[];case 'load_project':return project;case 'list_voices':case 'list_models':return [];case 'get_settings':return {dictionary:{}};
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
    case 'save_project':project={...args.project,revision:args.project.revision+1};return project;
+   case 'plugin:window|is_visible':return !o.hidden;
    case 'update_last_install':return o.installing??null;
    case 'update_check':if(w.__holdCheck)await w.__holdCheck;if(o.fail)throw o.fail;return o.found;
    case 'update_download':if(w.__hold)await w.__hold;if(o.badPackage)throw 'the signature verification failed: InvalidSignature';return o.found;default:return null;}}};
@@ -49,6 +50,14 @@ test('a newer release downloads in the background, shows its notes and installs 
  await expect.poll(()=>commands(page,'plugin:window|destroy')).toHaveLength(1);expect(await commands(page,'update_install')).toEqual([]);
  await page.evaluate(()=>(window as any).__fire('tauri://close-requested',null));await ask.getByRole('button',{name:'Cài và đóng'}).click();
  await expect.poll(()=>commands(page,'update_install')).toEqual([{restart:false}]);
+});
+
+test('a downloaded release is announced by Windows only while the window is hidden',async({page,browser})=>{
+ const found={version:next,notes:'- Sửa lỗi xuất phụ đề',date:null},hidden=await (await browser.newContext()).newPage();
+ await page.addInitScript(mock,{found});await hidden.addInitScript(mock,{found,hidden:true});await Promise.all([page.goto('/'),hidden.goto('/')]);
+ await expect.poll(async()=>(await commands(hidden,'plugin:notification|notify')).map((a:any)=>a.options.title),{timeout:10000}).toEqual([`Vang ${next} đã tải xong`]);
+ await expect(page.getByText(`Bản ${next} đã tải xong`)).toBeVisible({timeout:10000});await expect.poll(async()=>(await commands(page,'plugin:window|is_visible')).length).toBe(1);expect(await commands(page,'plugin:notification|notify')).toEqual([]);
+ await hidden.context().close();
 });
 
 test('Escape closes the update dialogs after a click on their text moved focus to the page',async({page})=>{
