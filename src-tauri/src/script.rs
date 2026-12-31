@@ -131,8 +131,8 @@ fn split_text(s:&str)->Vec<String>{
 }
 #[derive(Debug,Clone,PartialEq)] pub struct Chunk{pub speaker:String,pub text:String,pub chapter:Option<String>}
 fn chapter()->&'static Regex{re!("i",r"^\s*\[\s*P(\d+)\s*\](.*)$")}
-/// `LABEL` of src/domain.ts, which is written out here because the pattern takes minutes for a line with a hundred thousand spaces.
-#[cfg(test)] const LABEL:&str=r"^\s*(?:\[([^\][:\n]+)\]|([^:[\]\n]+?))\s*[:：](?!\/\/)\s*(.*)$";
+/// `LABEL` of src/domain.ts, which is written out here so that a line with very many spaces takes one pass.
+#[cfg(test)] const LABEL:&str=r"^\s*(?:\[([^\][:\n]+)\]|([^:[\]\n]{1,30}?))\s*[:：](?!\/\/)\s*(.*)$";
 /// What `LABEL` finds in a trimmed line, its name trimmed; None as well for an empty name or one over 30 units, which are no names.
 fn label_parts(line:&str)->Option<(&str,&str)>{
  let words=|s:&str|{if s.starts_with("//"){return None}let at=s.len()-s.trim_start_matches(space).len();(!s[at..].contains(['\n','\r','\u{2028}','\u{2029}'])).then_some(line.len()-s.len()+at)};let short=|s|{let s=trim(s);(!s.is_empty()&&len(s)<=30).then_some(s)};
