@@ -242,7 +242,7 @@ test('a download the user started and that was cut off is tried again by itself,
  // The next release is out; the user looks for it before the 12 h are over, and the line drops during the download.
  await page.evaluate((v:string)=>{const w=window as any;w.__found={version:v,notes:null,date:null};w.__cut='error decoding response body';},next);
  await page.getByRole('button',{name:'Kiểm tra ngay'}).click();await expect(page.getByRole('alert').filter({hasText:'Không tải được bản mới'})).toBeVisible();
- await page.clock.runFor(61e3);await expect.poll(()=>commands(page,'update_download')).toHaveLength(2);
+ await page.clock.runFor(61e3);await expect.poll(()=>commands(page,'update_download')).toHaveLength(2);await expect(page.getByRole('button',{name:'Tải tiếp'})).toBeVisible();
  await page.evaluate(()=>{(window as any).__cut='';window.dispatchEvent(new Event('online'));});await page.clock.runFor(3100);
  await expect(page.getByText(`Bản ${next} đã tải xong. Vang sẽ cài khi bạn đóng cửa sổ.`)).toBeVisible();expect(await commands(page,'update_download')).toHaveLength(3);
 });

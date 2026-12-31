@@ -72,11 +72,11 @@ fn a_stopped_download_keeps_what_it_has(){
 #[test]
 fn the_small_package_is_only_for_a_complete_runtime(){
  let tmp=tempfile::tempdir().unwrap();let (dir,list)=(tmp.path().join("runtime"),"00b5bf29727abad0\nba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad 3 ffmpeg/a b.txt\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 0 python/python.exe\n");
- assert_eq!(runtime_id(&dir),None,"an install from before 2.3.0 has no list");
+ assert_eq!(runtime_id(&dir,true),None,"an install from before 2.3.0 has no list");
  for d in ["python","ffmpeg"]{std::fs::create_dir_all(dir.join(d)).unwrap();}
  std::fs::write(dir.join("python/vang-runtime.txt"),list).unwrap();std::fs::write(dir.join("python/python.exe"),"").unwrap();
- assert_eq!(runtime_id(&dir),None,"a file is missing");
- std::fs::write(dir.join("ffmpeg/a b.txt"),"ab").unwrap();assert_eq!(runtime_id(&dir),None,"a file is cut short");
- std::fs::write(dir.join("ffmpeg/a b.txt"),"abd").unwrap();assert_eq!(runtime_id(&dir),None,"a file is damaged");
- std::fs::write(dir.join("ffmpeg/a b.txt"),"abc").unwrap();assert_eq!(runtime_id(&dir).as_deref(),Some("00b5bf29727abad0"));
+ assert_eq!(runtime_id(&dir,true),None,"a file is missing");
+ std::fs::write(dir.join("ffmpeg/a b.txt"),"ab").unwrap();assert_eq!(runtime_id(&dir,true),None,"a file is cut short");
+ std::fs::write(dir.join("ffmpeg/a b.txt"),"abd").unwrap();assert_eq!(runtime_id(&dir,true),None,"a file is damaged");assert!(runtime_id(&dir,false).is_some(),"which only the deep look sees");
+ std::fs::write(dir.join("ffmpeg/a b.txt"),"abc").unwrap();assert_eq!(runtime_id(&dir,true).as_deref(),Some("00b5bf29727abad0"));
 }

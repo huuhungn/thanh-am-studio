@@ -23,6 +23,7 @@ fn client()->Result<reqwest::Client>{
 /// Downloaded installers wait here, not in memory, until the app closes; `installing` marks an install in progress and `full` one
 /// that did not finish: until an install does, the full installer is taken, which also repairs the runtime.
 fn dir(app:&AppHandle)->Result<PathBuf>{Ok(app.path().app_local_data_dir().map_err(|e|e.to_string())?.join("updates"))}
+fn runtime_dir(app:&AppHandle)->Result<PathBuf>{Ok(app.path().resource_dir().map_err(|e|e.to_string())?.join("runtime"))}
 fn summary(u:&Update)->Value{json!({"version":u.version,"notes":u.body,"date":u.date.map(|d|d.unix_timestamp())})}
 
 /// Looks for a newer release. VANG_UPDATE_MANIFEST (the packaged acceptance harness) reads a local manifest instead of
@@ -36,8 +37,8 @@ pub async fn update_check(app:AppHandle,u:State<'_,Updates>)->Result<Value>{
   Err(_)=>builder(&app).build().map_err(|e|e.to_string())?.check().await.map_err(|e|e.to_string())?,
  };
  if let (Some(update),false)=(&mut found,dir(&app)?.join("full").exists()){
-  let runtime=app.path().resource_dir().map_err(|e|e.to_string())?.join("runtime");
-  if let Some(id)=tauri::async_runtime::spawn_blocking(move||runtime_id(&runtime)).await.ok().flatten(){
+  let runtime=runtime_dir(&app)?;
+  if let Some(id)=tauri::async_runtime::spawn_blocking(move||runtime_id(&runtime,false)).await.ok().flatten(){
    let small=&update.raw_json["platforms"][format!("windows-x86_64-runtime-{id}")];
    if let (Some(url),Some(signature))=(small["url"].as_str().and_then(|u|u.parse().ok()),small["signature"].as_str()){(update.download_url,update.signature)=(url,signature.into());}
   }
@@ -54,12 +55,13 @@ pub async fn update_check(app:AppHandle,u:State<'_,Updates>)->Result<Value>{
  *u.found.lock().map_err(|e|e.to_string())?=found;Ok(out)
 }
 
-/// The id of the installed Python and FFmpeg, when every file of their list (scripts/small-update.mjs) is there unchanged.
+/// The id of the installed Python and FFmpeg, when every file of their list (scripts/small-update.mjs) is there with its size, and
+/// with `deep` its content: reading 840 MB takes up to a minute on a cold disk, so only an update about to be kept is worth that.
 /// A release that ships the same ones offers a package without them, a tenth of the full installer.
-pub fn runtime_id(runtime:&Path)->Option<String>{
+pub fn runtime_id(runtime:&Path,deep:bool)->Option<String>{
  let list=std::fs::read_to_string(runtime.join("python/vang-runtime.txt")).ok()?;let (id,files)=list.split_once('\n')?;
  files.lines().all(|l|{let mut f=l.splitn(3,' ');let (Some(sha),Some(size),Some(path))=(f.next(),f.next(),f.next()) else {return false};let path=runtime.join(path);
-  std::fs::metadata(&path).is_ok_and(|m|m.len().to_string()==size)&&{let mut h=Sha256::new();std::fs::File::open(&path).is_ok_and(|mut f|std::io::copy(&mut f,&mut h).is_ok())&&format!("{:x}",h.finalize())==sha}}).then(||id.to_string())
+  std::fs::metadata(&path).is_ok_and(|m|m.len().to_string()==size)&&(!deep||{let mut h=Sha256::new();std::fs::File::open(&path).is_ok_and(|mut f|std::io::copy(&mut f,&mut h).is_ok())&&format!("{:x}",h.finalize())==sha})}).then(||id.to_string())
 }
 
 /// Whether Windows says this connection is billed by volume: mobile data, a phone hotspot, or a network the user marked as
@@ -110,12 +112,16 @@ pub async fn fetch_verified(client:&reqwest::Client,url:reqwest::Url,part:&Path,
 pub async fn update_download(app:AppHandle,u:State<'_,Updates>)->Result<Value>{
  let update=u.found.lock().map_err(|e|e.to_string())?.clone().ok_or("NO_UPDATE")?;
  let dir=dir(&app)?;let small=if update.download_url.path().ends_with("-update.exe"){"-update"}else{""};let file=dir.join(format!("{}{small}.exe",update.version));
- let job=spawn({let (update,dir,file)=(update.clone(),dir.clone(),file.clone());async move{
+ let job=spawn({let (update,dir,file,runtime)=(update.clone(),dir.clone(),file.clone(),runtime_dir(&app)?);async move{
   if std::fs::read(&file).is_ok_and(|b|update.verify(&b).is_ok()){return Ok(())}
   std::fs::create_dir_all(&dir).map_err(|e|e.to_string())?;
   let (part,mut shown)=(file.with_extension("partial"),None);
   let progress=|done:u64,total:Option<u64>|{let pct=total.map(|t|done*100/t.max(1));if shown!=Some(pct){shown=Some(pct);let _=app.emit("update-progress",json!({"downloaded":done,"total":total}));}};
   fetch_verified(&client()?,update.download_url.clone(),&part,progress,|b|update.verify(b).map_err(|e|e.to_string())).await?;
+  // The small package keeps the installed Python and FFmpeg: should one of their files be damaged, the full installer replaces them.
+  if !small.is_empty()&&tauri::async_runtime::spawn_blocking(move||runtime_id(&runtime,true)).await.ok().flatten().is_none(){
+   std::fs::write(dir.join("full"),"").map_err(|e|e.to_string())?;let _=std::fs::remove_file(&part);return Err("RUNTIME_DAMAGED".into())
+  }
   std::fs::rename(&part,&file).map_err(|e|e.to_string())
  }});
  let JoinHandle::Tokio(task)=&job;let handle=task.abort_handle();

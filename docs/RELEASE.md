@@ -56,7 +56,7 @@ A release has two packages. `Vang_<version>_x64-setup.exe` is the installer for 
 the same bundle without `runtime/python` and `runtime/ffmpeg`, for the in-app updater only. `scripts/small-update.mjs manifest` lists the
 runtime with its hashes in `runtime/python/vang-runtime.txt`; the first line is the runtime's id. `latest.json` names the small package under
 `windows-x86_64-runtime-<id>`: an app from 2.3.0 on takes it when its own runtime has that id and every listed file has its size, and the full
-installer otherwise, also after an install that did not finish. The package itself refuses to run over any other install. Nothing has to be
+installer otherwise, also after an install that did not finish. The hashes are compared once, when the small package has been downloaded. The package itself refuses to run over any other install. Nothing has to be
 decided per release: a changed Python package, FFmpeg or compiler gives a new id, and that update is a full one. `setup-runtime.ps1` builds
 its three stand-in DLLs with `/Brepro`, because a time stamp in them would change the id every time.
 

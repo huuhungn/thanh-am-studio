@@ -24,7 +24,7 @@ const setPref=(key:string,value:string)=>{try{localStorage.setItem(key,value);}c
 // A package that fails its check is as bad a minute later: no early retry of a download this large.
 const BAD_PACKAGE=/signature|signed for/i;
 // Plugin errors are English; the common ones get a plain message (an offline check also ends in "Could not fetch a valid release JSON").
-const message=(e:unknown)=>{const text=String(e instanceof Error?e.message:e);return /error sending request|connect|dns|timed? ?out|valid release JSON|response body|status: \d/i.test(text)?'Không kết nối được với GitHub. Kiểm tra mạng rồi thử lại.':BAD_PACKAGE.test(text)?'Bản tải về không khớp chữ ký nên đã bị bỏ, không cài.':/os error 112/.test(text)?'Ổ đĩa không đủ chỗ cho bản mới. Dọn bớt rồi thử lại.':/os error [23]\b|NO_UPDATE/.test(text)?'Tệp cài đặt không còn trên máy. Vào Cài đặt để tải lại.':`Vang gặp lỗi lạ. Thử lại, hoặc tải bộ cài từ trang phát hành trên GitHub. Chi tiết: ${text}`;};
+const message=(e:unknown)=>{const text=String(e instanceof Error?e.message:e);return /error sending request|connect|dns|timed? ?out|valid release JSON|response body|status: \d/i.test(text)?'Không kết nối được với GitHub. Kiểm tra mạng rồi thử lại.':BAD_PACKAGE.test(text)?'Bản tải về không khớp chữ ký nên đã bị bỏ, không cài.':/os error 112/.test(text)?'Ổ đĩa không đủ chỗ cho bản mới. Dọn bớt rồi thử lại.':/RUNTIME_DAMAGED/.test(text)?'Một số tệp của Vang trên máy bị hỏng nên cần bản cài đầy đủ. Bấm Tải tiếp để tải bản đó.':/os error [23]\b|NO_UPDATE/.test(text)?'Tệp cài đặt không còn trên máy. Vào Cài đặt để tải lại.':`Vang gặp lỗi lạ. Thử lại, hoặc tải bộ cài từ trang phát hành trên GitHub. Chi tiết: ${text}`;};
 
 /** Update feed state: an automatic check shortly after start and every 12 h (unless turned off; sooner after a failure or when the
  * connection is back), a background download of a newer release, and the changes since the version the user last saw. */
@@ -40,7 +40,7 @@ export function useUpdates(current:string){
   * A version already waiting stays ready meanwhile, and an even newer one takes its place, so one install is enough. */
  const check=useCallback(async(manual=false,download=false)=>{
   if(busy.current)return;busy.current=true;let failed=0;
-  const before=stateRef.current,kept=before.phase==='ready'?before:null,quiet=!!kept||before.phase==='available'&&!manual;let reached=false;
+  const before=stateRef.current,kept=before.phase==='ready'?before:null,quiet=!!kept||!manual&&(before.phase==='available'||before.phase==='failed');let reached=false;
   const checked=(ok:boolean,newer?:string)=>{const now={at:Date.now(),ok,newer};setLast(now);setPref(CHECKED_KEY,JSON.stringify(now));};
   if(!quiet)setState({...before,phase:'checking'});
   try{const found=await call<Release|null>('update_check');
