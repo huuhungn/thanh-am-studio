@@ -76,6 +76,7 @@ Var VangOwned
   ${If} ${FileExists} "${dir}\${exe}"
     !insertmacro CheckIfAppIsRunning "${dir}\${exe}" "${title}"
     !insertmacro CheckIfAppIsRunning "${dir}\runtime\python\python.exe" "${title}"
+    !insertmacro CheckIfAppIsRunning "${dir}\vang-cli.exe" "${title}"
     !insertmacro CheckIfAppIsRunning "${dir}\worker\vang-worker.exe" "${title}"
     !insertmacro CheckIfAppIsRunning "${dir}\worker\vang-diarize.exe" "${title}"
     !insertmacro CheckIfAppIsRunning "${dir}\worker\thanham-worker.exe" "${title}"

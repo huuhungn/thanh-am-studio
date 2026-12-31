@@ -7,7 +7,8 @@ use std::{fs, io::{Read, Write}, path::{Path, PathBuf}, sync::Mutex};
 use uuid::Uuid;
 
 pub type Result<T> = std::result::Result<T, String>;
-pub struct Store { db: Mutex<Connection>, pub root: PathBuf }
+/// `models` is `root/models`; the command line, whose store is its own, points it at the app's.
+pub struct Store { db: Mutex<Connection>, pub root: PathBuf, pub models: PathBuf }
 /// The runtime runs it every 300 ms while idle; the `jobs_status` index keeps it off a scan of every job.
 pub const CLAIM_NEXT:&str="SELECT data FROM jobs WHERE status='queued' ORDER BY kind<>'clone_preview',kind='separate',created_at LIMIT 1";
 fn now() -> String { Utc::now().to_rfc3339() }
@@ -99,7 +100,7 @@ impl Store {
     segments INTEGER NOT NULL, transcript INTEGER NOT NULL, chars INTEGER NOT NULL, bytes INTEGER NOT NULL, data BLOB NOT NULL);
    CREATE INDEX IF NOT EXISTS project_versions_by_project ON project_versions(project_id, created_at);
    PRAGMA user_version=2;").map_err(err)?;
-  let s = Self{db:Mutex::new(db),root:root.to_owned()};
+  let s = Self{db:Mutex::new(db),root:root.to_owned(),models:root.join("models")};
   let running:Vec<String>={let db=s.db.lock().map_err(err)?;let mut q=db.prepare("SELECT data FROM jobs WHERE status='running'").map_err(err)?;let r=q.query_map([],|r|r.get(0)).map_err(err)?;r.collect::<std::result::Result<_,_>>().map_err(err)?};
   for d in running { let mut j=parse(d)?; j["status"]=json!("interrupted"); j["error"]=json!("Phiên trước dừng giữa chừng. Chọn thử lại."); s.write_job(&j)?;
    // A separation cut off by a crash leaves its partial stem; it restarts from zero anyway.

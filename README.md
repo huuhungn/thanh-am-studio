@@ -55,6 +55,40 @@ they were trained on MusDB-HQ, whose data is for research only, plus 800 unpubli
 ([adefossez/HTDemucs@cbc8a9b](https://huggingface.co/adefossez/HTDemucs/tree/cbc8a9b1a87023b7fd74e7b3412e6321c0eab003)).
 Check that this fits your use before you download it.
 
+## Use it from a script or an AI agent
+
+`vang-cli.exe`, installed next to the app, does the same work without a window. The app may be open or closed; the command line uses its
+models, voices and pronunciation dictionary, and never writes to its projects.
+
+```powershell
+$vang = "$env:LOCALAPPDATA\Vang\vang-cli.exe"
+& $vang status
+& $vang speak "Xin chào các bạn." -o hello.mp3
+& $vang speak --file book.epub -o book.m4b --voice "Trúc Ly" --speed 1.1
+& $vang transcribe meeting.m4a -o meeting.srt
+& $vang models install vieneu-v3 --accept-license
+```
+
+`vang-cli --help` lists every option and exit code, and `--json` prints the result as JSON. An existing file is replaced only with
+`--force`. Windows PowerShell 5 does not pipe Vietnamese text as UTF-8: save it to a file and use `--file`.
+
+`vang-cli mcp` serves the tools `list_voices`, `speak_to_file`, `transcribe_file` and `status` over MCP on standard input and output; it
+opens no port. To add it to Claude Code or Codex:
+
+```powershell
+claude mcp add --scope user vang -- "$env:LOCALAPPDATA\Vang\vang-cli.exe" mcp
+codex mcp add vang -- "$env:LOCALAPPDATA\Vang\vang-cli.exe" mcp
+```
+
+or, in an `.mcp.json` (use your own user name in the path):
+
+```json
+{"mcpServers": {"vang": {"command": "C:\\Users\\you\\AppData\\Local\\Vang\\vang-cli.exe", "args": ["mcp"]}}}
+```
+
+Every call starts the voice or transcription engine anew, and a long text or recording takes minutes: give the client a long tool
+timeout (`tool_timeout_sec` in Codex) and send a text as one call instead of sentence by sentence.
+
 ## Troubleshooting
 
 - **"Windows protected your PC" (SmartScreen).** The installer is not code-signed. Check its
