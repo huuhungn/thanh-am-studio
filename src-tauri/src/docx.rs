@@ -74,8 +74,35 @@ fn on(e: &BytesStart) -> bool {
     !e.try_get_attribute("w:val").ok().flatten().is_some_and(|a| matches!(a.value.trim(), "0" | "false" | "off"))
 }
 
+/// The level a `w:outlineLvl` sets.
+fn level(e: &BytesStart) -> Option<u8> {
+    val(e)?.trim().parse().ok().filter(|l| *l <= BODY)
+}
+
 fn val(e: &BytesStart) -> Option<String> {
     e.try_get_attribute("w:val").ok().flatten().map(|a| a.value.into_owned())
+}
+
+/// The outline level Word gives to body text; 0 to 8 are headings.
+const BODY: u8 = 9;
+
+/// The level of a built-in heading style, by its name ("heading 1", which Word never translates) or its id ("Heading1").
+fn built_in(name: &str) -> Option<u8> {
+    let n = name.trim().to_ascii_lowercase().strip_prefix("heading")?.trim_start().parse::<u8>().ok()?;
+    (1..=9).contains(&n).then(|| n - 1)
+}
+
+/// Between two titles read as one.
+pub(crate) fn joint(before: &str) -> &'static str {
+    if before.ends_with(['.', ',', ':', ';', '!', '?', '…']) { " " } else { ". " }
+}
+
+/// One style of `word/styles.xml`; what it does not set itself is None.
+struct Style {
+    kind: String,
+    based: Option<String>,
+    vanish: Option<bool>,
+    level: Option<u8>,
 }
 
 /// Hidden text set in `word/styles.xml`, resolved the way Word 16 shows it (each rule checked case by case in Word):
@@ -87,8 +114,7 @@ fn val(e: &BytesStart) -> Option<String> {
 #[derive(Default)]
 struct Styles {
     defaults: bool,
-    /// styleId -> (type, basedOn, own vanish)
-    all: HashMap<String, (String, Option<String>, Option<bool>)>,
+    all: HashMap<String, Style>,
     para: Option<String>,
     table: Option<String>,
 }
@@ -97,12 +123,12 @@ impl Styles {
     fn parse(xml: &str) -> Result<Self, String> {
         let mut reader = Reader::from_str(xml);
         reader.config_mut().expand_empty_elements = true;
-        let (mut out, mut skip, mut style) = (Styles::default(), 0usize, None::<(String, String, Option<String>, Option<bool>)>);
+        let (mut out, mut skip, mut style) = (Styles::default(), 0usize, None::<(String, Style)>);
         loop {
             match reader.read_event().map_err(|_| INVALID.to_string())? {
                 Event::Eof => return Ok(out),
                 Event::Start(e) => match e.name().as_ref() {
-                    "w:tblStylePr" | "w:rPrChange" => skip += 1,
+                    "w:tblStylePr" | "w:rPrChange" | "w:pPrChange" => skip += 1,
                     _ if skip > 0 => {}
                     "w:style" => {
                         let attr = |name| e.try_get_attribute(name).ok().flatten().map(|a| a.value.into_owned());
@@ -115,26 +141,36 @@ impl Styles {
                                 _ => {}
                             }
                         }
-                        style = Some((id, kind, None, None));
+                        style = Some((id, Style { kind, based: None, vanish: None, level: None }));
                     }
                     "w:basedOn" => {
                         if let Some(s) = style.as_mut() {
-                            s.2 = val(&e);
+                            s.1.based = val(&e);
+                        }
+                    }
+                    // the title of the document is no chapter; a level the style sets itself (it comes after the name) wins otherwise
+                    "w:name" => {
+                        if let Some(s) = style.as_mut() {
+                            let name = val(&e).unwrap_or_default();
+                            s.1.level = if name.trim().eq_ignore_ascii_case("title") { Some(BODY) } else { built_in(&name) };
+                        }
+                    }
+                    "w:outlineLvl" => {
+                        if let Some(s) = style.as_mut().filter(|s| s.1.level != Some(BODY)) {
+                            s.1.level = level(&e).or(s.1.level);
                         }
                     }
                     // outside a style, the only run properties are the document defaults (`w:rPrDefault`)
                     "w:vanish" => match style.as_mut() {
-                        Some(s) => s.3 = Some(on(&e)),
+                        Some(s) => s.1.vanish = Some(on(&e)),
                         None => out.defaults = on(&e),
                     },
                     _ => {}
                 },
                 Event::End(e) => match e.name().as_ref() {
-                    "w:tblStylePr" | "w:rPrChange" => skip = skip.saturating_sub(1),
+                    "w:tblStylePr" | "w:rPrChange" | "w:pPrChange" => skip = skip.saturating_sub(1),
                     "w:style" if skip == 0 => {
-                        if let Some((id, kind, based, vanish)) = style.take() {
-                            out.all.insert(id, (kind, based, vanish));
-                        }
+                        out.all.extend(style.take());
                     }
                     _ => {}
                 },
@@ -143,27 +179,68 @@ impl Styles {
         }
     }
 
-    /// The `w:vanish` that style `id` of type `kind` sets itself or through its `w:basedOn` styles (inner None: none sets
-    /// one), or None when no style of that type has that id.
-    fn vanish(&self, id: Option<&str>, kind: &str) -> Option<Option<bool>> {
-        let get = |id: &str| self.all.get(id).filter(|s| s.0 == kind);
+    /// What style `id` of type `kind` sets itself or through its `w:basedOn` styles (inner None: none sets it), or None
+    /// when no style of that type has that id.
+    fn own<T>(&self, id: Option<&str>, kind: &str, pick: impl Fn(&Style) -> Option<T>) -> Option<Option<T>> {
+        let get = |id: &str| self.all.get(id).filter(|s| s.kind == kind);
         let mut at = get(id?)?;
         // a broken file can loop its basedOn chain; 64 steps bound it
         for _ in 0..64 {
-            match at {
-                (_, _, Some(v)) => return Some(Some(*v)),
-                (_, Some(base), None) => match get(base) {
-                    Some(next) => at = next,
-                    None => break,
-                },
-                (_, None, None) => break,
+            if let Some(v) = pick(at) {
+                return Some(Some(v));
+            }
+            match at.based.as_deref().and_then(get) {
+                Some(next) => at = next,
+                None => break,
             }
         }
         Some(None)
     }
+
+    fn vanish(&self, id: Option<&str>, kind: &str) -> Option<Option<bool>> {
+        self.own(id, kind, |s| s.vanish)
+    }
+
+    /// The outline level of a paragraph of style `id`. An id the file does not describe may still be a built-in one.
+    fn level(&self, id: Option<&str>) -> u8 {
+        self.own(id, "paragraph", |s| s.level).unwrap_or_else(|| built_in(id?)).unwrap_or(BODY)
+    }
 }
 
-/// Plain text of a .docx: one line per paragraph, a table row joined with ", " into one line.
+/// A heading outside tables: where its line starts and ends in the text, and its outline level.
+type Heading = (usize, usize, u8);
+
+/// `text` with the headings that open chapters as `# Title` lines: levels 1 and 2 or, in a document without those, its
+/// highest one. A lone top heading over two or more chapters, with no words of its own, is the document's title.
+fn with_chapters(text: String, heads: &[Heading]) -> Result<String, String> {
+    let deepest = |heads: &[Heading]| heads.iter().map(|h| h.2).min().unwrap_or(0).max(1);
+    let (mut from, mut depth) = (0, deepest(heads));
+    if let [first, rest @ ..] = heads {
+        let below = deepest(rest);
+        if rest.iter().all(|h| h.2 > first.2) && rest.iter().filter(|h| h.2 <= below).count() > 1 {
+            depth = below;
+            from = usize::from(text[first.1..rest[0].0].trim().is_empty());
+        }
+    }
+    let (mut out, mut at) = (String::with_capacity(text.len()), 0);
+    for &(start, end, _) in heads[from..].iter().filter(|h| h.2 <= depth) {
+        out.push_str(&text[at..start]);
+        out.push_str("# ");
+        let title = out.len();
+        for line in text[start..end].lines().map(str::trim).filter(|l| !l.is_empty()) {
+            if out.len() > title {
+                out.push_str(joint(&out));
+            }
+            out.push_str(line);
+        }
+        at = end;
+    }
+    out.push_str(&text[at..]);
+    if out.len() > MAX_TEXT { Err("TEXT_FILE_TOO_LARGE".into()) } else { Ok(out) }
+}
+
+/// Plain text of a .docx: one line per paragraph, a table row joined with ", " into one line, a heading that opens a
+/// chapter as `# Title` (the import turns those into chapters).
 /// Stops with `TEXT_FILE_TOO_LARGE` once the text passes `MAX_TEXT` (same limit as TXT files).
 pub fn docx_text(zip: &[u8]) -> Result<String, String> {
     let utf8 = |b: Vec<u8>| String::from_utf8(b).map_err(|_| INVALID.to_string());
@@ -181,6 +258,7 @@ pub fn docx_text(zip: &[u8]) -> Result<String, String> {
     // Hidden text is not shown by Word, so it is not read aloud: the run's own `w:vanish`, else its styles (see `Styles`).
     let flips = |v: Option<bool>| v.is_some_and(|v| v != styles.defaults);
     let (mut tables, mut pstyle, mut rstyle, mut direct) = (Vec::<Option<bool>>::new(), para_style, None::<bool>, None::<bool>);
+    let (mut heads, mut heading, mut outline) = (Vec::<Heading>::new(), BODY, None::<u8>);
     macro_rules! hidden {
         () => {
             direct.unwrap_or(styles.defaults ^ flips(tables.last().copied().flatten()) ^ flips(pstyle) ^ flips(rstyle))
@@ -217,9 +295,14 @@ pub fn docx_text(zip: &[u8]) -> Result<String, String> {
                 "w:del" | "w:moveFrom" => deleted += 1,
                 "w:p" => {
                     para.clear();
-                    pstyle = para_style;
+                    (pstyle, heading, outline) = (para_style, BODY, None);
                 }
-                "w:pStyle" => pstyle = styles.vanish(val(&e).as_deref(), "paragraph").unwrap_or(para_style),
+                "w:pStyle" => {
+                    let id = val(&e);
+                    pstyle = styles.vanish(id.as_deref(), "paragraph").unwrap_or(para_style);
+                    heading = styles.level(id.as_deref());
+                }
+                "w:outlineLvl" => outline = level(&e),
                 "w:tbl" => tables.push(table_style),
                 "w:tblStyle" => {
                     if let Some(t) = tables.last_mut() {
@@ -274,6 +357,10 @@ pub fn docx_text(zip: &[u8]) -> Result<String, String> {
                 }
                 "w:p" => {
                     line!(&para);
+                    let level = outline.unwrap_or(heading);
+                    if level < BODY && para.contains(char::is_alphanumeric) {
+                        heads.push((out.len() - para.len(), out.len(), level));
+                    }
                     para.clear();
                 }
                 "w:tc" => {
@@ -316,5 +403,5 @@ pub fn docx_text(zip: &[u8]) -> Result<String, String> {
             _ => {}
         }
     }
-    Ok(out)
+    with_chapters(out, &heads)
 }
