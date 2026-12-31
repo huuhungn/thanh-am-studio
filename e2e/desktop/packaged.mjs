@@ -1312,7 +1312,7 @@ try {
       // This is still the 1.0.x app, with its own sidebar and page names.
       await page.getByRole('navigation', {name: 'Điều hướng chính'}).getByRole('button', {name: /^Model & cài đặt/}).click();
       await page.getByRole('button', {name: 'Kiểm tra ngay'}).click({timeout: 120000}); // enabled once the automatic check is over
-      const alert = page.getByRole('alert').filter({hasText: 'Không tải được bản mới'});
+      const alert = page.getByRole('alert').filter({hasText: /Không (tải|kiểm tra) được bản mới/}); // the installed, older version says it: up to 2.2.1 with the second wording
       await alert.waitFor({timeout: 120000});
       const text = (await alert.innerText()).replace(/\s+/g, ' ');
       if (await page.getByText(/đã tải xong/).count()) throw Error('a truncated package was offered for install');
