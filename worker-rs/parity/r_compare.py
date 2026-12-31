@@ -1,6 +1,6 @@
 r"""r_compare.py: row R (protocol and errors) of the Rust worker against recorded v1.0.16 Python behaviour.
 
-usage:  python r_compare.py --exe <thanham-worker.exe>                              compare the Rust worker with r\cases.json
+usage:  python r_compare.py --exe <vang-worker.exe>                              compare the Rust worker with r\cases.json
         python r_compare.py --record --python <python.exe> --main <worker\main.py>   (re)record r\cases.json from the Python worker
 
 Each case is one stdin text (or a generated oversize line) for a worker that has no FFmpeg on its path. The events and the exit code must be
@@ -79,10 +79,10 @@ def normalise(events):
 
 
 def run(cmd, data):
-    # no FFmpeg anywhere: the PATH holds only an empty folder, and THANHAM_* are unset
+    # no FFmpeg anywhere: the PATH holds only an empty folder, and VANG_* are unset
     empty = Path(os.environ.get('TEMP', '.')) / 'r-compare-empty-path'
     empty.mkdir(exist_ok=True)
-    env = {k: v for k, v in os.environ.items() if not k.upper().startswith('THANHAM_')}
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith('VANG_')}
     env['PATH'] = str(empty)
     p = subprocess.run(cmd, input=data, capture_output=True, env=env, cwd=str(empty))
     events = []
@@ -111,9 +111,9 @@ def main():
     # the Rust worker reads the registry next to its exe, as the shipped layout has it (worker\models.json)
     stage = Path(os.environ.get('TEMP', '.')) / 'r-compare-engine'
     stage.mkdir(exist_ok=True)
-    shutil.copy(args.exe, stage / 'thanham-worker.exe')
+    shutil.copy(args.exe, stage / 'vang-worker.exe')
     shutil.copy(HERE.parents[1] / 'worker' / 'models.json', stage / 'models.json')
-    args.exe = str(stage / 'thanham-worker.exe')
+    args.exe = str(stage / 'vang-worker.exe')
     failed = []
     for name, want in recorded['cases'].items():
         got = run([args.exe], stdin_bytes(recorded['specs'][name]))

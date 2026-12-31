@@ -36,12 +36,12 @@ fn which(name: &str) -> Option<PathBuf> {
     dirs.iter().flat_map(|d| names.iter().map(move |n| d.join(n))).find(|p| p.is_file())
 }
 
-/// The tool to run: the explicit path, else `THANHAM_<NAME>`, else `PATH`; `RUNTIME_MISSING` when it is not a file.
+/// The tool to run: the explicit path, else `VANG_<NAME>`, else `PATH`; `RUNTIME_MISSING` when it is not a file.
 pub fn executable(name: &str, explicit: Option<&str>) -> Result<String> {
     let configured = explicit
         .filter(|s| !s.is_empty())
         .map(str::to_string)
-        .or_else(|| std::env::var(format!("THANHAM_{}", name.to_uppercase())).ok().filter(|s| !s.is_empty()));
+        .or_else(|| std::env::var(format!("VANG_{}", name.to_uppercase())).ok().filter(|s| !s.is_empty()));
     let candidate = configured.map(PathBuf::from).or_else(|| which(name));
     match candidate {
         Some(c) if c.is_file() => Ok(resolve(&c).to_string_lossy().into_owned()),

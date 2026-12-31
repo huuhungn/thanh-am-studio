@@ -1,4 +1,5 @@
 export type Theme='system'|'light'|'dark'|'contrast';
+// The key keeps the prefix of the app's first name, or the user's theme would be lost.
 // What localStorage['thanh-am-theme'] holds: only the four known values count; a missing or unknown one follows the system.
 export const parseTheme=(stored:string|null):Theme=>stored==='light'||stored==='dark'||stored==='contrast'?stored:'system';
 // The stored choice; storage that cannot be read (blocked, private window) follows the system, so the theme read itself cannot throw.

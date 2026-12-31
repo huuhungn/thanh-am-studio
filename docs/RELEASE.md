@@ -18,7 +18,9 @@ chose is updated there (its old exe goes); the old default folders `%LOCALAPPDAT
 licence files), so a user's file keeps them; an old uninstall entry and location key go once that install is gone or reused;
 old Start Menu and Desktop shortcuts are replaced, and every other shortcut that opens an old exe (taskbar pins, renamed ones, the
 Startup folder) is pointed at the new one and keeps its file name. An old exe that is still open when the removal starts leaves that
-install whole for the next run. Uninstall also removes the `__pycache__` folders Python writes under `runtime\python` and `worker`.
+install whole for the next run. The native workers were `thanham-worker.exe` and `thanham-diarize.exe` up to 2.0.0: an install closes a
+running one and deletes both before it copies the new files, and once more at the end. Uninstall also removes the `__pycache__`
+folders Python writes under `runtime\python` and `worker`.
 Two entries stay when the new install goes to a third folder over a custom old one, or inside an old default folder; both use
 the same projects and models, so uninstall the old one without deleting app data.
 
@@ -127,7 +129,7 @@ get the same reads, and the app is left installed. A FAIL burns the tag as befor
 1. Unit/integration: `npm test`, `npm run test:e2e`, `cargo test --manifest-path src-tauri/Cargo.toml --tests`,
    `python -m unittest discover -s worker/tests`. A release that changes the `vieneu` pin, `clone_window` or the
    denoiser also runs `test_clone_preview_matches_what_synthesis_enrolls` locally (CI has no model) with
-   `THANHAM_VIENEU_MODELS` set to an installed `vieneu-v3` folder, then updates `VIENEU_VERIFIED`.
+   `VANG_VIENEU_MODELS` set to an installed `vieneu-v3` folder, then updates `VIENEU_VERIFIED`.
 2. Packaged desktop flow on a clean Windows Sandbox (no Python/FFmpeg on PATH): copy the installer
    to a folder, adjust and open a `.wsb` that maps the repo, `C:\Program Files\nodejs`, the installer folder and
    a writable output folder, with `e2e/desktop/sandbox-run.ps1` as the logon command. It installs
@@ -136,14 +138,14 @@ get the same reads, and the app is left installed. A FAIL burns the tag as befor
    Turbo download, MP3 export, Turbo STT), `offline` (network adapters disabled) and `export`
    (render, save dialog to a Unicode path, STT, SRT, M4A/FLAC/Opus export checked with ffprobe, STT of the M4A, still offline). `-Only full,clone,dpi` runs chosen
    phases instead (`clone`: cleaned-sample preview of a reference padded with 6 s of tone bursts, reference voice with consent and cloned takes; `dpi`: layout at high-DPI
-   viewports, down to the 720x560 CSS px minimum window, then the editor with the "Chỉnh" panel open at three of them and the six pages in the high-contrast theme at 720x560, both put back afterwards; `longstt`: STT of `long.mp3` next to the installer, scored against `long.txt`; `ux`: drag and drop of a script and of `THANHAM_UX_AUDIO` (in the Sandbox: `dialogue.wav` next to the installer), then transcript follow-along during playback; `features`: pause mark, per-segment speed and Whisper self-check on a new take, waveform playback progress, diarization model download, speaker-labelled STT with a known speaker count, a row relabelled by hand and saved, turned into a script, then, in this order, V1 (a project saved as S1 then S2 is opened in the UI, "Lịch sử phiên bản" restores S1 from its "Khôi phục" row), V3 (an STT of `dialogue-x2.wav`, next to `dialogue.wav`, that runs at least 40 s and ends while the window is minimised: Playwright's focus emulation would keep `document.hasFocus()` true, so the CDP client is detached while the window is minimised and the job runs, the app's toast history is polled for a new toast, then the window is restored with `nvda.ps1 -Focus`, the client reconnects and reads the page's fetch watch for `request_user_attention` and `notify`; the latency is logged) and V2 (a second launch during a second STT exits with code 0 within 15 s, the first instance still answers, one `vang.exe` remains and the job succeeds); `nvda`: the NVDA screen-reader check, after the other phases and only
+   viewports, down to the 720x560 CSS px minimum window, then the editor with the "Chỉnh" panel open at three of them and the six pages in the high-contrast theme at 720x560, both put back afterwards; `longstt`: STT of `long.mp3` next to the installer, scored against `long.txt`; `ux`: drag and drop of a script and of `VANG_UX_AUDIO` (in the Sandbox: `dialogue.wav` next to the installer), then transcript follow-along during playback; `features`: pause mark, per-segment speed and Whisper self-check on a new take, waveform playback progress, diarization model download, speaker-labelled STT with a known speaker count, a row relabelled by hand and saved, turned into a script, then, in this order, V1 (a project saved as S1 then S2 is opened in the UI, "Lịch sử phiên bản" restores S1 from its "Khôi phục" row), V3 (an STT of `dialogue-x2.wav`, next to `dialogue.wav`, that runs at least 40 s and ends while the window is minimised: Playwright's focus emulation would keep `document.hasFocus()` true, so the CDP client is detached while the window is minimised and the job runs, the app's toast history is polled for a new toast, then the window is restored with `nvda.ps1 -Focus`, the client reconnects and reads the page's fetch watch for `request_user_attention` and `notify`; the latency is logged) and V2 (a second launch during a second STT exits with code 0 within 15 s, the first instance still answers, one `vang.exe` remains and the job succeeds); `nvda`: the NVDA screen-reader check, after the other phases and only
    inside the Sandbox: `nvda.ps1` downloads the pinned NVDA from NV Access, checks its SHA-256 and signer and runs a portable
    copy with the silent synth, browse mode off on page load and an IO log that `nvdalog.mjs` reads (`node nvdalog.mjs --self-test`
    checks the parser). It seeds a project "NVDA kiểm tra" and checks what NVDA says for the skip link, the segment toolbar, a
    blocked Ctrl+Enter, the "Chỉnh" panel and Esc, the native drop-down closed with Esc, "Đã tạo xong", transcript
    follow-along, Ctrl+P (no print UI, the quick-open dialog), S10 (the "Lịch sử phiên bản" dialog is announced and Esc returns focus to its button), S11 (the "Tùy chọn lưu" group and its format list) and S14 (the queue drawer). S9 went with focus mode in 2.0.0. Page keys go over CDP, Ctrl+P and the drop-down keys
    are OS input. Each step logs PASS/FAIL without stopping the phase and writes `nvda-speech.jsonl`. With
-   `THANHAM_NVDA_BASELINE=1` it runs against 1.0.22, a release without these fixes, and ABORTs on any other version (never
+   `VANG_NVDA_BASELINE=1` it runs against 1.0.22, a release without these fixes, and ABORTs on any other version (never
    set it in a gate run): an expected failure logs `NOTE expected-fail-1.0.22`, an unexpected pass logs FAIL, and S7b
    checks that a page-level `preventDefault` leaves the print detector silent. `nvda.ps1 -Install`/`-Start` and
    `textscale.mjs` refuse to run outside Windows Sandbox), `hc` (the last phase, Sandbox only: it saves the current Windows theme, applies

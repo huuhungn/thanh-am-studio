@@ -13,7 +13,7 @@ pub fn ort_dll_path() -> PathBuf {
 /// The health result: engine identity, ORT load outcome, FFmpeg location and `ready`.
 pub fn health() -> Value {
     let dll = ort_dll_path();
-    let ort = match ortffi::Env::load(&dll, "thanham-health") {
+    let ort = match ortffi::Env::load(&dll, "vang-health") {
         Ok(_) => {
             json!({"loaded": true, "version": ortffi::ORT_VERSION, "api_version": ortffi::ORT_API_VERSION, "path": dll.to_string_lossy()})
         }
@@ -21,7 +21,7 @@ pub fn health() -> Value {
             json!({"loaded": false, "code": ortffi::RUNTIME_MISSING, "error": error.to_string(), "path": dll.to_string_lossy()})
         }
     };
-    let ffmpeg = std::env::var("THANHAM_FFMPEG").ok().filter(|s| !s.is_empty());
+    let ffmpeg = std::env::var("VANG_FFMPEG").ok().filter(|s| !s.is_empty());
     let ready = ort["loaded"] == true;
     json!({"engine": "rust", "version": env!("CARGO_PKG_VERSION"), "ort": ort, "ffmpeg": ffmpeg, "ready": ready, "stt_engine": stt_engine()})
 }

@@ -28,7 +28,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CRATE = os.path.dirname(HERE)
 # crate = <outputs>/wt/rust-ortffi/spikes/ortffi
 OUTPUTS = os.path.normpath(os.path.join(CRATE, "..", "..", "..", ".."))
-DEFAULT_RUNTIME = os.path.join(OUTPUTS, "thanh-am-studio", "runtime", "python")
+DEFAULT_RUNTIME = os.path.normpath(os.path.join(CRATE, "..", "..", "..", "runtime", "python"))
 DEFAULT_VIENEU = os.path.normpath(os.path.join(OUTPUTS, "..", "work", "tts-gap-guard", "models", "vieneu-v3"))
 
 

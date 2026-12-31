@@ -6,7 +6,7 @@ import {formatBytes,modelSize} from './models';
 import {nest} from './mark';
 import {ReasonButton} from './ui';
 import type {Job,ProjectSummary} from './types';
-const DRAFT='thanh-am-draft';
+const DRAFT='thanh-am-draft'; // the app's first name on purpose: a renamed key would lose the user's draft
 const readDraft=()=>{try{return localStorage.getItem(DRAFT)??'';}catch{return '';}};
 const keepDraft=(text:string)=>{try{if(text)localStorage.setItem(DRAFT,text);else localStorage.removeItem(DRAFT);}catch{/* the draft just does not outlive the window */}};
 /** The first page: one box to put words in, and one button that reads them. What is typed is kept until it is read. `action` is what that button does on this machine now. */

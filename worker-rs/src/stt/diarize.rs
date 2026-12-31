@@ -1,5 +1,5 @@
 //! The speaker half of `stt` (worker/main.py with `diarize_model_path`, and the parent side of worker/diarize.py): the decoded audio
-//! goes to `thanham-diarize.exe` through a temporary folder as `diarize_isolated()` hands it to its child, and `split_rows()` gives
+//! goes to `vang-diarize.exe` through a temporary folder as `diarize_isolated()` hands it to its child, and `split_rows()` gives
 //! each transcript row the speaker of its words.
 
 use super::glue::{py_strip, Row, Word};
@@ -194,10 +194,10 @@ fn write_npy(path: &Path, audio: &[f32]) -> std::io::Result<()> {
     std::fs::write(path, bytes)
 }
 
-/// `thanham-diarize.exe` ships next to the worker exe.
+/// `vang-diarize.exe` ships next to the worker exe.
 pub fn diarize_exe() -> PathBuf {
     let exe = std::env::current_exe().unwrap_or_default();
-    exe.parent().unwrap_or(Path::new(".")).join("thanham-diarize.exe")
+    exe.parent().unwrap_or(Path::new(".")).join("vang-diarize.exe")
 }
 
 /// `diarize_isolated(audio, model_dir, None, min_speakers, max_speakers)`: the turns `exe` finds, run with sherpa-onnx from
@@ -220,7 +220,7 @@ pub fn diarize_isolated(
             return Err(Failure::Other(format!("Diarization model file missing: {}", file.display())));
         }
     }
-    let tmp = std::env::temp_dir().join(format!("thanham-diarize-{}", uuid::Uuid::new_v4().simple()));
+    let tmp = std::env::temp_dir().join(format!("vang-diarize-{}", uuid::Uuid::new_v4().simple()));
     let result = run_child(exe, sherpa_lib, audio, model_dir, min, max, &tmp);
     let _ = std::fs::remove_dir_all(&tmp);
     result
@@ -244,7 +244,7 @@ fn run_child(
         .arg(&audio_path)
         .arg(&turns_path)
         .arg(json!([model_dir, null, min, max]).to_string())
-        .env("THANHAM_SHERPA_LIB", sherpa_lib)
+        .env("VANG_SHERPA_LIB", sherpa_lib)
         .stdin(std::process::Stdio::null()); // the worker's stdin is the protocol
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut child, crate::media::CREATE_NO_WINDOW);
@@ -322,12 +322,12 @@ mod tests {
         assert_eq!(cases.len(), 120);
     }
 
-    /// The parent's side of a failing child: the codes and messages diarize_isolated() gives. Runs thanham-diarize.exe from the
-    /// test's target folder (`cargo build -p thanham-diarize`); skipped when missing unless `THANHAM_DIARIZE_REQUIRE` is set (ci.yml).
+    /// The parent's side of a failing child: the codes and messages diarize_isolated() gives. Runs vang-diarize.exe from the
+    /// test's target folder (`cargo build -p vang-diarize`); skipped when missing unless `VANG_DIARIZE_REQUIRE` is set (ci.yml).
     #[test]
     fn child_failures() {
-        let exe = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join("thanham-diarize.exe");
-        let dir = std::env::temp_dir().join(format!("thanham-diarize-model-{}", std::process::id()));
+        let exe = std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join("vang-diarize.exe");
+        let dir = std::env::temp_dir().join(format!("vang-diarize-model-{}", std::process::id()));
         for part in ["segmentation", "embedding"] {
             std::fs::create_dir_all(dir.join(part)).unwrap();
             std::fs::write(dir.join(part).join("model.onnx"), b"").unwrap();
@@ -352,7 +352,7 @@ mod tests {
                 "{message}"
             );
         } else {
-            assert!(std::env::var_os("THANHAM_DIARIZE_REQUIRE").is_none(), "{} not built", exe.display());
+            assert!(std::env::var_os("VANG_DIARIZE_REQUIRE").is_none(), "{} not built", exe.display());
             eprintln!("{} not built: child run skipped", exe.display());
         }
         std::fs::remove_dir_all(&dir).unwrap();

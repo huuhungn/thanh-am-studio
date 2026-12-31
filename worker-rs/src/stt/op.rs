@@ -1,6 +1,6 @@
 //! The `stt` operation of `worker/main.py` (feature `ct2`): validation, the model, `load_audio`, the window loop of the glue with
 //! the CTranslate2 engine and the Silero VAD, the progress `stt_window` reports, and the speakers (`diarize_model_path`) through
-//! `thanham-diarize.exe`.
+//! `vang-diarize.exe`.
 
 use super::decode::{self, decode_audio};
 use super::diarize::{diarize_exe, diarize_isolated, split_rows, Failure, SpeakerRow};
@@ -287,12 +287,12 @@ mod tests {
     /// engine: kind, inputs and outputs of every encode (input against `feat\<id>.f32` at its byte offset, `max_diff` the largest
     /// |difference|; output by SHA-256), generate, align, detect_language and VAD call, and every compression ratio and window
     /// trace. `diffs` lists what differed; after a call of another kind the sequence is lost and the rest runs unchecked. With
-    /// `substitute` (the T1a diagnostic `THANHAM_T1A_FEATURES=recorded`) the engine gets the recorded encoder input instead,
+    /// `substitute` (the T1a diagnostic `VANG_T1A_FEATURES=recorded`) the engine gets the recorded encoder input instead,
     /// which isolates the glue and the engine from the log-mel. With `inject` (S4's fault-injected modes wi and pi, row T5) the
     /// engine's outputs are perturbed as S4's recorder perturbed them, so the glue takes its rare branches on both sides: by
     /// encode index n, n % 4 == 1 scales the temperature-0 scores by 10, == 2 scales every decode's scores by 10, == 3 also sets
     /// the no-speech probability to 0.95, and the 2nd align call of each window returns empty alignments (the IndexError retry).
-    /// With `samples` (`THANHAM_T1A_SAMPLES=recorded`) a sampling generate (temperature above 0, unseeded on both sides) has its
+    /// With `samples` (`VANG_T1A_SAMPLES=recorded`) a sampling generate (temperature above 0, unseeded on both sides) has its
     /// inputs checked and returns Python's recorded output, so the rest of a sampled item stays comparable call by call.
     struct Recorded<'a, 'e> {
         engine: &'a mut Engine<'e>,
@@ -507,22 +507,22 @@ mod tests {
     /// Row T1a under the real engine: spike S4's recorded items (`rec\<corpus>\<model>\<mode>\events.jsonl`, the item PCM in
     /// `rec\pcm`) through the glue with this CTranslate2 engine and the Silero VAD, each result (segments, words, language, retry)
     /// against the Python worker's, bitwise. Items whose Python run sampled (a fallback temperature above 0) are unseeded on both
-    /// sides and reported apart (row T1b), unless `THANHAM_T1A_SAMPLES=recorded` feeds their recorded samples. `THANHAM_T1A_REC` (the rec folder), `THANHAM_T1A_JOBS` (`corpus model mode` per line,
-    /// modes w, p or a, and wi or pi with S4's fault injection), `THANHAM_MODELS` (holding whisper-small and whisper-turbo), `THANHAM_T1A_OUT` (per-item JSON lines).
+    /// sides and reported apart (row T1b), unless `VANG_T1A_SAMPLES=recorded` feeds their recorded samples. `VANG_T1A_REC` (the rec folder), `VANG_T1A_JOBS` (`corpus model mode` per line,
+    /// modes w, p or a, and wi or pi with S4's fault injection), `VANG_MODELS` (holding whisper-small and whisper-turbo), `VANG_T1A_OUT` (per-item JSON lines).
     #[test]
     #[ignore = "local T1a runs on recorded items"]
     fn t1a_real_engine() {
         let var = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("{k}"));
         let (rec, models) =
-            (std::path::PathBuf::from(var("THANHAM_T1A_REC")), std::path::PathBuf::from(var("THANHAM_MODELS")));
-        let mut out = std::fs::File::create(var("THANHAM_T1A_OUT")).unwrap();
-        let recorded_features = std::env::var("THANHAM_T1A_FEATURES").is_ok_and(|v| v == "recorded");
-        let recorded_samples = std::env::var("THANHAM_T1A_SAMPLES").is_ok_and(|v| v == "recorded");
+            (std::path::PathBuf::from(var("VANG_T1A_REC")), std::path::PathBuf::from(var("VANG_MODELS")));
+        let mut out = std::fs::File::create(var("VANG_T1A_OUT")).unwrap();
+        let recorded_features = std::env::var("VANG_T1A_FEATURES").is_ok_and(|v| v == "recorded");
+        let recorded_samples = std::env::var("VANG_T1A_SAMPLES").is_ok_and(|v| v == "recorded");
         let sp = site_packages();
         let (mut deterministic, mut pass, mut sampled, mut sampled_same, mut features_exact, mut checked) =
             (0, 0, 0, 0, 0, 0);
         println!("engine {}", crate::ct2::info());
-        for job in var("THANHAM_T1A_JOBS").lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+        for job in var("VANG_T1A_JOBS").lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
             let [corpus, model, mode] = job.split_whitespace().collect::<Vec<_>>()[..] else {
                 panic!("bad job: {job}")
             };
@@ -659,16 +659,16 @@ mod tests {
 
     /// Rows T1b and T2, the new side: P0-core's `stt_run.py` recording (decode, windows, `vi`, word times on every item, the
     /// no-words retry) made with this decode, VAD and engine, in its record format for its analysis scripts, plus `sampled`
-    /// (whether a fallback temperature above 0 ran: those items are unseeded on both sides). `THANHAM_T1B_ITEMS`
-    /// (a corpus file `{"items": [{id, path}]}` or the list itself), `THANHAM_T1B_MODEL` (a Whisper folder), `THANHAM_T1B_OUT`
+    /// (whether a fallback temperature above 0 ran: those items are unseeded on both sides). `VANG_T1B_ITEMS`
+    /// (a corpus file `{"items": [{id, path}]}` or the list itself), `VANG_T1B_MODEL` (a Whisper folder), `VANG_T1B_OUT`
     /// (the .jsonl; finished ids are skipped). Start it pinned to the P-cores (O.10) with `RM_PIN=P` saying so.
     #[test]
     #[ignore = "local T1b recording"]
     fn t1b_record() {
         let var = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("{k}"));
-        let items: Value = serde_json::from_str(&std::fs::read_to_string(var("THANHAM_T1B_ITEMS")).unwrap()).unwrap();
+        let items: Value = serde_json::from_str(&std::fs::read_to_string(var("VANG_T1B_ITEMS")).unwrap()).unwrap();
         let items = items.get("items").unwrap_or(&items).as_array().unwrap().clone();
-        let (model_dir, out_path) = (std::path::PathBuf::from(var("THANHAM_T1B_MODEL")), var("THANHAM_T1B_OUT"));
+        let (model_dir, out_path) = (std::path::PathBuf::from(var("VANG_T1B_MODEL")), var("VANG_T1B_OUT"));
         let done: Vec<String> = std::fs::read_to_string(&out_path)
             .unwrap_or_default()
             .lines()

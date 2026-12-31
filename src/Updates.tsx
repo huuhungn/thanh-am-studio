@@ -8,6 +8,7 @@ import type {ChangelogEntry} from './changelog';
 import {ReasonButton} from './ui';
 
 interface UpdateState {phase:'idle'|'checking'|'downloading'|'ready'|'failed';version?:string;notes?:string|null;progress?:number;title?:string;error?:string}
+// The keys keep the prefix of the app's first name: a renamed key would lose the user's choice and the last version seen.
 const AUTO_KEY='thanh-am-auto-update',SEEN_KEY='thanh-am-seen-version',CHECK_EVERY_MS=12*3600e3;
 const pref=(key:string)=>{try{return localStorage.getItem(key);}catch{return null;}};
 const setPref=(key:string,value:string)=>{try{localStorage.setItem(key,value);}catch{/* the preference just does not persist */}};

@@ -1861,37 +1861,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "thanham-diarize"
-version = "0.1.0"
-dependencies = [
- "ortffi",
- "serde_json",
-]
-
-[[package]]
-name = "thanham-worker"
-version = "0.1.0"
-dependencies = [
- "cc",
- "ct2rs-sys",
- "flate2",
- "intel-onemkl-prebuild",
- "libz-sys",
- "ortffi",
- "regex",
- "reqwest",
- "rustls",
- "sea-g2p-rs",
- "serde_json",
- "sha1",
- "sha2",
- "tempfile",
- "tokenizers",
- "uuid",
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "thiserror"
 version = "2.0.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2178,6 +2147,37 @@ dependencies = [
  "getrandom 0.4.3",
  "js-sys",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "vang-diarize"
+version = "0.1.0"
+dependencies = [
+ "ortffi",
+ "serde_json",
+]
+
+[[package]]
+name = "vang-worker"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "ct2rs-sys",
+ "flate2",
+ "intel-onemkl-prebuild",
+ "libz-sys",
+ "ortffi",
+ "regex",
+ "reqwest",
+ "rustls",
+ "sea-g2p-rs",
+ "serde_json",
+ "sha1",
+ "sha2",
+ "tempfile",
+ "tokenizers",
+ "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

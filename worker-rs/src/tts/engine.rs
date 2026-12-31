@@ -67,7 +67,7 @@ struct Ids {
 }
 
 /// Where the draws come from: the legacy global stream (production, entropy-seeded), or a reseed before every engine call from
-/// `THANHAM_TTS_SEED` (the P-op hook both workers carry: `np.random.seed(crc32(f"{seed}|{output_name}|{call}"))`).
+/// `VANG_TTS_SEED` (the P-op hook both workers carry: `np.random.seed(crc32(f"{seed}|{output_name}|{call}"))`).
 pub enum Draws {
     /// One process-wide stream.
     Global(Box<Mt19937>),
@@ -87,9 +87,9 @@ fn crc32(data: &[u8]) -> u32 {
 }
 
 impl Draws {
-    /// From `THANHAM_TTS_SEED` when set, else a stream seeded from OS entropy (what numpy does at its first use).
+    /// From `VANG_TTS_SEED` when set, else a stream seeded from OS entropy (what numpy does at its first use).
     pub fn from_env() -> Draws {
-        match std::env::var("THANHAM_TTS_SEED") {
+        match std::env::var("VANG_TTS_SEED") {
             Ok(s) if !s.is_empty() => Draws::Seeded(s),
             _ => {
                 use std::hash::{BuildHasher, Hasher};
@@ -101,7 +101,7 @@ impl Draws {
     }
 }
 
-/// `THANHAM_TTS_TRACE=<file>`: one JSON line per engine call (phonemes, token ids, the codes of every decoded generation, a SHA-256 over
+/// `VANG_TTS_TRACE=<file>`: one JSON line per engine call (phonemes, token ids, the codes of every decoded generation, a SHA-256 over
 /// every audio-head logits vector in order, a SHA-256 per decoded waveform). `parity/tts_trace.py` records the same from Python (rows P1,
 /// P3-P5).
 struct Trace {
@@ -213,7 +213,7 @@ impl Engine {
     pub fn load(p: &Paths) -> Result<Engine> {
         let blas =
             OpenBlas::load_pinned(&p.openblas_dll).map_err(|e| WorkerError::new("RUNTIME_MISSING", e.to_string()))?;
-        let env = Env::load(&p.ort_dll, "thanham-tts")?;
+        let env = Env::load(&p.ort_dll, "vang-tts")?;
         let onnx_dir = p.model_dir.join("backbone").join("onnx_update");
         let read_json = |path: &Path| -> Result<Json> {
             let bytes = std::fs::read(path).map_err(|e| WorkerError::py("OSError", e))?;
@@ -281,7 +281,7 @@ impl Engine {
             voices,
             aliases,
             default_voice,
-            trace: std::env::var_os("THANHAM_TTS_TRACE").filter(|s| !s.is_empty()).map(PathBuf::from),
+            trace: std::env::var_os("VANG_TTS_TRACE").filter(|s| !s.is_empty()).map(PathBuf::from),
         })
     }
 
@@ -559,7 +559,7 @@ impl Engine {
     }
 
     /// The wrapper's `infer(text, voice=..., temperature=...)`: chunk the text, phonemise every chunk, one engine call per chunk (the
-    /// draws re-seeded first under `THANHAM_TTS_SEED`), then join with the boundary pauses. `call` counts the engine calls of the take.
+    /// draws re-seeded first under `VANG_TTS_SEED`), then join with the boundary pauses. `call` counts the engine calls of the take.
     pub fn infer(
         &self,
         text: &str,

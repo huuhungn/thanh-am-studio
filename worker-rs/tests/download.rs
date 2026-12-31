@@ -153,16 +153,16 @@ fn setup(files: &[(&str, &[u8])], size_override: Option<u64>) -> Setup {
         .collect();
     let registry = json!({"schema": 1, "models": [{"id": "t1", "revision": REVISION, "artifacts": artifacts}]});
     std::fs::write(dir.path().join("models.json"), registry.to_string()).unwrap();
-    std::fs::copy(env!("CARGO_BIN_EXE_thanham-worker"), dir.path().join("thanham-worker.exe")).unwrap();
+    std::fs::copy(env!("CARGO_BIN_EXE_vang-worker"), dir.path().join("vang-worker.exe")).unwrap();
     let models = dir.path().join("models");
     Setup { dir, models }
 }
 
 fn run(s: &Setup, port: u16, model: &str) -> (i32, Vec<Value>) {
     let request = json!({"protocol": 1, "id": "w1", "operation": "download", "payload": {"model_id": model}, "output_dir": s.dir.path(), "models_dir": s.models});
-    let mut child = Command::new(s.dir.path().join("thanham-worker.exe"))
+    let mut child = Command::new(s.dir.path().join("vang-worker.exe"))
         .env("HF_ENDPOINT", format!("http://127.0.0.1:{port}"))
-        .env("THANHAM_HUB_SLEEP_SCALE", "0")
+        .env("VANG_HUB_SLEEP_SCALE", "0")
         .env_remove("HTTP_PROXY")
         .env_remove("http_proxy")
         .stdin(Stdio::piped())

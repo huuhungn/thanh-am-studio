@@ -8,8 +8,8 @@
 #include "kaldi-native-fbank/csrc/online-feature.h"
 
 // Writes up to `max_frames` rows of `n_mels` floats to `out`; returns the frame count, or minus it when `out` is too small.
-extern "C" int32_t thanham_knf_fbank(const float *wav, int32_t n, int32_t sample_rate, int32_t n_mels, float *out,
-                                     int32_t max_frames) {
+extern "C" int32_t vang_knf_fbank(const float *wav, int32_t n, int32_t sample_rate, int32_t n_mels, float *out,
+                                  int32_t max_frames) {
   knf::FbankOptions opts;
   opts.frame_opts.samp_freq = static_cast<float>(sample_rate);
   opts.frame_opts.frame_shift_ms = 10.0f;

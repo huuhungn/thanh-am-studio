@@ -1,6 +1,6 @@
 """Writes diarize.json: worker/diarize.py's pure speaker rules on random inputs, for the Rust ports to match exactly.
 
-`counts`: turns -> real_speakers (both shares), keep_speakers, drop_small_speakers (thanham-diarize).
+`counts`: turns -> real_speakers (both shares), keep_speakers, drop_small_speakers (vang-diarize).
 `split`: rows, words, turns -> assign_speakers on the rows, split_rows (the native worker's stt).
 
 usage: runtime\\python\\python.exe -I worker-rs\\parity\\stt\\diarize_cases.py worker-rs\\parity\\stt\\diarize.json

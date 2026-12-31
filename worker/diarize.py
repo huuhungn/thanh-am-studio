@@ -84,7 +84,7 @@ def diarize_isolated(audio_16k: np.ndarray, model_dir: Path, num_speakers: int |
     """diarize() in a child process: a native crash (sherpa-onnx 2.0.1 pyannote heap-use-after-free, PR #3826) then
     kills the child, not the caller. Raises RuntimeError with the exit code when the child dies or returns garbage."""
     audio = _check(audio_16k, model_dir, num_speakers, min_speakers, max_speakers)
-    with tempfile.TemporaryDirectory(prefix='thanham-diarize-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='vang-diarize-') as tmp:
         audio_path, turns_path = Path(tmp) / 'audio.npy', Path(tmp) / 'turns.json'
         np.save(audio_path, audio)
         run = subprocess.run([sys.executable, '-I', '-X', 'utf8', str(Path(__file__).resolve()), str(audio_path), str(turns_path),
@@ -254,7 +254,7 @@ def _join_runs(pairs) -> list[list]:
 
 
 if __name__ == '__main__':  # child of diarize_isolated(): audio.npy, turns.json, JSON [model_dir, num, min, max]
-    crash = int(os.environ.get('THANHAM_DIARIZE_CRASH') or 0)  # test hook: die with this exit code, as a native crash does
+    crash = int(os.environ.get('VANG_DIARIZE_CRASH') or 0)  # test hook: die with this exit code, as a native crash does
     if crash:
         print(json.loads(sys.argv[3])[0], file=sys.stderr, flush=True)
         os._exit(crash - (1 << 32 if crash >= 1 << 31 else 0))

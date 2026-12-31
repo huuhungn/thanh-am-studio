@@ -11,7 +11,7 @@ extern crate ct2rs_sys as _;
 extern crate intel_onemkl_prebuild as _;
 
 extern "C" {
-    fn thanham_ct2_gemm_int8(dst: *mut c_char, cap: usize) -> usize;
+    fn vang_ct2_gemm_int8(dst: *mut c_char, cap: usize) -> usize;
     fn MKL_Get_Version_String(buffer: *mut c_char, len: c_int);
 }
 
@@ -34,12 +34,12 @@ pub fn info() -> Value {
     let mut mkl = [0 as c_char; 512];
     // SAFETY: both buffers are writable for their full length; the callees write NUL-terminated strings that fit.
     unsafe {
-        thanham_ct2_gemm_int8(name.as_mut_ptr(), name.len());
+        vang_ct2_gemm_int8(name.as_mut_ptr(), name.len());
         MKL_Get_Version_String(mkl.as_mut_ptr(), mkl.len() as c_int);
     }
     json!({
         "ctranslate2": "4.8.5",
-        "compiler": env!("THANHAM_CT2_COMPILER"),
+        "compiler": env!("VANG_CT2_COMPILER"),
         "cpu_vendor": cpu_vendor(),
         "gemm_int8": c_string(&name),
         "ct2_use_mkl": std::env::var("CT2_USE_MKL").ok(),
@@ -47,7 +47,7 @@ pub fn info() -> Value {
     })
 }
 
-/// `thanham_ct2_error` of native/ct2_glue.cc: the Python exception class the wheel's binding raises, and its message.
+/// `vang_ct2_error` of native/ct2_glue.cc: the Python exception class the wheel's binding raises, and its message.
 #[repr(C)]
 struct Ct2Error {
     kind: [c_char; 32],
@@ -69,7 +69,7 @@ impl Ct2Error {
     }
 }
 
-/// `thanham_whisper_options` of native/ct2_glue.cc.
+/// `vang_whisper_options` of native/ct2_glue.cc.
 #[repr(C)]
 struct Options {
     beam_size: usize,
@@ -88,17 +88,17 @@ struct Options {
 }
 
 extern "C" {
-    fn thanham_whisper_load(model_dir: *const c_char, threads: usize, error: *mut Ct2Error) -> *mut c_void;
-    fn thanham_whisper_free(whisper: *mut c_void);
-    fn thanham_whisper_encode(
+    fn vang_whisper_load(model_dir: *const c_char, threads: usize, error: *mut Ct2Error) -> *mut c_void;
+    fn vang_whisper_free(whisper: *mut c_void);
+    fn vang_whisper_encode(
         whisper: *mut c_void,
         features: *const f32,
         n_mels: usize,
         frames: usize,
         error: *mut Ct2Error,
     ) -> *mut c_void;
-    fn thanham_sv_free(sv: *mut c_void);
-    fn thanham_whisper_generate(
+    fn vang_sv_free(sv: *mut c_void);
+    fn vang_whisper_generate(
         whisper: *mut c_void,
         features: *const c_void,
         prompt: *const usize,
@@ -109,7 +109,7 @@ extern "C" {
         sequence: unsafe extern "C" fn(*mut c_void, *const usize, usize, f32),
         error: *mut Ct2Error,
     ) -> c_int;
-    fn thanham_whisper_align(
+    fn vang_whisper_align(
         whisper: *mut c_void,
         features: *const c_void,
         start: *const usize,
@@ -123,7 +123,7 @@ extern "C" {
         alignment: unsafe extern "C" fn(*mut c_void, *const i64, usize),
         error: *mut Ct2Error,
     ) -> c_int;
-    fn thanham_whisper_detect_language(
+    fn vang_whisper_detect_language(
         whisper: *mut c_void,
         features: *const c_void,
         ctx: *mut c_void,
@@ -141,15 +141,15 @@ pub struct Encoded(*mut c_void);
 
 impl Drop for Whisper {
     fn drop(&mut self) {
-        // SAFETY: the pointer came from thanham_whisper_load and is freed once.
-        unsafe { thanham_whisper_free(self.0) }
+        // SAFETY: the pointer came from vang_whisper_load and is freed once.
+        unsafe { vang_whisper_free(self.0) }
     }
 }
 
 impl Drop for Encoded {
     fn drop(&mut self) {
-        // SAFETY: the pointer came from thanham_whisper_encode and is freed once.
-        unsafe { thanham_sv_free(self.0) }
+        // SAFETY: the pointer came from vang_whisper_encode and is freed once.
+        unsafe { vang_sv_free(self.0) }
     }
 }
 
@@ -184,7 +184,7 @@ impl Whisper {
         let path = CString::new(model_dir).map_err(|_| "ValueError: embedded null character".to_string())?;
         let mut error = Ct2Error::new();
         // SAFETY: a NUL-terminated path and a writable error buffer.
-        let whisper = unsafe { thanham_whisper_load(path.as_ptr(), threads, &mut error) };
+        let whisper = unsafe { vang_whisper_load(path.as_ptr(), threads, &mut error) };
         if whisper.is_null() {
             Err(error.text())
         } else {
@@ -197,7 +197,7 @@ impl Whisper {
         let mut error = Ct2Error::new();
         // SAFETY: `features` holds n_mels * frames floats and outlives the call (the engine only reads it during it).
         let out =
-            unsafe { thanham_whisper_encode(self.0, features.as_ptr(), n_mels, features.len() / n_mels, &mut error) };
+            unsafe { vang_whisper_encode(self.0, features.as_ptr(), n_mels, features.len() / n_mels, &mut error) };
         if out.is_null() {
             Err(error.text())
         } else {
@@ -230,7 +230,7 @@ impl Whisper {
         let (mut no_speech_prob, mut error) = (0f32, Ct2Error::new());
         // SAFETY: every pointer is valid for the call; push_sequence gets `sequences` as its context.
         let status = unsafe {
-            thanham_whisper_generate(
+            vang_whisper_generate(
                 self.0,
                 enc.0,
                 prompt.as_ptr(),
@@ -265,7 +265,7 @@ impl Whisper {
         let mut error = Ct2Error::new();
         // SAFETY: every pointer is valid for the call; push_alignment gets `out` as its context.
         let status = unsafe {
-            thanham_whisper_align(
+            vang_whisper_align(
                 self.0,
                 enc.0,
                 start.as_ptr(),
@@ -292,7 +292,7 @@ impl Whisper {
         let mut error = Ct2Error::new();
         // SAFETY: every pointer is valid for the call; push_language gets `out` as its context.
         let status = unsafe {
-            thanham_whisper_detect_language(
+            vang_whisper_detect_language(
                 self.0,
                 enc.0,
                 (&mut out as *mut Vec<(String, f64)>).cast(),
@@ -313,17 +313,17 @@ mod tests {
     use std::ffi::c_void;
 
     extern "C" {
-        fn thanham_sv_copy_f32(sv: *const c_void, dst: *mut f32, cap: usize) -> usize;
+        fn vang_sv_copy_f32(sv: *const c_void, dst: *mut f32, cap: usize) -> usize;
     }
 
     impl super::Encoded {
         /// The encoder output as float32 (the T1a check against the recorded one).
         pub(crate) fn floats(&self) -> Vec<f32> {
             // SAFETY: `self.0` is the live StorageView of this output; a null destination only asks for the count.
-            let count = unsafe { thanham_sv_copy_f32(self.0, std::ptr::null_mut(), 0) };
+            let count = unsafe { vang_sv_copy_f32(self.0, std::ptr::null_mut(), 0) };
             let mut out = vec![0f32; count];
             // SAFETY: `out` holds exactly `count` writable floats.
-            assert_eq!(unsafe { thanham_sv_copy_f32(self.0, out.as_mut_ptr(), count) }, count);
+            assert_eq!(unsafe { vang_sv_copy_f32(self.0, out.as_mut_ptr(), count) }, count);
             out
         }
     }
@@ -358,22 +358,22 @@ mod tests {
         let enc = whisper.encode(&sv, false).unwrap();
         let ptr = &*enc as *const _ as *const c_void;
         // SAFETY: `ptr` is the live ctranslate2::StorageView owned by `enc`; a null destination only asks for the count.
-        let count = unsafe { thanham_sv_copy_f32(ptr, std::ptr::null_mut(), 0) };
+        let count = unsafe { vang_sv_copy_f32(ptr, std::ptr::null_mut(), 0) };
         let mut out = vec![0f32; count];
         // SAFETY: `out` holds exactly `count` writable floats.
-        assert_eq!(unsafe { thanham_sv_copy_f32(ptr, out.as_mut_ptr(), count) }, count);
+        assert_eq!(unsafe { vang_sv_copy_f32(ptr, out.as_mut_ptr(), count) }, count);
         out
     }
 
-    /// The engine's encoder output equals the Python wheel's bitwise on this machine: `THANHAM_CT2_MODEL` is a Whisper model
-    /// folder and `THANHAM_CT2_REFERENCE` the wheel's output for the same input (`parity/ct2_encode.py`), both int8 and with the
+    /// The engine's encoder output equals the Python wheel's bitwise on this machine: `VANG_CT2_MODEL` is a Whisper model
+    /// folder and `VANG_CT2_REFERENCE` the wheel's output for the same input (`parity/ct2_encode.py`), both int8 and with the
     /// worker's thread count. Skipped when they are not set.
     #[test]
     fn encode_matches_the_wheel() {
         let (Some(model), Some(reference)) =
-            (std::env::var_os("THANHAM_CT2_MODEL"), std::env::var_os("THANHAM_CT2_REFERENCE"))
+            (std::env::var_os("VANG_CT2_MODEL"), std::env::var_os("VANG_CT2_REFERENCE"))
         else {
-            eprintln!("THANHAM_CT2_MODEL / THANHAM_CT2_REFERENCE not set: skipped");
+            eprintln!("VANG_CT2_MODEL / VANG_CT2_REFERENCE not set: skipped");
             return;
         };
         let whisper = load(&model);
@@ -389,12 +389,11 @@ mod tests {
 
     /// Row T1e, run locally: the encoder on recorded inputs, listed as spike S4's `t1e.py list` writes them
     /// (`<features file>\t<byte offset>\t<out file>` per line), each output written for `t1e.py compare`. Start the test process
-    /// pinned to one core type (S4 finding F-S4-1); `THANHAM_CT2_MODEL` and `THANHAM_T1E_LIST`.
+    /// pinned to one core type (S4 finding F-S4-1); `VANG_CT2_MODEL` and `VANG_T1E_LIST`.
     #[test]
     #[ignore = "local T1e runs on recorded inputs"]
     fn encode_list() {
-        let (model, list) =
-            (std::env::var_os("THANHAM_CT2_MODEL").unwrap(), std::env::var_os("THANHAM_T1E_LIST").unwrap());
+        let (model, list) = (std::env::var_os("VANG_CT2_MODEL").unwrap(), std::env::var_os("VANG_T1E_LIST").unwrap());
         let whisper = load(&model);
         let n = whisper.n_mels() * 3000;
         println!("engine {}", super::info());

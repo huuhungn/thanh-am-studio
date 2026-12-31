@@ -30,7 +30,7 @@ test('turning the transcript into segments twice shows the same notice in a new 
 
 test('a file saved twice under the same name shows the saved banner in a new status element the second time',async({page})=>{
  await open(page);
- const saved=()=>page.evaluate(()=>window.dispatchEvent(new CustomEvent('thanh-am-saved',{detail:'C:/Xuất/bản-xuất.wav'}))),banner=page.locator('.alert.notice',{hasText:'Đã lưu bản-xuất.wav'});
+ const saved=()=>page.evaluate(()=>window.dispatchEvent(new CustomEvent('vang-saved',{detail:'C:/Xuất/bản-xuất.wav'}))),banner=page.locator('.alert.notice',{hasText:'Đã lưu bản-xuất.wav'});
  await saved();await expect(banner).toHaveCount(1);await mark(banner);
  await saved();await expect(banner).toHaveCount(1);await expect(banner).not.toHaveAttribute('data-first','1');
 });

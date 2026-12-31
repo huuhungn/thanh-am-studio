@@ -1,12 +1,12 @@
 r"""tts_trace.py <trace.jsonl>: runs the v1.0.16 Python worker (worker/main.py, its main()) on the request on stdin, unchanged, and records
-per engine call what the Rust worker records under THANHAM_TTS_TRACE: the item, the call number, the phonemes, their token ids, the
+per engine call what the Rust worker records under VANG_TTS_TRACE: the item, the call number, the phonemes, their token ids, the
 codes of every decoded generation, a SHA-256 over every audio-head logits vector in order, and a SHA-256 per decoded waveform.
 
-With THANHAM_CLONE_TRACE=<file> it also records every step of reference enrollment (row K-cond), as the Rust worker does under the same
+With VANG_CLONE_TRACE=<file> it also records every step of reference enrollment (row K-cond), as the Rust worker does under the same
 variable: one JSON line per step, arrays as [SHA-256 of their bytes, length] (see clone_taps).
 
 Run with the private runtime: runtime\python\python.exe -I -X utf8 parity\tts_trace.py <trace.jsonl> < request.json
-The hooks only observe; numpy's draws come from the worker's own THANHAM_TTS_SEED hook, which calls these wrappers after re-seeding.
+The hooks only observe; numpy's draws come from the worker's own VANG_TTS_SEED hook, which calls these wrappers after re-seeding.
 """
 import functools
 import hashlib
@@ -122,8 +122,8 @@ def main():
         ctx['rec']['pcm'].append(hashlib.sha256(np.asarray(wav, dtype=np.float32).tobytes()).hexdigest())
         return wav
     OnnxV3LiteEngine.infer, OnnxV3LiteEngine._sample, OnnxV3LiteEngine._decode_codes = traced_infer, traced_sample, traced_decode
-    if os.environ.get('THANHAM_CLONE_TRACE'):
-        clone_taps(worker, os.environ['THANHAM_CLONE_TRACE'])
+    if os.environ.get('VANG_CLONE_TRACE'):
+        clone_taps(worker, os.environ['VANG_CLONE_TRACE'])
     return worker.main()
 
 

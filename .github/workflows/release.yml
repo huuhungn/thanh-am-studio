@@ -51,37 +51,37 @@ jobs:
         run: python scripts/third_party.py release
       # The STT engine (plan section 3): CTranslate2 4.8.5 matched to the Python wheel, cached by its recipe's hash. The parity
       # workflow saves it on main, which a tag run can restore; a miss builds it here (about 40 minutes).
-      - run: '"THANHAM_CT2_ENGINE=$env:RUNNER_TEMP\ct2-engine" >> $env:GITHUB_ENV'
+      - run: '"VANG_CT2_ENGINE=$env:RUNNER_TEMP\ct2-engine" >> $env:GITHUB_ENV'
         shell: pwsh
       - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         id: engine
         with:
-          path: ${{ env.THANHAM_CT2_ENGINE }}
+          path: ${{ env.VANG_CT2_ENGINE }}
           key: ct2-engine-${{ hashFiles('worker-rs/engine/build-engine.ps1', 'scripts/openmp-shim/*') }}
       - name: Build the STT engine (cache miss)
         if: steps.engine.outputs.cache-hit != 'true'
         shell: pwsh
-        run: ./worker-rs/engine/build-engine.ps1 -Out $env:THANHAM_CT2_ENGINE -Work "$env:RUNNER_TEMP/e"
-      - name: Build the native worker with the STT engine, and thanham-diarize
+        run: ./worker-rs/engine/build-engine.ps1 -Out $env:VANG_CT2_ENGINE -Work "$env:RUNNER_TEMP/e"
+      - name: Build the native worker with the STT engine, and vang-diarize
         working-directory: worker-rs  # .cargo/config.toml (dynamic CRT) and rust-toolchain.toml are read from here
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          $env:MKLROOT = "$env:THANHAM_CT2_ENGINE/mklroot"
-          $env:LIBRARY_PATH = "$env:THANHAM_CT2_ENGINE/lib"  # ct2rs-sys links its static libraries from here
+          $env:MKLROOT = "$env:VANG_CT2_ENGINE/mklroot"
+          $env:LIBRARY_PATH = "$env:VANG_CT2_ENGINE/lib"  # ct2rs-sys links its static libraries from here
           rustup toolchain install 1.99.1 --profile minimal
           cargo build --release --locked --features ct2
-          cargo build --release --locked -p thanham-diarize
-      - name: Stage the native worker (exe, ONNX Runtime, VC143 runtime, OpenMP, thanham-diarize)
+          cargo build --release --locked -p vang-diarize
+      - name: Stage the native worker (exe, ONNX Runtime, VC143 runtime, OpenMP, vang-diarize)
         shell: pwsh
         run: |
           ./scripts/stage-worker.ps1
           # The OpenMP shim and LLVM libomp the exe imports (the runtime's copies beside ctranslate2), and the diarization child,
           # which the worker starts from its own folder.
-          Copy-Item runtime/python/Lib/site-packages/ctranslate2/libiomp5md.dll, runtime/python/Lib/site-packages/ctranslate2/libomp.dll, worker-rs/target/release/thanham-diarize.exe worker-rs/stage/
+          Copy-Item runtime/python/Lib/site-packages/ctranslate2/libiomp5md.dll, runtime/python/Lib/site-packages/ctranslate2/libomp.dll, worker-rs/target/release/vang-diarize.exe worker-rs/stage/
       - name: Link and backend checks of the STT engine (S1 F-a)
         shell: pwsh
-        run: ./worker-rs/engine/check-link.ps1 -Exe worker-rs/stage/thanham-worker.exe -Engine $env:THANHAM_CT2_ENGINE
+        run: ./worker-rs/engine/check-link.ps1 -Exe worker-rs/stage/vang-worker.exe -Engine $env:VANG_CT2_ENGINE
       # tauri-build needs the bundled resources to exist, so test after the runtime is built.
       # From src-tauri, so the tests run on the compiler the app ships with (rustup reads rust-toolchain.toml from here).
       - run: cargo test --tests --locked

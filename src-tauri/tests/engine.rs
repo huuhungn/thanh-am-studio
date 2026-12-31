@@ -1,5 +1,5 @@
 //! Engine routing and fallback against fake workers. This test binary is its own fake: it is copied to `python.exe` and
-//! `thanham-worker.exe`, and when it starts under one of those names it plays a worker from the `script.json` beside it
+//! `vang-worker.exe`, and when it starts under one of those names it plays a worker from the `script.json` beside it
 //! (so the file is built with `harness = false` and runs its tests from `main`).
 use serde_json::{json,Value};
 use std::{fs,io::{BufRead,Write},path::{Path,PathBuf},sync::Arc,thread,time::Duration};
@@ -36,7 +36,7 @@ fn fake_worker(exe:&Path){
 struct Env{dir:tempfile::TempDir,rt:Arc<Runtime>,store:Store}
 fn setup(rust:Value,python:Value)->Env{
  let dir=tempfile::tempdir().unwrap();let res=dir.path().join("res");
- for (sub,exe,script) in [("runtime/python","python.exe",python),("worker","thanham-worker.exe",rust)]{let d=res.join(sub);fs::create_dir_all(&d).unwrap();fs::copy(std::env::current_exe().unwrap(),d.join(exe)).unwrap();fs::write(d.join("script.json"),script.to_string()).unwrap();}
+ for (sub,exe,script) in [("runtime/python","python.exe",python),("worker","vang-worker.exe",rust)]{let d=res.join(sub);fs::create_dir_all(&d).unwrap();fs::copy(std::env::current_exe().unwrap(),d.join(exe)).unwrap();fs::write(d.join("script.json"),script.to_string()).unwrap();}
  fs::write(res.join("worker/main.py"),"").unwrap();
  let store=Store::open(&dir.path().join("data")).unwrap();
  let rt=Arc::new(Runtime::new(res.clone(),res).with_rust_ops(&["tts","stt","render","download","clone_preview"]));
@@ -231,7 +231,7 @@ fn the_release_routes_stt_with_speakers_to_the_native_worker(){
  for payload in [json!({"language":"vi"}),json!({"language":"auto","diarize_model_path":"d","num_speakers":2})]{assert!(engine::native_can_run(&json!({"operation":"stt","payload":payload})),"{payload}")}
 }
 fn status_reports_the_native_worker(){
- let e=setup(json!([]),json!([]));let s=e.rt.status();assert_eq!(s["native_worker_ready"],true);assert!(s["native_worker_path"].as_str().unwrap().ends_with("thanham-worker.exe"));
+ let e=setup(json!([]),json!([]));let s=e.rt.status();assert_eq!(s["native_worker_ready"],true);assert!(s["native_worker_path"].as_str().unwrap().ends_with("vang-worker.exe"));
  let bare=Runtime::new(e.dir.path().join("none"),e.dir.path().join("none"));assert_eq!((bare.status()["native_worker_ready"].as_bool(),bare.status()["native_worker_path"].is_null()),(Some(false),true));
 }
 fn diagnostics_hold_the_settings_and_both_logs(){
@@ -277,7 +277,7 @@ fn running(pid:&str)->bool{let o=std::process::Command::new("tasklist").args(["/
 
 fn main(){
  let exe=std::env::current_exe().unwrap();
- if matches!(exe.file_stem().and_then(|s|s.to_str()),Some("python"|"thanham-worker")){return fake_worker(&exe)}
+ if matches!(exe.file_stem().and_then(|s|s.to_str()),Some("python"|"vang-worker")){return fake_worker(&exe)}
  let cases:&[(&str,fn())]=&[
   ("every_eligible_exit_code_reruns_on_python_and_is_logged",every_eligible_exit_code_reruns_on_python_and_is_logged),
   ("an_out_of_memory_exit_is_not_eligible",an_out_of_memory_exit_is_not_eligible),

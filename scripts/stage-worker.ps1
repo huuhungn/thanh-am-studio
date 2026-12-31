@@ -1,5 +1,5 @@
 param(
-    [string]$Exe = (Join-Path $PSScriptRoot '..\worker-rs\target\release\thanham-worker.exe'),
+    [string]$Exe = (Join-Path $PSScriptRoot '..\worker-rs\target\release\vang-worker.exe'),
     [string]$OnnxRuntime = (Join-Path $PSScriptRoot '..\runtime\python\Lib\site-packages\onnxruntime\capi\onnxruntime.dll'),
     [string]$Stage = (Join-Path $PSScriptRoot '..\worker-rs\stage')
 )

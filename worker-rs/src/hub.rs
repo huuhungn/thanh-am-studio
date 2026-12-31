@@ -34,7 +34,7 @@ type Res<T> = std::result::Result<T, HubError>;
 
 /// Waits used between retries; tests shorten them.
 fn sleep(seconds: f64) {
-    let scale: f64 = std::env::var("THANHAM_HUB_SLEEP_SCALE").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0);
+    let scale: f64 = std::env::var("VANG_HUB_SLEEP_SCALE").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0);
     std::thread::sleep(Duration::from_secs_f64(seconds * scale));
 }
 
@@ -47,7 +47,7 @@ pub struct Hub {
 
 fn build_client(follow: bool) -> Res<reqwest::blocking::Client> {
     let mut builder = reqwest::blocking::Client::builder()
-        .user_agent(concat!("thanham-worker/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("vang-worker/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(10))
         // The metadata call has a 10 s limit (`HF_HUB_ETAG_TIMEOUT`); a body has none here, `stream_once` times each wait.
         .timeout(if follow { None } else { Some(Duration::from_secs(10)) })

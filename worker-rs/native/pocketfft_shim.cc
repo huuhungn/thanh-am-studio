@@ -52,7 +52,7 @@ void irfft_rows(const T *in, size_t rows, size_t nin, size_t nout, T *out, T fct
 
 extern "C" {
 
-int32_t thanham_pf_rfft_f64(const double *in, size_t rows, size_t npts, double *out, double fct) {
+int32_t vang_pf_rfft_f64(const double *in, size_t rows, size_t npts, double *out, double fct) {
   try {
     rfft_rows<double>(in, rows, npts, out, fct);
     return 0;
@@ -61,7 +61,7 @@ int32_t thanham_pf_rfft_f64(const double *in, size_t rows, size_t npts, double *
   }
 }
 
-int32_t thanham_pf_irfft_f32(const float *in, size_t rows, size_t nin, size_t nout, float *out, float fct) {
+int32_t vang_pf_irfft_f32(const float *in, size_t rows, size_t nin, size_t nout, float *out, float fct) {
   try {
     irfft_rows<float>(in, rows, nin, nout, out, fct);
     return 0;

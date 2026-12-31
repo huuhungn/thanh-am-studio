@@ -2,7 +2,7 @@
 use serde_json::{json,Value};
 use std::{fs,io::Write,path::Path};
 
-/// Operations routed to `thanham-worker.exe`. An operation of an unreleased bundle is absent, so main stays releasable;
+/// Operations routed to `vang-worker.exe`. An operation of an unreleased bundle is absent, so main stays releasable;
 /// `worker_engines` in the settings can still send a listed operation back to Python.
 pub const RUST_OPS:&[&str]=&["render","download","tts","clone_preview","stt"];
 /// The operations a job can run, and so the keys `worker_engines` accepts.
@@ -30,7 +30,7 @@ fn native_reference(path:&Value)->bool{
 }
 /// What the native worker can run of a routed operation: `tts` with only preset voices or references in a proven
 /// format (a batch with one other item runs whole on Python), and `clone_preview` of such a reference. Every
-/// `stt` runs natively, speakers included (`thanham-diarize.exe`); a result whose diarization child failed
+/// `stt` runs natively, speakers included (`vang-diarize.exe`); a result whose diarization child failed
 /// (`DIARIZE_PROCESS`) reruns on Python (`fallback_reason` in runtime.rs).
 pub fn native_can_run(request:&Value)->bool{
  let p=&request["payload"];

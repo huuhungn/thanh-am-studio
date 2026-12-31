@@ -1,6 +1,6 @@
-r"""diarize_z.py: row Z, thanham-diarize.exe against worker/diarize.py's own child process on the same audio and arguments.
+r"""diarize_z.py: row Z, vang-diarize.exe against worker/diarize.py's own child process on the same audio and arguments.
 
-usage: runtime\python\python.exe -I worker-rs\parity\diarize_z.py --exe <thanham-diarize.exe> --model <diarization model folder>
+usage: runtime\python\python.exe -I worker-rs\parity\diarize_z.py --exe <vang-diarize.exe> --model <diarization model folder>
            --out <folder> [--limit N] <audio file or folder> ...
 
 Each input is decoded by faster-whisper's decode_audio at 16 kHz (the worker's load_audio() on a file without invalid packets) and
@@ -45,7 +45,7 @@ def main():
     args = ap.parse_args()
     from faster_whisper.audio import decode_audio
     import sherpa_onnx
-    env = {**os.environ, 'THANHAM_SHERPA_LIB': str(Path(sherpa_onnx.__file__).parent / 'lib')}
+    env = {**os.environ, 'VANG_SHERPA_LIB': str(Path(sherpa_onnx.__file__).parent / 'lib')}
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     files = list(inputs(args.inputs))[:args.limit or None]

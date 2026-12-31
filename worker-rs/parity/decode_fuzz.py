@@ -7,7 +7,7 @@ load_audio's results as row D cases, so stt::decode::tests::decode_matches_pyav 
 --damages 2: 6 formats x 16 seeds, each with one damaged region in the first half of the file and one in the second.
 
 usage: python -I decode_fuzz.py --ffmpeg <ffmpeg.exe> --dir <work dir> --out <cases.jsonl> [--damages 1|2]
-then:  THANHAM_DECODE_CASES=<cases.jsonl> THANHAM_PYTHON=<python.exe> cargo test --release stt::decode
+then:  VANG_DECODE_CASES=<cases.jsonl> VANG_PYTHON=<python.exe> cargo test --release stt::decode
 """
 import argparse
 import hashlib

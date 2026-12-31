@@ -1,4 +1,4 @@
-//! `thanham-worker.exe`: the native worker. Reads one protocol-v1 request on stdin and writes JSON-lines events on stdout,
+//! `vang-worker.exe`: the native worker. Reads one protocol-v1 request on stdin and writes JSON-lines events on stdout,
 //! like `worker/main.py`. It serves `health`, `probe`, `render`, `download`, `tts`, `clone_preview` and, built with
 //! the STT engine, `stt` and the take checks of `tts`; the other operations arrive in later phases and, until then, never reach this
 //! exe (the desktop does not route them here).
@@ -70,7 +70,7 @@ fn serve(request: &Request, out: &Arc<Emitter>) -> Result<Value> {
 
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("health") {
-        // `thanham-worker health`: the health result on stdout and the exit code, for the installer checks and the desktop.
+        // `vang-worker health`: the health result on stdout and the exit code, for the installer checks and the desktop.
         let result = health::health();
         println!("{result}");
         exit_now(if result["ready"] == true { 0 } else { 1 });

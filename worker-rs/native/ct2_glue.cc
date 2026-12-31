@@ -26,14 +26,14 @@ namespace ctranslate2 {
 }
 
 // The GEMM backend CTranslate2 uses for int8 (the worker's compute type), as `health` reports it: "MKL" or "DNNL".
-extern "C" std::size_t thanham_ct2_gemm_int8(char* dst, std::size_t cap) {
+extern "C" std::size_t vang_ct2_gemm_int8(char* dst, std::size_t cap) {
   const std::string name = ctranslate2::cpu::gemm_backend_to_str(ctranslate2::cpu::get_gemm_backend(ctranslate2::ComputeType::INT8));
   if (dst && cap > name.size()) memcpy(dst, name.c_str(), name.size() + 1);
   return name.size();
 }
 
 // Copies a ctranslate2::StorageView (ct2rs-sys exposes only its shape) to float32.
-extern "C" std::size_t thanham_sv_copy_f32(const void* sv, float* dst, std::size_t cap) {
+extern "C" std::size_t vang_sv_copy_f32(const void* sv, float* dst, std::size_t cap) {
   const auto* s = static_cast<const ctranslate2::StorageView*>(sv);
   const ctranslate2::StorageView f = s->dtype() == ctranslate2::DataType::FLOAT32 ? *s : s->to_float32();
   const std::size_t n = static_cast<std::size_t>(f.size());
@@ -44,7 +44,7 @@ extern "C" std::size_t thanham_sv_copy_f32(const void* sv, float* dst, std::size
 // The Whisper calls faster-whisper 1.2.1 makes, through the C++ API the way the wheel's Python binding (python/cpp/whisper.cc and
 // replica_pool.h of CTranslate2 4.8.5) makes them. Exceptions stop here: `error` gets the Python class pybind11 would raise and the
 // message, and the call returns -1 (or null).
-struct thanham_ct2_error {
+struct vang_ct2_error {
   char kind[32];
   char message[1024];
 };
@@ -60,14 +60,14 @@ namespace {
     dst[n] = 0;
   }
 
-  void set_error(thanham_ct2_error* error, const char* kind, const char* message) {
+  void set_error(vang_ct2_error* error, const char* kind, const char* message) {
     copy_text(error->kind, sizeof error->kind, kind);
     copy_text(error->message, sizeof error->message, message);
   }
 
   // pybind11's translation of the standard exceptions.
   template <typename F>
-  int guarded(thanham_ct2_error* error, F&& body) {
+  int guarded(vang_ct2_error* error, F&& body) {
     try {
       body();
       return 0;
@@ -96,7 +96,7 @@ namespace {
 
 // `ctranslate2.models.Whisper(model_dir, device='cpu', device_index=0, compute_type='int8', intra_threads=threads,
 // inter_threads=1)`, as faster-whisper's WhisperModel(..., cpu_threads=threads, num_workers=1) creates it.
-extern "C" void* thanham_whisper_load(const char* model_dir, std::size_t threads, thanham_ct2_error* error) {
+extern "C" void* vang_whisper_load(const char* model_dir, std::size_t threads, vang_ct2_error* error) {
   Whisper* whisper = nullptr;
   guarded(error, [&] {
     ctranslate2::models::ModelLoader loader(std::make_shared<ctranslate2::models::ModelFileReader>(model_dir));
@@ -112,14 +112,14 @@ extern "C" void* thanham_whisper_load(const char* model_dir, std::size_t threads
   return whisper;
 }
 
-extern "C" void thanham_whisper_free(void* whisper) {
+extern "C" void vang_whisper_free(void* whisper) {
   delete static_cast<Whisper*>(whisper);
 }
 
 // `model.encode(features, to_cpu=False)` on a float32 `[1, n_mels, frames]` buffer, which the input view does not copy (nor does
-// `StorageView.from_array`). The result is a new StorageView for thanham_sv_free.
-extern "C" void* thanham_whisper_encode(void* whisper, const float* features, std::size_t n_mels, std::size_t frames,
-                                        thanham_ct2_error* error) {
+// `StorageView.from_array`). The result is a new StorageView for vang_sv_free.
+extern "C" void* vang_whisper_encode(void* whisper, const float* features, std::size_t n_mels, std::size_t frames,
+                                     vang_ct2_error* error) {
   StorageView* out = nullptr;
   guarded(error, [&] {
     const StorageView input({1, static_cast<ctranslate2::dim_t>(n_mels), static_cast<ctranslate2::dim_t>(frames)},
@@ -129,12 +129,12 @@ extern "C" void* thanham_whisper_encode(void* whisper, const float* features, st
   return out;
 }
 
-extern "C" void thanham_sv_free(void* sv) {
+extern "C" void vang_sv_free(void* sv) {
   delete static_cast<StorageView*>(sv);
 }
 
 // WhisperOptions as the binding fills them from `generate`'s arguments.
-struct thanham_whisper_options {
+struct vang_whisper_options {
   std::size_t beam_size;
   float patience;
   std::size_t num_hypotheses;
@@ -152,10 +152,10 @@ struct thanham_whisper_options {
 
 // `model.generate(features, [prompt], return_scores=True, return_no_speech_prob=True, ...)[0]`: `sequence` gets each hypothesis
 // (its ids and score) in order.
-extern "C" int thanham_whisper_generate(void* whisper, const void* features, const std::size_t* prompt, std::size_t prompt_len,
-                                        const thanham_whisper_options* o, float* no_speech_prob, void* ctx,
-                                        void (*sequence)(void*, const std::size_t*, std::size_t, float),
-                                        thanham_ct2_error* error) {
+extern "C" int vang_whisper_generate(void* whisper, const void* features, const std::size_t* prompt, std::size_t prompt_len,
+                                     const vang_whisper_options* o, float* no_speech_prob, void* ctx,
+                                     void (*sequence)(void*, const std::size_t*, std::size_t, float),
+                                     vang_ct2_error* error) {
   return guarded(error, [&] {
     ctranslate2::models::WhisperOptions options;
     options.beam_size = o->beam_size;
@@ -186,11 +186,11 @@ extern "C" int thanham_whisper_generate(void* whisper, const void* features, con
 
 // `model.align(features, start_sequence, text_tokens, num_frames, median_filter_width)`: one result per text, as its (text index,
 // time index) pairs (the worker does not use the word probabilities). `tokens` holds the texts one after the other, `token_lens` their lengths.
-extern "C" int thanham_whisper_align(void* whisper, const void* features, const std::size_t* start, std::size_t start_len,
-                                     const std::size_t* tokens, const std::size_t* token_lens, std::size_t texts,
-                                     std::size_t num_frames, std::size_t median_filter_width, void* ctx,
-                                     void (*alignment)(void*, const std::int64_t*, std::size_t),
-                                     thanham_ct2_error* error) {
+extern "C" int vang_whisper_align(void* whisper, const void* features, const std::size_t* start, std::size_t start_len,
+                                  const std::size_t* tokens, const std::size_t* token_lens, std::size_t texts,
+                                  std::size_t num_frames, std::size_t median_filter_width, void* ctx,
+                                  void (*alignment)(void*, const std::int64_t*, std::size_t),
+                                  vang_ct2_error* error) {
   return guarded(error, [&] {
     std::vector<std::vector<std::size_t>> text_tokens;
     for (std::size_t i = 0, at = 0; i < texts; at += token_lens[i], ++i)
@@ -212,8 +212,8 @@ extern "C" int thanham_whisper_align(void* whisper, const void* features, const 
 }
 
 // `model.detect_language(features)[0]`: each (language token, probability), most probable first.
-extern "C" int thanham_whisper_detect_language(void* whisper, const void* features, void* ctx,
-                                               void (*language)(void*, const char*, float), thanham_ct2_error* error) {
+extern "C" int vang_whisper_detect_language(void* whisper, const void* features, void* ctx,
+                                            void (*language)(void*, const char*, float), vang_ct2_error* error) {
   return guarded(error, [&] {
     auto futures = static_cast<Whisper*>(whisper)->detect_language(*static_cast<const StorageView*>(features));
     for (const auto& [token, probability] : futures.at(0).get()) language(ctx, token.c_str(), probability);
@@ -227,7 +227,7 @@ extern "C" int thanham_whisper_detect_language(void* whisper, const void* featur
 // with the wheel's own rule: GenuineIntel only, so other CPUs keep the oneDNN path as with the wheel. A user's own CT2_USE_MKL
 // is left alone.
 #pragma section(".CRT$XCT", read)
-extern "C" void __cdecl thanham_early_ct2_env() {
+extern "C" void __cdecl vang_early_ct2_env() {
   int r[4];
   __cpuid(r, 0);
   char vendor[13];
@@ -241,5 +241,5 @@ extern "C" void __cdecl thanham_early_ct2_env() {
   if (_dupenv_s(&v, &n, "CT2_USE_MKL") != 0 || v == nullptr) _putenv_s("CT2_USE_MKL", "1");
   free(v);
 }
-extern "C" __declspec(allocate(".CRT$XCT")) void(__cdecl* thanham_early_ct2_env_p)() = thanham_early_ct2_env;
-#pragma comment(linker, "/include:thanham_early_ct2_env_p")
+extern "C" __declspec(allocate(".CRT$XCT")) void(__cdecl* vang_early_ct2_env_p)() = vang_early_ct2_env;
+#pragma comment(linker, "/include:vang_early_ct2_env_p")

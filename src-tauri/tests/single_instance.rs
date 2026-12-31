@@ -34,7 +34,7 @@ impl Fake{
 }
 impl Drop for Fake{fn drop(&mut self){drop(self.stop.take());if let Some(t)=self.thread.take(){let _=t.join();}}}
 
-fn id(name:&str)->String{format!("test.thanham.{}.{name}",std::process::id())}
+fn id(name:&str)->String{format!("test.vang.{}.{name}",std::process::id())}
 
 #[test]
 fn no_mutex_is_a_first_instance(){assert_eq!(probe(&id("none"),300),Running::No)}

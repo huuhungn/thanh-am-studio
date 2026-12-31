@@ -61,7 +61,7 @@ def main():
     items = [{'text': text, 'output_name': f'{k}.wav', **({'voice_id': voice} if voice else {})} for k, (voice, text) in TAKES.items()]
     request = {'protocol': 1, 'id': 'clone-refs', 'operation': 'tts', 'output_dir': str(takes),
                'payload': {'model_path': str(Path(args.model).resolve()), 'items': items}}
-    env = {**os.environ, 'THANHAM_TTS_SEED': '7', 'PYTHONUTF8': '1', 'PYTHONIOENCODING': 'utf-8'}
+    env = {**os.environ, 'VANG_TTS_SEED': '7', 'PYTHONUTF8': '1', 'PYTHONIOENCODING': 'utf-8'}
     done = subprocess.run([args.python, '-I', '-X', 'utf8', str(HERE.parents[1] / 'worker' / 'main.py')], env=env,
                           input=(json.dumps(request, ensure_ascii=False) + '\n').encode('utf-8'), capture_output=True, check=True)
     results = [json.loads(ln) for ln in done.stdout.decode('utf-8').split('\n') if ln.strip()]
