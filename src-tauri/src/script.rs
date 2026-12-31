@@ -19,9 +19,9 @@ const CLOCK:&str=r"\d{1,2}(?:h(?:\d{2})?|:\d{2})";
 const ENDS:&str=r"(?![\p{L}\p{M}\d²³:])";
 const CHOICE:&str="(?:anh|chị|em|ông|bà|cô|chú|bác|cậu|mợ|dì|thím|cháu|con|bố|mẹ|ba|má|cha|bạn|thầy|vợ|chồng|nội|ngoại|nam|nữ|trai|gái|và|hoặc|hay|có|không|đúng|sai|được|chưa|rồi)";
 const ISO:&str=r"(?:1[5-9]|20)\d{2}([/-])\d{1,2}\2\d{1,2}(?!\d)";
-const DAY_CUE:&str=r"(?<![\p{L}\p{M}])((?:ngày(?<!(?:mỗi|một|hàng|hằng)[ \t]+ngày)|hôm|mùng|mồng|tết|dịp|tuần(?<!(?:mỗi|một|hàng|hằng)[ \t]+tuần)|hạn|(?:lễ|lịch)(?:[ \t]+\p{L}+)?:?)[ \t]+(?:từ[ \t]+)?|(?:từ|nghỉ|trong|diễn ra)[ \t]+)";
+const DAY_CUE:&str=r"(?<![\p{L}\p{M}])((?:ngày(?<!(?:mỗi|một|hàng|hằng)[ \t]+ngày)|hôm|mùng|mồng|tết|dịp|tuần(?<!(?:mỗi|một|hàng|hằng)[ \t]+tuần)|hạn|(?:lễ|lịch)(?:[ \t]+\p{L}+)?:?)[ \t]+(?:từ[ \t]+)?|(?<!(?:t[ỷỉ] lệ|sĩ số|trung bình)[ \t]+)(?:từ|nghỉ|trong|diễn ra)[ \t]+)";
 const SEP:&str=r"\)?[ \u00a0.–-]?";
-const BELOW:&str=r"(?:(?<![\p{L}\p{M}])(?:lệch|lỗ|độ sâu|độ cao|mực nước|biển|số dư|nhuận|từ|đến|tới|và|hay|là|còn|xuống|bằng)[ \t]+|[(\[:=,;][ \t]*)";
+const BELOW:&str=r"(?:(?<![\p{L}\p{M}])(?:lệch|lỗ|độ sâu|độ cao|mực nước|biển|số dư|nhuận|từ|đến|tới|và|hay|là|còn|xuống|bằng)(?:[ \t]+|[ \t]*[:(][ \t]*))";
 const LOOSE:&str=r"(?<![\p{L}\p{M}\d.,/_–—)%°²³-])(?<!\d[ \t]?(?!(?:đến|tới|và|hay|là|còn)[ \t])[\p{L}°%²³$€]{0,4}[ \t])";
 const MARK_AHEAD:&str=r"(?=\[[^\]]{0,60}\])";
 pub const NARRATOR:&str="Người dẫn";
@@ -98,7 +98,7 @@ fn fix_eth(s:&str)->String{
 fn int(s:String)->u32{s.parse().unwrap_or(0)}
 fn is_day(d:u32,m:u32)->bool{d>0&&(1..=12).contains(&m)&&d<=[31,29,31,30,31,30,31,31,30,31,30,31][m as usize-1]}
 fn day_month(d:u32,m:u32)->String{if m==4{format!("{d} tháng tư")}else{format!("{d} tháng {m}")}}
-fn full_year(yy:u32,born:bool)->u32{use chrono::Datelike;yy+if yy<(if born{chrono::Local::now().year() as u32%100+1}else{40}){2000}else{1900}}
+fn full_year(yy:u32,born:bool)->u32{use chrono::Datelike;if !born&&(30..40).contains(&yy){return yy}yy+if yy<(if born{chrono::Local::now().year() as u32%100+1}else{30}){2000}else{1900}}
 fn dots(n:&str)->String{n.char_indices().fold(String::new(),|mut out,(i,c)|{if i>0&&(n.len()-i).is_multiple_of(3){out.push('.');}out.push(c);out})}
 fn digits(s:&str)->String{s.chars().filter(char::is_ascii_digit).collect()}
 /// Digits of a phone number without its 0 or 84, in groups the engine reads one by one; groups typed that way already are kept.
@@ -110,13 +110,13 @@ fn read_numbers(s:&str)->String{
  let s=sub(re!("u",r"(?:\(\+84\)|\+84)[ \u00a0.–-]?(?:\(0\)[ \u00a0]?)?\(?((?:[35789](?:",SEP,r"\d){8}|2(?:",SEP,r"\d){9}))(?![.,]?\d)"),&s,|g|if has(re!("",r"^\+(?:\d+|84(?: \d{2,4}){2,4}|84(?:[.–-]\d{2,4}){2,4})$"),&g(0)){g(0)}else{format!("+84 {}",phone_groups(&digits(&g(1))).join(" "))});
  let s=sub(re!("iu",r"(?<![\p{L}\p{M}])((?:hotline|tổng đài|đầu số|gọi|điện thoại|liên hệ|s?đt|cskh)[ \t]*:?[ \t]+(?:số[ \t]+)?)(1[89]00(?:[ .–-]?\d){4}(?:(?:[ .–-]?\d){2})?)(?![.,]?\d|[ .–-]\d)"),&s,|g|g(1)+&digits(&g(2)));
  let s=sub(re!("u",r"(?<![\p{L}\p{M}\d.,/:_-])(",ISO,")",DASH,"(?=",ISO,")"),&s,|g|format!("{} đến ",g(1)));
- let s=sub(re!("u",r"((?:[Nn]gày|[Mm]ùng|[Mm]ồng)[ \t]+)?(?<![\p{L}\p{M}\d.,/:_-])((?:1[5-9]|20)\d{2})([/-])(\d{1,2})\3(\d{1,2})(?![\p{L}\p{M}\d]|[.,/:-]\d|\/)(?<!(?:[Ss]ố|[Nn]hà|chỉ|[Hh]ẻm|[Nn]gõ|[Kk]iệt|[Đđ]ường)[ \t:]+[\d/-]+)(?!(?<=(?<!(?:[Nn]gày|[Mm]ùng|[Mm]ồng)[ \t]+)\b\d{4}\/(?:[1-9]\/\d+|\d+\/[1-9]))[ \t]+\p{Lu})"),&s,|g|{let (d,m)=(int(g(5)),int(g(4)));if !is_day(d,m){return g(0)}format!("{}{} năm {}",if g(1).is_empty(){"ngày ".into()}else{g(1)},day_month(d,m),g(2))});
+ let s=sub(re!("u",r"((?:[Nn]gày|[Mm]ùng|[Mm]ồng)[ \t]+)?(?<![\p{L}\p{M}\d.,/:_-])((?:1[5-9]|20)\d{2})([/-])(\d{1,2})\3(\d{1,2})(?![\p{L}\p{M}\d]|[.,/:-]\d|\/)(?<!(?:[Ss]ố|[Nn]hà|chỉ|[Hh]ẻm|[Nn]gõ|[Kk]iệt|[Đđ]ường|(?<![\p{L}\p{M}])(?:[Ởở]|[Tt]ại))[ \t:]+[\d/-]+)(?!(?<=(?<!(?:[Nn]gày|[Mm]ùng|[Mm]ồng)[ \t]+)\b\d{4}\/[\d/]+)[ \t]+(?:đường|phố|hẻm|ngõ|ngách|kiệt|phường)(?![\p{L}\p{M}]))(?!(?<=(?<!(?:[Nn]gày|[Mm]ùng|[Mm]ồng)[ \t]+)\b\d{4}\/(?:[1-9]\/\d+|\d+\/[1-9]))[ \t]+\p{Lu})"),&s,|g|{let (d,m)=(int(g(5)),int(g(4)));if !is_day(d,m){return g(0)}format!("{}{} năm {}",if g(1).is_empty(){"ngày ".into()}else{g(1)},day_month(d,m),g(2))});
  let s=sub(re!("iu",r"(?<![\p{L}\p{M}])((?:sinh(?:[ \t]+vào)?(?:[ \t]+ngày)?|ngày|hôm|sáng|trưa|chiều|tối|đêm|khuya)[ \t]+)(\d{1,2})([./-])(\d{1,2})\3(\d{2})(?:([ \t]*(?:đến|tới|[-–])[ \t]*)(\d{1,2})\3(\d{1,2})\3(\d{2}))?(?![\p{L}\p{M}\d]|[.,/-]\d)"),&s,|g|{
   let n=|i|int(g(i));let to=!g(6).is_empty();if !is_day(n(2),n(4))||(to&&!is_day(n(7),n(8))){return g(0)}
   let end=if to{format!(" đến ngày {} năm {}",day_month(n(7),n(8)),full_year(n(9),false))}else{String::new()};
   format!("{}{}{} năm {}{end}",g(1),if has(re!("iu",r"(?:ngày|hôm)[ \t]+$"),&g(1)){""}else{"ngày "},day_month(n(2),n(4)),full_year(n(5),has(re!("iu","^sinh"),&g(1))))});
  let weak=re!("iu",r"^(?:từ|nghỉ|trong|diễn ra)[ \t]+$");
- let s=sub(re!("iu",DAY_CUE,r"(\d{1,2})",DASH,r"(\d{1,2})/(\d{1,2})(?![\p{L}\p{M}\d²³]|[ \t]*[/%]|[.,:-]\d)(?=[ \t]+(?!(?:năm[ \t]+\d|tại|ở|vì|do|để|này|tới|sẽ|sắp|âm lịch|dương lịch)(?![\p{L}\p{M}]))([\p{L}\d]+)|)"),&s,|g|{let (a,b,m)=(int(g(2)),int(g(3)),int(g(4)));if a>0&&a<b&&is_day(b,m)&&(b>m||!has(weak,&g(1)))&&(g(5).is_empty()||!has(re!("iu",r"^(?:từ|nghỉ|trong|diễn ra|tuần)[ \t]+$"),&g(1))){format!("{}{a} đến {}",g(1),day_month(b,m))}else{g(0)}});
+ let s=sub(re!("iu",DAY_CUE,r"(\d{1,2})",DASH,r"(\d{1,2})/(\d{1,2})(?![\p{L}\p{M}\d²³]|[ \t]*[/%]|[.,:-]\d)(?=[ \t]+((?:ngày|tuần|tháng)(?![ \t]+(?:nào|này|nay|sau|tới|đó|trong)(?![\p{L}\p{M}]))|(?:giờ|tiếng|buổi|tiết|điểm|câu|lớp|trường hợp|dân số)|(?<=/1[ \t]+)(?:người|em|bạn|học sinh|sinh viên|học viên|giáo viên|nhân viên|ca|phòng|nhóm|tổ|đội|bàn|hộ|suất|phần|lần|trận|bài|bộ|hộp|gói))(?![\p{L}\p{M}])|)"),&s,|g|{let (a,b,m)=(int(g(2)),int(g(3)),int(g(4)));if a>0&&a<b&&is_day(b,m)&&(b>m||!has(weak,&g(1)))&&(g(5).is_empty()||!has(re!("iu",r"^(?:từ|nghỉ|trong|diễn ra|tuần)[ \t]+$"),&g(1))){format!("{}{a} đến {}",g(1),day_month(b,m))}else{g(0)}});
  let s=sub(re!("iu",DAY_CUE,r"?(?<![\p{L}\p{M}\d.,/:_–-])(\d{1,2})/(\d{1,2})(/\d{4})?",DASH,r"(\d{1,2})/(\d{1,2})(/\d{4})?(?![\p{L}\p{M}\d]|[.,/:-]\d|/)"),&s,|g|{
   let (cue,d,m,y,d2,m2,y2)=(g(1),int(g(2)),int(g(3)),g(4),int(g(5)),int(g(6)),g(7));let (dated,cued)=(!y.is_empty()||!y2.is_empty(),!cue.is_empty());
   if !(is_day(d,m)&&is_day(d2,m2)&&(dated||d>m||d2>m2||cued&&!has(weak,&cue))&&(!y.is_empty()||(m,d)<(m2,d2)||m>m2+5)){return g(0)}
@@ -126,7 +126,7 @@ fn read_numbers(s:&str)->String{
  let s=sub(re!("iu",r"(?<![\p{L}\p{M}])(tháng[ \t]+)(\d{1,2})",DASH,r"(\d{1,2})(?:/|[ \t]+năm[ \t]+)(\d{4})(?![\d/-])"),&s,|g|{let (a,b)=(int(g(2)),int(g(3)));if a>0&&a<b&&b<=12{format!("{}{a} đến tháng {b} năm {}",g(1),g(4))}else{g(0)}});
  let s=sub(re!("iu",r"(?<![\p{L}\p{M}\d.,/:_–-])(\d{1,2}/\d{4})",DASH,r"(?=(?:tháng[ \t]+)?\d{1,2}/\d{4}(?![\d/-]))"),&s,|g|format!("{} đến ",g(1)));
  let s=sub(re!("iu",r"(?<![\p{L}\p{M}])(t[ỉỷ] số(?![ \t]+\d)(?:[ \t]+(?:của|trận đấu|trận|chung cuộc|chung kết|cuối cùng|hiện tại|hiệp (?:một|hai|[12])))*(?:(?:[ \t]+(?:đang|hiện|vẫn|tạm))?[ \t]+là|[ \t]*:)?[ \t]+)(\d{1,2})[ \t]*[-–—][ \t]*(\d{1,2})(?![\p{L}\p{M}\d]|[ \t]*(?:%|phần trăm|lần)|[/.,:]\d|[ \t]*[-–—][ \t]*\d)"),&s,|g|format!("{}{} {}",g(1),g(2),g(3)));
- sub(re!("u",r"(?<![\p{L}\p{M}\d.,])([1-9]\d{6,14})(",DASH,r"|[ \t]+(?:đến|tới|hoặc)[ \t]+)([1-9]\d{6,14})(?=[ \t]*(?:[₫đĐ]|[đĐ]ồng|ĐỒNG)(?!\p{L}))|(?<![\p{L}\p{M}\d.,])([1-9]\d{6,14})(?=[ \t]*(?:(?:đồng|ĐỒNG|Đồng(?![ \t]+\p{Lu}))(?![ \t]+(?:ý|thời|loạt|hồ|nghiệp|bộ|tình|hành|đội|sở hữu|chí|kiểm|giá(?![ \t]+trị)))|[đĐ]ô la)(?!\p{L}))"),&s,|g|if g(4).is_empty(){format!("{}{}{}",dots(&g(1)),if g(2).contains(char::is_alphabetic){g(2)}else{" đến ".into()},dots(&g(3)))}else{dots(&g(4))})
+ sub(re!("u",r"(?<![\p{L}\p{M}\d.,])([1-9]\d{6,14})(",DASH,r"|[ \t]+(?:đến|tới|hoặc)[ \t]+)([1-9]\d{6,14})(?=[ \t]*(?:[₫đĐ]|[đĐ]ồng|ĐỒNG)(?!\p{L}))|(?<![\p{L}\p{M}\d.,])([1-9]\d{6,14})(?=[ \t]*(?:(?:đồng|ĐỒNG|Đồng(?![ \t]+(?!Việt Nam)\p{Lu}))(?![ \t]+(?:ý|thời|loạt|hồ|nghiệp|bộ|tình|hành|đội|sở hữu|chí|kiểm(?![ \t]+tra)|giá(?![ \t]+trị)))|[đĐ]ô [lL]a)(?!\p{L}))"),&s,|g|if g(4).is_empty(){format!("{}{}{}",dots(&g(1)),if g(2).contains(char::is_alphabetic){g(2)}else{" đến ".into()},dots(&g(3)))}else{dots(&g(4))})
 }
 fn read_ranges(s:&str)->String{
  let units=re!("u",ALONE,"(-?",NUM,r"([ \t]?(?:°[CF]?|%|km/h|m/s|km[2²]|m[23²³]|kWh|km|cm|mm|kg|mg|ml|tr|GB|MB|TB|m|g|l|L|k|nghìn|ngàn|triệu|tỷ|tỉ)))",TO,"(?=-?",NUM,r"\2",ENDS,")|",ALONE,"(([$€¥£₩₫])",NUM,"[KMB]?)",TO,r"(?=\4\d)|",ALONE,"(",CLOCK,")",TO,"(?=",CLOCK,ENDS,")|",ALONE,r"(\d{1,2})[-–—](?=\d{1,2}h(?:\d{2})?",ENDS,")");
@@ -137,7 +137,7 @@ fn read_ranges(s:&str)->String{
 }
 fn normalize_spoken(s:&str,dictionary:&Dictionary)->String{
  let s=dictionary.apply(&strip_markup(&nfc(s)));let s=if s.contains('\u{2212}'){put(re!("u",r"\u2212(?<=(?:[\d)%°²³][ \t]*|[\p{L}\p{M}])\u2212|[\p{L}\p{M}][ \t]+\u2212(?=[ \t]))"),&s,"-")}else{s};let s=read_ranges(&read_numbers(&s));
- let s=if s.contains(['-','\u{2212}']){put(re!("imu",r"(?=[-\u2212])",LOOSE,r"(?:\u2212(?=[$€¥£₩₫₿₹₽]?\d)|-(?=[$€¥£₩₫₿₹₽]\d)|(?<=",BELOW,r")-(?=\d[\d.,]*[ \t]?(?:USD|EUR|euro|VND|VNĐ|JPY|GBP|CNY|[cdmn]?m)(?![\p{L}\p{M}\d²³]))|(?<!^[ \t]*)-(?=\d[\d.,]*[ \t]?(?:km/h|m/s|dB)(?![\p{L}\p{M}\d²³])))"),&s,"âm ")}else{s};
+ let s=if s.contains(['-','\u{2212}']){put(re!("imu",r"(?=[-\u2212])",LOOSE,r"(?:\u2212(?=[$€¥£₩₫₿₹₽]?\d)|-(?=[$€¥£₩₫₿₹₽]\d)|(?<=",BELOW,r"|[(\[:=,;][ \t]*)-(?=\d[\d.,]*[ \t]?(?:USD|EUR|euro|VND|VNĐ|JPY|GBP|CNY)(?![\p{L}\p{M}\d²³]))|(?<=",BELOW,r")-(?=\d[\d.,]*[ \t]?[cdmn]?m(?![\p{L}\p{M}\d²³]))|(?<!^[ \t]*)-(?=\d[\d.,]*[ \t]?(?:km/h|m/s|dB)(?![\p{L}\p{M}\d²³])))"),&s,"âm ")}else{s};
  let s=sub(re!("",r"\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b"),&s,|g|format!("{} năm {}",day_month(int(g(1)),int(g(2))),g(3)));
  let s=sub(re!("iu",r"((?<![\d.,])",PRICE,"(?=",DASH,PRICE,MONEY,r")|(?<![\p{L}\d.,/])\d{1,3}(?=[-–]",PRICE,MONEY,r")|\d(?=",DASH,r"\d[\d.,]*[ \t]*k[gm]",UNIT_TAIL,"))",DASH),&s,|g|format!("{} đến ",g(1)));
  let s=sub(re!("u",r"(\p{L}\d*)(?:[-–_]|(?<!\d)\.)(?=",PRICE,MONEY,")"),&s,|g|format!("{} - ",g(1)));
