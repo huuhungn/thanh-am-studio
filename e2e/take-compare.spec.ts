@@ -146,7 +146,7 @@ test('choosing a take in the inspector drops the audition: the strip, the dock a
  await page.getByRole('combobox',{name:'Bản đọc đang dùng'}).selectOption('t3');
  await expect(strip(page).getByRole('button').nth(2)).toHaveAttribute('aria-pressed','true');await expect(strip(page).getByRole('button').nth(1)).toHaveAttribute('aria-pressed','false');
  await expect(use(page)).toHaveCount(0);await expect(shown(page)).toContainText('Bản 3 ·');
- await unfocus(page);await page.keyboard.press('Space');await expect.poll(()=>starts(page).then(s=>s.length>1&&s.at(-1)!.len)).toBe(2);
+ await unfocus(page);const before=(await starts(page)).length;await page.keyboard.press('Space');await expect.poll(()=>starts(page).then(s=>s.length>before&&s.at(-1)!.len)).toBe(2); // none so far when the audition was stopped before its sound was loaded
  await page.keyboard.press('Space');await unfocus(page);await page.keyboard.press('Control+z');await expect(shown(page)).toContainText('Bản 1 ·');await expect(strip(page).getByRole('button').nth(0)).toHaveAttribute('aria-pressed','true');
 });
 

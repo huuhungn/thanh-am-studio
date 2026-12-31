@@ -80,8 +80,9 @@ test('a segment shows only its own take bars: the old ones go at once on a switc
  await page.keyboard.press('Space');await expect(play(page)).toHaveAccessibleName('Dừng');
  await play(page).click();
  await page.locator('article.segment').nth(1).click();
- await expect(page.locator('.waveform span')).toBeVisible();
+ await expect(page.locator('article.segment').nth(1)).toHaveClass(/selected/);
  expect(await bars(page)).toBe(0);
+ await expect(page.locator('.waveform')).toBeVisible();await expect(page.locator('.waveform span')).toHaveCount(0); // segment 2 has a take that is still loading, so the strip does not say there is no audio
  hold.release();await expect.poll(()=>bars(page)).toBe(100);
  expect(await page.locator('.waveform i').evaluateAll(l=>Math.max(...l.map(i=>parseFloat((i as HTMLElement).style.height))))).toBe(3); // the quiet take's bars, not the loud one's
 });
