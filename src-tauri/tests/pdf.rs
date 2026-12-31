@@ -25,10 +25,15 @@ fn file(objects: &[String], trailer: &str) -> Vec<u8> {
 
 /// Pages of 600 by 800 points with lines of (left, top, size, text) in Helvetica.
 fn typed(pages: &[Vec<(u32, u32, u32, String)>]) -> Vec<u8> {
+    laid("", pages)
+}
+
+/// The same with something drawn on every page first.
+fn laid(under: &str, pages: &[Vec<(u32, u32, u32, String)>]) -> Vec<u8> {
     let kids: String = (0..pages.len()).map(|i| format!("{} 0 R ", 4 + 2 * i)).collect();
     let mut objects = vec!["<</Type/Catalog/Pages 2 0 R>>".into(), format!("<</Type/Pages/Count {}/Kids[{kids}]>>", pages.len()), "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>".into()];
     for lines in pages {
-        let stream: String = lines.iter().map(|(x, y, size, text)| format!("BT /F {size} Tf {x} {} Td ({text}) Tj ET\n", 800 - y)).collect();
+        let stream = under.to_string() + &lines.iter().map(|(x, y, size, text)| format!("BT /F {size} Tf {x} {} Td ({text}) Tj ET\n", 800 - y)).collect::<String>();
         objects.push(format!("<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 800]/Resources<</Font<</F 3 0 R>>>>/Contents {} 0 R>>", objects.len() + 2));
         objects.push(format!("<</Length {}>>stream\n{stream}\nendstream", stream.len()));
     }
@@ -86,6 +91,15 @@ fn only_a_line_that_is_certainly_a_running_one_is_dropped() {
 fn words_cut_by_the_end_of_a_line_are_whole_again() {
     let lines = [line(100, "All we have is the same old infor-"), line(116, "mation that people in Long-"), line(132, "Xuyen know of it.")];
     assert_eq!(pdf_text(typed(&[lines.to_vec()])).unwrap().0, "All we have is the same old information that people in Long-Xuyen know of it.");
+}
+
+#[test]
+fn a_picture_book_is_text_and_a_scan_with_the_name_of_its_app_is_not() {
+    let picture = "q 500 0 0 500 50 250 cm BI /W 1 /H 1 /BPC 8 /CS /G ID x EI Q\n";
+    let book = ["Once there was a small cat.", "It lived by the sea.", "One day it saw a boat.", "The end."];
+    assert_eq!(pdf_text(laid(picture, &book.map(|t| vec![line(700, t)]))).unwrap().0.matches('.').count(), 4);
+    let scan: Vec<_> = (1..5).map(|n| vec![line(700, &format!("Scanned with an app {n}"))]).collect();
+    assert_eq!(pdf_text(laid(picture, &scan)), Err("PDF_NO_TEXT".into()));
 }
 
 #[test]

@@ -239,7 +239,7 @@ pub fn pdf_text(data: Vec<u8>) -> Result<(String, bool), String> {
         width: 0.0, height: 0.0, lines: Vec::new(), line: Line::default(), space: None, marks: Vec::new(), last: (String::new(), 0.0, 0.0),
         fonts: HashMap::new(), hidden: false, images: 0, glyphs: 0, unknown: 0, bytes: 0,
     };
-    let (mut pages, mut pictures) = (Vec::new(), 0usize);
+    let (mut pages, mut pictures) = (Vec::new(), Vec::new());
     for page in pdf.pages().iter() {
         let (width, height) = page.render_dimensions();
         (reader.width, reader.height, reader.images) = (width as f64, height as f64, 0);
@@ -249,17 +249,22 @@ pub fn pdf_text(data: Vec<u8>) -> Result<(String, bool), String> {
         interpret_page(page, &mut context, &mut reader);
         reader.end_line();
         let lines = in_order(std::mem::take(&mut reader.lines), reader.width);
-        pictures += usize::from(reader.images > 0 && lines.iter().map(|l| l.text.len()).sum::<usize>() < 80);
+        let words: String = lines.iter().flat_map(|l| l.text.chars()).filter(|c| c.is_alphabetic()).collect();
+        if reader.images > 0 && words.len() < 80 {
+            pictures.push(words);
+        }
         pages.push((reader.width, lines));
     }
     if reader.bytes > MAX_TEXT {
         return Err("TEXT_FILE_TOO_LARGE".into());
     }
-    // pictures of pages, perhaps with the name of the scanner app on each, or letters that say nothing of what they are
     if pages.is_empty() {
         return Err(INVALID.into());
     }
-    if pictures * 2 > pages.len() || reader.unknown * 3 > reader.glyphs {
+    // pictures of pages, perhaps with the name of the scanner app on each (a picture book says something else on every page),
+    // or letters that say nothing of what they are
+    let scans = pictures.iter().filter(|words| words.is_empty() || pictures.iter().filter(|other| other == words).count() > 1).count();
+    if scans * 2 > pages.len() || reader.unknown * 3 > reader.glyphs {
         return Err(NO_TEXT.into());
     }
     let mut stretch = Stretch::default();
