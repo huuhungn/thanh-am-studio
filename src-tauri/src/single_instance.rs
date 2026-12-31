@@ -38,7 +38,7 @@ pub fn probe(id:&str,timeout_ms:u32)->Running{unsafe{
 
 /// Before the plugin's init: shows the box and exits when the running instance does not answer. The wait is the plugin's own 10 s, so a first
 /// instance that is only starting (cold start about 4 s, setup runs on its UI thread) still gets the plugin's forward; ABORTIFHUNG ends a real hang at once.
-/// shortcut: a first instance whose startup blocks its UI thread for more than about 5 s counts as hung to Windows and gets the box.
+/// shortcut: a first instance whose startup blocks its UI thread for more than about 5 s (ending an old WebView2 below can take most of that) counts as hung to Windows and gets the box.
 pub fn exit_if_unresponsive(id:&str){if probe(id,10_000)==Running::Unresponsive{crate::message_box(MESSAGE);std::process::exit(0)}}
 
 /// Processes that have `file` open, asked from Restart Manager.
@@ -58,14 +58,14 @@ fn end_webview(pid:u32){unsafe{
 }}
 
 /// Ends the WebView2 that a killed app left behind: it can run on for a minute, and no window opens while it has the data folder (0x800700AA).
-/// Call it once this is the only instance, so what still holds the folder's lock file belongs to nobody. It gets 1 s to end by itself, as after a normal exit.
+/// Call it once this is the only instance, so what still holds the folder's lock file belongs to nobody. It gets 2 s to end by itself, as after a normal exit.
 /// Chromium deletes the lock file when it ends, so a normal start costs one look for a file.
 pub fn end_orphaned_webview(folder:&std::path::Path){
  let lock=folder.join("lockfile");
  for i in 0..20{
   if !lock.exists(){return}
   let pids=holders(&lock);if pids.is_empty(){return}
-  if i>=4{pids.into_iter().for_each(end_webview)}
+  if i>=8{pids.into_iter().for_each(end_webview)}
   std::thread::sleep(std::time::Duration::from_millis(250));
  }
 }

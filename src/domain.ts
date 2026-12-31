@@ -390,11 +390,10 @@ const WORD_RE=/[\p{L}\p{N}]+/gu;
 const checkText=(text:string)=>spokenText(text).replace(/<\/?en>/g,' ');
 export const checkWords=(text:string)=>wordTokens(checkText(text));
 /** The words of a text plus what is spoken without letters: symbols, a minus, the marks inside a number. The dot of an amount below a million does not count: up to v1.0.31 "25.000đ" was sent as "25000 đồng" and read the same. */
-const amounts=(text:string)=>text.normalize('NFC').toLowerCase().replace(/(?<![\d.,])(\d{1,3})\.(\d{3})/g,'$1$2');
-const spokenKey=(text:string)=>(amounts(checkText(text)).match(/\p{N}+|\p{L}+|[%$€£+&°=/@×]|(?<![\p{L}\d])[-\u2212](?=\d)|(?<=\d)[.,:](?=\d)/gu)??[]).join(' ');
-const HEARD=new RegExp(`${PAUSE_MARK.source}|${CUE_MARK.source}|\\p{N}+|\\p{L}+|[%$€£+&°=/@×.,;:!?…]|(?<![\\p{L}\\d])[-\u2212](?=\\d)`,'giu');
-/** What a listener hears of a sent text: the words of spokenKey with the pauses, cues and punctuation between them. English tags, spaces and other marks do not count, so audio made under another English setting or an older rule is not made again. */
-export const heardKey=(text:string)=>(amounts(text.replace(/<\/?en>/g,' ')).match(HEARD)??[]).join(' ');
+const amounts=(text:string)=>text.normalize('NFC').replace(/(?<![\d.,])(\d{1,3})\.(\d{3})(?!\d)/g,'$1$2');
+const spokenKey=(text:string)=>(amounts(checkText(text)).toLowerCase().match(/\p{N}+|\p{L}+|[%$€£+&°=/@×]|(?<![\p{L}\d])[-\u2212](?=\d)|(?<=\d)[.,:](?=\d)/gu)??[]).join(' ');
+/** The sent text without what must not make a finished take again: spacing, the dot of an amount, and, on purpose, the English tags, so that switching the reading of English words does not make a whole book again (one segment can be made again by hand). Everything else can change the reading: "AI" and "ai", "2,5" and "2, 5", a dash, a bracket. */
+export const heardKey=(text:string)=>amounts(text.replace(/<\/?en>/g,'')).replace(/\s+/g,' ').trim();
 /** The text every finished tts job sent, by the asset it made (a take keeps only the asset). */
 export const sentTexts=(jobs:Job[]):Map<string,string>=>new Map(jobs.flatMap(j=>j.kind==='tts'&&j.status==='succeeded'&&typeof j.payload.text==='string'&&typeof j.result?.asset_id==='string'?[[j.result.asset_id,j.payload.text] as const]:[]));
 /** Whether the selected take reads other words than the segment would send now (edited, split, merged, or read by another rule since). Punctuation, pauses and English tags do not count; a take with no known job is never stale. */

@@ -62,7 +62,8 @@ fn a_webview_left_by_a_killed_app_is_ended(){
  let mut left=std::process::Command::new(&exe).args(["/d","/c","set /p x= >lockfile"]).current_dir(dir.path()).stdin(std::process::Stdio::piped()).spawn().unwrap();
  while !dir.path().join("lockfile").exists(){thread::sleep(std::time::Duration::from_millis(20))}
  assert!(left.try_wait().unwrap().is_none());
- end_orphaned_webview(dir.path());
+ end_orphaned_webview(dir.path());thread::sleep(std::time::Duration::from_millis(100));
+ assert!(left.try_wait().unwrap().is_some(),"still running"); // before wait(), which closes stdin and so lets cmd.exe end by itself
  assert_eq!(left.wait().unwrap().code(),Some(1));
 }
 

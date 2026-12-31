@@ -4,10 +4,11 @@ import type {Job,Project} from './types';
 // What a segment row shows about its newest tts job.
 const job=(id:string,segment:string,status:Job['status'],progress=0,created_at='2026-11-22T00:00:00Z',extra:Partial<Job>={}):Job=>({id,kind:'tts',project_id:'p1',payload:{segment_id:segment},status,progress,error:null,result:null,created_at,updated_at:created_at,...extra});
 describe('heardKey',()=>{
- it('tells apart words, pauses, cues and punctuation, and nothing a listener does not hear',()=>{
+ it('leaves out spacing, the dot of an amount and English tags, and nothing else',()=>{
   const key=heardKey('Xin chào. [nghỉ 0.5s] Giá 25.000 đồng.');
-  for(const other of ['Xin chào.  [nghỉ 0.5s] giá 25000 đồng. ','<en>Xin</en> chào. [nghỉ 0.5s] Giá 25.000 đồng.'])expect(heardKey(other),other).toBe(key);
-  for(const other of ['Xin chào. [nghỉ 2s] Giá 25.000 đồng.','Xin chào. Giá 25.000 đồng.','Xin chào? [nghỉ 0.5s] Giá 25.000 đồng.','Xin chào. [nghỉ 0.5s] [thở dài] Giá 25.000 đồng.','Xin chào. [nghỉ 0.5s] Giá 25,5 đồng.','Xin chào. [nghỉ 0.5s] Giá -25.000 đồng.'])expect(heardKey(other),other).not.toBe(key);
+  for(const other of ['Xin chào.  [nghỉ 0.5s] Giá 25000 đồng. ','<en>Xin</en> chào. [nghỉ 0.5s] Giá 25.000 đồng.'])expect(heardKey(other),other).toBe(key);
+  for(const other of ['Xin chào. [nghỉ 2s] Giá 25.000 đồng.','Xin chào. Giá 25.000 đồng.','Xin chào? [nghỉ 0.5s] Giá 25.000 đồng.','Xin chào. [nghỉ 0.5s] [thở dài] Giá 25.000 đồng.','Xin chào. [nghỉ 0.5s] Giá 25,5 đồng.','Xin chào. [nghỉ 0.5s] Giá -25.000 đồng.','Xin chào. [nghỉ 0.5s] giá 25.000 đồng.'])expect(heardKey(other),other).not.toBe(key);
+  for(const [a,b] of [['AI','ai'],['thế kỷ XX','thế kỷ xx'],['2,5','2, 5'],['8:30','8: 30'],['10-20','10 20'],['Hà Nội — thủ đô','Hà Nội thủ đô'],['(em)','em'],['#1','1'],['3.1415','31415']])expect(heardKey(a),a).not.toBe(heardKey(b));
  });
 });
 

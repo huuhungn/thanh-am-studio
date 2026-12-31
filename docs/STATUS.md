@@ -1374,11 +1374,11 @@ aligned from both ends).
 
 - When only the app process dies (Task Manager, a crash), its WebView2 can run on for more than 12 s and keeps the data folder: every new start in
   that time ended with "0x800700AA, the requested resource is in use" (7 logged start errors in 14 quick restarts; 1.0.32 has the same start code).
-  `end_orphaned_webview` (single_instance.rs) now asks Restart Manager who has `EBWebView/lockfile` open before the window is made, gives it 1 s
+  `end_orphaned_webview` (single_instance.rs) now asks Restart Manager who has `EBWebView/lockfile` open before the window is made, gives it 2 s
   and then ends it, only when it is `msedgewebview2.exe`. 26 quick restarts, half of them with only the app killed: no start error; a start that has
   to clear an old WebView2 takes up to about 4 s.
-- A take is made again only when what is heard changes (`heardKey`): English tags, spacing and the dots of amounts do not count, so turning
-  the reading of English words on or off keeps the audio of a finished script.
+- A finished take is kept while its sent text is the same apart from spacing, the dots of amounts and the English tags (`heardKey`). The tags
+  change how some words are read, but switching the reading of English words must not make a whole book again; a segment can be made again by hand.
 
 ### In v2.0.0: the packaged harness runs against the rebuilt interface on a normal PC (2026-12-31)
 
