@@ -41,7 +41,7 @@ test('with nothing running the queue button is just "Hàng đợi": no ring, no 
 for(const [what,jobs,says,count,ring] of [
  ['a voice',[{kind:'tts'}],'Đang tạo giọng 40 %',1,0.4],
  ['a transcription, with its file',[{kind:'stt',payload:{name:'phong-van.wav'},progress:0.62}],'Đang chép lời phong-van.wav 62 %',1,0.62],
- ['a file being written',[{kind:'render',payload:{name:'Chương 1'},progress:0.125}],'Đang lưu âm thanh Chương 1 13 %',1,0.125],
+ ['a file being written',[{kind:'render',payload:{name:'Chương 1'},progress:0.125}],'Đang lưu tệp Chương 1 13 %',1,0.125],
  ['the background music being taken out',[{kind:'separate',progress:0.5}],'Đang tách nhạc nền 50 %',1,0.5],
  ['a voice sample being cleaned',[{kind:'clone_preview',progress:0.5}],'Đang làm sạch mẫu giọng 50 %',1,0.5],
  ['a download, by the name the settings give the pack',[{kind:'model_download',project_id:null,payload:{model_id:'whisper-turbo'},progress:0.07}],'Đang tải Chép lời chính xác 7 %',1,0.07],
@@ -53,8 +53,8 @@ for(const [what,jobs,says,count,ring] of [
  await expect(queue(page).locator('.ring circle').last()).toHaveAttribute('stroke-dasharray',`${ring} 1`);
 });
 test('the ring and the text follow the job without announcing each step, and end with it',async({page})=>{
- await open(page,{jobs:[{kind:'render',progress:0.2}]});await expect(queue(page)).toHaveText('Đang lưu âm thanh 20 %');
- await page.evaluate(()=>{(window as any).jobs[0].progress=0.8;});await expect(queue(page)).toHaveText('Đang lưu âm thanh 80 %');await expect(queue(page).locator('.ring circle').last()).toHaveAttribute('stroke-dasharray','0.8 1');
+ await open(page,{jobs:[{kind:'render',progress:0.2}]});await expect(queue(page)).toHaveText('Đang lưu tệp 20 %');
+ await page.evaluate(()=>{(window as any).jobs[0].progress=0.8;});await expect(queue(page)).toHaveText('Đang lưu tệp 80 %');await expect(queue(page).locator('.ring circle').last()).toHaveAttribute('stroke-dasharray','0.8 1');
  expect(await queue(page).evaluate(e=>!!e.closest('[aria-live],[role=status],[role=alert]')||!!e.querySelector('[aria-live],[role=status],[role=alert]')),'a live region would read every percent aloud').toBe(false);
  await page.evaluate(()=>{(window as any).jobs[0].status='succeeded';});await expect(queue(page)).toHaveAccessibleName('Hàng đợi');
 });

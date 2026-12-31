@@ -97,7 +97,7 @@ describe('noticeText',()=>{
  it('titles a failed job by its kind and points to the error',()=>{
   const tail=' · Mở Vang để xem lỗi.';
   expect(noticeText([done('stt','failed','a.mp3',2)])).toEqual({title:'Chép lời không thành công',body:`a.mp3 · 2 phút${tail}`});
-  expect(noticeText([done('render','failed','b',2)]).title).toBe('Lưu âm thanh không thành công');
+  expect(noticeText([done('render','failed','b',2)]).title).toBe('Lưu tệp không thành công');
   expect(noticeText([done('separate','failed','c.wav',2)])).toEqual({title:'Tách nhạc nền không thành công',body:`c.wav · 2 phút${tail}`});
  });
  it('writes the duration in seconds, minutes, or hours and minutes',()=>{

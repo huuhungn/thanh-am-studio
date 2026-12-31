@@ -144,7 +144,7 @@ const scenarios:Record<string,(page:Page)=>Promise<void>>={
  },
  'models: "Bộ xử lý" set to Python for TTS, STT, export and the cloned-voice preview':async page=>{
   await go(page,'Cài đặt');await page.getByText('Nâng cao',{exact:true}).click(); // the processor panel is folded away
-  for(const label of [/^Đọc/,'Chép lời','Lưu âm thanh','Làm sạch mẫu giọng']){const s=page.locator('.engine-rows label').filter({hasText:label}).locator('select');await s.selectOption('python');await expect(s).toHaveValue('python');}
+  for(const label of [/^Đọc/,'Chép lời','Lưu tệp','Làm sạch mẫu giọng']){const s=page.locator('.engine-rows label').filter({hasText:label}).locator('select');await s.selectOption('python');await expect(s).toHaveValue('python');}
  },
 };
 

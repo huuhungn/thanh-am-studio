@@ -147,6 +147,7 @@ const ROWS:Row[]=[
  ...dictionary('panel dictionary','tts',[WORDS],INSP,'Xóa TPHCM'),
  ['dock: Nghe','studio','tts',[],['button','Nghe',DOCK]],
  ['dock: Đổi giọng','studio','tts',[],VOICE],
+ ['voice picker: Tốc độ đọc','studio','tts',[VOICE],['combobox','Tốc độ đọc',DIALOG]],
  ...each(['Giọng thử','Thêm giọng của bạn…','Xong','Đóng chọn giọng'],n=>[`voice picker: ${n}`,'studio','tts',[VOICE],['button',n,DIALOG]]),
  ['dock: So sánh bản đọc','studio','tts',[],['toolbar','So sánh bản đọc',DOCK]],
  ['dock: Bản 1','studio','tts',[],['button',/^Bản 1 · /,DOCK]],

@@ -64,7 +64,7 @@ const FORMATS={mp3:'MP3',wav:'WAV',m4a:'M4A',flac:'FLAC',opus:'Opus',m4b:'M4B (s
 const SHAPES={'9:16':'Dọc 9:16','16:9':'Ngang 16:9','1:1':'Vuông 1:1'};
 type Shape=keyof typeof SHAPES;
 type Format=keyof typeof FORMATS;
-const JOB_NOW:Record<string,string>={tts:'Đang tạo giọng',stt:'Đang chép lời',render:'Đang lưu âm thanh',separate:'Đang tách nhạc nền',clone_preview:'Đang làm sạch mẫu giọng',model_download:'Đang tải'};
+const JOB_NOW:Record<string,string>={tts:'Đang tạo giọng',stt:'Đang chép lời',render:'Đang lưu tệp',separate:'Đang tách nhạc nền',clone_preview:'Đang làm sạch mẫu giọng',model_download:'Đang tải'};
 const baseName=(path:string)=>path.split(/[\\/]/).pop()!.replace(/\.[^.]+$/,'');
 const blank=(s:Segment)=>!hasWords(s.text)&&!s.takes.length&&!s.chapter; // a row without words left in the script: reading and saving pass it by
 let sayingTick:string|null=null;
@@ -609,7 +609,7 @@ export default function App(){
     <UpdateSettings current={version} auto={updates.auto} state={updates.state} last={updates.last} onAuto={updates.setAuto} onCheck={()=>void updates.check(true).catch(()=>{})} onDownload={downloadUpdate} onStop={updates.stop} onInstall={installNow} onShowChanges={()=>setChanges(updates.state.version?[feedEntry(updates.state),...CHANGELOG]:CHANGELOG)}/>
     <details className="mc-advanced" open={advOpen} onToggle={e=>setAdvOpen(e.currentTarget.open)}><summary>Nâng cao</summary><p>{runtime?.message??'Đang kiểm tra các phần chạy nền…'}</p><div className="runtime-checks">{[['Python',runtime?.python_ready],['Bộ xử lý',runtime?.worker_ready],['FFmpeg',runtime?.ffmpeg_ready]].map(([name,ready])=><span key={String(name)} className={ready?'is-ready':''}>{ready&&<Check size={16}/>}{name} · {ready?'Sẵn sàng':'Chưa sẵn sàng'}</span>)}</div>
      <h3>Bộ xử lý</h3><p className="hint">Vang dùng bộ xử lý gốc khi có, và tự chạy lại bằng Python nếu bộ xử lý gốc gặp lỗi nội bộ. Bộ xử lý gốc: {runtime?.native_worker_ready?'sẵn sàng':'chưa có trong bản này'}. Đã chạy lại bằng Python: {runtime?.fallback_count??0} lần.</p>
-     <div className="engine-rows">{([['tts','Đọc'],['stt','Chép lời'],['render','Lưu âm thanh'],['download','Tải gói'],['clone_preview','Làm sạch mẫu giọng']] as const).map(([op,label])=><label key={op}><span>{label}</span><select value={engines[op]??'auto'} disabled={!desktop||busy} onChange={e=>void run(()=>saveEngine(op,e.target.value as WorkerEngine))}><option value="auto">Tự động</option><option value="python">Luôn dùng Python</option></select></label>)}</div>
+     <div className="engine-rows">{([['tts','Đọc'],['stt','Chép lời'],['render','Lưu tệp'],['download','Tải gói'],['clone_preview','Làm sạch mẫu giọng']] as const).map(([op,label])=><label key={op}><span>{label}</span><select value={engines[op]??'auto'} disabled={!desktop||busy} onChange={e=>void run(()=>saveEngine(op,e.target.value as WorkerEngine))}><option value="auto">Tự động</option><option value="python">Luôn dùng Python</option></select></label>)}</div>
      <button className="outlined mc-diag" disabled={busy} onClick={()=>void run(saveDiagnostics)}><Download size={16}/>Lưu nhật ký chẩn đoán</button></details>
     <section className="about"><p>Vang {version}. Mọi thứ chạy trên máy bạn: chữ và giọng nói không gửi đi đâu. Vang chỉ hỏi GitHub để tìm bản mới, và tắt được ở mục Cập nhật.</p></section></div>}
   </main>
