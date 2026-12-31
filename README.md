@@ -9,7 +9,8 @@ your projects, voices and downloaded models.
 ![Vang reading a short story: the word being spoken is marked in yellow, with one play button and one save button below](docs/vang.png)
 
 - **Read.** 25 preset voices, or your own cloned voice, from an audio file or recorded with the microphone in the settings. Paste text or open TXT, Word, PDF, EPUB, SRT or VTT (a book keeps its chapters); the word
-  being read lights up in the text. Save as MP3, WAV, M4A, FLAC, Opus or an M4B audiobook with chapters.
+  being read lights up in the text. Save as MP3, WAV, M4A, FLAC, Opus, an M4B audiobook with chapters, or an MP4 video
+  with the words on screen, each lit as it is said (9:16, 16:9 or 1:1).
 - **Read anywhere.** Select text in any other application, press `Ctrl+Alt+G`, and Vang reads it. Press it again to stop. Vang can wait beside the clock for it, from the moment Windows starts.
   The key can be changed or turned off in the settings.
 - **Transcribe.** Audio or video to text, with speakers told apart. Save as TXT, SRT or VTT, or have it
@@ -68,6 +69,7 @@ $vang = "$env:LOCALAPPDATA\Vang\vang-cli.exe"
 & $vang status
 & $vang speak "Xin chào các bạn." -o hello.mp3
 & $vang speak --file book.epub -o book.m4b --voice "Trúc Ly" --speed 1.1
+& $vang speak --file story.txt -o story.mp4 --shape 9:16
 & $vang transcribe meeting.m4a -o meeting.srt
 & $vang models install vieneu-v3 --accept-license
 ```

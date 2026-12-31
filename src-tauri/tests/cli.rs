@@ -19,6 +19,7 @@ fn worker(exe:&Path){
     let f=out.join(item["output_name"].as_str().unwrap());fs::write(&f,format!("{}|{}|{}\n",item["voice_id"].as_str().unwrap_or(if item["reference_path"].is_string(){"own"}else{"-"}),item["speed"],text)).unwrap();emit(json!({"event":"item","index":i,"result":{"path":f,"duration_ms":1000,"sample_rate":48000}}));}
    emit(json!({"event":"result","result":{}}));}
   "render"=>{let f=out.join(format!("out.{}",p["format"].as_str().unwrap()));let mut text:String=p["clips"].as_array().unwrap().iter().map(|c|read(&c["path"])).collect();if p["format"]=="m4b"{text+=&json!({"title":p["title"],"chapters":p["chapters"]}).to_string();}
+   if p["format"]=="mp4"{text+=&json!({"title":p["title"],"chapters":p["chapters"],"video":p["video"],"words":p["clips"].as_array().unwrap().iter().map(|c|&c["words"]).collect::<Vec<_>>()}).to_string();}
    fs::write(&f,text).unwrap();emit(json!({"event":"result","result":{"path":f,"duration_ms":2500,"sample_rate":48000}}));}
   "stt"=>{let text=read(&p["input_path"]);if react(&text){refused("x")}
    let two=p["diarize_model_path"].is_string();emit(json!({"event":"result","result":{"segments":if text.is_empty(){json!([])}else{json!([{"start":0.0,"end":1.25,"text":text,"speaker":if two{json!(0)}else{Value::Null}},{"start":1.25,"end":2.0,"text":"Hết.","speaker":if two{json!(1)}else{Value::Null}}])}}}));}
@@ -105,6 +106,13 @@ fn documents_keep_their_chapters(){
  e.json(&["speak","--file","thư.docx","-o","thư.flac"]);assert_eq!(e.read("thư.flac"),"-|1.0|Kính gửi anh.\n");
  fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/book.pdf"),e.at("work/Truyện.pdf")).unwrap();
  let r=e.json(&["speak","--file","Truyện.pdf","-o","Truyện.m4b"]);assert_eq!(r["chapters"],2,"{r}");let made=e.read("Truyện.m4b");let marks:Value=serde_json::from_str(made.lines().last().unwrap()).unwrap();assert_eq!((&marks["title"],&marks["chapters"][1]["title"]),(&json!("Truyện"),&json!("Chương 2")),"{made}");
+ // A video has the words with their times and a title: the chapters, else the name of the file, and none for a text of its own.
+ let video=|args:&[&str]|{e.json(&[args,&["-o","v.mp4","--force"]].concat());let made=e.read("v.mp4");serde_json::from_str::<Value>(made.lines().last().unwrap()).unwrap()};
+ let v=video(&["speak","--file",&book("epub")]);assert_eq!((&v["video"],v["chapters"].as_array().unwrap().len()),(&json!("9:16"),2),"{v}");
+ let v=video(&["speak","--file","thư.docx","--shape","1:1"]);assert_eq!((&v["video"],&v["title"],&v["chapters"]),(&json!("1:1"),&json!("thư"),&json!([])));
+ assert_eq!(v["words"],json!([[{"text":"Kính","start_ms":0},{"text":" "},{"text":"gửi","start_ms":333},{"text":" "},{"text":"anh","start_ms":667},{"text":"."}]]));
+ let v=video(&["speak","Đầu.\n[P1] Một."]);assert_eq!((&v["title"],&v["chapters"]),(&Value::Null,&json!([{"index":1,"title":"P1"}])));
+ for bad in [&["-o","x.mp4","--shape","4:3"][..],&["-o","x.wav","--shape","1:1"]]{let (code,_,err)=e.run(&[&["speak","a"],bad].concat());assert!(code==2&&err.contains("USAGE"),"{err}");}
 }
 /// 3 GB of spaces in a file of some kilobytes. The process that reads it is stopped at its limit; this one goes on and says why.
 fn a_pdf_that_asks_for_too_much_is_refused(){

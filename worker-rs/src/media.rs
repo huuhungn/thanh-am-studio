@@ -110,6 +110,31 @@ pub fn run_process(args: &[String]) -> Result<String> {
     Ok(done.stdout)
 }
 
+/// Runs a tool in the folder `dir` and hands over each line of its standard output as it comes; fails as `run_process` does.
+pub fn run_watched(args: &[String], dir: &Path, line: &mut dyn FnMut(&str)) -> Result<()> {
+    let mut command = Command::new(&args[0]);
+    command.args(&args[1..]).current_dir(dir).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, CREATE_NO_WINDOW);
+    let mut child = command.spawn().map_err(|e| WorkerError::py("FileNotFoundError", e))?;
+    let mut errors = child.stderr.take().expect("piped stderr");
+    let errors = std::thread::spawn(move || {
+        let mut all = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut errors, &mut all);
+        all
+    });
+    let output = std::io::BufReader::new(child.stdout.take().expect("piped stdout"));
+    for text in std::io::BufRead::lines(output).map_while(std::result::Result::ok) {
+        line(&text);
+    }
+    let code = child.wait().map_err(|e| WorkerError::py("OSError", e))?.code().unwrap_or(-1);
+    let stderr = decode(&errors.join().unwrap_or_default());
+    if code != 0 {
+        return Err(failure(&Finished { code, stdout: String::new(), stderr }, "Audio process failed."));
+    }
+    Ok(())
+}
+
 /// Integrated loudness in LUFS (EBU R128; `-inf` for silence) of the audio the filtergraph `graph` makes from `inputs`.
 pub fn loudness(ffmpeg: &str, inputs: &[String], graph: &str) -> Result<f64> {
     let mut args: Vec<String> = vec![ffmpeg.into(), "-nostdin".into(), "-hide_banner".into(), "-nostats".into()];

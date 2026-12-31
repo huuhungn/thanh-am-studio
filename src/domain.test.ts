@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {fileName,titleFrom,jsonEqual,matchWords,audiobook,chapterFileName,chapterGroups,dubPlan,dubSummary,dubOverruns,takeTrim,progressLabel,jobProgressLabel,taskbarProgress,parseSubtitles,exportSubtitles,normalizeText,splitText,splitTranscript,mergeTranscript,clipDuration,validateRecipe,ttsTranscript,makeSegment,splitSegment,mergeSegments,restoreSnapshot,addTranscriptRow,validRange,replaceInTranscript,searchParts,suspiciousRows,rowAt,spokenText,insertAtCursor,checkSummary,normalizedParts,transcriptToScript,barState,speakerSlots,scriptChunks,seconds,timestamp} from './domain';
+import {fileName,titleFrom,jsonEqual,matchWords,audiobook,videoTitles,chapterFileName,chapterGroups,dubPlan,dubSummary,dubOverruns,takeTrim,progressLabel,jobProgressLabel,taskbarProgress,parseSubtitles,exportSubtitles,normalizeText,splitText,splitTranscript,mergeTranscript,clipDuration,validateRecipe,ttsTranscript,makeSegment,splitSegment,mergeSegments,restoreSnapshot,addTranscriptRow,validRange,replaceInTranscript,searchParts,suspiciousRows,rowAt,spokenText,insertAtCursor,checkSummary,normalizedParts,transcriptToScript,barState,speakerSlots,scriptChunks,seconds,timestamp} from './domain';
 import {fuzzyRank,hasWords} from './domain';
 import type {Project,Take} from './types';
 describe('subtitle and text contracts',()=>{
@@ -365,6 +365,14 @@ describe('chapters',()=>{
   expect(audiobook('ạ'.repeat(171),segs('😀'.repeat(129)))).toEqual({title:'ạ'.repeat(170),chapters:[{index:0,title:'😀'.repeat(128)}]});
   expect(audiobook('x',segs(...Array(1000).fill('P'))).chapters).toHaveLength(1000);
   expect(()=>audiobook('x',segs(...Array(1001).fill('P')))).toThrow('tối đa 1.000 chương');
+ });
+ it('a video shows chapter names or the project name, but no name that repeats the text and none before the first chapter',()=>{
+  const text=(t:string,...chapters:(string|null)[])=>segs(...chapters).map(s=>({...s,text:t}));
+  expect(videoTitles('Dế Mèn phiêu lưu ký',text('Tôi sống độc lập.',null))).toEqual({title:'Dế Mèn phiêu lưu ký',chapters:[]});
+  for(const name of ['Tôi sống…','Dự án mới',' '])expect(videoTitles(name,text('Tôi sống độc lập.',null)).title,name).toBeUndefined();
+  expect(videoTitles('x',text('a',null,'P1','P2')).chapters).toEqual([{index:1,title:'P1'},{index:2,title:'P2'}]);
+  expect(videoTitles('x',text('a','P1',null)).chapters).toEqual([{index:0,title:'P1'}]);
+  expect(()=>videoTitles('x',segs(...Array(1001).fill('P')))).toThrow('MP4 chứa tối đa');
  });
  it('names chapter files with a 3-digit order and a sanitized label',()=>{
   expect([chapterFileName(1,'P1'),chapterFileName(12,'Chương 3: Mở/đầu?'),chapterFileName(2,'***'),chapterFileName(3,'a_b-c')]).toEqual(['001-P1','012-Chương_3_Mởđầu','002','003-a_b-c']);

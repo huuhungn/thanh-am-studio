@@ -40,6 +40,9 @@ pub fn native_can_run(request:&Value)->bool{
   _=>true}
 }
 
+/// A video is drawn by the native worker alone: whatever the settings say it runs there, and no failure sends it to Python.
+pub fn native_only(request:&Value)->bool{request["operation"]=="render"&&request["payload"]["format"]=="mp4"}
+
 fn cpu()->String{
  let brand=std::env::var("PROCESSOR_IDENTIFIER").unwrap_or_default();
  #[cfg(target_arch="x86_64")] let isa=format!("avx={} avx2={} avx512f={}",is_x86_feature_detected!("avx"),is_x86_feature_detected!("avx2"),is_x86_feature_detected!("avx512f"));

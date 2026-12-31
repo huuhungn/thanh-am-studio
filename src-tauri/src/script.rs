@@ -221,6 +221,58 @@ pub fn chunks(text:&str,book:bool)->Vec<Chunk>{
  for (speaker,lines,chapter) in blocks{pending=chapter.or(pending);for text in split_text(&lines.join("\n")){out.push(Chunk{speaker:speaker.clone(),text,chapter:pending.take()});}}
  out
 }
+
+// ---- The words of a take and when each is said -----------------------------------------------------------------------------------------
+/// A stretch of a script: a word with the ms of the take it starts at, or what stands between two words.
+pub type Part=(String,Option<i64>);
+fn words(s:&str)->impl Iterator<Item=std::ops::Range<usize>>+'_{re!("u",r"[\p{L}\p{N}]+").find_iter(s).map(|m|m.range())}
+/// The text with pause marks, cues and tags blanked to the same number of bytes, so a word's place in it is its place in the script.
+fn words_only(s:&str)->String{[pause(),re!("iu",CUE),re!("",r"<\/?en>")].into_iter().fold(s.to_string(),|t,mark|sub(mark,&t,|g|" ".repeat(g(0).len())))}
+fn pause_ms(mark:&str)->f64{re!("",r"(\d+(?:[.,]\d+)?)\s*(ms)?").find(mark).map_or(1000.0,|m|group(&m,mark,1).replace(',',".").parse().unwrap_or(0.0)*if m.group(2).is_some(){1.0}else{1000.0})}
+fn syllables(word:&str)->f64{
+ if has(re!("u",r"^\p{N}+$"),word){return 1.7*len(word) as f64}
+ let bare=put(re!("u",r"\p{M}"),&icu_normalizer::DecomposingNormalizerBorrowed::new_nfd().normalize(word),"");(re!("i","[aeiouy]+").find_iter(&bare).count() as f64).max(1.0)
+}
+/// As Math.round does it.
+fn round(x:f64)->i64{(x+0.5).floor() as i64}
+/// `estimatedParts`: the speech between `from` and `to` shared out by syllables, with a rest after punctuation and the length of every pause mark.
+fn estimated_parts(src:&str,from:f64,to:f64)->Vec<Part>{
+ let blank=words_only(src);let pieces:Vec<_>=words(&blank).collect();
+ let gaps:Vec<&str>=pieces.iter().enumerate().map(|(i,p)|if i>0{&src[pieces[i-1].end..p.start]}else{""}).collect();
+ let pauses:Vec<f64>=gaps.iter().map(|g|pause().find_iter(g).map(|m|pause_ms(&g[m.range()])).sum()).collect();
+ let rests:Vec<f64>=gaps.iter().map(|g|{let p=put(pause(),g,"");if p.contains(['.','!','?','…','\n']){2.2}else if p.contains([',',';',':','–','—']){1.0}else{0.0}}).collect();
+ let spoken:Vec<f64>=pieces.iter().map(|p|syllables(&src[p.clone()])).collect();let sum=|a:&[f64]|a.iter().sum::<f64>();
+ let unit=(to-from-sum(&pauses)).max(0.0)/(sum(&rests)+sum(&spoken)).max(1.0);let (mut at,mut end,mut parts)=(from,0,Vec::new());
+ for (i,p) in pieces.into_iter().enumerate(){let start=at+pauses[i]+rests[i]*unit;at=start+spoken[i]*unit;
+  if p.start>end{parts.push((src[end..p.start].to_string(),None));}parts.push((src[p.clone()].to_string(),Some(round(start))));end=p.end;}
+ if end<src.len(){parts.push((src[end..].to_string(),None));}parts
+}
+/// `matchWords`: for each script word the start of the heard word it is, by the longest common subsequence.
+fn match_words(script:&[String],heard:&[(String,f64)])->Vec<Option<f64>>{
+ let h:Vec<(String,f64)>=heard.iter().flat_map(|(t,at)|{let t=nfc(t).to_lowercase();words(&t).map(|r|(t[r].to_string(),*at)).collect::<Vec<_>>()}).collect();
+ let (n,m)=(script.len(),h.len());let mut found=vec![None;n];if n==0||m==0||n*m>4_000_000{return found}
+ let at=|i:usize,j:usize|i*(m+1)+j;let mut l=vec![0i32;(n+1)*(m+1)];
+ for i in (0..n).rev(){for j in (0..m).rev(){l[at(i,j)]=if script[i]==h[j].0{l[at(i+1,j+1)]+1}else{l[at(i+1,j)].max(l[at(i,j+1)])};}}
+ let (mut i,mut j)=(0,0);while i<n&&j<m{if script[i]==h[j].0{found[i]=Some(h[j].1);i+=1;j+=1;}else if l[at(i+1,j)]>=l[at(i,j+1)]{i+=1;}else{j+=1;}}
+ found
+}
+/// `karaokeParts`: the estimate, with every word that was heard moved to its real start and the ones between two of those keeping their share of the time there.
+pub fn karaoke_parts(text:&str,heard:&[(String,f64)],from:f64,to:f64)->Vec<Part>{
+ let mut parts=estimated_parts(&nfc(text),from,to);let said:Vec<usize>=(0..parts.len()).filter(|&i|parts[i].1.is_some()).collect();
+ let real=match_words(&said.iter().map(|&i|parts[i].0.to_lowercase()).collect::<Vec<_>>(),heard);let guess:Vec<f64>=said.iter().map(|&i|parts[i].1.unwrap_or(0) as f64).collect();
+ let (mut last,mut i)=((from,from),0);
+ while i<said.len(){
+  let n=(i..said.len()).find(|&n|real[n].is_some()).unwrap_or(said.len());let next=if n<said.len(){(guess[n],real[n].unwrap_or(0.0))}else{(to,to)};
+  let scale=(next.1-last.1).max(0.0)/(next.0-last.0).max(1.0);
+  while i<n{parts[said[i]].1=Some(round(last.1+(guess[i]-last.0)*scale));i+=1;}
+  if n<said.len(){parts[said[n]].1=Some(round(next.1));}last=next;i+=1;}
+ parts
+}
+/// What a video shows of a take: `karaoke_parts` of the text without its markup, pause marks, cues and tags.
+pub fn shown_parts(text:&str,heard:&[(String,f64)],from:f64,to:f64)->Vec<Part>{
+ karaoke_parts(&strip_markup(&nfc(text)),heard,from,to).into_iter().map(|(t,at)|if at.is_some(){(t,at)}else{(collapse(&words_only(&put(re!("",r"<\/?en>"),&t,""))),at)}).collect()
+}
+
 /// The title of an M4B and its chapters: the first segment of each and its name.
 pub type Book=(Option<String>,Vec<(usize,String)>);
 /// The `Book` of a text whose segments start these chapters: a segment belongs to the nearest chapter start before it, and those before the first form `P0`.

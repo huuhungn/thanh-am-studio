@@ -276,12 +276,19 @@ export function chapterGroups(segments:Segment[]):{label:string;segments:Segment
  return groups;
 }
 /** Title and chapters of an M4B export: the first segment and label of each chapter, titles cut to the 512 UTF-8 bytes the backend accepts. */
-export function audiobook(name:string,segments:Segment[]):{title?:string;chapters:{index:number;title:string}[]}{
+export function audiobook(name:string,segments:Segment[],format='M4B'):{title?:string;chapters:{index:number;title:string}[]}{
  const cut=(text:string)=>{let out='',size=0;for(const c of text.trim()){size+=new TextEncoder().encode(c).length;if(size>512)break;out+=c;}return out.trimEnd();};
  let index=0;const chapters=chapterGroups(segments).map(g=>{const c={index,title:cut(g.label)};index+=g.segments.length;return c;});
- if(chapters.length>1000)throw Error(`M4B chứa tối đa 1.000 chương, dự án này có ${chapters.length.toLocaleString('vi-VN')}. Gộp bớt chương hoặc chọn định dạng khác.`);
+ if(chapters.length>1000)throw Error(`${format} chứa tối đa 1.000 chương, dự án này có ${chapters.length.toLocaleString('vi-VN')}. Gộp bớt chương hoặc chọn định dạng khác.`);
  return {title:cut(name)||undefined,chapters};
 }
+/** What an MP4 shows above its words: the chapter being read, else the project's name. No name that only repeats the first words, and none for what stands before the first chapter. */
+export function videoTitles(name:string,segments:Segment[]):{title?:string;chapters:{index:number;title:string}[]}{
+ const {title,chapters}=audiobook(name,segments,'MP4'),head=title?.replace(/…$/,'')??'',opening=spokenText(segments.slice(0,3).map(s=>s.text).join(' ').replace(/<\/?en>/g,''));
+ return {title:!head||AUTO_NAMES.includes(head)||opening.startsWith(head)?undefined:title,chapters:chapters.filter(c=>c.index>0||chapterOf(segments[0]))};
+}
+/** Names a project gets by itself. */
+export const AUTO_NAMES=['Dự án mới','Dự án đầu tiên'];
 /** Job and file name of the n-th chapter (1-based): `001-P1`. The label is NFC-normalized and keeps letters, digits, `-` and `_` (spaces become `_`), at most 80 characters. */
 /** The name a project gets from its first words: at most 40 characters, cut at a word. */
 export function titleFrom(text:string):string{
