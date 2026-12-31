@@ -229,11 +229,11 @@ impl Styles {
 }
 
 /// A heading outside tables: where its line starts and ends in the text, and its outline level.
-type Heading = (usize, usize, u8);
+pub(crate) type Heading = (usize, usize, u8);
 
 /// `text` with the headings that open chapters as `# Title` lines: levels 1 and 2 or, in a document without those, its
 /// highest one. A lone top heading over two or more chapters, with no words of its own, is the document's title.
-fn with_chapters(text: String, heads: &[Heading]) -> Result<String, String> {
+pub(crate) fn with_chapters(text: String, heads: &[Heading]) -> Result<String, String> {
     let deepest = |heads: &[Heading]| heads.iter().map(|h| h.2).min().unwrap_or(0).max(1);
     let (mut from, mut depth) = (0, deepest(heads));
     if let [first, rest @ ..] = heads {

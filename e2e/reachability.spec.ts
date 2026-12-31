@@ -280,6 +280,7 @@ const SCENARIOS:Scenario[]=[
  ['"Dự án mới" in the library','studio','projects',p=>act(p,['button','Dự án mới']),'tts',undefined,p=>expect(at(p,['textbox','Nội dung cần đọc'])).toBeFocused()],
  ['"Chép lời từ âm thanh" on the start page','fresh','start',p=>act(p,['button','Chép lời từ âm thanh']),'stt'],
  ['drop a script file','studio','models',drop('C:/x/kich-ban.txt'),'tts',true],
+ ['drop a PDF file','studio','models',drop('C:/x/kich-ban.pdf'),'tts',true],
  ['drop an audio file','studio','tts',drop('C:/x/phong-van.wav'),'stt',true],
  ['"Khôi phục" a version','studio','stt',async p=>{await act(p,VERSIONS);await act(p,['button',/^Khôi phục trạng thái lúc/,DIALOG]);},'tts'],
  ['"Dùng bản chép lời" in the queue drawer','studio','tts',async p=>{await act(p,QUEUE);await act(p,['button','Dùng bản chép lời',DRAWER]);},'stt'],

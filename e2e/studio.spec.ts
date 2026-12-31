@@ -181,19 +181,19 @@ test('an imported Word script is split like typed text and never read as subtitl
  expect(await page.evaluate(()=>(window as any).__calls.find((c:any)=>c.cmd==='read_text_file').args)).toEqual({path:'C:/kịch bản.docx'});
  await expect.poll(()=>page.evaluate(()=>{const saves=(window as any).__calls.filter((c:any)=>c.cmd==='save_project');return saves.at(-1)?.args.project.segments.map((s:any)=>[s.speaker,s.text,s.cue_start_ms??null]);})).toEqual([['Mai','Chào anh.',null],['Nam','Khỏe, cảm ơn.',null]]);
 });
-test('a Word file the app cannot read shows a short Vietnamese message instead of the raw code',async({page})=>{
- await page.addInitScript(()=>{
+for(const [file,code,message] of [['hỏng.docx','INVALID_DOCX','Không đọc được tệp Word này. Hãy mở bằng Word rồi lưu lại dạng .docx.'],['khóa.pdf','PDF_LOCKED','Tệp PDF này có mật khẩu. Hãy lưu một bản không có mật khẩu rồi mở lại.'],['quét.pdf','PDF_NO_TEXT','Tệp PDF này không có chữ để đọc, có thể là bản quét hoặc ảnh chụp trang giấy.']])test(`${file}, which the app cannot read, shows a short Vietnamese message instead of the raw code`,async({page})=>{
+ await page.addInitScript(({file,code})=>{
   const w=window as any;w.isTauri=true;
   w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:()=>1,unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},
    invoke:async(cmd:string)=>{switch(cmd){
     case 'list_projects':case 'list_jobs':case 'list_voices':case 'list_models':return [];case 'get_settings':return {dictionary:{}};
     case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
     case 'create_project':return {id:'p1',name:'x',updated_at:new Date().toISOString(),revision:1,segments:[],transcript:[],dictionary:{},source_asset_id:null};
-    case 'plugin:dialog|open':return ['C:/hỏng.docx'];case 'read_text_file':throw 'INVALID_DOCX';
+    case 'plugin:dialog|open':return ['C:/'+file];case 'read_text_file':throw code;
     default:return null;}}};
- });
+ },{file,code});
  await page.goto('/');await page.getByRole('button',{name:'Mở tệp chữ'}).click();
- await expect(page.getByText('Không đọc được tệp Word này. Hãy mở bằng Word rồi lưu lại dạng .docx.')).toBeVisible();await expect(page.getByText('INVALID_DOCX')).toHaveCount(0);
+ await expect(page.getByText(message)).toBeVisible();await expect(page.getByText(code)).toHaveCount(0);
 });
 test('transcript search ignores tone marks, counts matches and marks them in the rows',async({page})=>{
  await page.goto('/');await page.getByRole('button',{name:'Chép lời',exact:true}).click();await page.getByRole('button',{name:'Tự gõ từng dòng'}).click();for(let i=0;i<2;i++)await page.getByRole('button',{name:'Thêm dòng'}).click();

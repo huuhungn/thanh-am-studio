@@ -1,7 +1,7 @@
 //! `vang-cli`: the app's voice and transcription for scripts and agents, without a window, a port or (but for `models install`) the network.
 //! It runs the app's own jobs on a store of its own in a temporary folder, uses the installed models where they are, and only ever reads the
 //! app's database, so the app may be open or closed and any number of these may run at once. `mcp` is the same behind a stdio MCP server.
-use crate::{docx,mcp,models,pack,read_text,runtime::{total_memory_mb,Runtime,MODELS},save_over,script::{self,Chunk},store::{Result,Store},with_presets};
+use crate::{docx,mcp,models,pack,pdf,read_text,runtime::{total_memory_mb,Runtime,MODELS},save_over,script::{self,Chunk},store::{Result,Store},with_presets};
 use rusqlite::{config::DbConfig,Connection,OpenFlags,OptionalExtension};
 use serde_json::{json,Value};
 use std::{cell::Cell,collections::HashMap,fs::{self,File},io::{Read,Write},path::{Path,PathBuf},sync::{atomic::{AtomicBool,Ordering},mpsc},time::Duration};
@@ -10,7 +10,7 @@ const HELP:&str="\
 Vang on the command line: Vietnamese text to speech and speech to text, offline.
 
   vang-cli speak TEXT -o OUT         read a text into OUT (.wav .mp3 .m4a .m4b .flac .opus)
-  vang-cli speak --file F -o OUT     read a .txt, .docx or .epub file; an .m4b keeps its chapters
+  vang-cli speak --file F -o OUT     read a .txt, .docx, .epub or .pdf file; an .m4b keeps its chapters
   vang-cli speak - -o OUT            read the UTF-8 text on standard input
       --voice ID                     a voice from `vang-cli voices`; the app's default otherwise
       --speed N                      0.5 to 2, 1 otherwise
@@ -38,7 +38,7 @@ fn exit_code(e:&str)->i32{match code(e){
  "USAGE"|"INVALID_MODEL"|"LICENSE_NOT_ACCEPTED"|"VOICE_NOT_FOUND"=>2,
  "OUTPUT_EXISTS"=>3,
  "MODEL_MISSING"|"MODEL_NOT_READY"|"RUNTIME_MISSING"=>4,
- "INPUT_MISSING"|"NO_TEXT"|"UNSUPPORTED_TEXT"|"UNSUPPORTED_MEDIA"|"TEXT_FILE_TOO_LARGE"|"UTF8_REQUIRED"|"DOCX_TOO_LARGE"|"INVALID_DOCX"|"INVALID_EPUB"|"EPUB_LOCKED"|"INVALID_MEDIA"|"INVALID_AUDIO"|"NO_AUDIO"|"INVALID_CHAPTERS"=>5,
+ "INPUT_MISSING"|"NO_TEXT"|"UNSUPPORTED_TEXT"|"UNSUPPORTED_MEDIA"|"TEXT_FILE_TOO_LARGE"|"UTF8_REQUIRED"|"DOCX_TOO_LARGE"|"INVALID_DOCX"|"INVALID_EPUB"|"EPUB_LOCKED"|"INVALID_PDF"|"PDF_LOCKED"|"PDF_NO_TEXT"|"PDF_TOO_HEAVY"|"INVALID_MEDIA"|"INVALID_AUDIO"|"NO_AUDIO"|"INVALID_CHAPTERS"=>5,
  "CANCELLED"=>130,_=>1}}
 fn code(e:&str)->&str{let c=e.split(':').next().unwrap_or("");if !c.is_empty()&&c.bytes().all(|b|b.is_ascii_uppercase()||b.is_ascii_digit()||b==b'_'){c}else{"FAILED"}}
 
@@ -153,7 +153,7 @@ fn copy_unless(from:&Path,to:&Path,stopped:&dyn Fn()->bool)->std::io::Result<()>
 #[derive(Clone)] pub enum Source{Text(String),File(PathBuf)}
 pub struct Speak{pub source:Source,pub output:PathBuf,pub voice:Option<String>,pub speed:f64,pub force:bool}
 fn document(path:&Path)->Result<String>{
- if !["txt","docx","epub"].contains(&path.extension().and_then(|e|e.to_str()).unwrap_or("").to_lowercase().as_str()){return Err("UNSUPPORTED_TEXT: only .txt, .docx and .epub files can be read".into())}
+ if !["txt","docx","epub","pdf"].contains(&path.extension().and_then(|e|e.to_str()).unwrap_or("").to_lowercase().as_str()){return Err("UNSUPPORTED_TEXT: only .txt, .docx, .epub and .pdf files can be read".into())}
  if !path.is_file(){return Err(format!("INPUT_MISSING: {}",path.display()))}read_text(path.to_string_lossy().into_owned()).map(|t|t.0)
 }
 /// A voice for each speaker as in the app (castVoices in src/voices.ts): `first` for the first one, then presets nobody has yet, a man's after a woman's.
@@ -274,6 +274,8 @@ fn run(args:&[String])->Result<(Value,String)>{
 /// The whole program; returns its exit code.
 pub fn main()->i32{
  let mut args=Vec::new();for a in std::env::args_os().skip(1){match a.into_string(){Ok(a)=>args.push(a),Err(_)=>{let _=writeln!(std::io::stderr(),"error: USAGE: an argument is not valid Unicode");return 2}}}
+ // not for people: see `pdf::read`
+ if let [a,file]=args.as_slice(){if a=="read-pdf"{let r=pdf::answer(file);let _=writeln!(std::io::stdout(),"{r}");return i32::from(r["error"].is_string())}}
  let ours=args.iter().take_while(|a|*a!="--");let (json,help)=(ours.clone().any(|a|a=="--json"),ours.clone().any(|a|a=="--help"||a=="-h")||args.first().is_some_and(|a|a=="help"));
  let print=|text:&str|{let mut out=std::io::stdout().lock();let _=writeln!(out,"{text}").and_then(|()|out.flush());};
  if help{print(HELP.trim_end());return 0}

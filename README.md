@@ -8,7 +8,7 @@ your projects, voices and downloaded models.
 
 ![Vang reading a short story: the word being spoken is marked in yellow, with one play button and one save button below](docs/vang.png)
 
-- **Read.** 25 preset voices, or your own cloned voice. Paste text or open TXT, Word, EPUB, SRT or VTT (a book keeps its chapters); the word
+- **Read.** 25 preset voices, or your own cloned voice. Paste text or open TXT, Word, PDF, EPUB, SRT or VTT (a book keeps its chapters); the word
   being read lights up in the text. Save as MP3, WAV, M4A, FLAC, Opus or an M4B audiobook with chapters.
 - **Read anywhere.** Select text in any other application, press `Ctrl+Alt+G`, and Vang reads it. Press it again to stop. Vang can wait beside the clock for it, from the moment Windows starts.
   The key can be changed or turned off in the settings.

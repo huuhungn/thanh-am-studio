@@ -84,7 +84,7 @@ u ua uân uâng uât uây uc uê uêch uênh ui um un ung uôc uôi uôm uôn u�
 ư ưa ưc ưi ưm ưng ưt ưu ươc ươi ươm ươn ương ươp ươt ươu y yêm yên yêng yêt yêu ";
 
 /// Whether `word` can be a Vietnamese syllable, by its spelling.
-fn syllable(word: &str) -> bool {
+pub(crate) fn syllable(word: &str) -> bool {
     if word.len() > 40 {
         return false;
     }

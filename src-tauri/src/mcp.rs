@@ -17,8 +17,8 @@ fn tools()->Value{
  let tool=|name:&str,about:&str,required:Value,properties:Value,reads:bool|json!({"name":name,"description":about,"inputSchema":{"type":"object","properties":properties,"required":required,"additionalProperties":false},"annotations":{"readOnlyHint":reads,"openWorldHint":false}});
  json!([
   tool("list_voices","List the voices that can read: the built-in ones and the user's own from the app.",json!([]),json!({}),true),
-  tool("speak_to_file","Read a Vietnamese text, or a .txt, .docx or .epub file, into an audio file. Give either text or input_path. Lines like \"Lan: ...\" get a voice per speaker; headings become chapters in an .m4b.",json!(["output_path"]),json!({
-   "text":{"type":"string","description":"The text to read. [nghỉ 0.5s] makes a pause."},"input_path":path("Absolute path of a .txt, .docx or .epub file to read instead of text."),
+  tool("speak_to_file","Read a Vietnamese text, or a .txt, .docx, .epub or .pdf file, into an audio file. Give either text or input_path. Lines like \"Lan: ...\" get a voice per speaker; headings become chapters in an .m4b.",json!(["output_path"]),json!({
+   "text":{"type":"string","description":"The text to read. [nghỉ 0.5s] makes a pause."},"input_path":path("Absolute path of a .txt, .docx, .epub or .pdf file to read instead of text."),
    "output_path":path("Absolute path of the audio file to write: .wav, .mp3, .m4a, .m4b, .flac or .opus."),
    "voice":{"type":"string","description":"A voice id from list_voices; the default voice without it."},"speed":{"type":"number","minimum":0.5,"maximum":2,"default":1},"overwrite":overwrite}),false),
   tool("transcribe_file","Write down what is said in a Vietnamese audio or video file.",json!(["input_path","output_path"]),json!({

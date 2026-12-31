@@ -107,9 +107,9 @@ test('a book opens with its chapters, and what people say in it is not taken for
  await expect(page.getByText('Đã mở sách, 2 chương. Khi lưu, chọn định dạng M4B để có sách nói chia chương.')).toBeVisible();await expect(page.locator('.chapter-map button')).toHaveText([/^Chương 1/,/^Chương 2/]);
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 2',exact:true})).toHaveValue('Lan nói: Đi thôi.');await expect(page.getByRole('textbox',{name:'Tên dự án'})).toHaveValue('Bến sông');
 });
-test('a Word file with chapters says how many it has',async({page})=>{
- await start(page,{file:'C:/sách/Bến sông.docx'});await page.getByRole('button',{name:'Mở tệp chữ'}).click();
- await expect(page.getByText('Đã mở tệp Word, 2 chương. Khi lưu, chọn định dạng M4B để có sách nói chia chương.')).toBeVisible();await expect(page.locator('.chapter-map button')).toHaveText([/^Chương 1/,/^Chương 2/]);
+for(const [ext,kind] of [['docx','Word'],['pdf','PDF']])test(`a ${kind} file with chapters says how many it has`,async({page})=>{
+ await start(page,{file:`C:/sách/Bến sông.${ext}`});await page.getByRole('button',{name:'Mở tệp chữ'}).click();
+ await expect(page.getByText(`Đã mở tệp ${kind}, 2 chương. Khi lưu, chọn định dạng M4B để có sách nói chia chương.`)).toBeVisible();await expect(page.locator('.chapter-map button')).toHaveText([/^Chương 1/,/^Chương 2/]);
 });
 test('a file typed for old fonts opens as any other and says it was converted',async({page})=>{
  await start(page,{file:'C:/sách/Bến sông.docx',oldFont:true});await page.getByRole('button',{name:'Mở tệp chữ'}).click();
