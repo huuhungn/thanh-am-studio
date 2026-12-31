@@ -32,6 +32,8 @@ export function RecordVoice({onStart,onUse}:{onStart:()=>void;onUse:(a:Asset)=>v
  return <><button ref={opener} type="button" className="outlined" disabled={!desktop} aria-expanded={open} aria-controls={id} onClick={()=>setOpen(!open)}><Mic size={16}/>Thu giọng</button>
   <div id={id} className="recorder" hidden={!open}>{open&&<Recorder onStart={onStart} onUse={a=>{onUse(a);close();}} onClose={close}/>}</div></>;
 }
+/** The newest recording any form asked for. The host has room for one, so an older one is given up already and must not drop it. */
+let newest=0;
 function Recorder({onStart,onUse,onClose}:{onStart:()=>void;onUse:(a:Asset)=>void;onClose:()=>void}){
  const [phase,setPhase]=useState<'idle'|'opening'|'recording'|'done'>('idle'),[ms,setMs]=useState(0),[level,setLevel]=useState(0),[heard,setHeard]=useState(false),[take,setTake]=useState<Take|null>(null),[error,setError]=useState(''),[playing,setPlaying]=useState(false);
  const run=useRef(0),box=useRef<HTMLDivElement>(null),player=useRef<HTMLAudioElement>(null),url=useRef(''),recent=useRef<number[]>([]),steps=useMediaQuery('(prefers-reduced-motion: reduce)');
@@ -41,10 +43,10 @@ function Recorder({onStart,onUse,onClose}:{onStart:()=>void;onUse:(a:Asset)=>voi
  // The pressed button is replaced by others when a recording starts or ends: the focus goes to the first of them ("Nghe lại", so a second press loses nothing).
  useEffect(()=>{if(!document.activeElement||document.activeElement===document.body)box.current?.querySelector<HTMLElement>('.update-actions button')?.focus();},[phase]);
  async function start(){
-  const mine=++run.current;let over=false;forget();onStart();setTake(null);setError('');setMs(0);setLevel(0);setHeard(false);recent.current=[];setPhase('opening');
+  const mine=++run.current,asked=++newest;let over=false;forget();onStart();setTake(null);setError('');setMs(0);setLevel(0);setHeard(false);recent.current=[];setPhase('opening');
   const onLevel=new Channel<{level:number;ms:number}>(v=>{
    if(over)return; // a level can come in after the answer that ends the recording
-   if(mine!==run.current)return drop(); // closed while the microphone was being opened: the first drop may have come too early
+   if(mine!==run.current){if(asked===newest)drop();return;} // closed while the microphone was being opened: the first drop may have come too early
    recent.current=[...recent.current.slice(-9),v.level];setPhase('recording');setMs(v.ms);setLevel(Math.max(...recent.current));if(v.level>=0.01)setHeard(true);});
   try{const t=await call<Take>('record_start',{onLevel}).finally(()=>{over=true;});if(mine!==run.current)return;setTake(t);setPhase(!t.problem||t.problem==='quiet'||t.problem==='clipping'?'done':'idle');}
   catch(e){if(mine!==run.current)return;setError(String(e instanceof Error?e.message:e));setPhase('idle');}

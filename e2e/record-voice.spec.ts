@@ -6,7 +6,7 @@ const version=JSON.parse(readFileSync('package.json','utf8')).version;
 const mock=()=>{
  const w=window as any,calls:any[]=[],jobs:any[]=[],callbacks:any[]=[];let sent=0;w.isTauri=true;w.__calls=calls;w.__jobs=jobs;w.__played=[];w.__paused=0;
  HTMLMediaElement.prototype.play=function(){w.__played.push(this.src);return Promise.resolve();};HTMLMediaElement.prototype.pause=function(){w.__paused++;};
- w.__level=(level:number,ms:number)=>callbacks[w.__channel]({index:sent++,message:{level,ms}});
+ w.__level=(level:number,ms:number,index=sent++)=>callbacks[w.__channel]({index,message:{level,ms}});
  w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:(f:any)=>callbacks.push(f)-1,unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},
   invoke:async(cmd:string,args:any)=>{calls.push({cmd,args:cmd==='record_start'?{}:args});switch(cmd){
    case 'list_projects':case 'list_voices':return [];case 'get_settings':return {dictionary:{}};
@@ -100,6 +100,14 @@ test('closing the form, the section or the page ends the recording and drops it'
 test('a microphone that opens only after the form was closed is told again to stop',async({page})=>{
  await open(page);await button(page,'Bắt đầu thu').click();await button(page,'Đóng').click();await expect.poll(async()=>(await calls(page,'record_drop')).length).toBe(1);
  await level(page,0.3,100);await expect.poll(async()=>(await calls(page,'record_drop')).length).toBe(2);
+});
+
+test('a level of a recording that was given up leaves the next one alone',async({page})=>{
+ await open(page);await button(page,'Bắt đầu thu').click();await button(page,'Đóng').click();
+ await page.evaluate(()=>{const w=window as any;w.__old=w.__channel;});
+ await button(page,'Thu giọng').click();await start(page);const before=(await calls(page,'record_drop')).length;
+ await page.evaluate(()=>{const w=window as any,now=w.__channel;w.__channel=w.__old;w.__level(0.3,100,0);w.__channel=now;});
+ await page.waitForTimeout(200);expect((await calls(page,'record_drop')).length).toBe(before);await expect(button(page,'Dừng thu')).toBeVisible();
 });
 
 test('a level that arrives after the recording has ended changes nothing',async({page})=>{
