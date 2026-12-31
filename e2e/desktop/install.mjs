@@ -48,12 +48,12 @@ const client = async ({busy = false, respawn = false} = {}) => {
     send({method: 'notifications/initialized'});
     if (busy) send({id: 2, method: 'tools/call', params: {name: 'speak_to_file', arguments: {text: 'Hôm nay trời đẹp, chúng ta cùng đi dạo quanh hồ. '.repeat(400), output_path: join(tmp, 'long.wav'), overwrite: true}}});
   });
+  clients.push(c);
   if (!await start()) throw Error('the MCP server did not answer');
   if (busy && !await until(() => running().some((r) => r.startsWith('vang-worker')), 60_000)) throw Error('no worker started');
-  clients.push(c);
   return c;
 };
-const closeClients = () => { for (const c of clients.splice(0)) { c.closed = true; c.p.kill(); } };
+const closeClients = () => { for (const c of clients.splice(0)) { c.closed = true; c.p?.kill(); } };
 
 // The installed programs differ from the package by a trailing byte, so an install that skips one shows.
 const MARKED = ['vang.exe', 'vang-cli.exe', 'worker/vang-worker.exe', 'worker/onnxruntime.dll'];
