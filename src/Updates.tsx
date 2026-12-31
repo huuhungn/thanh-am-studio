@@ -24,20 +24,22 @@ const setPref=(key:string,value:string)=>{try{localStorage.setItem(key,value);}c
 // A package that fails its check is as bad a minute later: no early retry of a download this large.
 const BAD_PACKAGE=/signature|signed for/i;
 // Plugin errors are English; the common ones get a plain message (an offline check also ends in "Could not fetch a valid release JSON").
-const message=(e:unknown)=>{const text=String(e instanceof Error?e.message:e);return /error sending request|connect|dns|timed? ?out|valid release JSON|response body|status: \d/i.test(text)?'Không kết nối được với GitHub. Kiểm tra mạng rồi thử lại.':BAD_PACKAGE.test(text)?'Bản tải về không khớp chữ ký nên đã bị bỏ, không cài.':/os error 112/.test(text)?'Ổ đĩa không đủ chỗ cho bản mới. Dọn bớt rồi thử lại.':text;};
+const message=(e:unknown)=>{const text=String(e instanceof Error?e.message:e);return /error sending request|connect|dns|timed? ?out|valid release JSON|response body|status: \d/i.test(text)?'Không kết nối được với GitHub. Kiểm tra mạng rồi thử lại.':BAD_PACKAGE.test(text)?'Bản tải về không khớp chữ ký nên đã bị bỏ, không cài.':/os error 112/.test(text)?'Ổ đĩa không đủ chỗ cho bản mới. Dọn bớt rồi thử lại.':/os error [23]\b|NO_UPDATE/.test(text)?'Tệp cài đặt không còn trên máy. Vào Cài đặt để tải lại.':`Vang gặp lỗi lạ. Thử lại, hoặc tải bộ cài từ trang phát hành trên GitHub. Chi tiết: ${text}`;};
 
 /** Update feed state: an automatic check shortly after start and every 12 h (unless turned off; sooner after a failure or when the
  * connection is back), a background download of a newer release, and the changes since the version the user last saw. */
 export function useUpdates(current:string){
  const [state,setState]=useState<UpdateState>({phase:'idle'}),[auto,setAutoState]=useState(()=>pref(AUTO_KEY)!=='0'),stateRef=useRef(state);stateRef.current=state;
  const [last,setLast]=useState<LastCheck|null>(()=>{try{return JSON.parse(pref(CHECKED_KEY)??'null');}catch{return null;}}),busy=useRef(false),held=useRef(''),lastRef=useRef(last);lastRef.current=last;
+ // Whoever started a check, its end sets the time of the next automatic one; `failures` in a row bring that closer.
+ const failures=useRef(0),planNext=useRef(()=>{});
  // Kept apart from the feed state, which the next check replaces: it stays until the user closes it.
  const [trouble,setTrouble]=useState<Trouble|null>(null);
  const [whatsNew,setWhatsNew]=useState<ChangelogEntry[]|null>(null);
  /** Looks for a newer version and downloads it. It rejects when either fails; only a check the user asked for also shows the failure.
   * A version already waiting stays ready meanwhile, and an even newer one takes its place, so one install is enough. */
  const check=useCallback(async(manual=false,download=false)=>{
-  if(busy.current)return;busy.current=true;
+  if(busy.current)return;busy.current=true;let failed=0;
   const before=stateRef.current,kept=before.phase==='ready'?before:null,quiet=!!kept||before.phase==='available'&&!manual;let reached=false;
   const checked=(ok:boolean,newer?:string)=>{const now={at:Date.now(),ok,newer};setLast(now);setPref(CHECKED_KEY,JSON.stringify(now));};
   if(!quiet)setState({...before,phase:'checking'});
@@ -52,20 +54,22 @@ export function useUpdates(current:string){
    // Behind the icon beside the clock nobody sees the banner, and Vang may stay there for weeks.
    if(desktop)void getCurrentWindow().isVisible().then(seen=>seen?undefined:call('plugin:notification|notify',{options:{title:`Vang ${found.version} đã tải xong`,body:'Mở Vang để cài bản mới.'}})).catch(()=>{});
   }catch(e){
+   failed=BAD_PACKAGE.test(String(e))||String(e).includes('UPDATE_STOPPED')?0:failures.current+1;
    if(String(e).includes('UPDATE_STOPPED')){held.current=stateRef.current.version??'';setState(s=>({...s,phase:'available',why:'stopped'}));return;}
    if(!reached)checked(false,lastRef.current?.newer);
    if(!kept)setState(s=>manual?{...s,phase:'failed',title:reached?'Không tải được bản mới':'Không kiểm tra được bản mới',error:message(e)}
     :reached?{...s,phase:'available',why:'cut',error:BAD_PACKAGE.test(String(e))||/os error 112/.test(String(e))?message(e):undefined}:quiet?s:{phase:'idle'});
    throw e;
-  }finally{busy.current=false;}
+  }finally{busy.current=false;failures.current=failed;planNext.current();}
  },[]);
  useEffect(()=>{if(!desktop)return;let off:(()=>void)|undefined,gone=false;void listen<{downloaded:number;total:number|null}>('update-progress',e=>setState(s=>s.phase==='downloading'?{...s,done:e.payload.downloaded,total:e.payload.total}:s)).then(u=>{if(gone)u();else off=u;});return()=>{gone=true;off?.();};},[]);
- useEffect(()=>{if(!auto)return;let timer=0,failures=0,due=0,gone=false;
-  const next=(ms:number)=>{if(gone)return;clearTimeout(timer);due=Date.now()+ms;timer=window.setTimeout(()=>void check().then(()=>{failures=0;next(CHECK_EVERY_MS);},e=>next(BAD_PACKAGE.test(String(e))?CHECK_EVERY_MS:retryAfter(++failures))),ms);};
+ useEffect(()=>{if(!auto)return;let timer=0,due=0;
+  const next=(ms:number)=>{clearTimeout(timer);due=Date.now()+ms;timer=window.setTimeout(()=>void check().catch(()=>{}),ms);};
+  planNext.current=()=>next(failures.current?retryAfter(failures.current):CHECK_EVERY_MS);
   // The network is back, or the PC slept past the time of the next check (timers stand still meanwhile).
-  const online=()=>{if(failures)next(3000);},focus=()=>{if(Date.now()>due)next(3000);};
+  const online=()=>{if(failures.current)next(3000);},focus=()=>{if(Date.now()>due)next(3000);};
   next(3000);window.addEventListener('online',online);window.addEventListener('focus',focus);
-  return()=>{gone=true;clearTimeout(timer);window.removeEventListener('online',online);window.removeEventListener('focus',focus);};
+  return()=>{planNext.current=()=>{};clearTimeout(timer);window.removeEventListener('online',online);window.removeEventListener('focus',focus);};
  },[auto,check]);
  // The installer runs after the app exits, so a failed install only shows on the next start, as a version older than the one it installed.
  useEffect(()=>{void call<string|null>('update_last_install').then(target=>{if(target&&compareVersions(current,target)<0)setTrouble({title:`Chưa cài được bản ${target}`,error:'Trình cài đặt bị dừng hoặc gặp lỗi; Vang vẫn ở bản cũ và sẽ tải lại bản mới ở lần kiểm tra sau. Có thể tải bộ cài từ trang phát hành trên GitHub.'});}).catch(()=>{});},[current]);

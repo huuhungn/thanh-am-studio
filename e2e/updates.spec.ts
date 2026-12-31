@@ -18,7 +18,7 @@ const mock=(o:{found:any;fail?:string;badPackage?:boolean;cut?:boolean;full?:boo
    case 'update_check':if(w.__holdCheck)await w.__holdCheck;if(w.__fail??o.fail)throw w.__fail??o.fail;return w.__found??o.found;
    case 'update_stop':w.__stop?.('UPDATE_STOPPED');return null;
    case 'update_install':if(o.noInstaller)throw 'The system cannot find the file specified. (os error 2)';return null;
-   case 'update_download':if(w.__hold)await w.__hold;if(o.cut)throw 'error decoding response body';if(o.full)throw 'There is not enough space on the disk. (os error 112)';if(o.badPackage)throw 'the signature verification failed: InvalidSignature';return w.__found??o.found;default:return null;}}};
+   case 'update_download':if(w.__hold)await w.__hold;if(w.__cut??o.cut)throw 'error decoding response body';if(o.full)throw 'There is not enough space on the disk. (os error 112)';if(o.badPackage)throw 'the signature verification failed: InvalidSignature';return w.__found??o.found;default:return null;}}};
 };
 const commands=(page:any,cmd:string)=>page.evaluate((c:string)=>(window as any).__calls.filter((x:any)=>x.cmd===c).map((x:any)=>x.args),cmd);
 const order=(page:any)=>page.evaluate(()=>(window as any).__calls.map((x:any)=>x.cmd).filter((c:string)=>c==='save_project'||c==='update_install'));
@@ -236,6 +236,17 @@ test('an even newer version replaces the one that waits, which stays installable
  await page.evaluate(()=>(window as any).__release());await expect(page.getByText(`Bản ${newer} đã tải xong. Vang sẽ cài khi bạn đóng cửa sổ.`)).toBeVisible();
 });
 
+test('a download the user started and that was cut off is tried again by itself, and at once when the network is back',async({page})=>{
+ await page.clock.install();await page.addInitScript(mock,{found:null});await page.goto('/');await page.clock.runFor(3100);
+ await expect.poll(()=>commands(page,'update_check')).toHaveLength(1);await settings(page);
+ // The next release is out; the user looks for it before the 12 h are over, and the line drops during the download.
+ await page.evaluate((v:string)=>{const w=window as any;w.__found={version:v,notes:null,date:null};w.__cut='error decoding response body';},next);
+ await page.getByRole('button',{name:'Kiểm tra ngay'}).click();await expect(page.getByRole('alert').filter({hasText:'Không tải được bản mới'})).toBeVisible();
+ await page.clock.runFor(61e3);await expect.poll(()=>commands(page,'update_download')).toHaveLength(2);
+ await page.evaluate(()=>{(window as any).__cut='';window.dispatchEvent(new Event('online'));});await page.clock.runFor(3100);
+ await expect(page.getByText(`Bản ${next} đã tải xong. Vang sẽ cài khi bạn đóng cửa sổ.`)).toBeVisible();expect(await commands(page,'update_download')).toHaveLength(3);
+});
+
 test('a check that went well is not repeated before its time',async({page})=>{
  await page.clock.install();await page.addInitScript(mock,{found:null});await page.goto('/');await page.clock.runFor(3100);
  await expect.poll(()=>commands(page,'update_check')).toHaveLength(1);await settings(page);await expect(page.getByText(/^Kiểm tra lần cuối lúc/)).toBeVisible();
@@ -275,7 +286,7 @@ test('the keyboard focus stays on the update buttons through stop, continue and 
 
 test('an installer that cannot start says so until it is closed, and the version stays on offer',async({page})=>{
  await page.clock.install();await page.addInitScript(mock,{found:{version:next,notes:null,date:null},noInstaller:true});await page.goto('/');await page.clock.runFor(3100);
- await page.getByRole('button',{name:'Cài ngay và mở lại'}).click();const alert=page.getByRole('alert').filter({hasText:'Không chạy được trình cài đặt'});await expect(alert).toBeVisible();
+ await page.getByRole('button',{name:'Cài ngay và mở lại'}).click();const alert=page.getByRole('alert').filter({hasText:'Không chạy được trình cài đặt'});await expect(alert).toContainText('Tệp cài đặt không còn trên máy. Vào Cài đặt để tải lại.');
  await page.clock.runFor(10e3);await expect(alert).toBeVisible();await alert.getByRole('button',{name:'Đóng lỗi cập nhật'}).click();await expect(alert).toHaveCount(0);
  await settings(page);await expect(page.getByText(`Có bản ${next}. Trình cài đặt chưa chạy được.`)).toBeVisible();
 });
