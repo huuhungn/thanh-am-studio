@@ -1,7 +1,7 @@
 //! `render`: per-clip FFmpeg passes, the concat/mix/normalise pass and the final file, as `render()` in `worker/main.py`.
 
 use crate::error::{Result, WorkerError};
-use crate::media::{executable, loudness, probe, run_process, wav_frames};
+use crate::media::{executable, loudness, probe, run_process, run_watched, wav_frames, written_ms};
 use crate::paths::{replace_with_retry, resolve};
 use crate::pyfmt::{float_repr, round_half_even, truthy};
 use crate::video;
@@ -142,7 +142,9 @@ pub fn render(payload: &Map<String, Value>, output_dir: &Path, progress: &dyn Fn
     let fmt = payload.get("format").map_or("wav", |f| f.as_str().unwrap_or(""));
     // An `mp4` is the sound of an `m4a` under a picture. Only this worker makes it, so it is no row of the table both workers share.
     let shape = (fmt == "mp4")
-        .then(|| video::shape(payload.get("video").map_or("9:16", |v| v.as_str().unwrap_or(""))))
+        .then(|| {
+            video::shape(payload.get("video").filter(|v| !v.is_null()).map_or("9:16", |v| v.as_str().unwrap_or("")))
+        })
         .transpose()?;
     let sound = if shape.is_some() { "m4a" } else { fmt };
     let Some(&(_, codec)) = EXPORT_CODECS.iter().find(|(name, _)| *name == sound) else {
@@ -196,8 +198,9 @@ pub fn render(payload: &Map<String, Value>, output_dir: &Path, progress: &dyn Fn
 type Book<'a> = Option<&'a Map<String, Value>>;
 /// The shape and the encoder of a video render (`mp4`) with its payload; None for the other formats.
 type Film<'a> = Option<(&'static video::Shape, &'static [&'static str], &'a Map<String, Value>)>;
-/// Encoding the picture takes most of the time of a video; this much is for the sound.
-const SOUND_SHARE: f64 = 0.2;
+/// How far a video is when its clips are cut, and when its sound is one file; drawing the picture takes the rest.
+const CLIPS_DONE: f64 = 0.1;
+const SOUND_DONE: f64 = 0.4;
 
 fn render_into(
     clips: &[Value],
@@ -208,7 +211,7 @@ fn render_into(
     (timeline, pad_to, background, normalize, codec, book, film): (bool, i64, Option<&str>, bool, &[&str], Book, Film),
     progress: &dyn Fn(f64, &str),
 ) -> Result<Value> {
-    let share = if film.is_some() { SOUND_SHARE } else { 1.0 };
+    let share = if film.is_some() { CLIPS_DONE } else { 1.0 };
     let temp = TempDir(output_dir.join(format!("render-{}", &uuid::Uuid::new_v4().simple().to_string()[..8])));
     std::fs::create_dir_all(&temp.0).map_err(|e| WorkerError::py("OSError", e))?;
     let mut written: i64 = 0; // samples of the clips rendered so far, at 48 kHz
@@ -328,9 +331,20 @@ fn render_into(
     }
     args.extend(codec.iter().map(|s| s.to_string()));
     let voice = temp.0.join("voice.m4a");
-    args.push(if film.is_some() { &voice } else { partial }.to_string_lossy().into_owned());
-    run_process(&args)?;
+    if film.is_none() {
+        args.push(partial.to_string_lossy().into_owned());
+        run_process(&args)?;
+    }
     if let Some((shape, encoder, payload)) = film {
+        args.extend(["-nostats", "-progress", "pipe:1"].map(String::from));
+        args.push(voice.to_string_lossy().into_owned());
+        let length = written as f64 / 48.0;
+        run_watched(&args, Path::new("."), &mut |line| {
+            if let Some(ms) = written_ms(line) {
+                let done = (ms / length).clamp(0.0, 1.0);
+                progress(CLIPS_DONE + (SOUND_DONE - CLIPS_DONE) * done, "Joining the sound");
+            }
+        })?;
         for i in 0..clips.len() {
             let _ = std::fs::remove_file(temp.0.join(format!("{i:06}.wav"))); // a book's clips are gigabytes
         }
@@ -343,7 +357,7 @@ fn render_into(
         let script = video::script(shape, &titles, &words, duration as i64)?;
         std::fs::write(temp.0.join("words.ass"), script).map_err(|e| WorkerError::py("OSError", e))?;
         video::encode((ffmpeg, encoder), &temp.0, shape, (title, duration), partial, &|done| {
-            progress(share + (1.0 - share) * done, "Drawing the video")
+            progress(SOUND_DONE + (1.0 - SOUND_DONE) * done, "Drawing the video")
         })?;
     }
     let mut info = probe(&partial.to_string_lossy(), Some(ffmpeg))?;
@@ -481,7 +495,10 @@ mod tests {
         assert!(path.ends_with(".mp4") && (result["duration_ms"].as_i64().unwrap() - 2800).abs() <= 50, "{result}");
         let seen = seen.into_inner();
         assert!(
-            seen.is_sorted() && seen.iter().any(|p| *p > SOUND_SHARE) && seen.iter().all(|p| *p <= 1.0),
+            seen.is_sorted()
+                && seen.iter().any(|p| *p > CLIPS_DONE && *p <= SOUND_DONE)
+                && seen.iter().any(|p| *p > SOUND_DONE)
+                && seen.iter().all(|p| *p <= 1.0),
             "{seen:?}"
         );
         let left: Vec<_> = std::fs::read_dir(&dir.0).unwrap().map(|e| e.unwrap().file_name()).collect();

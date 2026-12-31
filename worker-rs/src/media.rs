@@ -135,6 +135,11 @@ pub fn run_watched(args: &[String], dir: &Path, line: &mut dyn FnMut(&str)) -> R
     Ok(())
 }
 
+/// How much is written, in ms, when `line` is the one of FFmpeg's `-progress pipe:1` that says so.
+pub fn written_ms(line: &str) -> Option<f64> {
+    Some(line.strip_prefix("out_time_us=")?.trim().parse::<f64>().ok()? / 1000.0)
+}
+
 /// Integrated loudness in LUFS (EBU R128; `-inf` for silence) of the audio the filtergraph `graph` makes from `inputs`.
 pub fn loudness(ffmpeg: &str, inputs: &[String], graph: &str) -> Result<f64> {
     let mut args: Vec<String> = vec![ffmpeg.into(), "-nostdin".into(), "-hide_banner".into(), "-nostats".into()];

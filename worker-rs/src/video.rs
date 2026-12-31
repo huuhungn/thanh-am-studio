@@ -2,7 +2,7 @@
 //! book of hours is one text file and a stream of frames, never a picture per frame.
 
 use crate::error::{Result, WorkerError};
-use crate::media::{run_process, run_watched};
+use crate::media::{run_process, run_watched, written_ms};
 use serde_json::Value;
 use std::fmt::Write;
 use std::path::Path;
@@ -91,6 +91,7 @@ impl Chunk {
 /// About how wide a letter is, in em, never much under the real width: enough to know what fits. FFmpeg breaks the lines by the real one.
 fn wide(c: char) -> f64 {
     match c {
+        '\u{300}'..='\u{36F}' | '\u{200B}'..='\u{200D}' | '\u{2060}' | '\u{FEFF}' => 0.0,
         'i' | 'j' | 'l' | 'I' | '.' | ',' | ';' | ':' | '!' | '\'' | '|' | ' ' => 0.3,
         'f' | 'r' | 't' | '(' | ')' | '[' | ']' | '-' | '/' => 0.41,
         'M' | 'W' | 'm' | '@' | '—' | '%' => 0.97,
@@ -137,6 +138,12 @@ fn chunks(clip: &Clip) -> Result<Vec<Chunk>> {
         piece.end = next.max(piece.start.unwrap_or(0));
         next = piece.start.unwrap_or(next);
     }
+    // a word that was cut off with the ends of the take is not in the file
+    let (from, to) = (clip.place(clip.trim), clip.place(clip.trim + clip.length));
+    for chunk in &mut out {
+        chunk.pieces.retain(|p| p.start.map_or(true, |start| start < to && p.end > from));
+    }
+    out.retain(|c| !c.pieces.is_empty());
     Ok(out)
 }
 
@@ -287,7 +294,9 @@ pub fn script(shape: &Shape, titles: &[(i64, &str)], clips: &[Clip], total: i64)
         let last = list.len();
         for (i, screen) in list.into_iter().enumerate() {
             let first = screen.iter().flat_map(|c| &c.pieces).find_map(|p| p.start);
-            let start = if i == 0 { clip.at.round() as i64 } else { first.unwrap_or(all[all.len() - 1].0) };
+            // a screen of marks only comes when the words before it are said
+            let said = |all: &[(_, _, Vec<Chunk>)]| all.last()?.2.iter().flat_map(|c| &c.pieces).last().map(|p| p.end);
+            let start = if i == 0 { clip.at.round() as i64 } else { first.or_else(|| said(&all)).unwrap_or(0) };
             all.push((start, if i + 1 == last { clip.place(clip.speech_end) + HOLD } else { i64::MAX }, screen));
         }
     }
@@ -389,8 +398,8 @@ pub fn encode(
     }
     args.push(out.to_string_lossy().into_owned());
     run_watched(&args, dir, &mut |line| {
-        if let Some(us) = line.strip_prefix("out_time_us=").and_then(|v| v.trim().parse::<f64>().ok()) {
-            progress((us / 1000.0 / duration).clamp(0.0, 1.0));
+        if let Some(ms) = written_ms(line) {
+            progress((ms / duration).clamp(0.0, 1.0));
         }
     })
 }
@@ -481,6 +490,28 @@ mod tests {
         assert!(cut.last().unwrap().split(' ').count() >= 3, "no lone last word: {cut:?}");
         let comma = cut_up("một hai ba bốn năm sáu bảy tám, chín mười một hai ba bốn năm sáu bảy tám chín mười", line);
         assert_eq!(comma[0], "một hai ba bốn năm sáu bảy tám,");
+    }
+
+    #[test]
+    fn words_before_a_long_run_of_marks_are_shown() {
+        for marks in ["-".repeat(60), "😀".repeat(30)] {
+            let parts = parts(&format!("Xin chào các bạn {marks}"), 300);
+            let clip = Clip { speech_end: 1200.0, ..clip(&parts, 0.0) };
+            let shown = events(&script(shape("9:16").unwrap(), &[], &[clip], 5000).unwrap());
+            assert_eq!(lit(&shown).iter().map(|w| w.0.as_str()).collect::<Vec<_>>().join(" "), "Xin chào các bạn");
+            assert_eq!((shown[0].0, shown[0].1), (0, 1200), "{shown:?}");
+        }
+    }
+
+    #[test]
+    fn words_that_were_cut_off_are_not_shown() {
+        let parts = parts("Bỏ đi câu này. Giữ lại câu này. Bỏ nốt câu sau.", 500);
+        let clip = Clip { speech_end: 6000.0, trim: 2000.0, length: 2000.0, ..clip(&parts, 1000.0) };
+        let shown = events(&script(shape("9:16").unwrap(), &[], &[clip], 9000).unwrap());
+        let words: Vec<_> = lit(&shown);
+        assert_eq!(words.iter().map(|w| w.0.as_str()).collect::<Vec<_>>().join(" "), "Giữ lại câu này.");
+        assert_eq!((words[0].1, words[3].1), (1000, 2500));
+        assert!(shown.iter().all(|e| !e.3.contains("Bỏ")), "{shown:?}");
     }
 
     #[test]
