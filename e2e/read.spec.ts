@@ -3,8 +3,8 @@ test.use({storageState:{cookies:[],origins:[]}});
 // The main path of the app: paste text, press one button, hear it from top to bottom, save it as one file. Tauri is mocked by a small store that behaves like the
 // real one where it matters here: jobs run one after another, a finished one adds a take to the saved project, and only a segment's first take is selected by it.
 const wav=(ms:number)=>{const rate=8000,n=Math.round(rate*ms/1000),b=Buffer.alloc(44+n*2);b.write('RIFF',0);b.writeUInt32LE(36+n*2,4);b.write('WAVEfmt ',8);b.writeUInt32LE(16,16);b.writeUInt16LE(1,20);b.writeUInt16LE(1,22);b.writeUInt32LE(rate,24);b.writeUInt32LE(rate*2,28);b.writeUInt16LE(2,32);b.writeUInt16LE(16,34);b.write('data',36);b.writeUInt32LE(n*2,40);return b;};
-type Options={voice?:boolean;jobMs?:number;fail?:string;askMs?:number;full?:number;file?:string;len?:number}; // `full`: so many jobs can be stored before the disk is full
-const mock=({voice=true,jobMs=60,fail,askMs=0,full=Infinity,file='C:/sách/Bến sông.epub',len=300}:Options)=>{
+type Options={voice?:boolean;jobMs?:number;fail?:string;askMs?:number;full?:number;file?:string;oldFont?:boolean;len?:number}; // `full`: so many jobs can be stored before the disk is full
+const mock=({voice=true,jobMs=60,fail,askMs=0,full=Infinity,file='C:/sách/Bến sông.epub',oldFont=false,len=300}:Options)=>{
  const w=window as any;w.isTauri=true;w.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:()=>{}};
  const now=()=>new Date().toISOString(),copy=(v:any)=>JSON.parse(JSON.stringify(v)),stored=JSON.parse(sessionStorage.getItem('store')??'{}'),projects:any[]=stored.projects??[],jobs:any[]=stored.jobs??[],played:string[]=[];addEventListener('pagehide',()=>sessionStorage.setItem('store',JSON.stringify({projects,jobs}))); // what is stored outlives a restart of the app
  const model=(id:string,engine:string,installed:boolean)=>({id,name:id,engine,installed,revision:'r',license:'MIT',description:'',kind:'model'}),models=[model('vieneu-v3','tts',voice),model('whisper-small','stt',false),model('whisper-turbo','stt',false)];
@@ -29,7 +29,7 @@ const mock=({voice=true,jobMs=60,fail,askMs=0,full=Infinity,file='C:/sách/Bến
    case 'list_jobs':return copy(jobs);case 'list_voices':return ['Trúc Ly','Bình An'].map(name=>({id:name,name,kind:'preset',reference_asset_id:null,consent:true,engine_voice_id:name}));
    case 'list_models':return copy(models);case 'get_settings':return {dictionary:{}};case 'get_asset':return {id:args.id,path:'/mix.mp3',duration_ms:1000,name:'mix.mp3'};
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
-   case 'plugin:dialog|open':return [file];case 'read_text_file':return '# Chương 1\nLan nói: Đi thôi.\nMinh đáp: Ừ.\n# Chương 2\nHết.';
+   case 'plugin:dialog|open':return [file];case 'read_text_file':{const text='# Chương 1\nLan nói: Đi thôi.\nMinh đáp: Ừ.\n# Chương 2\nHết.';return oldFont?{text,old_font:true}:text;}
    case 'plugin:dialog|save':return 'C:/ra/'+args.options.defaultPath;case 'export_asset':w.db.saved=args.path;return null;
    default:return null;}}};
 };
@@ -107,9 +107,13 @@ test('a book opens with its chapters, and what people say in it is not taken for
  await expect(page.getByText('Đã mở sách, 2 chương. Khi lưu, chọn định dạng M4B để có sách nói chia chương.')).toBeVisible();await expect(page.locator('.chapter-map button')).toHaveText([/^Chương 1/,/^Chương 2/]);
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 2',exact:true})).toHaveValue('Lan nói: Đi thôi.');await expect(page.getByRole('textbox',{name:'Tên dự án'})).toHaveValue('Bến sông');
 });
-test('a Word file with chapters says how many it has',async({page})=>{
- await start(page,{file:'C:/sách/Bến sông.docx'});await page.getByRole('button',{name:'Mở tệp chữ'}).click();
- await expect(page.getByText('Đã mở tệp Word, 2 chương. Khi lưu, chọn định dạng M4B để có sách nói chia chương.')).toBeVisible();await expect(page.locator('.chapter-map button')).toHaveText([/^Chương 1/,/^Chương 2/]);
+for(const [ext,kind] of [['docx','Word'],['pdf','PDF']])test(`a ${kind} file with chapters says how many it has`,async({page})=>{
+ await start(page,{file:`C:/sách/Bến sông.${ext}`});await page.getByRole('button',{name:'Mở tệp chữ'}).click();
+ await expect(page.getByText(`Đã mở tệp ${kind}, 2 chương. Khi lưu, chọn định dạng M4B để có sách nói chia chương.`)).toBeVisible();await expect(page.locator('.chapter-map button')).toHaveText([/^Chương 1/,/^Chương 2/]);
+});
+test('a file typed for old fonts opens as any other and says it was converted',async({page})=>{
+ await start(page,{file:'C:/sách/Bến sông.docx',oldFont:true});await page.getByRole('button',{name:'Mở tệp chữ'}).click();
+ await expect(page.getByText('Đã mở tệp Word, 2 chương. Khi lưu, chọn định dạng M4B để có sách nói chia chương. Tệp dùng phông chữ cũ (.VnTime hoặc VNI) nên Vang đã chuyển lại cho đúng chữ.')).toBeVisible();await expect(page.locator('.chapter-map button')).toHaveText([/^Chương 1/,/^Chương 2/]);
 });
 for(const [was,shown] of [['Dự án mới','Bến sông'],['Truyện của tôi','Truyện của tôi']])test(`a file added to the project "${was}" leaves it named "${shown}"`,async({page})=>{
  await page.addInitScript(name=>{if(!sessionStorage.getItem('store'))sessionStorage.setItem('store',JSON.stringify({projects:[{id:'p1',name,updated_at:new Date().toISOString(),revision:1,segments:[{id:'s1',speaker:'Người dẫn',text:'Có sẵn.',voice_id:'Trúc Ly',speed:1,gap_ms:250,chapter:'Cũ',takes:[],selected_take_id:null}],transcript:[],dictionary:{},source_asset_id:null}]}));},was);

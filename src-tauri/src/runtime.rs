@@ -12,15 +12,16 @@ pub(crate) const READING:&str="read-";
 /// Workers join a kill-on-close job object so a crashed or killed app never leaves Python running.
 #[cfg(windows)] fn worker_job()->usize{static JOB:std::sync::OnceLock<usize>=std::sync::OnceLock::new();*JOB.get_or_init(||unsafe{use windows_sys::Win32::System::JobObjects::*;let h=CreateJobObjectW(std::ptr::null(),std::ptr::null());let mut info:JOBOBJECT_EXTENDED_LIMIT_INFORMATION=std::mem::zeroed();info.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;SetInformationJobObject(h,JobObjectExtendedLimitInformation,&info as *const _ as *const _,std::mem::size_of_val(&info) as u32);h as usize})}
 /// A job object of its own per worker, nested in the global one: ending or cancelling a worker takes down everything it started.
-struct Job(usize);
+pub(crate) struct Job(usize);
 #[cfg(windows)] impl Job{
- fn new()->Self{unsafe{use windows_sys::Win32::System::JobObjects::*;let h=CreateJobObjectW(std::ptr::null(),std::ptr::null());let mut info:JOBOBJECT_EXTENDED_LIMIT_INFORMATION=std::mem::zeroed();info.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;SetInformationJobObject(h,JobObjectExtendedLimitInformation,&info as *const _ as *const _,std::mem::size_of_val(&info) as u32);Job(h as usize)}}
+ /// `memory`: the bytes all its processes may use together, 0 for any.
+ pub(crate) fn new(memory:usize)->Self{unsafe{use windows_sys::Win32::System::JobObjects::*;let h=CreateJobObjectW(std::ptr::null(),std::ptr::null());let mut info:JOBOBJECT_EXTENDED_LIMIT_INFORMATION=std::mem::zeroed();info.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE|if memory>0{JOB_OBJECT_LIMIT_JOB_MEMORY}else{0};info.JobMemoryLimit=memory;SetInformationJobObject(h,JobObjectExtendedLimitInformation,&info as *const _ as *const _,std::mem::size_of_val(&info) as u32);Job(h as usize)}}
  /// The global job first, then this one: a process can join a job nested inside the one it is already in, not the other way round.
- fn adopt(&self,c:&std::process::Child){unsafe{use std::os::windows::io::AsRawHandle;use windows_sys::Win32::System::JobObjects::AssignProcessToJobObject;AssignProcessToJobObject(worker_job() as _,c.as_raw_handle() as _);AssignProcessToJobObject(self.0 as _,c.as_raw_handle() as _);}}
- fn kill(&self){unsafe{windows_sys::Win32::System::JobObjects::TerminateJobObject(self.0 as _,1);}}
+ pub(crate) fn adopt(&self,c:&std::process::Child){unsafe{use std::os::windows::io::AsRawHandle;use windows_sys::Win32::System::JobObjects::AssignProcessToJobObject;AssignProcessToJobObject(worker_job() as _,c.as_raw_handle() as _);AssignProcessToJobObject(self.0 as _,c.as_raw_handle() as _);}}
+ pub(crate) fn kill(&self){unsafe{windows_sys::Win32::System::JobObjects::TerminateJobObject(self.0 as _,1);}}
 }
 #[cfg(windows)] impl Drop for Job{fn drop(&mut self){unsafe{windows_sys::Win32::Foundation::CloseHandle(self.0 as _);}}}
-#[cfg(not(windows))] impl Job{fn new()->Self{Job(0)}fn adopt(&self,_:&std::process::Child){}fn kill(&self){}}
+#[cfg(not(windows))] impl Job{pub(crate) fn new(_:usize)->Self{Job(0)}pub(crate) fn adopt(&self,_:&std::process::Child){}pub(crate) fn kill(&self){}}
 /// Keeps Windows from sleeping (the screen may still turn off) while a worker runs. The request belongs to the
 /// calling thread, and the queue runs every worker on its one thread.
 pub struct Awake;
@@ -165,7 +166,7 @@ impl Runtime{
   if let Some(f)=self.ffmpeg(){cmd.env("VANG_FFMPEG",&f).env("VANG_FFPROBE",f.with_file_name("ffprobe.exe"));}cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::from(log)).env("HF_HUB_DISABLE_TELEMETRY","1");
   #[cfg(windows)] cmd.creation_flags(0x08000000);
   let mut child=cmd.spawn().map_err(|e|format!("WORKER_START: {e}"))?;
-  let job=Job::new();job.adopt(&child);
+  let job=Job::new(0);job.adopt(&child);
   let mut input=child.stdin.take().ok_or("WORKER_STDIN")?;if let Err(e)=writeln!(input,"{request}"){job.kill();let _=child.kill();let _=child.wait();return Err(format!("WORKER_REQUEST: {e}"))}drop(input);
   let stdout=child.stdout.take().ok_or("WORKER_STDOUT")?;let(tx,rx)=std::sync::mpsc::channel();thread::spawn(move||{for line in BufReader::new(stdout).lines(){match line{Ok(s)=>{if tx.send(s).is_err(){break}},Err(_)=>break}}});
   Ok((child,job,rx))

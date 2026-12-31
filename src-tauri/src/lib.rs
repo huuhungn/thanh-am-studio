@@ -3,9 +3,11 @@ pub mod runtime;
 pub mod cli;
 pub mod mcp;
 pub mod pack;
+pub mod pdf;
 pub mod engine;
 pub mod docx;
 pub mod epub;
+pub mod oldfont;
 pub mod titlebar;
 pub mod read;
 pub mod record;
@@ -43,8 +45,11 @@ pub struct AppState {store:Arc<Store>,runtime:Arc<Runtime>}
 #[tauri::command(async)] fn export_diagnostics(path:String,s:State<AppState>)->Result<()>{let p=Path::new(&path);if !p.is_absolute()||p.extension().and_then(|e|e.to_str()).unwrap_or("").to_lowercase()!="txt"{return Err("UNSUPPORTED_TEXT".into())}let text=s.store.diagnostics()?;save_over(p,|f|std::fs::write(f,&text)).map_err(|e|e.to_string())}
 #[tauri::command(async)] fn get_asset(id:String,s:State<AppState>)->Result<Value>{s.store.asset(&id)}
 #[tauri::command] async fn import_asset(path:String,s:State<'_,AppState>)->Result<Value>{let store=s.store.clone();tauri::async_runtime::spawn_blocking(move||store.import_asset(Path::new(&path))).await.map_err(|e|e.to_string())?}
-#[tauri::command] async fn read_text_file(path:String)->Result<String>{tauri::async_runtime::spawn_blocking(move||read_text(path)).await.map_err(|e|e.to_string())?}
-pub fn read_text(path:String)->Result<String>{let p=Path::new(&path);let ext=p.extension().and_then(|s|s.to_str()).unwrap_or("").to_lowercase();if !["txt","srt","vtt","csv","docx","epub"].contains(&ext.as_str()){return Err("UNSUPPORTED_TEXT".into())}if std::fs::metadata(p).map_err(|e|e.to_string())?.len()>if ["docx","epub"].contains(&ext.as_str()){100_000_000}else{docx::MAX_TEXT as u64}{return Err("TEXT_FILE_TOO_LARGE".into())}if ext=="docx"{return docx::docx_text(&std::fs::read(p).map_err(|e|e.to_string())?)}if ext=="epub"{return epub::epub_text(&std::fs::read(p).map_err(|e|e.to_string())?)}std::fs::read_to_string(p).map(|s|s.trim_start_matches('\u{feff}').to_owned()).map_err(|e|format!("UTF8_REQUIRED: {e}"))}
+#[tauri::command] async fn read_text_file(path:String)->Result<Value>{tauri::async_runtime::spawn_blocking(move||read_text(path)).await.map_err(|e|e.to_string())?.map(|(text,old)|if old{json!({"text":text,"old_font":true})}else{json!(text)})}
+/// The text of a document, and whether it was typed for old Vietnamese fonts and has been converted (see `oldfont`).
+pub fn read_text(path:String)->Result<(String,bool)>{let p=Path::new(&path);let ext=p.extension().and_then(|s|s.to_str()).unwrap_or("").to_lowercase();if !["txt","srt","vtt","csv","docx","epub","pdf"].contains(&ext.as_str()){return Err("UNSUPPORTED_TEXT".into())}if std::fs::metadata(p).map_err(|e|e.to_string())?.len()>if ["docx","epub","pdf"].contains(&ext.as_str()){100_000_000}else{docx::MAX_TEXT as u64}{return Err("TEXT_FILE_TOO_LARGE".into())}if ext=="docx"{return docx::read(&std::fs::read(p).map_err(|e|e.to_string())?)}if ext=="pdf"{return pdf::read(p)}if ext=="epub"{return epub::epub_text(&std::fs::read(p).map_err(|e|e.to_string())?).map(|t|(t,false))}
+ let old=|s:&str|if ext=="csv"{None}else{oldfont::plain(s).map(|t|(t,true))};
+ match String::from_utf8(std::fs::read(p).map_err(|e|e.to_string())?){Ok(s)=>{let s=s.trim_start_matches('\u{feff}');Ok(old(s).unwrap_or_else(||(s.to_owned(),false)))}Err(e)=>old(&oldfont::windows_1252(e.as_bytes())).ok_or_else(||format!("UTF8_REQUIRED: {}",e.utf8_error()))}}
 fn explorer()->PathBuf{std::env::var_os("SystemRoot").map(|r|PathBuf::from(r).join("explorer.exe")).unwrap_or_else(||"explorer.exe".into())}
 /// Explorer with a saved file selected; nothing is run. Paths cannot contain `"`, so quoting is safe.
 pub fn reveal_command(p:&Path)->std::process::Command{let mut c=std::process::Command::new(explorer());#[cfg(windows)]{use std::os::windows::process::CommandExt;c.raw_arg(format!("/select,\"{}\"",p.display()));}c}
