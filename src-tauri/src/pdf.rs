@@ -264,7 +264,7 @@ pub fn pdf_text(data: Vec<u8>) -> Result<(String, bool), String> {
     // pictures of pages, perhaps with the name of the scanner app on each (a picture book says something else on every page),
     // or letters that say nothing of what they are
     let scans = pictures.iter().filter(|words| words.is_empty() || pictures.iter().filter(|other| other == words).count() > 1).count();
-    if scans * 2 > pages.len() || reader.unknown * 3 > reader.glyphs {
+    if scans * 3 > pages.len() * 2 || reader.unknown * 3 > reader.glyphs {
         return Err(NO_TEXT.into());
     }
     let mut stretch = Stretch::default();

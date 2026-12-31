@@ -98,6 +98,11 @@ fn a_picture_book_is_text_and_a_scan_with_the_name_of_its_app_is_not() {
     let picture = "q 500 0 0 500 50 250 cm BI /W 1 /H 1 /BPC 8 /CS /G ID x EI Q\n";
     let book = ["Once there was a small cat.", "It lived by the sea.", "One day it saw a boat.", "The end."];
     assert_eq!(pdf_text(laid(picture, &book.map(|t| vec![line(700, t)]))).unwrap().0.matches('.').count(), 4);
+    let mut plates = vec![vec![line(700, "A story goes on.")]; 3];
+    plates.extend(vec![vec![]; 4]);
+    assert!(pdf_text(laid(picture, &plates)).is_err(), "the same line on every page");
+    let tales: Vec<_> = (0..7).map(|n| if n % 2 == 0 { vec![] } else { vec![line(700, ["Once.", "Then.", "After that."][n / 2])] }).collect();
+    assert!(pdf_text(laid(picture, &tales)).is_ok(), "pages of pictures between those with words");
     let scan: Vec<_> = (1..5).map(|n| vec![line(700, &format!("Scanned with an app {n}"))]).collect();
     assert_eq!(pdf_text(laid(picture, &scan)), Err("PDF_NO_TEXT".into()));
 }

@@ -19,9 +19,9 @@ const CLOCK:&str=r"\d{1,2}(?:h(?:\d{2})?|:\d{2})";
 const ENDS:&str=r"(?![\p{L}\p{M}\d²³:])";
 const CHOICE:&str="(?:anh|chị|em|ông|bà|cô|chú|bác|cậu|mợ|dì|thím|cháu|con|bố|mẹ|ba|má|cha|bạn|thầy|vợ|chồng|nội|ngoại|nam|nữ|trai|gái|và|hoặc|hay|có|không|đúng|sai|được|chưa|rồi)";
 const ISO:&str=r"(?:1[5-9]|20)\d{2}([/-])\d{1,2}\2\d{1,2}(?!\d)";
-const DAY_CUE:&str=r"(?<![\p{L}\p{M}])((?:ngày(?<!(?:mỗi|một|hàng|hằng)[ \t]+ngày)|hôm|mùng|mồng|tết|dịp|tuần(?<!(?:mỗi|một|hàng|hằng)[ \t]+tuần)|hạn|(?:lễ|lịch)(?:[ \t]+\p{L}+)?:?)[ \t]+(?:từ[ \t]+)?|(?<!(?:t[ỷỉ] lệ|sĩ số|trung bình)[ \t]+)(?:từ|nghỉ|trong|diễn ra)[ \t]+)";
+const DAY_CUE:&str=r"(?<![\p{L}\p{M}])((?:ngày(?<!(?:mỗi|một|hàng|hằng)[ \t]+ngày)|hôm|mùng|mồng|tết|dịp|tuần(?<!(?:mỗi|một|hàng|hằng)[ \t]+tuần)|hạn|(?:lễ|lịch)(?:[ \t]+\p{L}+)?:?)[ \t]+(?:từ[ \t]+)?|(?<!(?:t[ỷỉ] lệ|sĩ số|trung bình):?[ \t]+)(?:từ|nghỉ|trong|diễn ra)[ \t]+)";
 const SEP:&str=r"\)?[ \u00a0.–-]?";
-const BELOW:&str=r"(?:(?<![\p{L}\p{M}])(?:lệch|lỗ|độ sâu|độ cao|mực nước|biển|số dư|nhuận|từ|đến|tới|và|hay|là|còn|xuống|bằng)(?:[ \t]+|[ \t]*[:(][ \t]*))";
+const BELOW:&str=r"(?:(?<![\p{L}\p{M}])(?:(?:lệch|lỗ|độ sâu|độ cao|mực nước|biển|số dư|nhuận)(?:[ \t]+|[ \t]*[:(][ \t]*)|(?:từ|đến|tới|và|hay|là|còn|xuống|bằng)[ \t]+))";
 const LOOSE:&str=r"(?<![\p{L}\p{M}\d.,/_–—)%°²³-])(?<!\d[ \t]?(?!(?:đến|tới|và|hay|là|còn)[ \t])[\p{L}°%²³$€]{0,4}[ \t])";
 const MARK_AHEAD:&str=r"(?=\[[^\]]{0,60}\])";
 pub const NARRATOR:&str="Người dẫn";
@@ -116,7 +116,7 @@ fn read_numbers(s:&str)->String{
   let end=if to{format!(" đến ngày {} năm {}",day_month(n(7),n(8)),full_year(n(9),false))}else{String::new()};
   format!("{}{}{} năm {}{end}",g(1),if has(re!("iu",r"(?:ngày|hôm)[ \t]+$"),&g(1)){""}else{"ngày "},day_month(n(2),n(4)),full_year(n(5),has(re!("iu","^sinh"),&g(1))))});
  let weak=re!("iu",r"^(?:từ|nghỉ|trong|diễn ra)[ \t]+$");
- let s=sub(re!("iu",DAY_CUE,r"(\d{1,2})",DASH,r"(\d{1,2})/(\d{1,2})(?![\p{L}\p{M}\d²³]|[ \t]*[/%]|[.,:-]\d)(?=[ \t]+((?:ngày|tuần|tháng)(?![ \t]+(?:nào|này|nay|sau|tới|đó|trong)(?![\p{L}\p{M}]))|(?:giờ|tiếng|buổi|tiết|điểm|câu|lớp|trường hợp|dân số)|(?<=/1[ \t]+)(?:người|em|bạn|học sinh|sinh viên|học viên|giáo viên|nhân viên|ca|phòng|nhóm|tổ|đội|bàn|hộ|suất|phần|lần|trận|bài|bộ|hộp|gói))(?![\p{L}\p{M}])|)"),&s,|g|{let (a,b,m)=(int(g(2)),int(g(3)),int(g(4)));if a>0&&a<b&&is_day(b,m)&&(b>m||!has(weak,&g(1)))&&(g(5).is_empty()||!has(re!("iu",r"^(?:từ|nghỉ|trong|diễn ra|tuần)[ \t]+$"),&g(1))){format!("{}{a} đến {}",g(1),day_month(b,m))}else{g(0)}});
+ let s=sub(re!("iu",DAY_CUE,r"(\d{1,2})",DASH,r"(\d{1,2})/(\d{1,2})(?![\p{L}\p{M}\d²³]|[ \t]*[/%]|[.,:-]\d)(?=[ \t]+((?:ngày|tuần|tháng)(?![ \t]+(?:nào|này|nay|sau|tới|đó|trong)(?![\p{L}\p{M}]))|(?:giờ|phút|giây|tiếng|buổi|tiết|điểm|câu|lớp|trường hợp|dân số)|(?<=/1[ \t]+)(?:người|em|bạn|học sinh|sinh viên|học viên|giáo viên|nhân viên|ca|phòng|nhóm|tổ|đội|bàn|hộ|suất|phần|lần|trận|bài|bộ|hộp|gói))(?![\p{L}\p{M}])|)"),&s,|g|{let (a,b,m)=(int(g(2)),int(g(3)),int(g(4)));if a>0&&a<b&&is_day(b,m)&&(b>m||!has(weak,&g(1)))&&(g(5).is_empty()||!has(re!("iu",r"^(?:từ|nghỉ|trong|diễn ra|tuần)[ \t]+$"),&g(1))){format!("{}{a} đến {}",g(1),day_month(b,m))}else{g(0)}});
  let s=sub(re!("iu",DAY_CUE,r"?(?<![\p{L}\p{M}\d.,/:_–-])(\d{1,2})/(\d{1,2})(/\d{4})?",DASH,r"(\d{1,2})/(\d{1,2})(/\d{4})?(?![\p{L}\p{M}\d]|[.,/:-]\d|/)"),&s,|g|{
   let (cue,d,m,y,d2,m2,y2)=(g(1),int(g(2)),int(g(3)),g(4),int(g(5)),int(g(6)),g(7));let (dated,cued)=(!y.is_empty()||!y2.is_empty(),!cue.is_empty());
   if !(is_day(d,m)&&is_day(d2,m2)&&(dated||d>m||d2>m2||cued&&!has(weak,&cue))&&(!y.is_empty()||(m,d)<(m2,d2)||m>m2+5)){return g(0)}
