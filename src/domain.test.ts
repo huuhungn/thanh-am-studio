@@ -127,6 +127,11 @@ describe('preview/export recipe invariants',()=>{
  it('exports TTS subtitles based on rendered clip positions',()=>expect(ttsTranscript([{...clip,text:'Một'},{...clip,text:'Hai'}])).toMatchObject([{start_ms:0,end_ms:3000,text:'Một'},{start_ms:3250,end_ms:6250,text:'Hai'}]));
 });
 describe('sentence-aware text import',()=>{
+ // A search that tries every split of the gap takes seconds here.
+ it('reads a line with a very long gap at once',()=>{
+  const line='a'+' '.repeat(100_000)+'b',began=performance.now();
+  expect(scriptChunks(line).map(c=>c.speaker)).toEqual(['Người dẫn']);expect(performance.now()-began).toBeLessThan(1000);
+ });
  it('packs whole sentences up to the limit and never cuts a word',()=>{const sentence='Đây là một câu khá dài để kiểm tra việc gom câu.';const text=Array.from({length:30},()=>sentence).join(' ');const parts=splitText(text,200);expect(parts.length).toBeGreaterThan(1);expect(parts.every(p=>p.length<=200&&p.endsWith('.'))).toBe(true);expect(parts.join(' ')).toBe(text);});
  it('keeps abbreviations with dots inside words and treats newlines as boundaries',()=>{expect(splitText('Xin chào TP.HCM! Hôm nay 3.5 kg?\nDòng hai…  Dòng ba.')).toEqual(['Xin chào TP.HCM! Hôm nay 3.5 kg?','Dòng hai… Dòng ba.']);});
  it('falls back to word cuts only for a single oversized sentence',()=>{const long=Array.from({length:100},()=>'xin').join(' ');const parts=splitText(`Ngắn. ${long}. Cuối.`,50);expect(parts[0]).toBe('Ngắn.');expect(parts.every(p=>p.length<=50)).toBe(true);expect(parts.join(' ')).toBe(`Ngắn. ${long}. Cuối.`);});

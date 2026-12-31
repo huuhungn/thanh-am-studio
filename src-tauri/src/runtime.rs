@@ -27,8 +27,8 @@ pub struct Awake;
 impl Awake{pub fn hold()->Self{#[cfg(windows)] unsafe{use windows_sys::Win32::System::Power::*;SetThreadExecutionState(ES_CONTINUOUS|ES_SYSTEM_REQUIRED);}Awake}}
 impl Drop for Awake{fn drop(&mut self){#[cfg(windows)] unsafe{use windows_sys::Win32::System::Power::*;SetThreadExecutionState(ES_CONTINUOUS);}}}
 /// Usable physical memory in MiB (`ullTotalPhys`), or null when the call fails or off Windows. Total, never available memory: the status is polled and a changing value would re-render the page.
-#[cfg(windows)] fn total_memory_mb()->Value{use windows_sys::Win32::System::SystemInformation::*;let mut m=MEMORYSTATUSEX{dwLength:std::mem::size_of::<MEMORYSTATUSEX>() as u32,..Default::default()};if unsafe{GlobalMemoryStatusEx(&mut m)}!=0{json!(m.ullTotalPhys/1_048_576)}else{Value::Null}}
-#[cfg(not(windows))] fn total_memory_mb()->Value{Value::Null}
+#[cfg(windows)] pub fn total_memory_mb()->Value{use windows_sys::Win32::System::SystemInformation::*;let mut m=MEMORYSTATUSEX{dwLength:std::mem::size_of::<MEMORYSTATUSEX>() as u32,..Default::default()};if unsafe{GlobalMemoryStatusEx(&mut m)}!=0{json!(m.ullTotalPhys/1_048_576)}else{Value::Null}}
+#[cfg(not(windows))] pub fn total_memory_mb()->Value{Value::Null}
 /// A plain-language cause for the Windows crash codes a worker most often dies with.
 pub fn exit_hint(code:Option<i32>)->&'static str{match code.map(|c|c as u32){
  Some(0xC000001D)=>"CPU của máy có thể thiếu tập lệnh mà engine cần (ví dụ AVX); hay gặp trên CPU đời cũ. ",
@@ -37,7 +37,7 @@ pub fn exit_hint(code:Option<i32>)->&'static str{match code.map(|c|c as u32){
  _=>""}}
 pub struct Runtime {pub resource:PathBuf,pub source:PathBuf,pub shutdown:AtomicBool,rust_ops:&'static [&'static str]}
 fn required(v:&Value,k:&str)->Result<String>{v[k].as_str().filter(|x|!x.is_empty()).map(str::to_string).ok_or_else(||format!("INVALID_PAYLOAD: {k}"))}
-fn model_path(s:&Store,id:&str)->Result<PathBuf>{if !MODELS.iter().any(|m|m.0==id){return Err("INVALID_MODEL".into())}Ok(s.root.join("models").join(id))}
+fn model_path(s:&Store,id:&str)->Result<PathBuf>{if !MODELS.iter().any(|m|m.0==id){return Err("INVALID_MODEL".into())}Ok(s.models.join(id))}
 /// Imports a TTS or render output (and a take's reading before its speed change) as assets; the job folder keeps no second copy.
 fn import_output(s:&Store,out:&Path,result:&mut Value)->Result<()>{let path=validate_output(out,Path::new(&required(result,"path")?))?;let a=s.keep_asset(&path)?;let _=fs::remove_file(&path);result["asset_id"]=a["id"].clone();result["path"]=a["path"].clone();if let Some(raw)=result.as_object_mut().and_then(|o|o.remove("raw_path")){/* the take works without it (fitted with a second stretch) */if let Some(a)=raw.as_str().and_then(|r|validate_output(out,Path::new(r)).ok()).and_then(|r|{let a=s.keep_asset(&r).ok()?;let _=fs::remove_file(&r);Some(a)}){result["raw_asset_id"]=a["id"].clone();}}Ok(())}
 /// Title and chapters of an M4B render: at most 1,000 chapters, each naming its first segment in rising order; titles are trimmed, never empty and at most 512 bytes.
@@ -57,7 +57,7 @@ pub fn prepare_request(s:&Store,j:&Value,ffmpeg:Option<&Path>)->Result<Value>{
   "render"=>{let segs=p["segments"].as_array().ok_or("INVALID_SEGMENTS")?;if segs.is_empty(){return Err("EMPTY_RENDER".into())}let timeline=p["timeline"]==true;let ms=|v:&Value|v.as_f64().filter(|x|x.is_finite()&&(0.0..=86_400_000.0).contains(x)).ok_or_else(||"INVALID_TIMELINE".to_string());let mut clips=Vec::new();for seg in segs{let tid=required(seg,"selected_take_id")?;let take=seg["takes"].as_array().and_then(|ts|ts.iter().find(|t|t["id"]==tid)).ok_or("TAKE_NOT_FOUND")?;let asset=s.asset(&required(take,"asset_id")?)?;clips.push(json!({"path":asset["path"],"trim_start_ms":seg["trim_start_ms"].as_f64().unwrap_or(0.0),"trim_end_ms":seg["trim_end_ms"],"gap_ms":seg["gap_ms"].as_f64().unwrap_or(0.0),"fade_in_ms":seg["fade_in_ms"].as_f64().unwrap_or(0.0),"fade_out_ms":seg["fade_out_ms"].as_f64().unwrap_or(0.0),"gain_db":seg["gain_db"].as_f64().unwrap_or(0.0)}));if timeline{let clip=clips.last_mut().unwrap();clip["at_ms"]=json!(ms(&seg["dub_at_ms"])?);clip["rate"]=json!(seg["dub_rate"].as_f64().filter(|r|(1.0..=2.0).contains(r)).ok_or("INVALID_TIMELINE")?);/* a take read at another speed fits its cue from the reading before the speed change; an older take without it is stretched again */if let (Some(raw),Some(speed))=(take["raw_asset_id"].as_str(),take["speed"].as_f64().filter(|v|(0.5..=2.0).contains(v))){if let Some(r)=s.asset(raw).ok().filter(|r|r["path"].as_str().is_some_and(|p|Path::new(p).is_file())){clip["raw_path"]=r["path"].clone();clip["speed"]=json!(speed);}}}}let format=p["format"].as_str().unwrap_or("wav");if !["wav","mp3","m4a","flac","opus","m4b"].contains(&format)||(format=="m4b"&&timeline){return Err("INVALID_FORMAT".into())}let mut payload=json!({"clips":clips,"normalize":p["normalize"].as_bool().unwrap_or(false),"format":format,"ffmpeg_path":ffmpeg.map(|p|p.to_string_lossy()),"timeline":timeline,"pad_to_ms":if timeline{Some(ms(&p["pad_to_ms"])?)}else{None},"background_path":match &p["background_asset_id"]{Value::Null=>Value::Null,v=>s.asset(v.as_str().filter(|_|timeline).ok_or("INVALID_BACKGROUND")?).map_err(|_|"INVALID_BACKGROUND")?["path"].clone()}});if format=="m4b"{(payload["title"],payload["chapters"])=book(p,segs.len())?;}("render",payload)},
   _=>return Err("INVALID_JOB_KIND".into())
  };
- Ok(json!({"protocol":1,"id":id,"operation":op,"payload":payload,"output_dir":s.root.join("jobs").join(id),"models_dir":s.root.join("models")}))
+ Ok(json!({"protocol":1,"id":id,"operation":op,"payload":payload,"output_dir":s.root.join("jobs").join(id),"models_dir":s.models}))
 }
 pub fn transcript_rows(segments:&[Value])->Result<Vec<Value>>{let mut transcript=Vec::new();for seg in segments{let start=seg["start"].as_f64().ok_or("INVALID_TIMESTAMP")?;let end=seg["end"].as_f64().ok_or("INVALID_TIMESTAMP")?;if start<0.0||end<=start{return Err("INVALID_TIMESTAMP".into())}transcript.push(json!({"id":uuid::Uuid::new_v4().to_string(),"start_ms":(start*1000.0).round(),"end_ms":(end*1000.0).round(),"text":seg["text"],"speaker":seg["speaker"].as_u64(),"overlap_speaker":seg["overlap"].as_u64()}));}Ok(transcript)}
 /// After a separation ends in any state its job folder keeps only worker.log: the stem was imported as an asset, or is a cancelled or failed partial.
@@ -85,7 +85,14 @@ impl Runtime{
  fn resolve(&self,env:&str,rels:&[&str])->Option<PathBuf>{// Release builds never look at the source checkout or developer env vars.
   let roots:&[&PathBuf]=if cfg!(debug_assertions){&[&self.resource,&self.source]}else{&[&self.resource]};for root in roots{for rel in rels{let p=root.join(rel);if p.is_file(){return Some(p)}}}if cfg!(debug_assertions){if let Some(p)=std::env::var_os(env).map(PathBuf::from).filter(|p|p.is_file()){return Some(p)}}None}
  pub fn status(&self)->Value{let p=self.python();let f=self.ffmpeg();let w=self.worker().is_file();let n=self.native_worker();json!({"python_ready":p.is_some(),"ffmpeg_ready":f.is_some(),"worker_ready":w,"native_worker_ready":n.is_some(),"python_path":p,"ffmpeg_path":f,"native_worker_path":n,"total_memory_mb":total_memory_mb(),"message":if !w{"Thiếu worker. Kiểm tra bộ cài."}else if p.is_none(){"Chưa có runtime Python riêng. Chạy scripts/setup-runtime.ps1 khi phát triển, hoặc cài gói runtime đầy đủ."}else if f.is_none(){"Thiếu FFmpeg riêng để xuất audio. TTS/STT có thể dùng sau khi tải model."}else{"Runtime đã tìm thấy. Cần tải model trước lần sử dụng đầu tiên."}})}
- pub fn start(self:Arc<Self>,store:Arc<Store>){thread::spawn(move||{remove_imported_copies(&store.root);while !self.shutdown.load(Ordering::Relaxed){match store.claim_next(){Ok(Some(j))=>{let mut jobs=vec![j];if jobs[0]["kind"]=="tts"{jobs.extend(store.claim_queued("tts",TTS_BATCH-1).unwrap_or_default());}if let Err(e)=self.execute(&store,&jobs){if !self.shutdown.load(Ordering::Relaxed){for j in &jobs{let _=store.fail(j["id"].as_str().unwrap_or(""),&e);}}}if let ("separate",Some(id))=(jobs[0]["kind"].as_str().unwrap_or(""),jobs[0]["id"].as_str()){remove_stems(&store.root.join("jobs").join(id));}},Ok(None)=>thread::sleep(Duration::from_millis(300)),Err(_)=>thread::sleep(Duration::from_secs(1))}}});}
+ pub fn start(self:Arc<Self>,store:Arc<Store>){thread::spawn(move||{remove_imported_copies(&store.root);while !self.shutdown.load(Ordering::Relaxed){match self.run_next(&store){Ok(true)=>{},Ok(false)=>thread::sleep(Duration::from_millis(300)),Err(_)=>thread::sleep(Duration::from_secs(1))}}});}
+ /// Runs the next waiting job to its end, TTS jobs up to `TTS_BATCH` at once; false when none waits.
+ pub fn run_next(&self,store:&Store)->Result<bool>{
+  let Some(j)=store.claim_next()? else{return Ok(false)};let mut jobs=vec![j];if jobs[0]["kind"]=="tts"{jobs.extend(store.claim_queued("tts",TTS_BATCH-1).unwrap_or_default());}
+  if let Err(e)=self.execute(store,&jobs){if !self.shutdown.load(Ordering::Relaxed){for j in &jobs{let _=store.fail(j["id"].as_str().unwrap_or(""),&e);}}}
+  if let ("separate",Some(id))=(jobs[0]["kind"].as_str().unwrap_or(""),jobs[0]["id"].as_str()){remove_stems(&store.root.join("jobs").join(id));}
+  Ok(true)
+ }
  /// Runs claimed jobs (one job, or a batch of TTS jobs) on the worker their operation routes to, and reruns what a failing native worker
  /// could not finish on Python, once.
  pub fn execute(&self,s:&Store,jobs:&[Value])->Result<()> {
@@ -172,7 +179,7 @@ impl Runtime{
   let items=texts.iter().enumerate().map(|(i,t)|prepare_request(s,&json!({"kind":"tts","id":i.to_string(),"payload":{"text":t,"voice_id":voice}}),ffmpeg.as_deref()).map(|r|r["payload"].clone())).collect::<Result<Vec<_>>>()?;
   struct Gone(PathBuf);impl Drop for Gone{fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
   let folder=Gone(s.root.join("jobs").join(&id));let out=&folder.0;fs::create_dir_all(out).map_err(|e|e.to_string())?;
-  let mut request=json!({"protocol":1,"id":id,"operation":"tts","payload":{"model_path":model,"items":items},"output_dir":out,"models_dir":s.root.join("models")});
+  let mut request=json!({"protocol":1,"id":id,"operation":"tts","payload":{"model_path":model,"items":items},"output_dir":out,"models_dir":s.models});
   let mut engine=self.engine_for(s,&request);
   let (mut audio,mut next,mut said,mut refused)=(vec![None;texts.len()],0,false,None);
   let error=|e:&Value|{let code=e["code"].as_str().unwrap_or("WORKER_ERROR");(code.to_string(),format!("{code}: {}",e["message"].as_str().unwrap_or("Lỗi worker")))};

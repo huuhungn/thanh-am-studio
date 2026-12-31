@@ -7,7 +7,8 @@ use std::{fs, io::{Read, Write}, path::{Path, PathBuf}, sync::Mutex};
 use uuid::Uuid;
 
 pub type Result<T> = std::result::Result<T, String>;
-pub struct Store { db: Mutex<Connection>, pub root: PathBuf }
+/// `models` is `root/models`; the command line, whose store is its own, points it at the app's.
+pub struct Store { db: Mutex<Connection>, pub root: PathBuf, pub models: PathBuf }
 /// The runtime runs it every 300 ms while idle; the `jobs_status` index keeps it off a scan of every job.
 pub const CLAIM_NEXT:&str="SELECT data FROM jobs WHERE status='queued' ORDER BY kind<>'clone_preview',kind='separate',created_at LIMIT 1";
 fn now() -> String { Utc::now().to_rfc3339() }
@@ -99,7 +100,7 @@ impl Store {
     segments INTEGER NOT NULL, transcript INTEGER NOT NULL, chars INTEGER NOT NULL, bytes INTEGER NOT NULL, data BLOB NOT NULL);
    CREATE INDEX IF NOT EXISTS project_versions_by_project ON project_versions(project_id, created_at);
    PRAGMA user_version=2;").map_err(err)?;
-  let s = Self{db:Mutex::new(db),root:root.to_owned()};
+  let s = Self{db:Mutex::new(db),root:root.to_owned(),models:root.join("models")};
   let running:Vec<String>={let db=s.db.lock().map_err(err)?;let mut q=db.prepare("SELECT data FROM jobs WHERE status='running'").map_err(err)?;let r=q.query_map([],|r|r.get(0)).map_err(err)?;r.collect::<std::result::Result<_,_>>().map_err(err)?};
   for d in running { let mut j=parse(d)?; j["status"]=json!("interrupted"); j["error"]=json!("Phiên trước dừng giữa chừng. Chọn thử lại."); s.write_job(&j)?;
    // A separation cut off by a crash leaves its partial stem; it restarts from zero anyway.
@@ -201,9 +202,11 @@ impl Store {
   self.db.lock().map_err(err)?.execute("UPDATE assets SET data=json_set(data,'$.name',?2) WHERE id=?1",params![id,path.file_name().unwrap_or_default().to_string_lossy()]).map_err(err)?;self.asset(id)
  }
  /// Stores a file by its content; one that is there already keeps its name.
- pub fn keep_asset(&self,path:&Path)->Result<Value>{
+ pub fn keep_asset(&self,path:&Path)->Result<Value>{self.keep_asset_unless(path,&||false)}
+ /// The same, given up with CANCELLED once `stopped`: a long recording takes a while to copy.
+ pub fn keep_asset_unless(&self,path:&Path,stopped:&dyn Fn()->bool)->Result<Value>{
   let ext=path.extension().and_then(|s|s.to_str()).unwrap_or("").to_lowercase();if !["wav","mp3","flac","ogg","opus","m4a","m4b","aac","mp4","mov","mkv","webm","wma","aiff"].contains(&ext.as_str()){return Err("UNSUPPORTED_MEDIA".into())}
-  let mut input=fs::File::open(path).map_err(err)?;let tmp=self.root.join("assets").join(format!("{}.part",Uuid::new_v4()));let mut out=fs::File::create(&tmp).map_err(err)?;let mut hash=Sha256::new();let mut buf=[0u8;65536];loop{let n=input.read(&mut buf).map_err(err)?;if n==0{break}hash.update(&buf[..n]);out.write_all(&buf[..n]).map_err(err)?;}out.sync_all().map_err(err)?;drop(out);let id=format!("{:x}",hash.finalize());let dest=self.root.join("assets").join(format!("{id}.{ext}"));/* over an existing asset too: the same bytes, or the good ones when that file was damaged */if let Err(e)=fs::rename(&tmp,&dest){let _=fs::remove_file(&tmp);if !dest.exists(){return Err(err(e))}}
+  let mut input=fs::File::open(path).map_err(err)?;let tmp=self.root.join("assets").join(format!("{}.part",Uuid::new_v4()));let mut out=fs::File::create(&tmp).map_err(err)?;let mut hash=Sha256::new();let mut buf=[0u8;65536];loop{let n=input.read(&mut buf).map_err(err)?;if n==0{break}if stopped(){drop(out);let _=fs::remove_file(&tmp);return Err("CANCELLED".into())}hash.update(&buf[..n]);out.write_all(&buf[..n]).map_err(err)?;}out.sync_all().map_err(err)?;drop(out);let id=format!("{:x}",hash.finalize());let dest=self.root.join("assets").join(format!("{id}.{ext}"));/* over an existing asset too: the same bytes, or the good ones when that file was damaged */if let Err(e)=fs::rename(&tmp,&dest){let _=fs::remove_file(&tmp);if !dest.exists(){return Err(err(e))}}
   let a=json!({"id":id,"path":dest.to_string_lossy(),"name":path.file_name().unwrap_or_default().to_string_lossy(),"duration_ms":null,"sample_rate":null});self.db.lock().map_err(err)?.execute("INSERT OR IGNORE INTO assets VALUES(?1,?2)",params![id,a.to_string()]).map_err(err)?;self.asset(&id)
  }
  pub fn asset(&self,id:&str)->Result<Value>{let d=self.db.lock().map_err(err)?.query_row("SELECT data FROM assets WHERE id=?1",[id],|r|r.get::<_,String>(0)).map_err(|_|"ASSET_NOT_FOUND".to_string())?;parse(d)}
@@ -219,10 +222,10 @@ impl Store {
    for op in crate::engine::OPS{let (from,to)=(old["worker_engines"][op].as_str().unwrap_or("auto"),m.get(*op).and_then(Value::as_str).unwrap_or("auto"));if from!=to{crate::engine::log_change(&self.root,op,from,to);}}
    e.clone()}};
   let mut s=json!({"dictionary":d});if !engines.is_null(){s["worker_engines"]=engines;}
-  // The reading key ("" is off) and staying open in the background: kept when absent, like the engines.
+  // The reading key ("" is off), staying open in the background and starting with Windows: kept when absent, like the engines.
   if v["hotkey"].as_str().is_some_and(|k|!k.is_empty()&&crate::read::parse_hotkey(k).is_none())||!matches!(v["hotkey"],Value::Null|Value::String(_)){return Err("INVALID_SETTINGS: hotkey".into())}
-  if !matches!(v["background"],Value::Null|Value::Bool(_)){return Err("INVALID_SETTINGS: background".into())}
-  for k in ["hotkey","background"]{let x=if v[k].is_null(){&old[k]}else{&v[k]};if !x.is_null(){s[k]=x.clone();}}
+  for k in ["background","autostart"]{if !matches!(v[k],Value::Null|Value::Bool(_)){return Err(format!("INVALID_SETTINGS: {k}"))}}
+  for k in ["hotkey","background","autostart"]{let x=if v[k].is_null(){&old[k]}else{&v[k]};if !x.is_null(){s[k]=x.clone();}}
   self.db.lock().map_err(err)?.execute("INSERT INTO settings VALUES('app',?1) ON CONFLICT(key) DO UPDATE SET data=excluded.data",[s.to_string()]).map_err(err)?;Ok(s)
  }
 }

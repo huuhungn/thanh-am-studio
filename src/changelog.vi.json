@@ -1,4 +1,8 @@
 [
+ {"version": "2.2.0", "date": "2026-12-31", "changes": [
+  "Vang có thể mở sẵn cạnh đồng hồ khi bật máy, để phím đọc nhanh dùng được ngay. Bật trong Cài đặt, mục Đọc nhanh.",
+  "Đọc và chép lời từ dòng lệnh bằng vang-cli, không mở cửa sổ. Các trợ lý AI hỗ trợ MCP cũng dùng được, vẫn chạy trên máy bạn."
+ ]},
  {"version": "2.1.0", "date": "2026-12-31", "changes": [
   "Đọc chữ ở bất kỳ ứng dụng nào: bôi đen rồi bấm Ctrl + Alt + G. Một ô nhỏ hiện câu đang đọc; bấm lại phím đó để dừng. Đổi hoặc tắt phím trong Cài đặt.",
   "Có thể để Vang chạy cạnh đồng hồ sau khi đóng cửa sổ, để phím này luôn dùng được.",

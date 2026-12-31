@@ -206,7 +206,7 @@ export function makeSegment(text=''):Segment{return {id:uid(),text,normalized_te
 // except the app's own "Người 2: …", which a TXT export of a transcript with speakers writes: in either Unicode spelling and only with a
 // space after the colon, so "Người 8:30 sáng" stays text.
 const OWN_LABEL=/^\s*\[?Người \d{1,3}\]?\s*[:：]\s/u;
-const LABEL=/^\s*(?:\[([^\][:\n]+)\]|([^:[\]\n]+?))\s*[:：](?!\/\/)\s*(.*)$/u;
+const LABEL=/^\s*(?:\[([^\][:\n]+)\]|([^:[\]\n]{1,30}?))\s*[:：](?!\/\/)\s*(.*)$/u;
 // Only with `dash` (the paste preview's opt-in): "Tên - lời", also with – or —. The name starts with a capital and has at most 4 words and no digits, URL or @, so "8 - 10 người" stays text.
 const DASH_LABEL=/^\s*(\p{Lu}[^\-–—:\n]{0,29}?)\s+[-–—]\s+(.+)$/u;
 const dashLabelOf=(line:string)=>{const m=line.match(DASH_LABEL);return m&&m[1].split(/\s+/).length<=4&&!/\d|www\.|@/i.test(m[1])?{name:m[1],rest:m[2]}:null;};

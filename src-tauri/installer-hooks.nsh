@@ -68,6 +68,19 @@ Var VangOwned
   ${EndIf}
 !macroend
 
+; Ends vang-cli, which AI agents keep open as an MCP server. It has no window to ask and nothing to save, and the Restart Manager
+; would wait 30 seconds for it. Its workers end with it; the pause lets Windows release their files. The plugin goes by the name
+; alone, so it is asked only when dir has one. Changes $R9.
+!macro VangCloseCli dir
+  ${If} ${FileExists} "${dir}\vang-cli.exe"
+    nsis_tauri_utils::KillProcessCurrentUser "vang-cli.exe"
+    Pop $R9
+    ${If} $R9 <> 2 ; 2: none runs
+      Sleep 1000
+    ${EndIf}
+  ${EndIf}
+!macroend
+
 ; Closes the app exe in dir and what runs from that install, the app first so that it starts no other worker. The template checks
 ; only the new exe in $INSTDIR, and only after the pre-install hook; a process that holds python.exe or a worker would stop `File`
 ; on an Abort/Retry/Ignore box, which hangs a passive install, or keep a file that has to go. The prompt names the app by title,
@@ -75,7 +88,9 @@ Var VangOwned
 !macro VangCloseApp dir exe title
   ${If} ${FileExists} "${dir}\${exe}"
     !insertmacro CheckIfAppIsRunning "${dir}\${exe}" "${title}"
+    !insertmacro VangCloseCli "${dir}"
     !insertmacro CheckIfAppIsRunning "${dir}\runtime\python\python.exe" "${title}"
+    !insertmacro CheckIfAppIsRunning "${dir}\vang-cli.exe" "${title}"
     !insertmacro CheckIfAppIsRunning "${dir}\worker\vang-worker.exe" "${title}"
     !insertmacro CheckIfAppIsRunning "${dir}\worker\vang-diarize.exe" "${title}"
     !insertmacro CheckIfAppIsRunning "${dir}\worker\thanham-worker.exe" "${title}"
@@ -278,6 +293,12 @@ Var VangOwned
   ${AndIf} ${FileExists} "$INSTDIR\runtime\python\python.exe"
     StrCpy $VangOwned 1
   ${EndIf}
+  ; The template closes the app alone, and a file in use would stay behind with its folder. The app is asked first: whoever
+  ; cancels there keeps what vang-cli is doing too.
+  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  Push $R9
+  !insertmacro VangCloseCli "$INSTDIR"
+  Pop $R9
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL

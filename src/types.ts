@@ -5,7 +5,7 @@ export interface TranscriptSegment {id:string;start_ms:number;end_ms:number;text
 export interface ProjectSummary {id:string;name:string;updated_at:string;revision:number}
 export interface Project extends ProjectSummary {segments:Segment[];transcript:TranscriptSegment[];dictionary:Record<string,string>;source_asset_id:string|null;speaker_slots?:Record<string,number>}
 export type WorkerEngine='auto'|'python';
-export interface AppSettings {dictionary:Record<string,string>;worker_engines?:Record<string,WorkerEngine>;/** '' is off; absent is `DEFAULT_HOTKEY`. */hotkey?:string;/** Closing the window keeps Vang running, so the key still works. */background?:boolean}
+export interface AppSettings {dictionary:Record<string,string>;worker_engines?:Record<string,WorkerEngine>;/** '' is off; absent is `DEFAULT_HOTKEY`. */hotkey?:string;/** Closing the window keeps Vang running, so the key still works. */background?:boolean;/** Vang starts with Windows, without a window; only while `background` is on. */autostart?:boolean}
 export interface Asset{id:string;path:string;name:string;duration_ms:number|null;sample_rate:number|null}
 export interface Voice {id:string;name:string;kind:'preset'|'reference';reference_asset_id:string|null;consent:boolean;engine_voice_id:string|null}
 export interface Job {id:string;kind:string;project_id:string|null;payload:Record<string,unknown>;status:'queued'|'running'|'succeeded'|'failed'|'cancelled'|'interrupted';progress:number;error:string|null;result:Record<string,unknown>|null;created_at:string;updated_at:string}

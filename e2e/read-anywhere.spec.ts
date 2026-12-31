@@ -2,7 +2,7 @@ import {test,expect,type Page} from '@playwright/test';
 // As the app starts WebView2 (browser_args in lib.rs): sound without a click first.
 test.use({launchOptions:{args:['--autoplay-policy=no-user-gesture-required']}});
 // The host as the reader window and the settings see it: the test sets the selected text and how the reading goes, and can fire window events.
-const mock=(o:{text?:string|null;fail?:string;seconds?:number;settings?:any;active?:boolean;label?:string;project?:boolean})=>{
+const mock=(o:{text?:string|null;fail?:string;seconds?:number;settings?:any;active?:boolean;label?:string;project?:boolean;refused?:boolean})=>{
  const w=window as any,calls:any[]=[],callbacks:any[]=[];w.isTauri=true;w.__calls=calls;w.__text=o.text??null;let settings:any={dictionary:{TTS:'tê tê ét'},...o.settings};
  // Only the newest listener: the mock never drops one the page has removed.
  w.__fire=(event:string,payload:any)=>callbacks[calls.filter(c=>c.cmd==='plugin:event|listen'&&c.args.event===event).at(-1)?.args.handler]?.({event,id:1,payload});
@@ -15,7 +15,7 @@ const mock=(o:{text?:string|null;fail?:string;seconds?:number;settings?:any;acti
    case 'read_speak':if(o.fail)throw o.fail;args.texts.forEach((_:string,i:number)=>callbacks[args.onAudio.id]({index:i,message:wav(o.seconds??.4)}));return null;
    case 'list_jobs':case 'list_models':return [];case 'list_voices':return [{id:'Ngọc Linh',name:'Ngọc Linh',kind:'preset',reference_asset_id:null,consent:true,engine_voice_id:'Ngọc Linh'}];
    case 'list_projects':return o.project?[project]:[];case 'load_project':return project;case 'save_project':project={...args.project,revision:args.project.revision+1};return project;
-   case 'get_settings':return settings;case 'save_settings':settings={...settings,...args.settings};return settings;
+   case 'get_settings':return settings;case 'save_settings':settings={...settings,...args.settings};if(o.refused)throw 'AUTOSTART: Access is denied. (os error 5)';return settings;
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};default:return null;}}};
 };
 const calls=(page:Page,cmd:string)=>page.evaluate(c=>(window as any).__calls.filter((x:any)=>x.cmd===c).map((x:any)=>x.args),cmd);
@@ -75,6 +75,16 @@ test('the key can be changed, refuses what other applications need, and can be t
  await key.click();await page.keyboard.press('Escape');await expect(key).toHaveText('Ctrl + Shift + R');
  await box.getByRole('checkbox',{name:/Bôi đen chữ/}).uncheck();await expect(key).toHaveCount(0);
  expect((await calls(page,'save_settings')).map((a:any)=>a.settings.hotkey)).toEqual(['Ctrl+Shift+R','']);
+});
+test('starting with Windows is offered only while Vang stays in the background',async({page})=>{
+ await app(page);await page.getByRole('button',{name:'Cài đặt'}).click();const box=page.locator('.read-anywhere'),start=box.getByRole('checkbox',{name:/Mở cùng Windows/}),stay=box.getByRole('checkbox',{name:/chạy cạnh đồng hồ/});
+ await expect(stay).not.toBeChecked();await expect(start).toHaveCount(0);await stay.check();await expect(start).not.toBeChecked();await start.check();
+ await stay.uncheck();await expect(start).toHaveCount(0);await stay.check();await expect(start).toBeChecked();
+ expect((await calls(page,'save_settings')).map((a:any)=>[a.settings.background,a.settings.autostart])).toEqual([[true,undefined],[undefined,true],[false,undefined],[true,undefined]]);
+});
+test('a start entry that Windows refuses is explained, and the boxes show what was saved',async({page})=>{
+ await app(page,{refused:true});await page.getByRole('button',{name:'Cài đặt'}).click();const stay=page.locator('.read-anywhere').getByRole('checkbox',{name:/chạy cạnh đồng hồ/});
+ await stay.click();await expect(page.getByRole('alert').filter({hasText:'Windows không cho đổi'})).toBeVisible();await expect(stay).toBeChecked();
 });
 test('a key another application holds is named as the reason',async({page})=>{
  await app(page,{active:false});await expect(page.locator('.start-links')).toBeVisible();await expect(page.locator('.start-hotkey')).toHaveCount(0);await page.getByRole('button',{name:'Cài đặt'}).click();await expect(page.locator('.read-anywhere').getByRole('alert')).toHaveText('Phím này đang được ứng dụng khác dùng. Chọn phím khác.');
