@@ -236,6 +236,14 @@ test('the place is kept however the reading ends: another segment chosen, or the
  await expect(row(page,2)).toHaveClass(/selected/);await play(page).click();await expect.poll(async()=>(await from()).length).toBe(1);expect((await from())[0]).toBeGreaterThan(again);
 });
 
+test('a stop time lets the segment end, then rests at the next one',async({page})=>{
+ await start(page,{len:3000});await box(page).fill(TEXT);await page.locator('.composer').getByRole('button',{name:'Đọc'}).click();await expect.poll(()=>db(page,d=>d.played.length),{timeout:15000}).toBe(1);
+ await page.keyboard.press('Control+k');await page.getByRole('combobox').fill('hen gio 15');await page.keyboard.press('Enter');
+ await expect(page.getByText(/^Vang sẽ dừng đọc lúc \d\d:\d\d, khi hết đoạn đang đọc\.$/)).toBeVisible();await expect(page.locator('.dock-time')).toHaveText(/^Dừng lúc \d\d:\d\d$/);
+ await page.evaluate(()=>{const now=Date.now;Date.now=()=>now()+16*60e3;});await expect(play(page)).toHaveAttribute('aria-label','Nghe',{timeout:10000});await expect(row(page,2)).toHaveClass(/selected/);await page.waitForTimeout(800);expect(await db(page,d=>d.played.length)).toBe(1);
+ await play(page).click();await expect.poll(()=>db(page,d=>d.played.length),{timeout:15000}).toBeGreaterThan(1);await expect(page.locator('.dock-time')).not.toHaveText(/Dừng lúc/);
+});
+
 test('one speed for everything a speaker says is one choice and one undo',async({page})=>{
  await start(page);await box(page).fill(TEXT);await page.locator('.composer').getByRole('button',{name:'Đọc'}).click();await expect(row(page,3)).toBeVisible();await page.waitForTimeout(1500);
  await page.getByRole('button',{name:/^Đổi giọng/}).click();const speed=page.getByRole('dialog').getByRole('combobox',{name:'Tốc độ đọc'});await expect(speed).toHaveValue('1');await speed.selectOption('1.1');await page.getByRole('button',{name:'Xong',exact:true}).click();

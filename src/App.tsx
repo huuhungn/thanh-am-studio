@@ -1,7 +1,7 @@
 import {cloneElement,useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {flushSync} from 'react-dom';
 import {version} from '../package.json';
-import {AudioLines,BookOpen,Check,Download,FileAudio,FileText,FolderOpen,Headphones,History,ListOrdered,Merge,Mic2,Play,Plus,Redo2,RefreshCw,Search,Settings2,ShieldCheck,SlidersHorizontal,Square,Trash2,TriangleAlert,Undo2,Upload,WandSparkles,X} from 'lucide-react';
+import {AudioLines,BookOpen,Check,Download,FileAudio,FileText,FolderOpen,Headphones,History,ListOrdered,Merge,Mic2,Play,Plus,Redo2,RefreshCw,Search,Settings2,ShieldCheck,SlidersHorizontal,Square,Timer,Trash2,TriangleAlert,Undo2,Upload,WandSparkles,X} from 'lucide-react';
 import type {LucideIcon} from 'lucide-react';
 import {ProgressBarStatus,getCurrentWindow} from '@tauri-apps/api/window';
 import {getCurrentWebview} from '@tauri-apps/api/webview';
@@ -32,7 +32,7 @@ import {TranscriptRow} from './TranscriptRow';
 import type {TranscriptApi} from './TranscriptRow';
 import {Karaoke} from './Karaoke';
 import {ChapterMap} from './ChapterMap';
-import {VersionHistory,restoredNotice} from './VersionHistory';
+import {clock,VersionHistory,restoredNotice} from './VersionHistory';
 import {useJobNotices} from './notify';
 import {Dock} from './Dock';
 import {Queue} from './Queue';
@@ -94,7 +94,7 @@ export default function App(){
  const [newVoice,setNewVoice]=useState(''),voiceNameField=useRef<HTMLInputElement>(null),[voiceRef,setVoiceRef]=useState<Asset|null>(null),[consent,setConsent]=useState(false),[importText,setImportText]=useState(''),[showImport,setShowImport]=useState(false),[packConsent,setPackConsent]=useState(false),[sample,setSample]=useState<{speaker:number;end:number}|null>(null),[mergeTo,setMergeTo]=useState<Record<number,number>>({}),[cleanWait,setCleanWait]=useState<string|null>(null),cleanPlayer=useRef<HTMLAudioElement>(null),[focusRow,setFocusRow]=useState<string|null>(null),[picking,setPicking]=useState(false);
  // Reading: `reading` is the segment being read (or made, before it can be); it moves on by itself. A save that still misses audio waits in `pendingSave` until every segment has it (`path` is null for one file per chapter).
  // `asked` holds what was last asked of the engine for a segment; `auto` when the reading or a save asked, not a button.
- const [reading,setReading]=useState<string|null>(null),[pendingSave,setPendingSave]=useState<{project:string;path:string|null;at:number;chars:number}|null>(null),[place,setPlace]=useState<Place|null>(null),startAt=useRef(0),heardOut=useRef<object|null>(null),readRef=useRef<string|null>(null),readFrom=useRef<string|null>(null),gapRef=useRef(0),advanceRef=useRef(()=>{}),asked=useRef(new Map<string,{key:string;job:string|null;auto:boolean}>());
+ const [reading,setReading]=useState<string|null>(null),[pendingSave,setPendingSave]=useState<{project:string;path:string|null;at:number;chars:number}|null>(null),[place,setPlace]=useState<Place|null>(null),[stopTime,setStopTime]=useState<number|null>(null),startAt=useRef(0),heardOut=useRef<object|null>(null),readRef=useRef<string|null>(null),readFrom=useRef<string|null>(null),gapRef=useRef(0),advanceRef=useRef(()=>{}),asked=useRef(new Map<string,{key:string;job:string|null;auto:boolean}>());
  useEscape(()=>setPackConsent(false),packConsent&&!askInstall);useEscape(()=>setShowImport(false),showImport&&!askInstall); // what was typed stays for the next open, as with the close button; the install question on top takes Escape first
  const projectRef=useRef(project),dirtyRef=useRef(false),savingRef=useRef<Promise<Project>|null>(null),versionRef=useRef(0),sourcePlayer=useRef<HTMLAudioElement>(null),mounted=useRef(true),completedTtsRef=useRef(''),undoRef=useRef<Project[]>([]),redoRef=useRef<Project[]>([]),lastMutRef=useRef<{key?:string;at:number}>({at:0}),cursorRef=useRef({id:'',pos:0,end:0}),caretRef=useRef<{id:string;pos:number}|null>(null);
  const markTtsLoaded=(signature:string)=>{completedTtsRef.current=signature;}; // the finished tts jobs whose takes the shown project has
@@ -418,14 +418,14 @@ export default function App(){
   void Promise.all(jobIds.map(id=>call('cancel_job',{id}).catch(()=>{}))).then(refresh).catch(()=>{});
  }
  function goTo(id:string){readRef.current=id;setReading(id);setSelected(id);}
- function begin(id:string,ms=0){if(!ms)leavePlace({seg:id,take:null,ms:0});for(const [seg,a] of asked.current)if(ENDED_BADLY.includes(jobs.find(j=>j.id===a.job)?.status??''))asked.current.delete(seg);stopVoice();gapRef.current=0;readFrom.current=id;setAudition(null);goTo(id);startAt.current=ms;if(dirtyRef.current)void saveProject().catch(()=>{});} // the autosave effect reports a save that keeps failing
+ function begin(id:string,ms=0){if(stopTime&&Date.now()>=stopTime)setStopTime(null);if(!ms)leavePlace({seg:id,take:null,ms:0});for(const [seg,a] of asked.current)if(ENDED_BADLY.includes(jobs.find(j=>j.id===a.job)?.status??''))asked.current.delete(seg);stopVoice();gapRef.current=0;readFrom.current=id;setAudition(null);goTo(id);startAt.current=ms;if(dirtyRef.current)void saveProject().catch(()=>{});} // the autosave effect reports a save that keeps failing
  /** The play button, Space and a row's own button: stops what sounds, or reads on. A row reads from its start; the play button goes on where the voice was stopped. */
  function toggle(id?:string){
   if(sounding){const same=!id||id===active?.id;stopSound();if(same)return;}
   stopVoice();if(!id&&shown&&shown.id!==activeTake?.id){void run(()=>playTake(shown),true);return;}
   const all=projectRef.current?.segments??[],next=all.slice(Math.max(0,all.findIndex(s=>s.id===(id??active?.id)))).find(canRead);if(next)begin(next.id,!id&&next.id===active?.id?resume:0);
  }
- advanceRef.current=()=>{const all=projectRef.current?.segments??[],i=all.findIndex(s=>s.id===readRef.current),next=all.slice(i+1).find(canRead);heardOut.current=playFrom;if(i<0){endReading();return;}gapRef.current=all[i].gap_ms;if(next){leavePlace({seg:next.id,take:null,ms:0});goTo(next.id);return;}leavePlace(null);endReading();if(readFrom.current&&all.some(s=>s.id===readFrom.current))setSelected(readFrom.current);};
+ advanceRef.current=()=>{const all=projectRef.current?.segments??[],i=all.findIndex(s=>s.id===readRef.current),next=all.slice(i+1).find(canRead);heardOut.current=playFrom;if(i<0){endReading();return;}gapRef.current=all[i].gap_ms;if(next){leavePlace({seg:next.id,take:null,ms:0});if(stopTime&&Date.now()>=stopTime){setStopTime(null);endReading();setSelected(next.id);}else goTo(next.id);return;}leavePlace(null);endReading();if(readFrom.current&&all.some(s=>s.id===readFrom.current))setSelected(readFrom.current);};
  // Asks for the audio that is missing, and takes a finished one into use when it is what was asked for (the store selects only a segment's first take by itself).
  useEffect(()=>{
   const p=projectRef.current;if(pendingSave&&pendingSave.project!==p?.id){dropSave();setNotice('Đã thôi lưu âm thanh của dự án trước. Mở lại dự án đó rồi bấm Lưu nếu vẫn cần tệp.');return;}
@@ -465,7 +465,7 @@ export default function App(){
   const path=chaptersOn?null:await pickAudioPath(format,fileName(p.name));if(!chaptersOn&&!path)return;
   for(const [seg,a] of asked.current)if(ENDED_BADLY.includes(jobs.find(j=>j.id===a.job)?.status??''))asked.current.delete(seg);setPendingSave({project:p.id,path,at:Date.now(),chars:charsOf(p.segments.filter(needsAudio))});
  }
- const renderJob=jobs.find(j=>j.kind==='render'&&j.project_id===project?.id&&j.status==='running'),dockStatus=pendingSave?missing?voiceDownloading?'Đang tải giọng…':`Đang tạo giọng, còn ${missing} đoạn${wait?`, khoảng ${wait} phút`:''}`:'Đang lưu…':waiting?voiceDownloading?'Đang tải giọng…':'Đang tạo giọng…':renderJob?`Đang lưu ${Math.round(renderJob.progress*100)} %`:'';
+ const renderJob=jobs.find(j=>j.kind==='render'&&j.project_id===project?.id&&j.status==='running'),dockStatus=pendingSave?missing?voiceDownloading?'Đang tải giọng…':`Đang tạo giọng, còn ${missing} đoạn${wait?`, khoảng ${wait} phút`:''}`:'Đang lưu…':waiting?voiceDownloading?'Đang tải giọng…':'Đang tạo giọng…':renderJob?`Đang lưu ${Math.round(renderJob.progress*100)} %`:reading&&stopTime?`Dừng lúc ${clock(new Date(stopTime))}`:'';
 
  const voiceOptions=useMemo(()=>voices.map(v=><option key={v.id} value={v.id}>{v.name}</option>),[voices]),rowApi=useRef<RowApi>(null!);rowApi.current={run,select:setSelected,update:updateSegment,mutate,offerUndo,split:splitActive,merge:mergeNext,pause:insertPause,cue:insertCue,openDiff:setDiffFor,generate,move:moveSegment,detail:openDetail,read:toggle,cursor:cursorRef,dictionary,jobs:jobStore,say:text=>setSaying(say(text))};const transcriptApi=useRef<TranscriptApi>(null!);transcriptApi.current={run,update:updateTranscript,mutate,focus:id=>{setActiveRow(id);setFocusRow(id);},blur:()=>{if(document.hasFocus())setFocusRow(null);},play:ms=>{setSample(null);if(!sourcePlayer.current){setNotice('Dự án này chưa có tệp gốc để nghe.');return;}sourcePlayer.current.currentTime=ms/1000;void sourcePlayer.current.play().catch(e=>{const m=playError(e);if(m)setError(m);});}};
  // The rows are rebuilt only when something a row shows changes, so a poll that leaves every ring as it was reuses the same elements and React skips all of them.
@@ -624,6 +624,9 @@ export default function App(){
    {id:'new',label:'Dự án mới',icon:Plus,disabled:whyBlocked.busy(busy),run:()=>void run(newProject)},
    {id:'quick-open',label:'Mở nhanh dự án (Ctrl+P)',icon:FolderOpen,disabled:null,run:()=>{flushSync(()=>setPalette(false));setQuickOpen(true);}},
    {id:'play',label:sounding?'Dừng':'Nghe từ đoạn đang chọn (Space)',icon:sounding?Square:Play,disabled:count?sounding?null:playBlock:'Chưa có chữ để đọc',run:()=>{setPage('tts');toggle();}},
+   // At that time the segment being read is still heard to its end.
+   ...[15,30,60].map(m=>({id:`stop-${m}`,label:`Hẹn giờ dừng đọc sau ${m} phút`,icon:Timer,disabled:count?null:'Chưa có chữ để đọc',run:()=>{const at=Date.now()+m*60e3;setStopTime(at);setNotice(`Vang sẽ dừng đọc lúc ${clock(new Date(at))}, khi hết đoạn đang đọc.`);}})),
+   ...stopTime?[{id:'stop-never',label:'Bỏ hẹn giờ dừng đọc',icon:Timer,disabled:null,run:()=>setStopTime(null)}]:[],
    {id:'export',label:'Lưu âm thanh',icon:Download,disabled:saveBlock??whyBlocked.busy(busy),run:()=>{setPage('tts');void run(save);}},
    {id:'panel',label:panel?'Đóng Chỉnh':'Mở Chỉnh (Ctrl+Shift+F)',icon:SlidersHorizontal,disabled:count?null:'Viết vài chữ trước đã',run:()=>{setPage('tts');togglePanel();}},
    {id:'voices',label:'Mở Thư viện giọng',icon:Mic2,disabled:null,run:openVoices},
