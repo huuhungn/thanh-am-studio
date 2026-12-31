@@ -1510,3 +1510,16 @@ Published on 2026-12-31. The sections "In v2.0.0" and "After v1.0.32" above desc
 - Windows text size: 2.0.0 is clean at 100, 125 and 150 %; at 225 % the controls of the top bar covered each other and the page scrolled
   sideways. Fixed here: no issue at any of the four sizes on the six pages.
 - Not covered: elevated windows (Windows does not let a normal application read them), several monitors with different scales, and starting with Windows.
+
+## v2.2.0
+
+- v2.1.0 was published on 2026-12-31. The installed 2.0.0 found it, downloaded it and reopened as 2.1.0 in 75 s on a hidden desktop, with projects,
+  voices and models unchanged.
+- `vang-cli` and its MCP server: `src-tauri/tests/cli.rs` runs the real binary against fake workers (18 cases). With the real models one sentence
+  takes 4 to 18 s to an audio file and its transcription 11 to 30 s; every call starts the engine anew. In a scratch NSIS installer with
+  `vang-cli mcp` and a worker running, the hook takes 1.7 s to install over it and 1.1 s to uninstall.
+- Start with Windows: in the real app on a hidden desktop 17 of 17 checks pass: the Run entry comes and goes with the setting, its very line starts
+  the app without a window, a second start shows it, a lost entry is put back, another copy's entry is left alone, "disabled" in Task Manager
+  is lifted only by turning the setting on, and the window is shown right after an update. A real sign-out and sign-in was not tried.
+- A line with a gap of 100,000 spaces is read in 3 ms instead of 4 s.
+- Not covered: a model download that the app and `vang-cli` start within the same instant.
