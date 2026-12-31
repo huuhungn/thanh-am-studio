@@ -1384,9 +1384,9 @@ one, so the native part of the number comparison above was not exercised. The us
 - Not run: `offline`, `update`, `update-seeded`, `nvda`, `hc`, and text sizes above 100 %. The page-side checks of `nvda` ran without the screen reader.
 - Fixed in the app: the dock said there is no audio while the waveform of a take was still loading, and the queue showed a running transcription as a
   package check.
-- Open: `font-variant-numeric: tabular-nums` has no effect, because Be Vietnam Pro has no `tnum` feature, so times and counters change width and the
-  text of transcript rows starts up to 16 px apart; the reading highlight of a checked take stays on one word when Whisper wrote the number words as
-  digits; a file imported again under another name shows its first name.
+- Fixed after the run: the reading highlight of a checked take stayed on one word when Whisper wrote the number words as digits; words it cannot place
+  now share the time between their neighbours. Be Vietnam Pro has no equal-width digits (`tnum`), so the transcript's time column has a fixed width.
+- Open: a file imported again under another name shows its first name.
 
 ## Not verified / known gaps
 
