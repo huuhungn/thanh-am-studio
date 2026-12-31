@@ -65,6 +65,12 @@ for(const [problem,text,settings] of [
   await button(page,'Thu lại').click();await level(page,0.3,100);await expect(status).toHaveText('Đang thu.');
  });
 
+test('a form closed while the recording is being saved does not take it',async({page})=>{
+ await open(page);await start(page);await button(page,'Dừng thu').click();await answer(page,null);
+ await page.evaluate(()=>{const t=(window as any).__TAURI_INTERNALS__,invoke=t.invoke;t.invoke=(cmd:string,args:any)=>cmd==='record_keep'?new Promise(r=>{(window as any).__kept=async()=>r(await invoke(cmd,args));}):invoke(cmd,args);});
+ await button(page,'Dùng bản thu này').click();await button(page,'Đóng').click();await expect(panel(page)).toHaveCount(0);
+ await page.evaluate(()=>(window as any).__kept());await page.waitForTimeout(200);await expect(button(page,'Chọn tệp mẫu')).toBeVisible();await expect(button(page,'Giọng thu 01-01 14h05.wav')).toHaveCount(0);
+});
 test('a quiet or a broken recording says so and can still be used; the limit is told',async({page})=>{
  await open(page);await start(page);await answer(page,'quiet');
  const status=panel(page).getByRole('status');await expect(status).toHaveText('Tiếng hơi nhỏ. Nên ngồi gần micrô hơn rồi thu lại.');await expect(button(page,'Dùng bản thu này')).toBeVisible();

@@ -452,7 +452,7 @@ export default function App(){
  });
  // Plays the segment being read once its audio is there, after the pause that belongs to the one before it.
  const ready=page==='tts'&&!!reading&&reading===active?.id&&!playing&&!!activeTake&&!needsAudio(active);
- useEffect(()=>{if(!ready)return;const t=setTimeout(()=>void playTake(activeTake!,startAt.current,()=>advanceRef.current()).catch(e=>{endReading();setError(errorText(e));}).finally(()=>{startAt.current=0;}),gapRef.current);return()=>clearTimeout(t);},[ready,reading,activeTake?.id]);
+ useEffect(()=>{if(!ready)return;if(stopTime&&Date.now()>=stopTime){setStopTime(null);endReading();return;}const t=setTimeout(()=>{const ms=startAt.current;startAt.current=0;void playTake(activeTake!,ms,()=>advanceRef.current()).catch(e=>{endReading();setError(errorText(e));});},gapRef.current);return()=>clearTimeout(t);},[ready,reading,activeTake?.id]);
  useEffect(()=>{if(!waiting&&!pendingSave)return;let on=false;const t=setInterval(()=>{if(on)return;on=true;void refresh().catch(()=>{}).finally(()=>{on=false;});},700);return()=>clearInterval(t);},[waiting,pendingSave]); // someone is waiting for it: look more often than the 2.5 s poll
  useEffect(()=>{if(reading)scrollToSegment(document.querySelector('.segment.selected'),'nearest');},[reading]);
  const comparing=!!shown&&shown.id!==activeTake?.id,firstReadable=project?.segments.slice(Math.max(0,project.segments.findIndex(s=>s.id===active?.id))).some(canRead)??false,playBlock=comparing||firstReadable?null:ttsBlock??'Chưa có chữ để đọc';

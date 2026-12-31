@@ -239,9 +239,15 @@ test('the place is kept however the reading ends: another segment chosen, or the
 test('a stop time lets the segment end, then rests at the next one',async({page})=>{
  await start(page,{len:3000});await box(page).fill(TEXT);await page.locator('.composer').getByRole('button',{name:'Đọc'}).click();await expect.poll(()=>db(page,d=>d.played.length),{timeout:15000}).toBe(1);
  await page.keyboard.press('Control+k');await page.getByRole('combobox').fill('hen gio 15');await page.keyboard.press('Enter');
- await expect(page.getByText(/^Vang sẽ dừng đọc lúc \d\d:\d\d, khi hết đoạn đang đọc\.$/)).toBeVisible();await expect(page.locator('.dock-time')).toHaveText(/^Dừng lúc \d\d:\d\d$/);
+ await expect(page.getByText(/^Vang sẽ dừng đọc lúc \d\d:\d\d, khi hết đoạn đang đọc\.$/)).toBeVisible();await expect(page.locator('.dock-time')).toHaveText(/^Dừng lúc \d\d:\d\d$/);await expect(page.locator('.audio-dock').getByRole('status')).toHaveText(/^Dừng lúc \d\d:\d\d$/);
  await page.evaluate(()=>{const now=Date.now;Date.now=()=>now()+16*60e3;});await expect(play(page)).toHaveAttribute('aria-label','Nghe',{timeout:10000});await expect(row(page,2)).toHaveClass(/selected/);await page.waitForTimeout(800);expect(await db(page,d=>d.played.length)).toBe(1);
  await play(page).click();await expect.poll(()=>db(page,d=>d.played.length),{timeout:15000}).toBeGreaterThan(1);await expect(page.locator('.dock-time')).not.toHaveText(/Dừng lúc/);
+});
+
+test('a stop time that passes while the next segment is still being made stops the reading there',async({page})=>{
+ await start(page,{jobMs:8000});await box(page).fill(TEXT);await page.locator('.composer').getByRole('button',{name:'Đọc'}).click();await expect.poll(()=>db(page,d=>d.played.length),{timeout:20000}).toBe(1);await expect(row(page,2)).toHaveClass(/selected/);
+ await page.keyboard.press('Control+k');await page.getByRole('combobox').fill('hen gio 15');await page.keyboard.press('Enter');await expect(page.getByText(/^Vang sẽ dừng đọc lúc/)).toBeVisible();
+ await page.evaluate(()=>{const now=Date.now;Date.now=()=>now()+16*60e3;});await expect(play(page)).toHaveAttribute('aria-label',/^Nghe/,{timeout:20000});await page.waitForTimeout(800);expect(await db(page,d=>d.played.length)).toBe(1);await expect(row(page,2)).toHaveClass(/selected/);
 });
 
 test('one speed for everything a speaker says is one choice and one undo',async({page})=>{

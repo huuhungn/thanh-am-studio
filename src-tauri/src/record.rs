@@ -94,6 +94,8 @@ fn wav(samples:&[f32],rate:u32)->Vec<u8>{
  wav:Mutex<Option<Vec<u8>>>,
 }
 impl Recorder{
+ /// The page starts over and shows no recorder: nothing may listen behind it.
+ pub fn page_left(&self){self.next();}
  fn next(&self)->u64{let mut wav=self.wav.lock().unwrap();*wav=None;self.stop.store(false,Ordering::Relaxed);self.run.fetch_add(1,Ordering::Relaxed)+1}
  /// Records from what `open` gives until `stop`, the limit, or a reason to give it up; the input is closed when this returns.
  fn record<I:Input>(&self,open:impl FnOnce()->std::result::Result<I,Problem>,hidden:&dyn Fn()->bool,level:&mut dyn FnMut(f32,usize))->Value{

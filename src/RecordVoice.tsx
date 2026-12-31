@@ -55,7 +55,7 @@ function Recorder({onStart,onUse,onClose}:{onStart:()=>void;onUse:(a:Asset)=>voi
    onStart();a.currentTime=0;setPlaying(true);await a.play();}
   catch(e){setPlaying(false);const m=playError(e);if(m)setError(m);}
  }
- async function use(){try{const a=await call<Asset>('record_keep');forget();onUse(a);}catch(e){setError(String(e instanceof Error?e.message:e));}}
+ async function use(){const mine=run.current;try{const a=await call<Asset>('record_keep');if(mine!==run.current)return;forget();onUse(a);}catch(e){if(mine===run.current)setError(String(e instanceof Error?e.message:e));}}
  const live=phase==='recording',[word,step]=levelWord(level),why=take?.problem?PROBLEMS[take.problem]??PROBLEMS.failed:'';
  const said=error||(phase==='opening'?'Đang mở micrô…':live?ms>=3000&&!heard?'Chưa nghe thấy tiếng. Xem micrô có bị tắt không.':'Đang thu.':!take?'':(take.duration_ms>=LIMIT_S*1000?`Đã dừng ở ${LIMIT_S} giây. `:'')+(why||'Nghe rõ. Bạn nghe lại thử rồi bấm Dùng bản thu này.')+(take.code&&take.problem==='failed'?` (Mã ${take.code})`:''));
  const bar=steps?step/3:Math.min(1,Math.max(0,1+20*Math.log10(Math.max(level,1e-5))/50)); // 50 dB up to full scale
