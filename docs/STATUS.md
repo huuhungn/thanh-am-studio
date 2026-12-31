@@ -1522,4 +1522,9 @@ Published on 2026-12-31. The sections "In v2.0.0" and "After v1.0.32" above desc
   the app without a window, a second start shows it, a lost entry is put back, another copy's entry is left alone, "disabled" in Task Manager
   is lifted only by turning the setting on, and the window is shown right after an update. A real sign-out and sign-in was not tried.
 - A line with a gap of 100,000 spaces is read in 3 ms instead of 4 s.
+- The published package on throwaway GitHub machines with `vang-cli mcp` open (2026-12-31): installing over it, updating it and uninstalling it
+  pass with an agent that is idle or making a long reading. With an agent that starts its server again at once they fail: `/S` keeps the old
+  `vang-cli.exe` and still returns 0, the update hangs, the uninstall leaves `vang-cli.exe` and the folder, and the Restart Manager's Ctrl+C
+  reaches the agent. Fixed after 2.2.0: the installer and the uninstaller rename `vang-cli.exe` before they end it. All these cases pass with
+  a dry-run package, also over a folder that has `vang-cli.exe` but not the app, and `release.yml` now repeats the restart cases on every package.
 - Not covered: a model download that the app and `vang-cli` start within the same instant.
