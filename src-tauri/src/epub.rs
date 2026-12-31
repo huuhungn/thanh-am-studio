@@ -78,7 +78,13 @@ fn push(line: &mut String, text: &str) {
 /// A number alone may also be a chapter's title or a year, so it must be raised, marked as a note or glued to the word before it.
 fn is_note(before: &str, text: &str, marked: bool) -> bool {
     let mark = text.trim();
-    let glued = before.ends_with(|c: char| c.is_alphanumeric() || ".,;:!?\"'”’…)".contains(c)) && !text.starts_with(char::is_whitespace) && mark.len() < 6;
+    let mut back = before.chars().rev();
+    let (last, previous) = (back.next().unwrap_or(' '), back.next().unwrap_or(' '));
+    let glued = !text.starts_with(char::is_whitespace) && mark.len() < 6 && match last {
+        '"' | '\'' => previous.is_alphanumeric() || ".,;:!?…)".contains(previous), // not an opening quote
+        '.' | ',' | ':' => !previous.is_ascii_digit(), // not the second half of "3.2" or "3:16"
+        c => c.is_alphanumeric() || ";!?”’…)".contains(c),
+    };
     !mark.is_empty() && mark.chars().all(|c| c.is_ascii_digit() || "[]()*†‡".contains(c)) && (marked || glued || mark.contains(['[', '*', '†', '‡']))
 }
 
@@ -133,13 +139,14 @@ impl Book {
                         titles += 1;
                     }
                     self.end_line(&mut line, title)?;
+                    raised = 0;
                 }};
             }
             if let Some((name, depth, after)) = skip.as_mut() {
                 match &event {
                     // no end tag: what follows it is the book's text after all
                     Event::Eof if unclosed.len() < MAX_UNCLOSED => {
-                        rest = after;
+                        rest = after.trim_start_matches('\u{feff}'); // as `lenient` does, or the positions would be off
                         reader = lenient(rest);
                         unclosed.push(std::mem::take(name));
                         skip = None;
