@@ -24,15 +24,17 @@ async function check(name,target,select){
   await readerPage().screenshot({path:path.join(out,`${name}.png`)});
   report(await ps('-Clip')===before,`${name}: the clipboard is as it was`);
   await ps('-Press','^%g',...target);await until(()=>!readerPage(),6000,'the reader to close');report(true,`${name}: the key again stops it`);
+  report(await ps('-Clip')===before,`${name}: and still after that press`);
  }catch(e){report(false,name,`${e.message}; shown: ${(await line()).slice(0,80)}`);await readerPage()?.getByRole('button',{name:'Đóng'}).click().catch(()=>{});}
 }
 try{
- start(exe,[],{env:{...process.env,THANHAM_E2E_CDP_PORT:String(port)}});
+ start(exe,[],{env:{...process.env,VANG_E2E_CDP_PORT:String(port)}});
  browser=await until(()=>chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(()=>null),30000,'the app');
  const main=await until(()=>browser.contexts().flatMap(c=>c.pages()).find(p=>!p.url().includes('reader.html')&&p.url().startsWith('http')),10000,'the main window');
  await main.locator('.topbar').first().waitFor();await wait(1500);
  report(await main.evaluate(()=>window.__TAURI_INTERNALS__.invoke('read_active')),'the key is registered');
- const copy=start('powershell',['-NoProfile','-STA','-ExecutionPolicy','Bypass','-File',ps1,'-Target',file('copy.txt',text('CopyOnly'))]);await wait(3000);await check('CopyOnly',['-Title','Vang hotkey target']);copy.kill();
+ const copy=start('powershell',['-NoProfile','-STA','-ExecutionPolicy','Bypass','-File',ps1,'-Target',file('copy.txt',text('CopyOnly'))]);await wait(3000);// Twice: the second time Vang itself was the last to fill the clipboard.
+ for(let i=0;i<2;i++)await check('CopyOnly',['-Title','Vang hotkey target']);copy.kill();
  file('vang-hotkey-notepad.txt',text('Notepad'));start('notepad',[path.join(out,'vang-hotkey-notepad.txt')]);await wait(3000);await check('Notepad',['-Title','*vang-hotkey-notepad*'],'^a');
  const edge='C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',html=file('page.html',`<meta charset="utf-8"><title>vang-hotkey-edge</title><p>${text('Edge')}</p>`);
  start(edge,[`--user-data-dir=${path.join(out,'edge')}`,'--no-first-run',`--app=${pathToFileURL(html)}`]);await wait(5000);await check('Edge',['-Title','*vang-hotkey-edge*'],'^a');
