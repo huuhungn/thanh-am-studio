@@ -1784,7 +1784,7 @@ ConvertTo-Json -Compress -InputObject $items`));
           await focusIs('Thao tác khác cho đoạn 1');
           mark();
           await page.keyboard.press('Enter'); // opens the menu and moves focus to its first item, which is a focus change, so the name is spoken
-          await hear([['Chia đoạn tại con trỏ', 'menu item']], 5000);
+          await hear([['Chia đoạn tại con trỏ', '1 of 6']], 5000); // NVDA leaves out the role "menu item"
           await focusIs('Chia đoạn tại con trỏ');
           mark();
           for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown'); // Gộp, khoảng nghỉ, tiếng thở dài, Đưa đoạn lên
@@ -1805,7 +1805,7 @@ ConvertTo-Json -Compress -InputObject $items`));
         await focus(segmentText(3));
         mark();
         await page.keyboard.press('Control+Enter');
-        await hear(['Chưa tạo giọng được: Đoạn này chưa có nội dung'], 5000);
+        await hear(['Chưa tạo giọng được: Đoạn này chưa có chữ'], 5000);
       }, {baselineExpectFail: true});
       await nvdaStep('S4 inspector and Esc', async (r) => {
         r.input = 'CDP: focus segment 1 toolbar, Home, ArrowRight, Enter; Escape';
