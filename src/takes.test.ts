@@ -70,28 +70,34 @@ describe('karaokeParts',()=>{
  const w=(...t:[string,number][])=>t.map(([text,start_ms])=>({text,start_ms}));
  const words=(parts:ReturnType<typeof karaokeParts>)=>parts.filter(p=>p.start_ms!==undefined);
  it('an exact match times every word, and the parts spell the text',()=>{
-  const parts=karaokeParts('Xin chào, bạn.',w(['xin',0],['chào',400],['bạn',800]));
+  const parts=karaokeParts('Xin chào, bạn.',w(['xin',0],['chào',400],['bạn',800]),0,1200);
   expect(parts).toEqual([{text:'Xin',start_ms:0},{text:' '},{text:'chào',start_ms:400},{text:', '},{text:'bạn',start_ms:800},{text:'.'}]);
   expect(parts.map(p=>p.text).join('')).toBe('Xin chào, bạn.');
  });
- it('an unmatched "12" has no start, and the word before it stays lit',()=>{
-  const parts=karaokeParts('Tôi có 12 quả cam',w(['tôi',0],['có',200],['mười',400],['hai',600],['quả',800],['cam',1000]));
-  expect(words(parts).map(p=>[p.text,p.start_ms])).toEqual([['Tôi',0],['có',200],['12',null],['quả',800],['cam',1000]]);
-  expect(parts[karaokeAt(parts,700)].text).toBe('có');expect(parts[karaokeAt(parts,800)].text).toBe('quả');expect(karaokeAt(parts,-1)).toBe(-1);
+ it('a word heard as something else gets its share of the time between its neighbours, so the light keeps moving',()=>{
+  const at=(...a:Parameters<typeof karaokeParts>)=>words(karaokeParts(...a)).map(p=>[p.text,p.start_ms]);
+  const parts=karaokeParts('Tôi có 12 quả cam',w(['tôi',0],['có',200],['mười',400],['hai',600],['quả',800],['cam',1000]),0,1200),twelve=words(parts)[2].start_ms!;
+  expect(words(parts).map(p=>p.text)).toEqual(['Tôi','có','12','quả','cam']);expect([words(parts)[1],words(parts)[3]].map(p=>p.start_ms)).toEqual([200,800]);
+  expect(twelve).toBeGreaterThan(200);expect(twelve).toBeLessThan(800);expect(parts[karaokeAt(parts,twelve)].text).toBe('12');expect(karaokeAt(parts,-1)).toBe(-1);
+  // "Mười hai nghìn ba trăm" written back as "12.300": five words share the 2 s between "giá" and "đồng", in order.
+  expect(at('Giá mười hai nghìn ba trăm đồng',w(['giá',0],['12.300',400],['đồng',2400]),0,2800)).toEqual([['Giá',0],['mười',400],['hai',800],['nghìn',1200],['ba',1600],['trăm',2000],['đồng',2400]]);
+  // The first and the last words are shared out up to the edges of the speech; a heard word past its end never turns the time back.
+  expect(at('một hai ba bốn',w(['ba',1400]),1000,1800)).toEqual([['một',1000],['hai',1200],['ba',1400],['bốn',1600]]);
+  expect(at('một hai ba',w(['hai',900]),0,600)).toEqual([['một',0],['hai',900],['ba',900]]);
  });
  it('keeps <en> tags and pause marks as plain text, and its words are the checkWords of the text',()=>{
-  const text='<en>Do it</en> [nghỉ 0.5s] Xin [thở dài] chào',parts=karaokeParts(text,w(['do',0],['it',300],['xin',900],['chào',1200]));
+  const text='<en>Do it</en> [nghỉ 0.5s] Xin [thở dài] chào',parts=karaokeParts(text,w(['do',0],['it',300],['xin',900],['chào',1200]),0,1500);
   expect(words(parts).map(p=>p.text.toLowerCase())).toEqual(checkWords(text));expect(words(parts).map(p=>p.start_ms)).toEqual([0,300,900,1200]);
   expect(parts.map(p=>p.text).join('')).toBe(text);
  });
  it('punctuation is plain text, never a word',()=>{
-  const parts=karaokeParts('“Ừ… được!” — anh nói.',w(['ừ',0],['được',300],['anh',600],['nói',900]));
+  const parts=karaokeParts('“Ừ… được!” — anh nói.',w(['ừ',0],['được',300],['anh',600],['nói',900]),0,1200);
   expect(words(parts).map(p=>p.text)).toEqual(['Ừ','được','anh','nói']);
   expect(parts.filter(p=>p.start_ms===undefined).map(p=>p.text)).toEqual(['“','… ','!” — ',' ','.']);
  });
- it('a segment too long to align gives every word no start',()=>{
-  const text=Array.from({length:2100},(_,i)=>`từ${i}`).join(' '),parts=karaokeParts(text,Array.from({length:2100},(_,i)=>({text:`từ${i}`,start_ms:i*10})));
-  expect(words(parts)).toHaveLength(2100);expect(words(parts).every(p=>p.start_ms===null)).toBe(true);expect(karaokeAt(parts,99999)).toBe(-1);
+ it('a segment too long to align keeps the estimated times',()=>{
+  const text=Array.from({length:2100},(_,i)=>`từ${i}`).join(' '),parts=karaokeParts(text,Array.from({length:2100},(_,i)=>({text:`từ${i}`,start_ms:i*10})),0,42000);
+  expect(words(parts)).toHaveLength(2100);expect(parts).toEqual(estimatedParts(text,0,42000));
  });
 });
 

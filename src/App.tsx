@@ -9,7 +9,7 @@ import {askUser,SAVED_EVENT,call,desktop,jobError,vietnamese,mediaUrl,openCsv,pi
 import {dictionaryToCsv,importSummary,mergeDictionary,parseDictionaryCsv} from './csv';
 import {mergeSpeaker,slotsOf,speakerColors,speakerPayload,speakerStats,speakerVars,speakingTime,withSpeakerSlots} from './speakers';
 import type {SpeakerStat} from './speakers';
-import {addTranscriptRow,audiobook,castLines,chapterFileName,chapterGroups,chapterOf,countExact,dubOverruns,dubPlan,dubSummary,estimatedParts,exportSubtitles,failedSegments,fileName,fuzzyRank,hasWords,insertAtCursor,jsonEqual,karaokeParts,madeWith,makeSegment,mergeSegments,normalizeText,normalizedParts,otherVoice,parseSubtitles,replaceInTranscript,restoreSnapshot,rowAt,scriptChunks,searchParts,seconds,segmentJobs,sentTexts,speakerSlots,splitSegment,staleTake,suspiciousRows,switchOffset,takeTrim,taskbarProgress,titleFrom,transcriptToScript,ttsTranscript,uid,validRange,validateRecipe} from './domain';
+import {addTranscriptRow,audiobook,castLines,chapterFileName,chapterGroups,chapterOf,countExact,dubOverruns,dubPlan,dubSummary,exportSubtitles,failedSegments,fileName,fuzzyRank,hasWords,insertAtCursor,jsonEqual,karaokeParts,madeWith,makeSegment,mergeSegments,normalizeText,normalizedParts,otherVoice,parseSubtitles,replaceInTranscript,restoreSnapshot,rowAt,scriptChunks,searchParts,seconds,segmentJobs,sentTexts,speakerSlots,splitSegment,staleTake,suspiciousRows,switchOffset,takeTrim,taskbarProgress,titleFrom,transcriptToScript,ttsTranscript,uid,validRange,validateRecipe} from './domain';
 import {JobProgress,ModelCard,activeDownload} from './ModelCards';
 import {DEMO_NAME,demoProject} from './demo';
 import {InstallOnClose,Modal,UpdateBanner,UpdateSettings,WhatsNew,feedEntry,useEscape,useUpdates} from './Updates';
@@ -68,7 +68,7 @@ const ttsDone=(jobs:Job[],id?:string)=>jobs.filter(j=>j.project_id===id&&j.kind=
 /** The project's name in the top bar, edited in place: a draft until Enter, Ctrl+S or leaving the field; Escape and an empty name keep the old one. */
 function ProjectName({name,onRename}:{name:string;onRename:(name:string)=>void}){
  const [draft,setDraft]=useState<string|null>(null),commit=()=>{const next=draft?.trim();if(next&&next!==name)onRename(next);setDraft(null);};
- return <input className="project-name" data-draft aria-label="Tên dự án" title="Bấm để đổi tên" maxLength={170} value={draft??name} onChange={e=>setDraft(e.target.value)} onBlur={commit} onKeyDown={e=>{if(e.nativeEvent.isComposing)return;if(e.key==='Enter')e.currentTarget.blur();else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s')commit();else if(e.key==='Escape'&&draft!==null){e.preventDefault();setDraft(null);}}}/>;
+ return <input className="project-name" data-draft aria-label="Tên dự án" title={`${name}\nBấm để đổi tên`} maxLength={170} value={draft??name} onChange={e=>setDraft(e.target.value)} onBlur={commit} onKeyDown={e=>{if(e.nativeEvent.isComposing)return;if(e.key==='Enter')e.currentTarget.blur();else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s')commit();else if(e.key==='Escape'&&draft!==null){e.preventDefault();setDraft(null);}}}/>;
 }
 /** How far the running job is, as a ring. */
 const Ring=({value}:{value:number})=><svg className="ring" width={18} height={18} viewBox="0 0 20 20" aria-hidden="true"><circle cx={10} cy={10} r={8}/><circle cx={10} cy={10} r={8} pathLength={1} strokeDasharray={`${Math.max(.05,value)} 1`}/></svg>;
@@ -463,8 +463,7 @@ export default function App(){
  // The words light up over the row's own text while it sounds: at their real times when the take was checked, spread over the speech by length when not. Nothing when the take reads other words than the text.
  const karaokeEl=useMemo(()=>{
   if(!playing||!active||!shown||staleTake({...active,selected_take_id:shown.id},sent,dictionary))return null;
-  const checked=shown.check&&!shown.check.error&&shown.check.words?.length?karaokeParts(active.text,shown.check.words):null;
-  return <Karaoke parts={checked?.some(p=>p.start_ms!=null)?checked:estimatedParts(active.text,shown.speech_start_ms??0,shown.speech_end_ms??shown.duration_ms)} from={playFrom}/>;
+  return <Karaoke parts={karaokeParts(active.text,shown.check&&!shown.check.error?shown.check.words??[]:[],shown.speech_start_ms??0,shown.speech_end_ms??shown.duration_ms)} from={playFrom}/>;
  },[playing,shown,playFrom,active?.text,sent,dictKey]);
  const inRow=narrow&&panel?segmentPart:null,rowExtra=useMemo(()=>karaokeEl||inRow?<>{karaokeEl}{inRow}</>:null,[karaokeEl,inRow]); // referentially stable: a new element re-renders the row
  const segmentList=rowExtra&&active?segmentRows?.map(r=>r.key===active.id?cloneElement(r,{inspector:rowExtra}):r):segmentRows; // one clone, so the other rows keep the elements they had

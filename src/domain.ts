@@ -418,32 +418,39 @@ export function takeDiff(source:string,check:TakeCheck):{script:{word:string;mar
 }
 /** The text with pause marks, cues and tags blanked to the same length, so a word's place in it is its place in the script. */
 const wordsOnly=(text:string)=>[PAUSE_MARK,CUE_MARK,/<\/?en>/g].reduce((t,mark)=>t.replace(mark,m=>' '.repeat(m.length)),text);
-type SpeechPart={text:string;start_ms?:number|null};
-/** The script (NFC) cut into its spoken words, each with the start `startOf` gives, and the text between them as plain parts (no start_ms). The parts join to the script, so the line can lie exactly over the text box. */
-function speechParts(src:string,pieces:RegExpExecArray[],startOf:(i:number)=>number|null):SpeechPart[]{
- const parts:SpeechPart[]=[];let at=0;
- pieces.forEach((m,i)=>{if(m.index>at)parts.push({text:src.slice(at,m.index)});parts.push({text:m[0],start_ms:startOf(i)});at=m.index+m[0].length;});
- if(at<src.length)parts.push({text:src.slice(at)});return parts;
-}
-/** A playing take's script for karaoke: the words checkWords compares, each with the start (ms in the take) of the heard word matchWords aligns it to, or null. Above matchWords' 4e6 cells every word is null. */
-export function karaokeParts(text:string,words:{text:string;start_ms:number}[]):SpeechPart[]{
- const src=text.normalize('NFC'),pieces=[...wordsOnly(src).matchAll(WORD_RE)],{match,starts}=matchWords(pieces.map(m=>m[0].toLowerCase()),words);
- return speechParts(src,pieces,i=>match[i]>=0?starts[match[i]]:null);
+type SpeechPart={text:string;start_ms?:number};
+/** A playing take's script for karaoke: estimatedParts, with every word matchWords finds among the heard ones moved to its real start (ms in the take).
+ *  The words between two of those (a number heard as digits, a word heard wrong) keep their estimated share of the time there, so the light never stops on one word. */
+export function karaokeParts(text:string,words:{text:string;start_ms:number}[],from_ms:number,to_ms:number):SpeechPart[]{
+ const parts=estimatedParts(text,from_ms,to_ms),said=parts.filter(p=>p.start_ms!==undefined) as {text:string;start_ms:number}[],{match,starts}=matchWords(said.map(p=>p.text.toLowerCase()),words);
+ let last={guess:from_ms,real:from_ms};
+ for(let i=0;i<said.length;i++){
+  let n=i;while(n<said.length&&match[n]<0)n++;
+  const next=n<said.length?{guess:said[n].start_ms,real:starts[match[n]]}:{guess:to_ms,real:to_ms},scale=Math.max(0,next.real-last.real)/Math.max(1,next.guess-last.guess);
+  for(;i<n;i++)said[i].start_ms=Math.round(last.real+(said[i].start_ms-last.guess)*scale);
+  if(n<said.length)said[n].start_ms=next.real;last=next;
+ }
+ return parts;
 }
 // How long a word takes, in Vietnamese syllables: one per vowel group, and a digit is read out as nearly two.
 const syllables=(word:string)=>/^\p{N}+$/u.test(word)?1.7*word.length:Math.max(1,word.normalize('NFD').replace(/\p{M}/gu,'').match(/[aeiouy]+/gi)?.length??1);
 const pauseMs=(mark:string)=>{const m=/(\d+(?:[.,]\d+)?)\s*(ms)?/.exec(mark);return m?Number(m[1].replace(',','.'))*(m[2]?1:1000):1000;};
-/** karaokeParts for a take nobody listened back to: the speech between `from_ms` and `to_ms` is shared out by syllables, with a rest after punctuation and the written length of every pause mark. */
+/** The script (NFC) cut into its spoken words, each with an estimated start, and the text between them as plain parts (no start_ms); the parts join to the script, so the line can lie exactly over the text box.
+ *  The speech between `from_ms` and `to_ms` is shared out by syllables, with a rest after punctuation and the written length of every pause mark. */
 export function estimatedParts(text:string,from_ms:number,to_ms:number):SpeechPart[]{
  const src=text.normalize('NFC'),pieces=[...wordsOnly(src).matchAll(WORD_RE)];
  const gaps=pieces.map((m,i)=>i?src.slice(pieces[i-1].index+pieces[i-1][0].length,m.index):''),pauses=gaps.map(g=>(g.match(PAUSE_MARK)??[]).reduce((n,m)=>n+pauseMs(m),0));
  const rests=gaps.map(g=>{const p=g.replace(PAUSE_MARK,'');return /[.!?…\n]/.test(p)?2.2:/[,;:–—]/.test(p)?1:0;}),spoken=pieces.map(m=>syllables(m[0]));
  const sum=(a:number[])=>a.reduce((n,v)=>n+v,0),unit=Math.max(0,to_ms-from_ms-sum(pauses))/Math.max(1,sum(rests)+sum(spoken));let at=from_ms;
- const starts=pieces.map((_,i)=>{const start=at+pauses[i]+rests[i]*unit;at=start+spoken[i]*unit;return Math.round(start);});
- return speechParts(src,pieces,i=>starts[i]);
+ const parts:SpeechPart[]=[];let end=0;
+ pieces.forEach((m,i)=>{
+  const start=at+pauses[i]+rests[i]*unit;at=start+spoken[i]*unit;
+  if(m.index>end)parts.push({text:src.slice(end,m.index)});parts.push({text:m[0],start_ms:Math.round(start)});end=m.index+m[0].length;
+ });
+ if(end<src.length)parts.push({text:src.slice(end)});return parts;
 }
-/** The part lit at `ms`: the last word that starts at or before it, so a word with no start keeps the one before it lit; -1 before the first. */
-export const karaokeAt=(parts:{start_ms?:number|null}[],ms:number)=>parts.reduce((lit,p,i)=>p.start_ms!=null&&p.start_ms<=ms?i:lit,-1);
+/** The part lit at `ms`: the last word that starts at or before it; -1 before the first. */
+export const karaokeAt=(parts:{start_ms?:number}[],ms:number)=>parts.reduce((lit,p,i)=>p.start_ms!==undefined&&p.start_ms<=ms?i:lit,-1);
 /** The first whole-word match of `expected` (words of the sent text) in the script, in the script's own spelling: exactly as written first, since dictionary keys are case-sensitive, then ignoring case. Punctuation between its words is fine. Null when the script has no such word (a number, a unit or a dictionary entry turned it into something else). */
 export function sourceSpelling(text:string,expected:string):string|null{
  const words=wordTokens(expected);if(!words.length)return null;

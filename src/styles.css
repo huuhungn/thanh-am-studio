@@ -47,12 +47,12 @@ mark{padding:0 1px;border-radius:3px;background:var(--sound-soft);color:inherit}
 @media(hover:hover) and (pointer:fine){.primary:hover{background:color-mix(in srgb,var(--ink) 84%,var(--bg))}.sound:hover{background:color-mix(in srgb,var(--sound) 88%,#fff)}:is(.outlined,.quiet,.icon-button):not(:disabled,[aria-disabled=true]):hover{background:var(--surface);color:var(--ink)}.link:hover{background-size:100% 100%;color:var(--on-sound)}}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .check{display:flex;align-items:center;gap:10px;font-size:14px;line-height:1.5}
-.badge{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.badge{color:var(--muted);font-size:13px}
 .hint{color:var(--muted);font-size:13px;line-height:1.6}
 progress{width:100%;height:4px;appearance:none;border:0;border-radius:2px;overflow:hidden;background:var(--border)}
 progress::-webkit-progress-bar{background:var(--border)}
 progress::-webkit-progress-value{background:var(--ink)}
-.job-progress{display:block;margin-top:6px;font-variant-numeric:tabular-nums}
+.job-progress{display:block;margin-top:6px}
 .spin{animation:spin 1.2s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes fade-in{from{opacity:0}}
@@ -89,7 +89,7 @@ progress::-webkit-progress-value{background:var(--ink)}
 .topbar-actions>*{flex:none}
 .topbar-actions{display:flex;align-items:center;justify-content:flex-end;gap:2px;min-width:0}
 .topbar-actions .quiet[aria-current=page]{background:var(--surface);color:var(--ink)}
-.activity{min-width:0;padding:0 12px 0 8px;color:var(--ink);font-size:13px;font-variant-numeric:tabular-nums}
+.activity{min-width:0;padding:0 12px 0 8px;color:var(--ink);font-size:13px}
 .activity span{overflow:hidden;text-overflow:ellipsis;max-width:180px}
 .ring{flex:none;transform:rotate(-90deg)}
 .ring circle{fill:none;stroke:var(--border);stroke-width:3}
@@ -184,7 +184,7 @@ html:has(.audio-dock){scroll-padding-bottom:184px}
 .speaker-input:focus{border-color:var(--input-border);background:var(--bg)}
 .speaker-input::placeholder{font-style:italic}
 .segment-voice{grid-column:2;grid-row:1;width:36px;height:36px;padding:3px;border-radius:50%}
-.segment-meta{grid-column:1/-1;padding-right:44px;color:var(--muted);font-size:12px;line-height:1.5;font-variant-numeric:tabular-nums}
+.segment-meta{grid-column:1/-1;padding-right:44px;color:var(--muted);font-size:12px;line-height:1.5}
 .segment:not(.lead) .speaker-input,.segment-meta{opacity:0;transition:opacity .12s ease}
 .segment:is(:hover,:focus-within,.selected) :is(.speaker-input,.segment-meta),.segment-meta:has(.job-ring){opacity:1}
 .segment-toolbar{grid-column:3;grid-row:2;display:flex;gap:0;padding:6px 0 0 6px;opacity:0;transition:opacity .12s ease}
@@ -196,13 +196,13 @@ html:has(.audio-dock){scroll-padding-bottom:184px}
 button.take-check{text-decoration:underline;text-decoration-color:var(--border);text-decoration-thickness:2px;text-underline-offset:4px}
 .take-check.warn{color:var(--danger)}
 .segment:not(.selected) .take-check.ok{display:none}
-.job-ring{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.job-ring{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:13px}
 .job-ring svg{flex:none}
 .job-ring.failed{color:var(--danger)}
 .segment>.row-hint{grid-row:5;padding:0 14px 8px;color:var(--danger);font-size:13px}
 .segment:has(.menu-panel:not([hidden])){z-index:24}
 .script-footer{display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-width:var(--text);margin:0 auto;padding:4px 2px 48px;color:var(--muted);font-size:13px}
-.script-footer>span{margin-left:auto;padding-right:12px;font-variant-numeric:tabular-nums}
+.script-footer>span{margin-left:auto;padding-right:12px}
 @container script (max-width:940px){.segment{grid-template-columns:132px minmax(0,1fr)}.segment-toolbar{position:relative;grid-column:2;grid-row:3;justify-content:flex-end;padding:0 8px 6px}.segment-toolbar .menu-wrap{position:static}.segment-head{grid-row:4}@media(hover:hover){.segment:not(.selected,:has(:focus-visible)) .segment-toolbar{position:absolute;top:-22px;right:6px;z-index:3;padding:2px;border-radius:12px;background:var(--paper);box-shadow:var(--lift)}.segment:not(.selected,:hover,:focus-within) .segment-toolbar{pointer-events:none}}.script-footer{padding-left:132px;max-width:none}}
 @container script (max-width:620px){.segment{grid-template-columns:minmax(0,1fr)}.segment>*,.segment>.segment-label,.segment>.segment-toolbar{grid-column:1}.segment>.segment-label{grid-row:1;grid-template-columns:auto minmax(0,1fr) auto;padding:8px 8px 0;text-align:left}.segment-label .speaker-input{grid-column:2;justify-self:start;text-align:left}.segment-voice{grid-column:1}.segment-meta{grid-column:3;grid-row:1;padding:0}.segment:not(.lead) .speaker-input{opacity:1}.segment>.chapter-chip{grid-row:auto}.script-footer{padding-left:8px}}
 
@@ -258,7 +258,7 @@ input[aria-invalid=true]{border-color:var(--danger)}
 .play-button svg{position:relative;z-index:1}
 .play-button::before{content:'';position:absolute;inset:0;border-radius:50%;background:var(--sound);opacity:.35;transform:scale(calc(1 + var(--level,0)*.45));transition:transform .09s linear}
 .play-button.is-waiting svg{animation:spin 1.2s linear infinite}
-.dock-time{min-width:52px;font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dock-time{min-width:52px;font-size:14px;white-space:nowrap}
 .voice-chip{flex:none;min-height:44px;max-width:200px;padding:0 16px 0 8px;font-size:15px;font-weight:600}
 .voice-chip>span{overflow:hidden;text-overflow:ellipsis}
 @media(hover:hover) and (pointer:fine){.voice-chip:not(:disabled):hover{background:var(--surface)}}
@@ -284,7 +284,7 @@ input[aria-invalid=true]{border-color:var(--danger)}
 .dub-over{color:var(--danger);font-weight:600}
 .take-strip{display:flex;align-items:center;gap:4px;flex-wrap:wrap;max-width:calc(var(--text) + 160px);margin:0 auto 10px;padding-left:82px}
 .take-strip>[role=toolbar]{display:flex;flex-wrap:wrap;gap:4px;max-height:76px;overflow-y:auto;scrollbar-width:thin}
-.take-pick,.take-use{min-height:32px;padding:0 12px;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.take-pick,.take-use{min-height:32px;padding:0 12px;color:var(--muted);font-size:13px}
 .take-pick[aria-pressed=true]{background:var(--surface);color:var(--ink);font-weight:600}
 .take-use{box-shadow:inset 0 0 0 1px var(--input-border);color:var(--ink)}
 .take-using,.pick-check{font-size:12px;font-weight:400;color:var(--muted)}
@@ -360,7 +360,6 @@ html:has(.transcript-panel .search input:not(:placeholder-shown)){scroll-padding
 .speaker-panel{display:flex;flex-wrap:wrap;gap:8px 20px;padding:4px 0 16px}
 .speaker-card{display:flex;align-items:center;gap:8px;border-radius:10px}
 .speaker-card>div{display:flex;flex-direction:column}
-.speaker-card small{font-variant-numeric:tabular-nums}
 .speaker-card select{padding:5px 8px;font-size:13px}
 .speaker-chip{width:auto;padding:2px 6px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--spk,var(--ink));font-size:14px;font-weight:600}
 .speaker-card .speaker-chip{padding:0;border:0}
@@ -377,11 +376,11 @@ html:has(.transcript-panel .search input:not(:placeholder-shown)){scroll-padding
 .overlap-chip,.suspect-chip{display:inline-flex;align-items:center;gap:4px;color:var(--muted);font-size:13px;cursor:help}
 .suspect-chip{color:var(--danger)}
 /* The font has no equal-width digits: the column keeps the width of "00:00". */
-.tr-time{flex:none;min-width:calc(5ch + 12px);min-height:28px;padding:0 6px;justify-content:flex-end;border-radius:8px;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.tr-time{flex:none;min-width:calc(5ch + 12px);min-height:28px;padding:0 6px;justify-content:flex-end;border-radius:8px;color:var(--muted);font-size:13px}
 .tr-time:hover{background:var(--surface);color:var(--ink)}
 .tr-times{display:flex;flex-wrap:wrap;align-items:flex-end;gap:6px 10px}
 .tr-edit{display:grid;gap:2px;color:var(--muted);font-size:12px}
-.tr-edit input{width:116px;padding:4px 8px;font-size:13px;font-variant-numeric:tabular-nums}
+.tr-edit input{width:116px;padding:4px 8px;font-size:13px}
 .tr-times .field-error{flex:0 0 100%}
 .match-preview{order:1;flex:0 0 100%;padding:0 10px 4px;color:var(--muted);font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}
 .match-preview mark{color:var(--ink);text-decoration:underline dashed;text-decoration-thickness:2px;text-underline-offset:3px}
