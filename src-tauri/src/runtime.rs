@@ -7,8 +7,8 @@ use std::{fs,io::{BufRead,BufReader,Write},path::{Path,PathBuf},process::{Comman
 pub const MODELS:&[(&str,&str,&str,&str)] = &[("vieneu-v3","VieNeu v3 Turbo","tts","Apache-2.0"),("whisper-small","Whisper Small","stt","MIT"),("whisper-turbo","Whisper Large v3 Turbo","stt","MIT"),("diarization","Phân biệt người nói (pyannote + CAM++)","stt","MIT, Apache-2.0"),("htdemucs","Tách giọng và nhạc nền (HTDemucs)","separation","Mã MIT; trọng số chưa rõ giấy phép (huấn luyện trên MusDB-HQ, chỉ cho nghiên cứu, và 800 bài hát chưa công bố)"),("separation-runtime","Gói chạy tách nhạc nền (Python + PyTorch)","runtime","BSD-3-Clause (PyTorch), MIT (Demucs), Giấy phép Phần mềm Đơn giản của Intel (oneMKL), Apache-2.0 kèm ngoại lệ LLVM (LLVM OpenMP), PSF-2.0 (Python)")];
 /// Queued TTS jobs share one worker process so the model loads once (~13 s on CPU).
 pub const TTS_BATCH:usize=32;
-/// Folders in `jobs` that belong to `Runtime::speak`, which no job names.
-const READING:&str="read-";
+/// Folders in `jobs` that belong to `Runtime::speak` or to a recording being kept, which no job names.
+pub(crate) const READING:&str="read-";
 /// Workers join a kill-on-close job object so a crashed or killed app never leaves Python running.
 #[cfg(windows)] fn worker_job()->usize{static JOB:std::sync::OnceLock<usize>=std::sync::OnceLock::new();*JOB.get_or_init(||unsafe{use windows_sys::Win32::System::JobObjects::*;let h=CreateJobObjectW(std::ptr::null(),std::ptr::null());let mut info:JOBOBJECT_EXTENDED_LIMIT_INFORMATION=std::mem::zeroed();info.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;SetInformationJobObject(h,JobObjectExtendedLimitInformation,&info as *const _ as *const _,std::mem::size_of_val(&info) as u32);h as usize})}
 /// A job object of its own per worker, nested in the global one: ending or cancelling a worker takes down everything it started.

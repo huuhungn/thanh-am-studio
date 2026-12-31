@@ -429,6 +429,18 @@ html:has(.transcript-panel .search input:not(:placeholder-shown)){scroll-padding
 .voice-picker{max-width:780px}
 .voice-form .field{margin:0}
 .voice-form>button{justify-self:start}
+.voice-source{display:flex;flex-wrap:wrap;gap:8px}
+.voice-source>button{max-width:100%}
+.voice-source>button>span{padding-right:2px;overflow:hidden;text-overflow:ellipsis}
+.recorder{flex:1 0 100%;min-width:0;padding:16px;border-radius:16px;background:var(--surface)}
+.recorder-text{margin:10px 0 14px;font-size:18px;line-height:1.7}
+.recorder-live{display:flex;align-items:center;gap:12px;font-variant-numeric:tabular-nums}
+.recorder-live small{white-space:nowrap}
+.recorder-word{min-width:88px}
+.recorder-level{flex:1;height:10px;overflow:hidden;border-radius:5px;background:var(--bg);box-shadow:inset 0 0 0 1px var(--input-border)}
+.recorder-level i{display:block;height:100%;background:var(--sound);transition:width .1s linear}
+.recorder-said{min-height:24px;margin:8px 0 12px;font-size:14px}
+.recorder-said.is-problem{color:var(--danger)}
 .consent{align-items:flex-start}.consent input{margin-top:3px}
 .theme-switch{display:flex;flex-wrap:wrap;gap:4px;margin-top:10px}
 .theme-switch button{min-height:40px;padding:0 16px;color:var(--muted);font-size:14px}
@@ -526,4 +538,4 @@ kbd{padding:1px 7px;border-radius:6px;background:var(--surface);font:inherit;fon
 [data-theme=dark][data-contrast=more] .karaoke span{color:var(--ink)}
 [data-theme=dark][data-contrast=more] .karaoke .said{text-decoration:underline}
 /* Forced colors: backgrounds, shadows and colour-only cues are dropped there, so every state is drawn with system colours and outlines. */
-@media(forced-colors:active){.start-figure{display:none}.waveform i{forced-color-adjust:none;background:CanvasText!important}.waveform i.played{background:Highlight!important}html mark{background:Highlight!important;color:HighlightText!important;box-shadow:none}.karaoke .said{text-decoration:underline}.segment:has(>.karaoke)>textarea:not(:focus){color:Canvas}.trim-handle::before{forced-color-adjust:none;background:CanvasText}button[aria-pressed=true]:not(:focus-visible),.topbar [aria-current=page]:not(:focus-visible),.segment.selected>textarea,.transcript-row.playing,.transcript-row.active,.palette li[aria-selected=true]{outline:2px solid Highlight;outline-offset:-2px}:is(.primary,.sound,.play-button,.busy-indicator,.toast,.modal,.menu-panel,.queue-drawer){border:1px solid CanvasText}button:disabled,button[aria-disabled=true],.palette li[aria-disabled=true]{color:GrayText!important;opacity:1}html svg{color:inherit!important}.mark circle{fill:CanvasText}.mark circle:nth-child(2),.voice-mark.ready .core{fill:Highlight}.ring circle{stroke:GrayText}.ring circle+circle{stroke:Highlight}progress{forced-color-adjust:none}progress::-webkit-progress-bar{background:Canvas!important;outline:1px solid CanvasText}progress::-webkit-progress-value{background:Highlight!important}}
+@media(forced-colors:active){.start-figure{display:none}.waveform i{forced-color-adjust:none;background:CanvasText!important}.waveform i.played{background:Highlight!important}html mark{background:Highlight!important;color:HighlightText!important;box-shadow:none}.karaoke .said{text-decoration:underline}.segment:has(>.karaoke)>textarea:not(:focus){color:Canvas}.trim-handle::before{forced-color-adjust:none;background:CanvasText}.recorder-level{border:1px solid CanvasText}.recorder-level i{forced-color-adjust:none;background:Highlight}button[aria-pressed=true]:not(:focus-visible),.topbar [aria-current=page]:not(:focus-visible),.segment.selected>textarea,.transcript-row.playing,.transcript-row.active,.palette li[aria-selected=true]{outline:2px solid Highlight;outline-offset:-2px}:is(.primary,.sound,.play-button,.busy-indicator,.toast,.modal,.menu-panel,.queue-drawer){border:1px solid CanvasText}button:disabled,button[aria-disabled=true],.palette li[aria-disabled=true]{color:GrayText!important;opacity:1}html svg{color:inherit!important}.mark circle{fill:CanvasText}.mark circle:nth-child(2),.voice-mark.ready .core{fill:Highlight}.ring circle{stroke:GrayText}.ring circle+circle{stroke:Highlight}progress{forced-color-adjust:none}progress::-webkit-progress-bar{background:Canvas!important;outline:1px solid CanvasText}progress::-webkit-progress-value{background:Highlight!important}}

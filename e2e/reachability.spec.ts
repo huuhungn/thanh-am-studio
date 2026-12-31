@@ -4,7 +4,8 @@ import type {Locator,Page} from '@playwright/test';
 // 1. Reachability: every control with the clicks that reach it from its page. A click is a trusted mouse click inside the page (typing, shortcuts and native dialogs
 //    do not count); the click that uses the control is at most the second one, and each page is at most 2 clicks from anywhere.
 //    "Chỉnh" (the panel beside the script) counts as open here: the app remembers it. With it closed, everything in it is one click further (own test below).
-//    A control that is seen on the way but has no row fails the row that saw it first. Not listed: what only an event brings (notices, a failed listening check, an update) has its own specs.
+//    A control that is seen on the way but has no row fails the row that saw it first. Not listed: what only an event brings (notices, a failed listening check, an update) has its own specs, and so has the open recorder,
+//    whose start button is a third click on purpose: the passage to read is seen before the microphone opens (record-voice.spec.ts).
 // 2. Page log: one scenario per way of changing the page in App.tsx. A MutationObserver on the top bar's aria-current records each page change and whether a trusted input preceded it.
 // 3. Shortcuts, each with its effect (Ctrl+Shift+F is in topbar.spec.ts).
 // Tauri is mocked as in the other desktop specs; every command is recorded in window.__calls.
@@ -204,7 +205,7 @@ const ROWS:Row[]=[
  ['settings: Kiểm tra lại gói','studio','models',[],['button','Kiểm tra lại gói']],
  ['voice library: a voice','studio','models',[VOICES],['button','Giọng thử']],
  ['voice library: Tên giọng','studio','models',[VOICES],['textbox','Tên giọng']],
- ...each(['Chọn tệp mẫu','Nghe mẫu đã làm sạch','Thêm giọng'],n=>[`voice library: ${n}`,'studio','models',[VOICES],['button',n]]),
+ ...each(['Chọn tệp mẫu','Thu giọng','Nghe mẫu đã làm sạch','Thêm giọng'],n=>[`voice library: ${n}`,'studio','models',[VOICES],['button',n]]),
  ['voice library: consent','studio','models',[VOICES],['checkbox','Tôi có quyền dùng giọng trong tệp này.']],
  ...dictionary('shared dictionary','models',[SHARED],DICT,'Xóa UBND'),
  ...each(['Theo hệ thống','Sáng','Tối','Tương phản cao'],n=>[`settings: ${n}`,'fresh','models',[],['button',n]]),

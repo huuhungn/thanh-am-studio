@@ -8,6 +8,7 @@ pub mod docx;
 pub mod epub;
 pub mod titlebar;
 pub mod read;
+pub mod record;
 pub mod script;
 #[cfg(windows)] pub mod selection;
 pub mod update;
@@ -44,8 +45,9 @@ pub struct AppState {store:Arc<Store>,runtime:Arc<Runtime>}
 #[tauri::command] async fn import_asset(path:String,s:State<'_,AppState>)->Result<Value>{let store=s.store.clone();tauri::async_runtime::spawn_blocking(move||store.import_asset(Path::new(&path))).await.map_err(|e|e.to_string())?}
 #[tauri::command] async fn read_text_file(path:String)->Result<String>{tauri::async_runtime::spawn_blocking(move||read_text(path)).await.map_err(|e|e.to_string())?}
 pub fn read_text(path:String)->Result<String>{let p=Path::new(&path);let ext=p.extension().and_then(|s|s.to_str()).unwrap_or("").to_lowercase();if !["txt","srt","vtt","csv","docx","epub"].contains(&ext.as_str()){return Err("UNSUPPORTED_TEXT".into())}if std::fs::metadata(p).map_err(|e|e.to_string())?.len()>if ["docx","epub"].contains(&ext.as_str()){100_000_000}else{docx::MAX_TEXT as u64}{return Err("TEXT_FILE_TOO_LARGE".into())}if ext=="docx"{return docx::docx_text(&std::fs::read(p).map_err(|e|e.to_string())?)}if ext=="epub"{return epub::epub_text(&std::fs::read(p).map_err(|e|e.to_string())?)}std::fs::read_to_string(p).map(|s|s.trim_start_matches('\u{feff}').to_owned()).map_err(|e|format!("UTF8_REQUIRED: {e}"))}
+fn explorer()->PathBuf{std::env::var_os("SystemRoot").map(|r|PathBuf::from(r).join("explorer.exe")).unwrap_or_else(||"explorer.exe".into())}
 /// Explorer with a saved file selected; nothing is run. Paths cannot contain `"`, so quoting is safe.
-pub fn reveal_command(p:&Path)->std::process::Command{let mut c=std::process::Command::new(std::env::var_os("SystemRoot").map(|r|PathBuf::from(r).join("explorer.exe")).unwrap_or_else(||"explorer.exe".into()));#[cfg(windows)]{use std::os::windows::process::CommandExt;c.raw_arg(format!("/select,\"{}\"",p.display()));}c}
+pub fn reveal_command(p:&Path)->std::process::Command{let mut c=std::process::Command::new(explorer());#[cfg(windows)]{use std::os::windows::process::CommandExt;c.raw_arg(format!("/select,\"{}\"",p.display()));}c}
 #[tauri::command] fn reveal_path(path:String)->Result<()>{let p=Path::new(&path);if !p.is_absolute()||!p.is_file(){return Err("NOT_FOUND".into())}reveal_command(p).spawn().map(|_|()).map_err(|e|e.to_string())}
 #[tauri::command(async)] fn export_text(path:String,content:String)->Result<()>{let p=Path::new(&path);if !["txt","srt","vtt","csv"].contains(&p.extension().and_then(|s|s.to_str()).unwrap_or("").to_lowercase().as_str()){return Err("UNSUPPORTED_TEXT".into())}save_over(p,|f|std::fs::write(f,&content)).map_err(|e|e.to_string())}
 #[tauri::command] async fn export_asset(asset_id:String,path:String,s:State<'_,AppState>)->Result<()>{let a=s.store.asset(&asset_id)?;let from=PathBuf::from(a["path"].as_str().ok_or("ASSET_PATH")?);let to=PathBuf::from(path);if from.extension().map(|v|v.to_ascii_lowercase())!=to.extension().map(|v|v.to_ascii_lowercase()){return Err("FORMAT_MISMATCH: Chọn đúng định dạng đã render.".into())}if from==to{return Ok(())}tauri::async_runtime::spawn_blocking(move||save_over(&to,|f|copy_new(&from,f).map(|_|())).map_err(|e|e.to_string())).await.map_err(|e|e.to_string())?}
@@ -112,7 +114,7 @@ pub fn run() {
  std::panic::set_hook(Box::new(move|i|{default(i);hook(i)}));let mut started=Some(end_with_session());
  // First, so a second launch exits in plugin init, before `.setup` opens the store (which would mark the first instance's running jobs interrupted).
  // No `unwrap`: a forwarded launch can arrive before `.setup` has built the window.
- let app=tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app,args,_|if !read::starts_hidden(&args){read::show_main(app)})).plugin(tauri_plugin_notification::init()).plugin(tauri_plugin_dialog::init()).plugin(tauri_plugin_updater::Builder::new().build()).manage(update::Updates::default()).manage(read::Reader::default()).on_menu_event(read::menu).on_window_event(|w,e|if matches!(e,tauri::WindowEvent::Destroyed){read::window_gone(w.app_handle(),w.label())}).setup(|app|{
+ let app=tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app,args,_|if !read::starts_hidden(&args){read::show_main(app)})).plugin(tauri_plugin_notification::init()).plugin(tauri_plugin_dialog::init()).plugin(tauri_plugin_updater::Builder::new().build()).manage(update::Updates::default()).manage(read::Reader::default()).manage(record::Recorder::default()).on_menu_event(read::menu).on_window_event(|w,e|if matches!(e,tauri::WindowEvent::Destroyed){read::window_gone(w.app_handle(),w.label())}).setup(|app|{
   let root=app.path().app_local_data_dir()?;
   let resource=app.path().resource_dir()?;
   let source=PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_owned();
@@ -131,6 +133,6 @@ pub fn run() {
   runtime.start(store.clone());
   // The key can wait for its registration; the window cannot.
   let handle=app.handle().clone();std::thread::spawn(move||if let Ok(v)=store.settings(){read::apply(&handle,&v);if hidden&&handle.tray_by_id("vang").is_none(){read::show_main(&handle);}let _=read::autostart(&v,false);});Ok(())
- }).invoke_handler(tauri::generate_handler![list_projects,create_project,load_project,save_project,delete_project,list_project_versions,restore_project_version,get_settings,save_settings,list_jobs,enqueue_job,cancel_queued,cancel_job,retry_job,runtime_status,export_diagnostics,read_text_file,import_asset,get_asset,list_models,download_model,export_text,export_asset,export_asset_new,list_voices,save_voice,reveal_path,update::update_check,update::update_download,update::update_install,update::update_last_install,titlebar::set_titlebar,read::read_active,read::read_take,read::read_speak,read::read_place,read::read_done,read::read_close]).build(ctx).expect("Khởi tạo Vang");
+ }).invoke_handler(tauri::generate_handler![list_projects,create_project,load_project,save_project,delete_project,list_project_versions,restore_project_version,get_settings,save_settings,list_jobs,enqueue_job,cancel_queued,cancel_job,retry_job,runtime_status,export_diagnostics,read_text_file,import_asset,get_asset,list_models,download_model,export_text,export_asset,export_asset_new,list_voices,save_voice,reveal_path,update::update_check,update::update_download,update::update_install,update::update_last_install,titlebar::set_titlebar,read::read_active,read::read_take,read::read_speak,read::read_place,read::read_done,read::read_close,record::record_start,record::record_stop,record::record_drop,record::record_audio,record::record_keep,record::open_mic_settings]).build(ctx).expect("Khởi tạo Vang");
  app.run(move|handle,event|match event{tauri::RunEvent::Ready=>{drop(std::panic::take_hook());if let Some(f)=started.take(){f()}},tauri::RunEvent::Exit=>{handle.state::<AppState>().runtime.shutdown.store(true,Ordering::Relaxed);std::thread::sleep(std::time::Duration::from_millis(250));},_=>{}});
 }
