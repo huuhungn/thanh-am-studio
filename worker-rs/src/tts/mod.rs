@@ -38,9 +38,9 @@ use std::path::{Path, PathBuf};
 /// numpy's OpenBLAS, which the engine head loads from the private Python runtime.
 pub(crate) const OPENBLAS_DLL: &str = "libscipy_openblas64_-63c857e738469261263c764a36be9436.dll";
 
-/// The private Python runtime's `site-packages`: next to `THANHAM_PYTHON` when set, else `runtime\python` beside the `worker` folder.
+/// The private Python runtime's `site-packages`: next to `VANG_PYTHON` when set, else `runtime\python` beside the `worker` folder.
 pub(crate) fn site_packages() -> PathBuf {
-    let python = std::env::var_os("THANHAM_PYTHON").filter(|p| !p.is_empty()).map(PathBuf::from).unwrap_or_else(|| {
+    let python = std::env::var_os("VANG_PYTHON").filter(|p| !p.is_empty()).map(PathBuf::from).unwrap_or_else(|| {
         let exe = std::env::current_exe().unwrap_or_default();
         exe.parent().and_then(Path::parent).unwrap_or(Path::new(".")).join("runtime").join("python").join("python.exe")
     });
@@ -397,11 +397,11 @@ mod tests {
     }
 
     /// Rows L and P1: the port against the v1.0.16 worker's own output for every corpus line (`parity/tts_cases.py`). Runs when
-    /// `THANHAM_TTS_CASES` names that file; `THANHAM_TTS_MODEL` is the vieneu-v3 folder and `THANHAM_PYTHON` the runtime's python.exe.
+    /// `VANG_TTS_CASES` names that file; `VANG_TTS_MODEL` is the vieneu-v3 folder and `VANG_PYTHON` the runtime's python.exe.
     #[test]
     fn recorded_cases_match_python() {
-        let Some(cases) = std::env::var_os("THANHAM_TTS_CASES") else { return };
-        let model = PathBuf::from(std::env::var_os("THANHAM_TTS_MODEL").expect("THANHAM_TTS_MODEL"));
+        let Some(cases) = std::env::var_os("VANG_TTS_CASES") else { return };
+        let model = PathBuf::from(std::env::var_os("VANG_TTS_MODEL").expect("VANG_TTS_MODEL"));
         let sp = site_packages();
         let onnx = model.join("backbone").join("onnx_update");
         let front = front::Front::load(&sp.join("sea_g2p").join("sea_g2p.bin"), &onnx.join("tokenizer.json")).unwrap();
@@ -430,15 +430,13 @@ mod tests {
     /// The Rust form of `test_clone_preview_matches_what_synthesis_enrolls`: the preview is the denoised clip a cloned `tts`
     /// enrolls, within 1e-4 as in Python (the enrollment's denoiser runs with the engine's session options, the preview's with ORT's
     /// defaults, and the preview is PCM_24).
-    /// Runs when `THANHAM_TTS_MODEL` names the vieneu-v3 folder, `THANHAM_PYTHON` the runtime's python.exe and `THANHAM_FFMPEG` its
+    /// Runs when `VANG_TTS_MODEL` names the vieneu-v3 folder, `VANG_PYTHON` the runtime's python.exe and `VANG_FFMPEG` its
     /// ffmpeg.exe.
     #[test]
     fn clone_preview_matches_what_synthesis_enrolls() {
-        let (Some(model), Some(_), Some(_)) = (
-            std::env::var("THANHAM_TTS_MODEL").ok(),
-            std::env::var_os("THANHAM_PYTHON"),
-            std::env::var_os("THANHAM_FFMPEG"),
-        ) else {
+        let (Some(model), Some(_), Some(_)) =
+            (std::env::var("VANG_TTS_MODEL").ok(), std::env::var_os("VANG_PYTHON"), std::env::var_os("VANG_FFMPEG"))
+        else {
             return;
         };
         // The worker reads models.json and onnxruntime.dll beside its exe, as scripts/stage-worker.ps1 lays them out.

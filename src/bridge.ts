@@ -5,8 +5,9 @@ import {UTF8_HINT} from './csv';
 import type {AppSettings,Project,ProjectSummary,Voice} from './types';
 export const desktop=isTauri();
 /** Tells the app a file was saved, so it can offer to show it in Explorer. */
-export const SAVED_EVENT='thanh-am-saved';
+export const SAVED_EVENT='vang-saved';
 const announceSaved=(path:string)=>window.dispatchEvent(new CustomEvent(SAVED_EVENT,{detail:path}));
+// Every localStorage key keeps the first name's prefix: a renamed key would lose what is stored under it.
 const KEY='thanh-am-preview-projects-v1',SETTINGS_KEY='thanh-am-preview-settings-v1';
 function projects():Project[]{try{return JSON.parse(localStorage.getItem(KEY)||'[]');}catch{return [];}}
 const persist=(list:Project[])=>localStorage.setItem(KEY,JSON.stringify(list));

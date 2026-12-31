@@ -1,14 +1,14 @@
 [package]
-name = "thanham-diarize"
+name = "vang-diarize"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.80"
 license = "Apache-2.0"
-description = "Thanh Am Studio speaker diarization child process: worker/diarize.py's __main__ on sherpa-onnx's C API"
+description = "Vang speaker diarization child process: worker/diarize.py's __main__ on sherpa-onnx's C API"
 publish = false
 
 [[bin]]
-name = "thanham-diarize"
+name = "vang-diarize"
 path = "src/main.rs"
 
 [dependencies]

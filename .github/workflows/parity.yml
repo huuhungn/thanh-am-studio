@@ -51,10 +51,10 @@ jobs:
           Copy-Item (Join-Path $unpack '${{ steps.ffmpeg.outputs.FfmpegAsset }}/bin') (Join-Path $env:RUNNER_TEMP 'ffmpeg-parity') -Recurse
       # The two Opus recipes run in job tts, against the Python worker on that runner (libopus picks its code paths by CPU).
       - name: Row X (render and probe)
-        run: python -I parity/x_compare.py --exe target/release/thanham-worker.exe --ffmpeg "$env:RUNNER_TEMP/ffmpeg-parity/ffmpeg.exe" --ffprobe "$env:RUNNER_TEMP/ffmpeg-parity/ffprobe.exe" --skip x05-format-opus
+        run: python -I parity/x_compare.py --exe target/release/vang-worker.exe --ffmpeg "$env:RUNNER_TEMP/ffmpeg-parity/ffmpeg.exe" --ffprobe "$env:RUNNER_TEMP/ffmpeg-parity/ffprobe.exe" --skip x05-format-opus
       - name: Row R (protocol and errors)
         if: ${{ !cancelled() }}
-        run: python -I parity/r_compare.py --exe target/release/thanham-worker.exe
+        run: python -I parity/r_compare.py --exe target/release/vang-worker.exe
       # Models come through the Rust downloader itself, so a download regression also fails here; turbo (1.6 GB) is left to the gate.
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
@@ -62,10 +62,10 @@ jobs:
           key: parity-models-${{ hashFiles('worker/models.json') }}
       - name: Fetch models
         if: ${{ !cancelled() }}
-        run: python -I parity/fetch_models.py --exe target/release/thanham-worker.exe --models "$env:RUNNER_TEMP/parity-models" --skip whisper-turbo
+        run: python -I parity/fetch_models.py --exe target/release/vang-worker.exe --models "$env:RUNNER_TEMP/parity-models" --skip whisper-turbo
       - name: Row W (download)
         if: ${{ !cancelled() }}
-        run: python -I parity/w_compare.py --exe target/release/thanham-worker.exe --models "$env:RUNNER_TEMP/parity-models"
+        run: python -I parity/w_compare.py --exe target/release/vang-worker.exe --models "$env:RUNNER_TEMP/parity-models"
   tts:
     # Rows L, P1, P3, P4, P5 and P-op for preset TTS, and row D (the STT decode). The Python reference is made here, by the private runtime that setup-runtime.ps1
     # builds (as release.yml does), so both workers run on the same CPU and every comparison is bitwise.
@@ -114,36 +114,36 @@ jobs:
           path: ${{ runner.temp }}/parity-models-vieneu
           key: parity-models-vieneu-${{ hashFiles('worker/models.json') }}
       - name: Fetch the VieNeu model
-        run: '& $env:PY -I worker-rs/parity/fetch_models.py --exe worker-rs/stage/thanham-worker.exe --models "$env:RUNNER_TEMP/parity-models-vieneu" --only vieneu-v3'
+        run: '& $env:PY -I worker-rs/parity/fetch_models.py --exe worker-rs/stage/vang-worker.exe --models "$env:RUNNER_TEMP/parity-models-vieneu" --only vieneu-v3'
       # The tts:: tests include the Rust form of test_clone_preview_matches_what_synthesis_enrolls, which needs FFmpeg.
       - name: Rows L and P1 (text checks, pause marks, chunks, phonemes and token ids)
         env:
-          THANHAM_TTS_MODEL: ${{ runner.temp }}/parity-models-vieneu/vieneu-v3
-          THANHAM_FFMPEG: ${{ github.workspace }}/runtime/ffmpeg/ffmpeg.exe
+          VANG_TTS_MODEL: ${{ runner.temp }}/parity-models-vieneu/vieneu-v3
+          VANG_FFMPEG: ${{ github.workspace }}/runtime/ffmpeg/ffmpeg.exe
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          $env:THANHAM_TTS_CASES = "$env:RUNNER_TEMP/tts-cases.jsonl"
-          $env:THANHAM_PYTHON = $env:PY
+          $env:VANG_TTS_CASES = "$env:RUNNER_TEMP/tts-cases.jsonl"
+          $env:VANG_PYTHON = $env:PY
           & $env:PY -I -X utf8 worker-rs/parity/tts_corpus.py . "$env:RUNNER_TEMP/tts-corpus.jsonl"
-          & $env:PY -I -X utf8 worker-rs/parity/tts_cases.py --corpus "$env:RUNNER_TEMP/tts-corpus.jsonl" --model $env:THANHAM_TTS_MODEL --out $env:THANHAM_TTS_CASES
+          & $env:PY -I -X utf8 worker-rs/parity/tts_cases.py --corpus "$env:RUNNER_TEMP/tts-corpus.jsonl" --model $env:VANG_TTS_MODEL --out $env:VANG_TTS_CASES
           Push-Location worker-rs
           cargo test --release --locked tts:: -- --nocapture
           Pop-Location
       - name: Rows P-op, P3, P4 and P5 (seeded Python and Rust tts on this runner)
         if: ${{ !cancelled() }}
         env:
-          THANHAM_TTS_MODEL: ${{ runner.temp }}/parity-models-vieneu/vieneu-v3
-        run: '& $env:PY -I worker-rs/parity/tts_op.py --python $env:PY --exe worker-rs/stage/thanham-worker.exe --model $env:THANHAM_TTS_MODEL --ffmpeg runtime/ffmpeg/ffmpeg.exe --items worker-rs/parity/tts/items.json --out "$env:RUNNER_TEMP/tts-op"'
+          VANG_TTS_MODEL: ${{ runner.temp }}/parity-models-vieneu/vieneu-v3
+        run: '& $env:PY -I worker-rs/parity/tts_op.py --python $env:PY --exe worker-rs/stage/vang-worker.exe --model $env:VANG_TTS_MODEL --ffmpeg runtime/ffmpeg/ffmpeg.exe --items worker-rs/parity/tts/items.json --out "$env:RUNNER_TEMP/tts-op"'
       # Cloned voices: references made here from preset takes (no recording in the repository), then seeded cloned tts, every
       # enrollment step (K-cond) and clone_preview on every reference, Python against Rust.
       - name: Rows P-op and K-cond (cloned tts and clone_preview on this runner)
         if: ${{ !cancelled() }}
         env:
-          THANHAM_TTS_MODEL: ${{ runner.temp }}/parity-models-vieneu/vieneu-v3
+          VANG_TTS_MODEL: ${{ runner.temp }}/parity-models-vieneu/vieneu-v3
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          & $env:PY -I worker-rs/parity/clone_refs.py --python $env:PY --model $env:THANHAM_TTS_MODEL --ffmpeg runtime/ffmpeg/ffmpeg.exe --out "$env:RUNNER_TEMP/clone-refs"
-          & $env:PY -I worker-rs/parity/tts_op.py --python $env:PY --exe worker-rs/stage/thanham-worker.exe --model $env:THANHAM_TTS_MODEL --ffmpeg runtime/ffmpeg/ffmpeg.exe --items worker-rs/parity/tts/clone_items.json --refs "$env:RUNNER_TEMP/clone-refs" --previews --out "$env:RUNNER_TEMP/tts-clone"
+          & $env:PY -I worker-rs/parity/clone_refs.py --python $env:PY --model $env:VANG_TTS_MODEL --ffmpeg runtime/ffmpeg/ffmpeg.exe --out "$env:RUNNER_TEMP/clone-refs"
+          & $env:PY -I worker-rs/parity/tts_op.py --python $env:PY --exe worker-rs/stage/vang-worker.exe --model $env:VANG_TTS_MODEL --ffmpeg runtime/ffmpeg/ffmpeg.exe --items worker-rs/parity/tts/clone_items.json --refs "$env:RUNNER_TEMP/clone-refs" --previews --out "$env:RUNNER_TEMP/tts-clone"
       # Row D, the VAD and the log-Mel: the STT decode (the worker's load_audio, PyAV on its own FFmpeg DLLs),
       # get_speech_timestamps and the FeatureExtractor (80 and 128 mels), on fixtures FFmpeg makes here and on the clone references
       # above (speech), Python against Rust on this runner, bitwise.
@@ -151,16 +151,16 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          $env:THANHAM_DECODE_CASES = "$env:RUNNER_TEMP/decode-cases.jsonl"
-          $env:THANHAM_PYTHON = $env:PY
+          $env:VANG_DECODE_CASES = "$env:RUNNER_TEMP/decode-cases.jsonl"
+          $env:VANG_PYTHON = $env:PY
           $extra = if (Test-Path "$env:RUNNER_TEMP/clone-refs") { @('--extra', "$env:RUNNER_TEMP/clone-refs") } else { @() }
-          & $env:PY -I -X utf8 worker-rs/parity/decode_cases.py --ffmpeg runtime/ffmpeg/ffmpeg.exe --dir "$env:RUNNER_TEMP/decode-fixtures" --out $env:THANHAM_DECODE_CASES --vad --mel @extra
+          & $env:PY -I -X utf8 worker-rs/parity/decode_cases.py --ffmpeg runtime/ffmpeg/ffmpeg.exe --dir "$env:RUNNER_TEMP/decode-fixtures" --out $env:VANG_DECODE_CASES --vad --mel @extra
           Push-Location worker-rs
           cargo test --release --locked stt:: -- --nocapture
           Pop-Location
       - name: Row X Opus recipes (against the Python worker on this runner)
         if: ${{ !cancelled() }}
-        run: '& $env:PY -I worker-rs/parity/x_compare.py --exe worker-rs/stage/thanham-worker.exe --ffmpeg runtime/ffmpeg/ffmpeg.exe --only x05-format-opus --opus-python $env:PY --main worker/main.py'
+        run: '& $env:PY -I worker-rs/parity/x_compare.py --exe worker-rs/stage/vang-worker.exe --ffmpeg runtime/ffmpeg/ffmpeg.exe --only x05-format-opus --opus-python $env:PY --main worker/main.py'
       # Row F: the fixtures are recorded again here by the private runtime's onnxruntime, so the comparison is exact on this CPU.
       - name: Row F (ORT FFI against Python's onnxruntime on this runner)
         if: ${{ !cancelled() }}
@@ -203,7 +203,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Runner CPU (the engines' numbers can follow the CPU vendor and ISA)
         run: Get-CimInstance Win32_Processor | Format-List Manufacturer, Name, NumberOfCores, NumberOfLogicalProcessors
-      - run: '"THANHAM_CT2_ENGINE=$env:RUNNER_TEMP\ct2-engine" >> $env:GITHUB_ENV'
+      - run: '"VANG_CT2_ENGINE=$env:RUNNER_TEMP\ct2-engine" >> $env:GITHUB_ENV'
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
           enable-cache: true
@@ -224,15 +224,15 @@ jobs:
       - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         id: engine
         with:
-          path: ${{ env.THANHAM_CT2_ENGINE }}
+          path: ${{ env.VANG_CT2_ENGINE }}
           key: ct2-engine-${{ hashFiles('worker-rs/engine/build-engine.ps1', 'scripts/openmp-shim/*') }}
       - name: Build the STT engine (cache miss)
         if: steps.engine.outputs.cache-hit != 'true'
-        run: ./worker-rs/engine/build-engine.ps1 -Out $env:THANHAM_CT2_ENGINE -Work "$env:RUNNER_TEMP/e"
+        run: ./worker-rs/engine/build-engine.ps1 -Out $env:VANG_CT2_ENGINE -Work "$env:RUNNER_TEMP/e"
       - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         if: steps.engine.outputs.cache-hit != 'true'
         with:
-          path: ${{ env.THANHAM_CT2_ENGINE }}
+          path: ${{ env.VANG_CT2_ENGINE }}
           key: ${{ steps.engine.outputs.cache-primary-key }}
       - run: rustup toolchain install 1.99.1 --profile minimal --component rustfmt --component clippy # worker-rs/rust-toolchain.toml
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -242,8 +242,8 @@ jobs:
       - name: Clippy and build with the engine
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          $env:MKLROOT = "$env:THANHAM_CT2_ENGINE/mklroot"
-          $env:LIBRARY_PATH = "$env:THANHAM_CT2_ENGINE/lib"  # ct2rs-sys links its static libraries from here
+          $env:MKLROOT = "$env:VANG_CT2_ENGINE/mklroot"
+          $env:LIBRARY_PATH = "$env:VANG_CT2_ENGINE/lib"  # ct2rs-sys links its static libraries from here
           Push-Location worker-rs
           cargo clippy --release --locked --features ct2 --all-targets -- -D warnings
           cargo build --release --locked --features ct2
@@ -253,22 +253,22 @@ jobs:
           # The OpenMP shim and LLVM libomp the exe imports: the private runtime's copies beside ctranslate2, which Python loads.
           Copy-Item runtime/python/Lib/site-packages/ctranslate2/libiomp5md.dll, runtime/python/Lib/site-packages/ctranslate2/libomp.dll worker-rs/stage/
       - name: Link and backend checks (S1 F-a)
-        run: ./worker-rs/engine/check-link.ps1 -Exe worker-rs/stage/thanham-worker.exe -Engine $env:THANHAM_CT2_ENGINE
+        run: ./worker-rs/engine/check-link.ps1 -Exe worker-rs/stage/vang-worker.exe -Engine $env:VANG_CT2_ENGINE
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/parity-models-whisper
           key: parity-models-whisper-${{ hashFiles('worker/models.json') }}
       - name: Fetch whisper-small
-        run: '& $env:PY -I worker-rs/parity/fetch_models.py --exe worker-rs/stage/thanham-worker.exe --models "$env:RUNNER_TEMP/parity-models-whisper" --only whisper-small'
+        run: '& $env:PY -I worker-rs/parity/fetch_models.py --exe worker-rs/stage/vang-worker.exe --models "$env:RUNNER_TEMP/parity-models-whisper" --only whisper-small'
       - name: Encoder against the wheel on this runner (bitwise)
         env:
-          THANHAM_CT2_MODEL: ${{ runner.temp }}/parity-models-whisper/whisper-small
-          THANHAM_CT2_REFERENCE: ${{ runner.temp }}/ct2-wheel.f32
+          VANG_CT2_MODEL: ${{ runner.temp }}/parity-models-whisper/whisper-small
+          VANG_CT2_REFERENCE: ${{ runner.temp }}/ct2-wheel.f32
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          & $env:PY -I worker-rs/parity/ct2_encode.py $env:THANHAM_CT2_MODEL $env:THANHAM_CT2_REFERENCE
-          $env:MKLROOT = "$env:THANHAM_CT2_ENGINE/mklroot"
-          $env:LIBRARY_PATH = "$env:THANHAM_CT2_ENGINE/lib"  # ct2rs-sys links its static libraries from here
+          & $env:PY -I worker-rs/parity/ct2_encode.py $env:VANG_CT2_MODEL $env:VANG_CT2_REFERENCE
+          $env:MKLROOT = "$env:VANG_CT2_ENGINE/mklroot"
+          $env:LIBRARY_PATH = "$env:VANG_CT2_ENGINE/lib"  # ct2rs-sys links its static libraries from here
           # The test binary imports the shim like the exe does.
           $env:PATH = "$((Resolve-Path worker-rs/stage).Path);$env:PATH"
           Push-Location worker-rs
@@ -279,25 +279,25 @@ jobs:
           path: ${{ runner.temp }}/parity-models-vieneu
           key: parity-models-vieneu-${{ hashFiles('worker/models.json') }}
       - name: Fetch the VieNeu model
-        run: '& $env:PY -I worker-rs/parity/fetch_models.py --exe worker-rs/stage/thanham-worker.exe --models "$env:RUNNER_TEMP/parity-models-vieneu" --only vieneu-v3'
+        run: '& $env:PY -I worker-rs/parity/fetch_models.py --exe worker-rs/stage/vang-worker.exe --models "$env:RUNNER_TEMP/parity-models-vieneu" --only vieneu-v3'
       - name: Take checks (seeded Python and Rust tts, each listening back with whisper-small)
-        run: '& $env:PY -I worker-rs/parity/tts_op.py --python $env:PY --exe worker-rs/stage/thanham-worker.exe --model "$env:RUNNER_TEMP/parity-models-vieneu/vieneu-v3" --checker "$env:RUNNER_TEMP/parity-models-whisper/whisper-small" --ffmpeg runtime/ffmpeg/ffmpeg.exe --items worker-rs/parity/tts/check_items.json --out "$env:RUNNER_TEMP/tts-check"'
+        run: '& $env:PY -I worker-rs/parity/tts_op.py --python $env:PY --exe worker-rs/stage/vang-worker.exe --model "$env:RUNNER_TEMP/parity-models-vieneu/vieneu-v3" --checker "$env:RUNNER_TEMP/parity-models-whisper/whisper-small" --ffmpeg runtime/ffmpeg/ffmpeg.exe --items worker-rs/parity/tts/check_items.json --out "$env:RUNNER_TEMP/tts-check"'
       - name: Encoder against the wheel per backend and ISA (diagnostic only; the step above decides)
         if: ${{ !cancelled() }}
         env:
-          THANHAM_CT2_MODEL: ${{ runner.temp }}/parity-models-whisper/whisper-small
-          THANHAM_CT2_REFERENCE: ${{ runner.temp }}/ct2-wheel-diag.f32
+          VANG_CT2_MODEL: ${{ runner.temp }}/parity-models-whisper/whisper-small
+          VANG_CT2_REFERENCE: ${{ runner.temp }}/ct2-wheel-diag.f32
           CT2_VERBOSE: '1'
         run: |
-          $env:MKLROOT = "$env:THANHAM_CT2_ENGINE/mklroot"
-          $env:LIBRARY_PATH = "$env:THANHAM_CT2_ENGINE/lib"
+          $env:MKLROOT = "$env:VANG_CT2_ENGINE/mklroot"
+          $env:LIBRARY_PATH = "$env:VANG_CT2_ENGINE/lib"
           $env:PATH = "$((Resolve-Path worker-rs/stage).Path);$env:PATH"
           Push-Location worker-rs
           # Both engines read these variables the same way; the forced ISA is one every x86-64 CPU has.
           foreach ($cfg in 'CT2_USE_MKL=1', 'CT2_USE_MKL=0', 'CT2_USE_MKL=0 CT2_FORCE_CPU_ISA=GENERIC', 'CT2_USE_MKL=1 CT2_FORCE_CPU_ISA=GENERIC') {
             "== $cfg"
             $set = $cfg -split ' ' | ForEach-Object { $n, $v = $_ -split '='; Set-Item "Env:$n" $v; $n }
-            & $env:PY -I parity/ct2_encode.py $env:THANHAM_CT2_MODEL $env:THANHAM_CT2_REFERENCE 2>&1 | ForEach-Object { "wheel: $_" }
+            & $env:PY -I parity/ct2_encode.py $env:VANG_CT2_MODEL $env:VANG_CT2_REFERENCE 2>&1 | ForEach-Object { "wheel: $_" }
             cargo test --release --locked --features ct2 ct2::tests::encode_matches_the_wheel -- --nocapture 2>&1 |
               Select-String 'encoder:|CPU:|ISA|MKL|GEMM' | ForEach-Object { "rust: $_" }
             $set | ForEach-Object { Remove-Item "Env:$_" }

@@ -56,7 +56,7 @@ def crate_licences(name, version):
     entries = map(json.loads, urllib.request.urlopen(f'https://index.crates.io/{index}/{name}'.lower(), timeout=60).read().splitlines())
     cksum = next((e['cksum'] for e in entries if e['vers'] == version), None)
     if not cksum: sys.exit(f'{name} {version}: the crates.io index has no checksum for this version')
-    cache = pathlib.Path(os.environ.get('RUNNER_TEMP') or os.environ['LOCALAPPDATA']) / 'thanham-crate-cache'
+    cache = pathlib.Path(os.environ.get('RUNNER_TEMP') or os.environ['LOCALAPPDATA']) / 'vang-crate-cache'
     cached = cache / f'{name}-{version}.crate'
     data = cached.read_bytes() if cached.is_file() else b''
     if hashlib.sha256(data).hexdigest() != cksum:  # not cached yet, or a damaged copy that the download replaces

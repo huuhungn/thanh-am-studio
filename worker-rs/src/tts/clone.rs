@@ -48,13 +48,13 @@ fn worker_error(message: &str) -> WorkerError {
     WorkerError::new("WORKER_ERROR", message)
 }
 
-/// `THANHAM_CLONE_TRACE=<file>`: one JSON line per conditioning step (row K-cond), the same lines `parity/tts_trace.py` writes from
+/// `VANG_CLONE_TRACE=<file>`: one JSON line per conditioning step (row K-cond), the same lines `parity/tts_trace.py` writes from
 /// the Python worker: arrays as `[sha256 of their bytes, length]`, positions as integers.
 pub struct Trace(Option<PathBuf>);
 
 impl Trace {
     pub fn from_env() -> Trace {
-        Trace(std::env::var_os("THANHAM_CLONE_TRACE").filter(|s| !s.is_empty()).map(PathBuf::from))
+        Trace(std::env::var_os("VANG_CLONE_TRACE").filter(|s| !s.is_empty()).map(PathBuf::from))
     }
 
     fn line(&self, step: &str, value: impl FnOnce() -> Json) {
@@ -170,7 +170,7 @@ pub struct Io {
 }
 
 impl Io {
-    /// The runtime's libsndfile (`site_packages\_soundfile_data`) and the FFmpeg `ffmpeg_path` names (else `THANHAM_FFMPEG`), whose
+    /// The runtime's libsndfile (`site_packages\_soundfile_data`) and the FFmpeg `ffmpeg_path` names (else `VANG_FFMPEG`), whose
     /// `swresample` DLL must match its pin.
     pub fn load(site_packages: &Path, ffmpeg_path: Option<&str>) -> Result<Io> {
         let snd = SndFile::load_pinned(&site_packages.join("_soundfile_data").join(SNDFILE_DLL))?;
@@ -287,10 +287,9 @@ fn mean_norm(features: &mut [f32], n: usize) {
 }
 
 extern "C" {
-    fn thanham_knf_fbank(wav: *const f32, n: i32, sample_rate: i32, n_mels: i32, out: *mut f32, max_frames: i32)
-        -> i32;
-    fn thanham_pf_rfft_f64(input: *const f64, rows: usize, npts: usize, out: *mut f64, fct: f64) -> i32;
-    fn thanham_pf_irfft_f32(input: *const f32, rows: usize, nin: usize, nout: usize, out: *mut f32, fct: f32) -> i32;
+    fn vang_knf_fbank(wav: *const f32, n: i32, sample_rate: i32, n_mels: i32, out: *mut f32, max_frames: i32) -> i32;
+    fn vang_pf_rfft_f64(input: *const f64, rows: usize, npts: usize, out: *mut f64, fct: f64) -> i32;
+    fn vang_pf_irfft_f32(input: *const f32, rows: usize, nin: usize, nout: usize, out: *mut f32, fct: f32) -> i32;
 }
 
 /// `_kaldi_fbank(wav, 16000, 80, 0.0)`: the raw `(frames, 80)` features.
@@ -299,7 +298,7 @@ fn kaldi_fbank(wav: &[f32]) -> Result<Vec<f32>> {
     let mut out = vec![0.0f32; max_frames * N_MELS];
     // SAFETY: `wav` holds `wav.len()` floats and `out` `max_frames * N_MELS`; the shim writes at most that many.
     let frames = unsafe {
-        thanham_knf_fbank(
+        vang_knf_fbank(
             wav.as_ptr(),
             wav.len() as i32,
             FBANK_RATE as i32,
@@ -427,7 +426,7 @@ impl Denoiser {
         }
         let mut spec = vec![0.0f64; frames * bins * 2];
         // SAFETY: `windowed` holds `frames * N_FFT` doubles and `spec` `frames * bins` complex values.
-        let rc = unsafe { thanham_pf_rfft_f64(windowed.as_ptr(), frames, N_FFT, spec.as_mut_ptr(), 1.0) };
+        let rc = unsafe { vang_pf_rfft_f64(windowed.as_ptr(), frames, N_FFT, spec.as_mut_ptr(), 1.0) };
         assert_eq!(rc, 0, "pocketfft rfft failed");
         let fused = numpy_abs_is_fused();
         let (mut mag, mut cos, mut sin) =
@@ -470,7 +469,7 @@ impl Denoiser {
         let mut time = vec![0.0f32; t_total * N_FFT];
         let fct = (1.0f64 / N_FFT as f64) as f32;
         // SAFETY: `spec` holds `t_total * bins` complex values and `time` `t_total * N_FFT` floats.
-        let rc = unsafe { thanham_pf_irfft_f32(spec.as_ptr(), t_total, bins, N_FFT, time.as_mut_ptr(), fct) };
+        let rc = unsafe { vang_pf_irfft_f32(spec.as_ptr(), t_total, bins, N_FFT, time.as_mut_ptr(), fct) };
         if rc != 0 {
             return Err(worker_error("pocketfft irfft failed"));
         }
@@ -582,7 +581,7 @@ pub fn clone_preview(
     }
     // Python imports soundfile and onnxruntime here
     let io = Io::load(site_packages, None)?;
-    let env = Env::load(&crate::health::ort_dll_path(), "thanham-clone")?;
+    let env = Env::load(&crate::health::ort_dll_path(), "vang-clone")?;
     std::fs::create_dir_all(output_dir).map_err(|e| WorkerError::py("OSError", e))?;
     let final_path = contained_path(output_dir, &text_or("output_name", format!("{}.wav", uuid::Uuid::new_v4()))?)?;
     let stem = final_path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();

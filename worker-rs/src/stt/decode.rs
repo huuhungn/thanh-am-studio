@@ -45,7 +45,7 @@ extern "system" {
 const LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR: u32 = 0x100;
 const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x800;
 
-/// `thanham_av_error` of native/pyav_decode.c.
+/// `vang_av_error` of native/pyav_decode.c.
 #[repr(C)]
 struct AvError {
     kind: c_int,
@@ -55,15 +55,15 @@ struct AvError {
 }
 
 extern "C" {
-    fn thanham_av_bind(
+    fn vang_av_bind(
         sym: unsafe extern "C" fn(*mut c_void, *const c_char) -> *mut c_void,
         ctx: *mut c_void,
     ) -> *const c_char;
-    fn thanham_av_decode_audio(path: *const c_char, out: *mut *mut i16, len: *mut i64, err: *mut AvError) -> c_int;
-    fn thanham_av_free(samples: *mut i16);
+    fn vang_av_decode_audio(path: *const c_char, out: *mut *mut i16, len: *mut i64, err: *mut AvError) -> c_int;
+    fn vang_av_free(samples: *mut i16);
 }
 
-/// `sym` for thanham_av_bind: the export of that name from the first loaded module that has it.
+/// `sym` for vang_av_bind: the export of that name from the first loaded module that has it.
 unsafe extern "C" fn lookup(ctx: *mut c_void, name: *const c_char) -> *mut c_void {
     // SAFETY: `ctx` is the `[isize; 5]` of module handles that `load` passes, alive for the call.
     let modules = unsafe { &*(ctx as *const [isize; 5]) };
@@ -100,7 +100,7 @@ pub(super) fn load(site_packages: &Path) -> Result<()> {
                 }
             }
             // SAFETY: `lookup` reads `modules` only during this call; the modules are never unloaded.
-            let missing = unsafe { thanham_av_bind(lookup, modules.as_mut_ptr().cast()) };
+            let missing = unsafe { vang_av_bind(lookup, modules.as_mut_ptr().cast()) };
             if missing.is_null() {
                 Ok(())
             } else {
@@ -150,7 +150,7 @@ fn invalid_media(kind: &str, text: impl std::fmt::Display) -> WorkerError {
     WorkerError::new("INVALID_MEDIA", format!("{kind}: {text}"))
 }
 
-/// The worker's error for what `thanham_av_decode_audio` reported, as `load_audio` raises it: `INVALID_MEDIA` for the input,
+/// The worker's error for what `vang_av_decode_audio` reported, as `load_audio` raises it: `INVALID_MEDIA` for the input,
 /// `INPUT_MISSING` for a file deleted meanwhile, and `WORKER_ERROR` for memory, the environment and internal errors.
 fn decode_error(err: &AvError) -> WorkerError {
     let place = c_text(&err.place);
@@ -187,16 +187,16 @@ fn decode_s16(site_packages: &Path, path: &str) -> Result<Vec<i16>> {
     let (mut out, mut len) = (std::ptr::null_mut(), 0i64);
     let mut err = AvError { kind: 0, code: 0, place: [0; 256], strerror: [0; 64] };
     // SAFETY: the library is bound (load), the path is NUL-terminated and the out-pointers are valid for writes.
-    if unsafe { thanham_av_decode_audio(c_path.as_ptr(), &mut out, &mut len, &mut err) } != 0 {
+    if unsafe { vang_av_decode_audio(c_path.as_ptr(), &mut out, &mut len, &mut err) } != 0 {
         return Err(decode_error(&err));
     }
     let samples = if out.is_null() {
         Vec::new()
     } else {
-        // SAFETY: on success `out` holds `len` samples that the caller frees once, with thanham_av_free.
+        // SAFETY: on success `out` holds `len` samples that the caller frees once, with vang_av_free.
         let copy = unsafe { std::slice::from_raw_parts(out, len as usize) }.to_vec();
         // SAFETY: as above.
-        unsafe { thanham_av_free(out) };
+        unsafe { vang_av_free(out) };
         copy
     };
     if samples.is_empty() {
@@ -218,15 +218,15 @@ mod tests {
     use sha2::{Digest, Sha256};
     use std::os::windows::fs::OpenOptionsExt;
 
-    /// Row D at E0: every case of `THANHAM_DECODE_CASES` (written by `parity/decode_cases.py` from the worker's `load_audio` on this
-    /// machine) decodes to the same samples, or fails with the same code and message. `THANHAM_PYTHON` names the runtime's python.exe.
+    /// Row D at E0: every case of `VANG_DECODE_CASES` (written by `parity/decode_cases.py` from the worker's `load_audio` on this
+    /// machine) decodes to the same samples, or fails with the same code and message. `VANG_PYTHON` names the runtime's python.exe.
     #[test]
     fn decode_matches_pyav() {
-        let Some(cases) = std::env::var_os("THANHAM_DECODE_CASES") else {
-            eprintln!("THANHAM_DECODE_CASES not set: skipped");
+        let Some(cases) = std::env::var_os("VANG_DECODE_CASES") else {
+            eprintln!("VANG_DECODE_CASES not set: skipped");
             return;
         };
-        let sp = Path::new(&std::env::var_os("THANHAM_PYTHON").expect("THANHAM_PYTHON"))
+        let sp = Path::new(&std::env::var_os("VANG_PYTHON").expect("VANG_PYTHON"))
             .parent()
             .unwrap()
             .join("Lib\\site-packages");

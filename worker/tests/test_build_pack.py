@@ -89,7 +89,7 @@ class BuildPackTests(unittest.TestCase):
                 info.size = len(licence)
                 tar.addfile(info, io.BytesIO(licence))
             return data.getvalue()
-        cached = self.tmp / 'thanham-crate-cache' / 'itoa-1.0.18.crate'
+        cached = self.tmp / 'vang-crate-cache' / 'itoa-1.0.18.crate'
         cached.parent.mkdir()
         cached.write_bytes(b'a damaged copy')
         for licence in (b'MIT licence\r\n', b'MIT\0licence\n'):

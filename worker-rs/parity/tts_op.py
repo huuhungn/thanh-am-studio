@@ -1,9 +1,9 @@
 r"""tts_op.py: rows P-op, P3, P4, P5 and K-cond. The seeded Python worker and the seeded Rust worker run the same `tts` request on this
 machine, and everything must be identical: exit code, every event (paths compared by file name), the bytes of every WAV and raw WAV,
 the files left in the output folder, per engine call the phonemes, token ids (P1), audio-head logits (P3), codes (P4) and decoded
-PCM (P5), and for cloned voices every step of reference enrollment (K-cond, THANHAM_CLONE_TRACE).
+PCM (P5), and for cloned voices every step of reference enrollment (K-cond, VANG_CLONE_TRACE).
 
-usage: python -I tts_op.py --python <runtime python.exe> --exe <staged thanham-worker.exe> --model <vieneu-v3 folder>
+usage: python -I tts_op.py --python <runtime python.exe> --exe <staged vang-worker.exe> --model <vieneu-v3 folder>
                            --ffmpeg <ffmpeg.exe> --items <items.json> --out <dir> [--seed 20261121] [--rounds 1] [--no-trace]
                            [--refs <folder> [--previews]] [--checker <whisper-small folder>]
 
@@ -14,12 +14,12 @@ events, the preview's bytes and the enrollment steps.
 An item with "check": true gets a take check with the --checker model, and one with "check": "missing" with a model folder that does
 not exist; the exe needs feature ct2. What Whisper heard, the word times, the differences and the errors are part of the events.
 
-Both workers get THANHAM_TTS_SEED (the N12 hook) and run at BelowNormal priority, opted out of Windows power throttling (EcoQoS, which
+Both workers get VANG_TTS_SEED (the N12 hook) and run at BelowNormal priority, opted out of Windows power throttling (EcoQoS, which
 otherwise parks BelowNormal processes on the E-cores of a hybrid CPU); they inherit this script's affinity, so pin it to one core type
 (`start /affinity FFF`). With --rounds N the pair runs N times, interleaved (Python first), and each process's wall time, peak working
 set and CPU time, the machine's available memory and CPU % just before and after it, and the cores other processes used meanwhile go to
 <out>/ram.csv; every round is compared. --no-trace (for the RTF and RAM accept) runs worker/main.py as the desktop does and the Rust
-worker without THANHAM_TTS_TRACE, so the per-call rows are skipped and only events and files are compared. Exits 1 on a difference.
+worker without VANG_TTS_TRACE, so the per-call rows are skipped and only events and files are compared. Exits 1 on a difference.
 """
 import argparse
 import ctypes
@@ -213,7 +213,7 @@ def previews(args, refs, out, r, env):
             ctrace.unlink(missing_ok=True)
             request = {'protocol': 1, 'id': f'preview-{r}-{stem}', 'operation': 'clone_preview', 'output_dir': str(folder),
                        'payload': {'model_path': str(Path(args.model).resolve()), 'reference_path': str(refs / name), 'output_name': f'{stem}.wav'}}
-            e = {**env, 'THANHAM_CLONE_TRACE': str(ctrace)}
+            e = {**env, 'VANG_CLONE_TRACE': str(ctrace)}
             argv = [args.python, '-I', '-X', 'utf8', str(HERE / 'tts_trace.py'), str(out / 'preview-unused.jsonl')] if engine == 'python' else [args.exe]
             runs[engine] = run(argv, request, e, folder)
         (pc, pl, *_), (rc, rl, *_) = runs['python'], runs['rust']
@@ -257,8 +257,8 @@ def main():
                       **({'check_model_path': str(Path(args.checker).resolve() / ('none' if i['check'] == 'missing' else ''))} if 'check' in i else {})}
                      for i in items]
     audio_s = 0.0
-    env = {**os.environ, 'THANHAM_TTS_SEED': args.seed, 'THANHAM_FFMPEG': str(Path(args.ffmpeg).resolve()),
-           'THANHAM_PYTHON': str(Path(args.python).resolve()), 'PYTHONUTF8': '1', 'PYTHONIOENCODING': 'utf-8'}
+    env = {**os.environ, 'VANG_TTS_SEED': args.seed, 'VANG_FFMPEG': str(Path(args.ffmpeg).resolve()),
+           'VANG_PYTHON': str(Path(args.python).resolve()), 'PYTHONUTF8': '1', 'PYTHONIOENCODING': 'utf-8'}
     failed = False
     with open(out / 'ram.csv', 'a', encoding='utf-8', newline='\n') as ram:
         if ram.tell() == 0:
@@ -274,12 +274,12 @@ def main():
                 ctrace.unlink(missing_ok=True)
                 request = {'protocol': 1, 'id': f'pop-{r}', 'operation': 'tts', 'output_dir': str(folder),
                            'payload': {'model_path': str(Path(args.model).resolve()), 'items': payload_items}}
-                cenv = {'THANHAM_CLONE_TRACE': str(ctrace)} if refs and not args.no_trace else {}
+                cenv = {'VANG_CLONE_TRACE': str(ctrace)} if refs and not args.no_trace else {}
                 if engine == 'python':  # the desktop's command line, or the tracing wrapper around the same main()
                     script = [str(HERE.parents[1] / 'worker' / 'main.py')] if args.no_trace else [str(HERE / 'tts_trace.py'), str(trace)]
                     argv, e = [args.python, '-I', '-X', 'utf8', *script], {**env, **cenv}
                 else:
-                    argv, e = [args.exe], env if args.no_trace else {**env, 'THANHAM_TTS_TRACE': str(trace), **cenv}
+                    argv, e = [args.exe], env if args.no_trace else {**env, 'VANG_TTS_TRACE': str(trace), **cenv}
                 runs[engine] = run(argv, request, e, folder)
                 code, lines, wall, peak, load = runs[engine]
                 if engine == 'python':

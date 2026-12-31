@@ -12,9 +12,9 @@ sys.path.insert(0, str(ROOT))
 import diarize
 
 # Real-model test inputs: the installed models/diarization folder and a mono WAV in which
-# THANHAM_DIARIZE_TEST_SPEAKERS (default 2) people talk in turns. Skipped when absent.
-MODEL_DIR = Path(os.environ.get('THANHAM_DIARIZATION_MODELS', ''))
-TEST_WAV = Path(os.environ.get('THANHAM_DIARIZE_TEST_WAV', ''))
+# VANG_DIARIZE_TEST_SPEAKERS (default 2) people talk in turns. Skipped when absent.
+MODEL_DIR = Path(os.environ.get('VANG_DIARIZATION_MODELS', ''))
+TEST_WAV = Path(os.environ.get('VANG_DIARIZE_TEST_WAV', ''))
 MODELS_READY = MODEL_DIR.is_dir() and all((MODEL_DIR / n).is_file() for n in (diarize.SEGMENTATION_FILE, diarize.EMBEDDING_FILE))
 
 
@@ -253,14 +253,14 @@ class IsolatedTests(unittest.TestCase):
             (Path(tmp) / name).write_bytes(b'')
 
     def test_a_crashing_child_raises_with_its_exit_code_instead_of_killing_the_caller(self):
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {'THANHAM_DIARIZE_CRASH': '3221225477'}):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {'VANG_DIARIZE_CRASH': '3221225477'}):
             self.fake_models(tmp)
             with self.assertRaisesRegex(RuntimeError, r'exit code 3221225477 \(0xC0000005\)'):
                 diarize.diarize_isolated(np.zeros(16000, np.float32), Path(tmp))
 
     def test_a_child_error_message_keeps_a_non_ascii_folder_name(self):
         folder = 'Thử nghiệm ễ Â'  # the child's stderr pipe is cp1252 on Windows unless it runs with -X utf8
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {'THANHAM_DIARIZE_CRASH': '3221225477'}):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {'VANG_DIARIZE_CRASH': '3221225477'}):
             models = Path(tmp) / folder
             self.fake_models(models)
             with self.assertRaises(RuntimeError) as caught:
@@ -295,24 +295,24 @@ class IsolatedTests(unittest.TestCase):
                 diarize.diarize_isolated(np.zeros(16000, np.float32), Path(tmp))
 
 
-@unittest.skipUnless(MODELS_READY, 'set THANHAM_DIARIZATION_MODELS to an installed models/diarization folder')
+@unittest.skipUnless(MODELS_READY, 'set VANG_DIARIZATION_MODELS to an installed models/diarization folder')
 class RealModelTests(unittest.TestCase):
     def test_silence_gives_no_turns(self):
         self.assertEqual(diarize.diarize(np.zeros(16000 * 5, np.float32), MODEL_DIR), [])
 
-    @unittest.skipUnless(TEST_WAV.is_file(), 'set THANHAM_DIARIZE_TEST_WAV to a mono 16 kHz WAV with alternating speakers')
+    @unittest.skipUnless(TEST_WAV.is_file(), 'set VANG_DIARIZE_TEST_WAV to a mono 16 kHz WAV with alternating speakers')
     def test_alternating_speakers_are_separated(self):
         import soundfile as sf
         audio, rate = sf.read(str(TEST_WAV), dtype='float32')
         self.assertEqual((audio.ndim, rate), (1, 16000))
-        expected = int(os.environ.get('THANHAM_DIARIZE_TEST_SPEAKERS', '2'))
+        expected = int(os.environ.get('VANG_DIARIZE_TEST_SPEAKERS', '2'))
         turns = diarize.diarize(audio, MODEL_DIR)
         self.assertEqual(len({t['speaker'] for t in turns}), expected)
         forced = diarize.diarize(audio, MODEL_DIR, num_speakers=expected)
         self.assertEqual(len({t['speaker'] for t in forced}), expected)
         self.assertTrue(all(0 <= t['start'] < t['end'] <= len(audio) / 16000 + 0.5 for t in turns))
 
-    @unittest.skipUnless(TEST_WAV.is_file(), 'set THANHAM_DIARIZE_TEST_WAV to a mono 16 kHz WAV with alternating speakers')
+    @unittest.skipUnless(TEST_WAV.is_file(), 'set VANG_DIARIZE_TEST_WAV to a mono 16 kHz WAV with alternating speakers')
     def test_isolated_child_gives_the_same_turns_as_in_process(self):
         import soundfile as sf
         audio, _ = sf.read(str(TEST_WAV), dtype='float32')

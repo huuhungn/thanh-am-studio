@@ -1,6 +1,6 @@
 r"""x_compare.py: row X (render, probe) of the Rust worker against the v1.0.16 Python goldens.
 
-usage:  python x_compare.py --exe <thanham-worker.exe> --ffmpeg <ffmpeg.exe> [--ffprobe <ffprobe.exe>] [--only <substring>] [--skip <substring>]
+usage:  python x_compare.py --exe <vang-worker.exe> --ffmpeg <ffmpeg.exe> [--ffprobe <ffprobe.exe>] [--only <substring>] [--skip <substring>]
                             [--seg <folder>] [--opus-python <python.exe> --main <worker/main.py>]
         python x_compare.py --python <python.exe> --main <worker/main.py> ...   (the same rule against the Python worker: a harness self-check)
 
@@ -56,7 +56,7 @@ def run_recipe(args, name, request_path, fix_dir, cmd=None):
     try:
         text = request_path.read_text(encoding='utf-8').replace('${FIX}', str(fix_dir).replace('\\', '\\\\')).replace('${OUT}', str(work).replace('\\', '\\\\'))
         request = json.dumps(json.loads(text), ensure_ascii=False)
-        env = {**__import__('os').environ, 'THANHAM_FFMPEG': args.ffmpeg, 'THANHAM_FFPROBE': args.ffprobe}
+        env = {**__import__('os').environ, 'VANG_FFMPEG': args.ffmpeg, 'VANG_FFPROBE': args.ffprobe}
         cmd = cmd or ([args.exe] if args.exe else [args.python, '-I', '-X', 'utf8', args.main])
         p = subprocess.run(cmd, input=request + '\n', capture_output=True, text=True, encoding='utf-8', env=env)
         events = []

@@ -4,7 +4,7 @@ the machine's available memory and CPU % around it, and the cores other processe
 columns), and every round compares the two runs' events (progress and result: rows, speakers, language). An item whose decoding fell
 back to a sampling temperature is unseeded on both sides, so such a difference is reported here and judged by rows T1b/T2.
 
-usage: python -I stt_op.py --python <runtime python.exe> --exe <staged thanham-worker.exe> --model <Whisper folder> --input <audio>
+usage: python -I stt_op.py --python <runtime python.exe> --exe <staged vang-worker.exe> --model <Whisper folder> --input <audio>
                            --out <dir> [--rounds 1] [--start-round 1] [--priority belownormal|normal] [--language vi|auto]
                            [--diarize-model <folder> [--speakers N]]
 
@@ -41,7 +41,7 @@ def main():
         payload['diarize_model_path'] = str(Path(args.diarize_model).resolve())
         if args.speakers:
             payload['num_speakers'] = args.speakers
-    env = {**os.environ, 'THANHAM_PYTHON': str(Path(args.python).resolve()), 'PYTHONUTF8': '1', 'PYTHONIOENCODING': 'utf-8'}
+    env = {**os.environ, 'VANG_PYTHON': str(Path(args.python).resolve()), 'PYTHONUTF8': '1', 'PYTHONIOENCODING': 'utf-8'}
     failed = False
     with open(out / 'ram.csv', 'a', encoding='utf-8', newline='\n') as ram:
         if ram.tell() == 0:

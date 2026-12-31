@@ -19,8 +19,8 @@ if (-not $setup -or -not $first -or ($From -and -not $updateOnly) -or ('update-s
     Log "not run: installer=$($setup.Name) from=$($first.Name) (-From $From) -Only $Only -Seed $Seed; -From needs an installer and only the update and update-seeded phases, and update-seeded needs -Seed"
     'done' | Set-Content (Join-Path $Out 'DONE'); exit 1
 }
-$env:THANHAM_UPDATE_FROM = $From
-$env:THANHAM_SEED = $Seed
+$env:VANG_UPDATE_FROM = $From
+$env:VANG_SEED = $Seed
 if ($Seed) {
     $models = Join-Path $env:LOCALAPPDATA 'studio.thanham.desktop\models'
     New-Item -ItemType Directory -Path $models -Force | Out-Null
@@ -41,11 +41,11 @@ $health = '{"protocol":1,"id":"h","operation":"health","payload":{}}' | & (Join-
 Log "health $health"
 Get-Process vang, thanh-am-studio -ErrorAction SilentlyContinue | Stop-Process -Force
 $harness = Join-Path $Repo 'e2e\desktop\packaged.mjs'
-$env:THANHAM_LONG_AUDIO = Join-Path $Installer 'long.mp3' # optional input of the longstt phase (long.txt = reference)
-$env:THANHAM_UX_AUDIO = Join-Path $Installer 'dialogue.wav' # optional input of the ux and features phases (two speakers for features)
-$env:THANHAM_DOCX = Join-Path $Installer 'script.docx' # optional input of the scripts phase (a Word file saved by Word)
-$env:THANHAM_UPDATE_FEED = Join-Path $Installer 'latest.json' # input of the update phase (the release's update feed)
-$env:THANHAM_UPDATE_SETUP = $setup.FullName
+$env:VANG_LONG_AUDIO = Join-Path $Installer 'long.mp3' # optional input of the longstt phase (long.txt = reference)
+$env:VANG_UX_AUDIO = Join-Path $Installer 'dialogue.wav' # optional input of the ux and features phases (two speakers for features)
+$env:VANG_DOCX = Join-Path $Installer 'script.docx' # optional input of the scripts phase (a Word file saved by Word)
+$env:VANG_UPDATE_FEED = Join-Path $Installer 'latest.json' # input of the update phase (the release's update feed)
+$env:VANG_UPDATE_SETUP = $setup.FullName
 if ($Gate) {
     & node (Join-Path $Repo 'e2e\desktop\gate.mjs') $exe.FullName $Out $Gate *>> $log
     Log "gate exit=$LASTEXITCODE"

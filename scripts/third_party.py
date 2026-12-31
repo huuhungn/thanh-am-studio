@@ -48,7 +48,7 @@ def add(kind, name, version, license_, purl, files, note=''):
     notices.append(f"{'=' * 78}\n{name} {version} ({kind}) — {license_ or 'NOASSERTION'}\n{'=' * 78}\n" + note + '\n\n'.join(texts))
 
 # Rust: normal (non-dev, non-build) dependencies reachable from the app crate and from the native worker (worker-rs, built with
-# its STT engine, feature ct2), each once. The worker's own path crates (ortffi, thanham-diarize) are this project's code.
+# its STT engine, feature ct2), each once. The worker's own path crates (ortffi, vang-diarize) are this project's code.
 crates = set()
 for crate_dir, features in (('src-tauri', []), ('worker-rs', ['--features', 'ct2'])):
     meta = json.loads(subprocess.check_output(['cargo', 'metadata', '--format-version', '1', '--locked', '--filter-platform', 'x86_64-pc-windows-msvc',
@@ -87,9 +87,9 @@ add('vendored', 'kaldi-native-fbank', '1.23.0', 'Apache-2.0', 'pkg:github/csukua
 add('vendored', 'kissfft', 'febd4caeed32e33ad8b2e0bb5ea77542c40f18ec', 'BSD-3-Clause', 'pkg:github/mborgerding/kissfft@febd4caeed32e33ad8b2e0bb5ea77542c40f18ec', [ROOT / 'worker-rs/third_party/kissfft/COPYING', ROOT / 'worker-rs/third_party/kissfft/LICENSES/BSD-3-Clause'])
 # The STT engine linked statically into the native worker (worker-rs/engine/build-engine.ps1; CTranslate2 itself is ct2rs-sys
 # above). The worker imports the OpenMP shim and LLVM's libomp.dll, copies of the runtime's ones (listed below) placed beside it.
-add('native', 'oneDNN (linked into thanham-worker.exe)', '3.1.1', 'Apache-2.0', 'pkg:github/oneapi-src/oneDNN@v3.1.1',
+add('native', 'oneDNN (linked into vang-worker.exe)', '3.1.1', 'Apache-2.0', 'pkg:github/oneapi-src/oneDNN@v3.1.1',
     [ROOT / 'scripts/licenses/onednn-3.1.1-LICENSE.txt', ROOT / 'scripts/licenses/onednn-3.1.1-THIRD-PARTY-PROGRAMS.txt'])
-add('native', 'Intel oneMKL (linked into thanham-worker.exe)', '2025.3.0', 'LicenseRef-Intel-Simplified-Software-License', 'pkg:pypi/mkl-static@2025.3.0',
+add('native', 'Intel oneMKL (linked into vang-worker.exe)', '2025.3.0', 'LicenseRef-Intel-Simplified-Software-License', 'pkg:pypi/mkl-static@2025.3.0',
     [ROOT / 'scripts/licenses/intel-simplified-software-license.txt', ROOT / 'scripts/licenses/onemkl-2025.3.0-third-party-programs.txt'])
 
 # npm: production dependency tree bundled by Vite.

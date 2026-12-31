@@ -63,6 +63,6 @@ jobs:
           cargo build --release --locked
           Pop-Location
           ./scripts/stage-worker.ps1
-          $health = & worker-rs\stage\thanham-worker.exe health | ConvertFrom-Json
+          $health = & worker-rs\stage\vang-worker.exe health | ConvertFrom-Json
           $health | ConvertTo-Json -Depth 5
           if (-not $health.ort.loaded -or $LASTEXITCODE -ne 0) { throw 'The native worker did not load ONNX Runtime.' }

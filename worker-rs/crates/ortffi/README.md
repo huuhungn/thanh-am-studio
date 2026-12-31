@@ -1,7 +1,7 @@
 # ortffi
 
 Hand-written bindings to the ONNX Runtime C API, pinned to **ONNX Runtime 1.31.1 (C API version 31)**
-and loaded at run time from one DLL path. Spike for the Thanh Am Studio Rust worker migration
+and loaded at run time from one DLL path. Spike for the Vang Rust worker migration
 (owner decision Q11: own bindings instead of the `ort` crate). Windows only, no dependencies.
 
 ## ABI pin

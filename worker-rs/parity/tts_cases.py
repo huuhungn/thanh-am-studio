@@ -7,7 +7,7 @@ verify_model and offline_mode are stubbed around it), split_pauses, VieNeu's chu
 reading the engine gets (vietnamese_reading over phonemize_text_with_emotions) with its token ids. Lines that pass the check and have at
 most 600 characters are also read whole (the front end on its own, as spike S2 measured it). The first line describes the preset voices
 as VieNeu loads them (SHA-256 of the float32 embeddings and int64 codes). `cargo test --release tts::` compares the Rust port against
-this file when THANHAM_TTS_CASES points at it.
+this file when VANG_TTS_CASES points at it.
 """
 import argparse
 import hashlib

@@ -256,7 +256,7 @@ $workerDir = Join-Path $App 'worker'; $ffmpeg = Join-Path $App 'runtime\ffmpeg\f
 # runtime.rs engine_for: every stt runs natively by default; separate always runs on the separation pack's Python.
 if ($Op -eq 'separate') { if ($Engine -eq 'native') { throw 'separate runs only on the separation pack''s Python (runtime.rs engine_for).' }; $Engine = 'python' }
 elseif (-not $Engine) { $Engine = 'native' }
-if ($Engine -eq 'native') { $exe = Join-Path $workerDir 'thanham-worker.exe'; $arguments = '' }
+if ($Engine -eq 'native') { $exe = Join-Path $workerDir 'vang-worker.exe'; $arguments = '' }
 elseif ($Op -eq 'separate') {
     # pack.rs ready_python: the pack's python.exe, installed at the revision models.json pins.
     $pack = Join-Path $Models 'separation-runtime'; $exe = Join-Path $pack 'python.exe'
@@ -268,7 +268,7 @@ elseif ($Op -eq 'separate') {
 else { $exe = Join-Path $App 'runtime\python\python.exe'; $arguments = "-I -X utf8 `"$(Join-Path $workerDir 'main.py')`"" }
 foreach ($f in $exe, $ffmpeg, $ffprobe) { if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { throw "Missing $f" } }
 # runtime.rs attempt: FFmpeg paths and no telemetry for both workers; UTF-8 for Python.
-$env = @('THANHAM_FFMPEG', $ffmpeg, 'THANHAM_FFPROBE', $ffprobe, 'HF_HUB_DISABLE_TELEMETRY', '1')
+$env = @('VANG_FFMPEG', $ffmpeg, 'VANG_FFPROBE', $ffprobe, 'HF_HUB_DISABLE_TELEMETRY', '1')
 if ($Engine -eq 'python') { $env += @('PYTHONUTF8', '1', 'PYTHONIOENCODING', 'utf-8') }
 $modelIds = if ($Op -eq 'separate') { @('htdemucs') } elseif ($Diarize) { @($Model, 'diarization') } else { @($Model) }
 foreach ($m in $modelIds) { if (-not (Test-Path -LiteralPath (Join-Path $Models "$m\installed.json"))) { throw "Model $m is not installed in $Models." } }

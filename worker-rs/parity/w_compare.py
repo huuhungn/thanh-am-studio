@@ -1,6 +1,6 @@
 r"""w_compare.py: row W (download) of the Rust worker against the v1.0.16 Python goldens.
 
-usage:  python w_compare.py --exe <thanham-worker.exe> --models <folder with <id>\<artifact path>> [--groups basic,resume,tls,real] [--only <substring>]
+usage:  python w_compare.py --exe <vang-worker.exe> --models <folder with <id>\<artifact path>> [--groups basic,resume,tls,real] [--only <substring>]
         python w_compare.py --python <python.exe> --main <worker\main.py> --models <folder> ...   (the same rule against the Python worker)
 
 The scenarios are those P0-A recorded twice from the unchanged v1.0.16 worker (35 in golden.json): a fresh download of every model, a run on
@@ -12,7 +12,7 @@ so faults can be injected and every request is logged.
 
 Rule (E0, no tolerance): the same exit code, events (distinct progress messages in order), file tree with SHA-256 of every file, leftovers
 and server request log; an error text is compared after replacing `(<ExceptionName>)` and digits. A scenario whose model folder is missing from
---models is reported as skipped. THANHAM_HUB_SLEEP_SCALE shortens the Rust client's retry waits (default 0.02 here; the Python reference
+--models is reported as skipped. VANG_HUB_SLEEP_SCALE shortens the Rust client's retry waits (default 0.02 here; the Python reference
 waited the full 23 s per exhausted retry)."""
 import argparse
 import hashlib
@@ -128,7 +128,7 @@ def engine_in(folder, registry=None):
     """A worker folder for the engine under test: the exe (or the Python files) next to its models.json."""
     folder.mkdir(parents=True, exist_ok=True)
     if ARGS.exe:
-        shutil.copy(ARGS.exe, folder / 'thanham-worker.exe')
+        shutil.copy(ARGS.exe, folder / 'vang-worker.exe')
     else:
         for f in Path(ARGS.main).parent.glob('*.py'):
             shutil.copy(f, folder / f.name)
@@ -140,13 +140,13 @@ def engine_in(folder, registry=None):
 
 
 def run_download(model_id, models_dir, env_extra=None, worker_dir=None, payload=None):
-    env = {**os.environ, 'HF_ENDPOINT': ENDPOINT, 'THANHAM_HUB_SLEEP_SCALE': os.environ.get('THANHAM_HUB_SLEEP_SCALE', '0.02'), **(env_extra or {})}
+    env = {**os.environ, 'HF_ENDPOINT': ENDPOINT, 'VANG_HUB_SLEEP_SCALE': os.environ.get('VANG_HUB_SLEEP_SCALE', '0.02'), **(env_extra or {})}
     for k in ('HF_HUB_OFFLINE', 'TRANSFORMERS_OFFLINE', 'HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy', 'SSL_CERT_FILE'):
         env.pop(k, None) if k not in (env_extra or {}) else None
     request = {'protocol': 1, 'id': 'w-' + model_id, 'operation': 'download', 'payload': payload if payload is not None else {'model_id': model_id},
                'output_dir': str(models_dir.parent), 'models_dir': str(models_dir)}
     worker_dir = worker_dir or ENGINE_DIR
-    cmd = [str(worker_dir / 'thanham-worker.exe')] if ARGS.exe else [ARGS.python, '-I', '-X', 'utf8', str(worker_dir / 'main.py')]
+    cmd = [str(worker_dir / 'vang-worker.exe')] if ARGS.exe else [ARGS.python, '-I', '-X', 'utf8', str(worker_dir / 'main.py')]
     p = subprocess.run(cmd, input=json.dumps(request, ensure_ascii=False) + '\n', capture_output=True, text=True, encoding='utf-8', env=env)
     events, seen = [], set()
     for line in p.stdout.splitlines():

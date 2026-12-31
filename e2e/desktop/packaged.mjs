@@ -17,7 +17,7 @@ const OLD_EXE = 'thanh-am-studio.exe', OLD_NAMES = ['Thanh Am Studio', 'Thanh Â
 const here = dirname(fileURLToPath(import.meta.url));
 mkdirSync(out, {recursive: true});
 // Native dialogs save to a local Unicode folder (sandbox mapped folders are not reliable dialog targets); copies go to out.
-const saves = join(tmpdir(), 'thanh âm e2e'); mkdirSync(saves, {recursive: true});
+const saves = join(tmpdir(), 'vang âm e2e'); mkdirSync(saves, {recursive: true});
 const log = (m) => { const line = `${new Date().toISOString()} ${m}`; console.log(line); appendFileSync(join(out, 'run.log'), line + '\n'); };
 const results = [];
 const step = async (name, fn) => {
@@ -108,7 +108,8 @@ async function launch() {
   if (process.env.USERNAME === 'WDAGUtilityAccount') for (const name of ['vang.exe', OLD_EXE]) try { execFileSync('taskkill', ['/IM', name, '/T', '/F'], {stdio: 'ignore'}); } catch {}
   for (let i = 0; i < 40 && await held(); i++) await new Promise((r) => setTimeout(r, 500));
   if (await held()) throw Error('port 9222 still held; another instance of the app is running');
-  app = spawn(exe, [], {env: {...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9222', THANHAM_E2E_CDP_PORT: '9222'}, stdio: 'ignore'});
+  // Releases up to 2.0.0 (the update phase's -From, the NVDA baseline) read the THANHAM_ name.
+  app = spawn(exe, [], {env: {...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9222', VANG_E2E_CDP_PORT: '9222', THANHAM_E2E_CDP_PORT: '9222'}, stdio: 'ignore'});
   let browser;
   for (let i = 0; i < 120 && !browser; i++) { try { browser = await chromium.connectOverCDP('http://127.0.0.1:9222'); } catch { await new Promise((r) => setTimeout(r, 500)); } }
   if (!browser) throw Error('app did not expose WebView2 CDP');
@@ -273,8 +274,8 @@ const sameState = (got, want, what) => {
 };
 // A copy of the harness's dialogue audio in the local Unicode folder (mapped Sandbox folders are not reliable); `suffix` picks the longer file next to it (dialogue-x2.wav).
 const dialogueCopy = (suffix = '') => {
-  const src = process.env.THANHAM_UX_AUDIO?.replace(/\.wav$/i, `${suffix}.wav`);
-  if (!src || !existsSync(src)) throw Error(`${suffix ? 'dialogue-x2.wav' : 'THANHAM_UX_AUDIO (dialogue.wav)'} missing: ${src}`);
+  const src = process.env.VANG_UX_AUDIO?.replace(/\.wav$/i, `${suffix}.wav`);
+  if (!src || !existsSync(src)) throw Error(`${suffix ? 'dialogue-x2.wav' : 'VANG_UX_AUDIO (dialogue.wav)'} missing: ${src}`);
   const audio = join(saves, `đoạn thoại${suffix} ${Date.now()}.wav`);
   copyFileSync(src, audio);
   return audio;
@@ -373,18 +374,18 @@ async function exportSteps() {
   });
   }
 
-// update phase: a local feed made from the release's latest.json serves its installer (THANHAM_UPDATE_SETUP), or its first
-// MiB at /bad, which must fail the signature check. The app reads the feed from THANHAM_UPDATE_MANIFEST on every check.
+// update phase: a local feed made from the release's latest.json serves its installer (VANG_UPDATE_SETUP), or its first
+// MiB at /bad, which must fail the signature check. The app reads the feed from VANG_UPDATE_MANIFEST (THANHAM_UPDATE_MANIFEST up to 2.0.0) on every check.
 const served = [];
 let feed;
 if (phase === 'update') {
-  const release = JSON.parse(readFileSync(process.env.THANHAM_UPDATE_FEED, 'utf8').replace(/^\uFEFF/, '')), setup = process.env.THANHAM_UPDATE_SETUP;
+  const release = JSON.parse(readFileSync(process.env.VANG_UPDATE_FEED, 'utf8').replace(/^\uFEFF/, '')), setup = process.env.VANG_UPDATE_SETUP;
   const server = createServer((q, r) => { served.push(q.url); r.writeHead(200, {'content-type': 'application/octet-stream'}); createReadStream(setup, q.url === '/bad' ? {end: (1 << 20) - 1} : {}).pipe(r); });
   await new Promise((ok) => server.listen(8765, '127.0.0.1', ok)); server.unref();
-  feed = (path) => { const m = join(tmpdir(), 'thanh-am-update.json'); writeFileSync(m, JSON.stringify({...release, platforms: {'windows-x86_64': {...release.platforms['windows-x86_64'], url: `http://127.0.0.1:8765${path}`}}})); return m; };
-  process.env.THANHAM_UPDATE_MANIFEST = feed('/bad');
+  feed = (path) => { const m = join(tmpdir(), 'vang-update.json'); writeFileSync(m, JSON.stringify({...release, platforms: {'windows-x86_64': {...release.platforms['windows-x86_64'], url: `http://127.0.0.1:8765${path}`}}})); return m; };
+  process.env.VANG_UPDATE_MANIFEST = process.env.THANHAM_UPDATE_MANIFEST = feed('/bad'); // the release updated from reads the THANHAM_ name
 }
-const fixture = 'Xin chào, đây là Thanh Âm Studio. Hôm nay trời Hà Nội trong xanh.\nChúng tôi kiểm tra giọng đọc tiếng Việt trên máy tính.';
+const fixture = 'Xin chào, đây là Vang. Hôm nay trời Hà Nội trong xanh.\nChúng tôi kiểm tra giọng đọc tiếng Việt trên máy tính.';
 // Read by a preset voice to make the reference of the clone and ab phases.
 const refText = 'Xin chào các bạn, tôi là người dẫn chương trình. Hôm nay trời rất đẹp, chúng ta cùng nhau đi dạo quanh hồ Gươm và nghe kể về những câu chuyện xưa của thành phố. Những câu chuyện ấy đã được người Hà Nội kể lại qua nhiều thế hệ.';
 try {
@@ -607,11 +608,11 @@ try {
     });
   }
   if (phase === 'longstt') {
-    // Long-file STT through the UI: THANHAM_LONG_AUDIO (e.g. a 70-minute gate render) and a .txt
+    // Long-file STT through the UI: VANG_LONG_AUDIO (e.g. a 70-minute gate render) and a .txt
     // reference next to it; checks memory stays bounded and timestamps cover the whole file.
     await step('long file stt through the UI', async () => {
-      const src = process.env.THANHAM_LONG_AUDIO;
-      if (!src || !existsSync(src)) throw Error(`THANHAM_LONG_AUDIO missing: ${src}`);
+      const src = process.env.VANG_LONG_AUDIO;
+      if (!src || !existsSync(src)) throw Error(`VANG_LONG_AUDIO missing: ${src}`);
       const audio = join(saves, `bản dài ${Date.now()}${src.slice(src.lastIndexOf('.'))}`);
       copyFileSync(src, audio); // mapped Sandbox folders are not reliable dialog targets
       await nav('Chép lời');
@@ -624,7 +625,7 @@ try {
       for (;;) {
         const fin = await finished();
         if (fin.length > n0) { job = fin[0]; break; } // list_jobs is newest first
-        const ps = JSON.parse(execFileSync('powershell', ['-NoProfile', '-Command', `@(Get-Process python,thanham-worker -EA SilentlyContinue | Where-Object { $_.Path -like '${dirname(exe)}\\*' } | Select-Object WorkingSet64) | ConvertTo-Json -Compress`], {encoding: 'utf8'}) || '[]');
+        const ps = JSON.parse(execFileSync('powershell', ['-NoProfile', '-Command', `@(Get-Process python,vang-worker -EA SilentlyContinue | Where-Object { $_.Path -like '${dirname(exe)}\\*' } | Select-Object WorkingSet64) | ConvertTo-Json -Compress`], {encoding: 'utf8'}) || '[]');
         peak = Math.max(peak, ...[ps].flat().map((p) => p?.WorkingSet64 ?? 0));
         if (Date.now() - t > 90 * 60000) throw Error('timeout');
         await page.waitForTimeout(5000);
@@ -728,7 +729,7 @@ try {
   if (phase === 'ux') {
     // Drag and drop plus transcript follow-along. The OS drag cannot be driven over CDP, so the page emits
     // Tauri's own drag events; the dropped paths then take the app's real route (read/import, STT job).
-    // Needs whisper-small installed (run `full` first) and THANHAM_UX_AUDIO, a short Vietnamese speech file.
+    // Needs whisper-small installed (run `full` first) and VANG_UX_AUDIO, a short Vietnamese speech file.
     const emit = (event, paths) => invoke('plugin:event|emit', {event, payload: {paths, position: {x: 400, y: 300}}});
     await step('drop a script file adds segments', async () => {
       await nav('Đọc');
@@ -743,8 +744,8 @@ try {
       return `${before} -> ${await page.getByRole('textbox', {name: /^Nội dung đoạn/}).count()} segments`;
     });
     await step('drop an audio file, transcribe, and rows follow playback', async () => {
-      const src = process.env.THANHAM_UX_AUDIO;
-      if (!src || !existsSync(src)) throw Error(`THANHAM_UX_AUDIO missing: ${src}`);
+      const src = process.env.VANG_UX_AUDIO;
+      if (!src || !existsSync(src)) throw Error(`VANG_UX_AUDIO missing: ${src}`);
       const audio = join(saves, `kéo thả ${Date.now()}${src.slice(src.lastIndexOf('.'))}`);
       copyFileSync(src, audio);
       await nav('Chép lời');
@@ -770,7 +771,7 @@ try {
     });
   }
   if (phase === 'features') {
-    // v0.1.1 editing features end to end. Needs `full` first (models + a project with takes) and THANHAM_UX_AUDIO
+    // v0.1.1 editing features end to end. Needs `full` first (models + a project with takes) and VANG_UX_AUDIO
     // (ideally two speakers; diarization labels are checked, not their correctness).
     await step('download diarization model via UI', async () => {
       if ((await invoke('list_models')).find((m) => m.id === 'diarization')?.installed) return 'already installed';
@@ -856,8 +857,8 @@ try {
       return `lit "${seen.words[0]}" then "${seen.words[1]}" (word ${seen.lit[0]} to ${seen.lit[1]}) within ${seen.ms} ms, in "${seen.line.slice(0, 120)}"`;
     });
     await step('stt with speakers becomes a multi-voice script', async () => {
-      const src = process.env.THANHAM_UX_AUDIO;
-      if (!src || !existsSync(src)) throw Error(`THANHAM_UX_AUDIO missing: ${src}`);
+      const src = process.env.VANG_UX_AUDIO;
+      if (!src || !existsSync(src)) throw Error(`VANG_UX_AUDIO missing: ${src}`);
       const audio = join(saves, `người nói ${Date.now()}${src.slice(src.lastIndexOf('.'))}`);
       copyFileSync(src, audio);
       await nav('Chép lời');
@@ -967,7 +968,7 @@ try {
       if (job.status !== 'running') throw Error(`harness: the job was ${job.status} (${job.error}) before the second launch`);
       // Not launch(): no CDP environment, so the process is a plain user launch.
       const env = {...process.env};
-      delete env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS; delete env.THANHAM_E2E_CDP_PORT;
+      delete env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS; delete env.VANG_E2E_CDP_PORT; delete env.THANHAM_E2E_CDP_PORT;
       const t0 = Date.now(), second = spawn(exe, [], {env, stdio: 'ignore'});
       const code = await Promise.race([new Promise((ok) => second.once('exit', ok)), sleep(15000).then(() => 'still running')]);
       if (code !== 0) { try { execFileSync('taskkill', ['/PID', String(second.pid), '/T', '/F'], {stdio: 'ignore'}); } catch {} throw Error(`the second launch ${code === 'still running' ? 'was still running after 15 s' : `exited with ${code}`}`); }
@@ -983,12 +984,12 @@ try {
   }
   if (phase === 'scripts') {
     // 1.0.7 script features in the installed app: a Word file made by Word imported through the open dialog, a take whose
-    // text has a pause alias and an emotion cue inserted with its button, and a per-chapter export. Needs THANHAM_DOCX.
+    // text has a pause alias and an emotion cue inserted with its button, and a per-chapter export. Needs VANG_DOCX.
     let project;
     await step('voice model ready', voiceModel);
     await step('a Word script imports with its speakers', async () => {
-      const src = process.env.THANHAM_DOCX;
-      if (!src || !existsSync(src)) throw Error(`THANHAM_DOCX missing: ${src}`);
+      const src = process.env.VANG_DOCX;
+      if (!src || !existsSync(src)) throw Error(`VANG_DOCX missing: ${src}`);
       const docx = join(saves, `kịch bản ${Date.now()}.docx`);
       copyFileSync(src, docx);
       const name = await newProject('Kịch bản Word');
@@ -1294,7 +1295,7 @@ try {
       await invoke('cancel_job', {id: again.id});
       await page.waitForTimeout(10000);
       j = (await invoke('list_jobs')).find((x) => x.id === again.id);
-      const workers = [JSON.parse(execFileSync('powershell', ['-NoProfile', '-Command', `@(Get-Process python,thanham-worker,ffmpeg -EA SilentlyContinue | Where-Object { $_.Path -like '${dirname(exe)}\\*' -or $_.Path -like '*\\models\\separation-runtime\\*' } | Select-Object ProcessName,Id) | ConvertTo-Json -Compress`], {encoding: 'utf8'}) || '[]')].flat();
+      const workers = [JSON.parse(execFileSync('powershell', ['-NoProfile', '-Command', `@(Get-Process python,vang-worker,ffmpeg -EA SilentlyContinue | Where-Object { $_.Path -like '${dirname(exe)}\\*' -or $_.Path -like '*\\models\\separation-runtime\\*' } | Select-Object ProcessName,Id) | ConvertTo-Json -Compress`], {encoding: 'utf8'}) || '[]')].flat();
       const folder = join(process.env.LOCALAPPDATA, 'studio.thanham.desktop', 'jobs', again.id), files = existsSync(folder) ? readdirSync(folder) : [];
       if (j.status !== 'cancelled' || workers.length || files.some((f) => /\.flac$/i.test(f))) throw Error(JSON.stringify({status: j.status, workers, files}));
       return `cancelled at ${Math.round(j.progress * 100)} %; no worker python or ffmpeg after 10 s; job folder: ${files.join(', ') || 'none'}`;
@@ -1331,7 +1332,9 @@ try {
       // The separation packages left the installer in 1.0.17: the hook removes them and their dist-info as well.
       const gone = ['torch', 'demucs', 'julius', 'einops', 'safetensors'];
       const leftovers = () => sites.flatMap((site) => [join(site, 'torch', 'lib', 'libiompstubs5md.dll'), join(site, 'ctranslate2', 'cudnn64_9.dll'), ...gone.map((p) => join(site, p)),
-        ...(existsSync(site) ? readdirSync(site).filter((n) => gone.some((p) => n.startsWith(`${p}-`) && n.endsWith('.dist-info'))).map((n) => join(site, n)) : [])]).filter((f) => existsSync(f));
+        ...(existsSync(site) ? readdirSync(site).filter((n) => gone.some((p) => n.startsWith(`${p}-`) && n.endsWith('.dist-info'))).map((n) => join(site, n)) : [])])
+        // The workers' names up to 2.0.0.
+        .concat([...new Set([old, exe])].flatMap((app) => ['thanham-worker.exe', 'thanham-diarize.exe'].map((n) => join(dirname(app), 'worker', n)))).filter((f) => existsSync(f));
       const before = leftovers().length;
       feed('/good');
       await page.getByRole('button', {name: 'Kiểm tra ngay'}).click();
@@ -1357,15 +1360,15 @@ try {
       if (await page.getByText(/Chưa cài được bản/).count()) throw Error('reported a failed install');
       for (let i = 0; i < 120 && copies().length; i++) await page.waitForTimeout(500);
       if (copies().length) throw Error(`installer copy still in ${tmpdir()}: ${copies().join(' | ')}`);
-      const now = await invoke('plugin:app|version'), want = JSON.parse(readFileSync(process.env.THANHAM_UPDATE_FEED, 'utf8').replace(/^\uFEFF/, '')).version;
+      const now = await invoke('plugin:app|version'), want = JSON.parse(readFileSync(process.env.VANG_UPDATE_FEED, 'utf8').replace(/^\uFEFF/, '')).version;
       if (now !== want) throw Error(`running ${now} after the update, the feed offers ${want}`);
       const rs = await invoke('runtime_status');
       if (!rs.native_worker_ready) throw Error(`native worker not ready after the update: ${JSON.stringify(rs)}`);
-      if (process.env.THANHAM_UPDATE_FROM && from === now) throw Error(`-From installed ${from}, the version under test, so no earlier release was updated`);
+      if (process.env.VANG_UPDATE_FROM && from === now) throw Error(`-From installed ${from}, the version under test, so no earlier release was updated`);
       const after = (await invoke('list_projects')).length;
       if (after !== projects) throw Error(`projects ${projects} -> ${after}`);
       if (leftovers().length) throw Error(`left behind by the update: ${leftovers().join(' | ')}`);
-      return `${from} -> ${now}, reopened; ${after} projects kept; installer copy ${left.join(' | ')} removed; ${before} of 2 files the new version no longer ships were present, none left; requests ${served.join(' ')}`;
+      return `${from} -> ${now}, reopened; ${after} projects kept; installer copy ${left.join(' | ')} removed; ${before} files and folders the new version no longer ships were present, none left; requests ${served.join(' ')}`;
     });
     // Right after the relaunch, by invoke, before any navigation: what the 1.0.24 store made of the 1.0.23 database (PLAN 4 D4, N1-N7).
     const stored = () => invoke('load_project', {id: S0.id}), versions = () => invoke('list_project_versions', {projectId: S0.id});
@@ -1432,15 +1435,15 @@ ConvertTo-Json -Compress -InputObject $items`));
     // download job and no changed file, and the separation pack, which the installer no longer carries, is offered, downloaded and used.
     const models = join(process.env.LOCALAPPDATA, 'studio.thanham.desktop', 'models'), seeded = ['vieneu-v3', 'whisper-small', 'diarization', 'htdemucs'];
     const treeHash = (dir) => { const h = createHash('sha256'); for (const f of relFiles(dir)) h.update(`${f}\0${sha256File(join(dir, f))}\n`); return h.digest('hex'); };
-    const audio = process.env.THANHAM_UX_AUDIO;
-    if (!audio || !existsSync(audio)) throw Error('THANHAM_UX_AUDIO (dialogue.wav next to the installer) is required');
+    const audio = process.env.VANG_UX_AUDIO;
+    if (!audio || !existsSync(audio)) throw Error('VANG_UX_AUDIO (dialogue.wav next to the installer) is required');
     const baseline = {}, downloadsBefore = (await invoke('list_jobs')).filter((j) => j.kind === 'model_download').length;
     await step('seeded models are installed and untouched by the update', async () => {
       const list = await invoke('list_models');
       for (const id of seeded) {
         if (!list.find((m) => m.id === id)?.installed) throw Error(`${id} is not installed: ${JSON.stringify(list.map((m) => [m.id, m.installed]))}`);
         baseline[id] = treeHash(join(models, id));
-        if (process.env.THANHAM_SEED && baseline[id] !== treeHash(join(process.env.THANHAM_SEED, id))) throw Error(`${id} differs from the seed`);
+        if (process.env.VANG_SEED && baseline[id] !== treeHash(join(process.env.VANG_SEED, id))) throw Error(`${id} differs from the seed`);
       }
       const pack = list.find((m) => m.id === PACK);
       if (!pack || pack.kind !== 'runtime' || pack.installed) throw Error(`the pack should be offered, not installed: ${JSON.stringify(pack)}`);
@@ -1498,7 +1501,7 @@ ConvertTo-Json -Compress -InputObject $items`));
       return ids.map((id) => finished.find((j) => j.id === id));
     };
     // tts items carry the app's payload (App.tsx generate) with no take check, which would keep the whole batch on Python.
-    const texts = ['Xin chào, đây là Thanh Âm Studio.', 'Hôm nay trời Hà Nội trong xanh, gió thổi nhẹ.', 'Chúng tôi kiểm tra giọng đọc tiếng Việt trên máy tính.'];
+    const texts = ['Xin chào, đây là Vang.', 'Hôm nay trời Hà Nội trong xanh, gió thổi nhẹ.', 'Chúng tôi kiểm tra giọng đọc tiếng Việt trên máy tính.'];
     const project = await invoke('create_project', {name: `A/B ${Date.now()}`});
     project.segments = [refText, ...texts].map((text, i) => ({id: `ab${i}`, text, normalized_text: text, voice_id: 'Trúc Ly', speaker: 'Người dẫn', gap_ms: 300, takes: [], selected_take_id: null, trim_start_ms: 0, trim_end_ms: null, fade_in_ms: 0, fade_out_ms: 0, gain_db: 0}));
     await invoke('save_project', {project});
@@ -1508,7 +1511,7 @@ ConvertTo-Json -Compress -InputObject $items`));
     const runWorker = (rs, engine, request) => new Promise((ok, fail) => {
       const dir = request.output_dir; rmSync(dir, {recursive: true, force: true}); mkdirSync(dir, {recursive: true});
       const [cmd, args, env] = engine === 'python' ? [rs.python_path, ['-I', '-X', 'utf8', join(dirname(exe), 'worker', 'main.py')], {PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8'}] : [rs.native_worker_path, [], {}];
-      const p = spawn(cmd, args, {env: {...process.env, ...env, THANHAM_FFMPEG: rs.ffmpeg_path, THANHAM_FFPROBE: join(dirname(rs.ffmpeg_path), 'ffprobe.exe'), HF_HUB_DISABLE_TELEMETRY: '1', THANHAM_TTS_SEED: '7'}, windowsHide: true});
+      const p = spawn(cmd, args, {env: {...process.env, ...env, VANG_FFMPEG: rs.ffmpeg_path, VANG_FFPROBE: join(dirname(rs.ffmpeg_path), 'ffprobe.exe'), HF_HUB_DISABLE_TELEMETRY: '1', VANG_TTS_SEED: '7'}, windowsHide: true});
       const timer = setTimeout(() => p.kill(), 20 * 60000);
       let text = '', log = ''; p.stdout.setEncoding('utf8').on('data', (d) => { text += d; }); p.stderr.setEncoding('utf8').on('data', (d) => { log += d; });
       p.on('error', fail).on('close', (code) => { clearTimeout(timer); writeFileSync(join(dir, 'worker.log'), log); ok({code, text}); });
@@ -1533,7 +1536,7 @@ ConvertTo-Json -Compress -InputObject $items`));
       for (const [name, r] of Object.entries(requests)) { // every request runs, so one difference does not hide the others
         const slug = name.replace(' ', '-'), dirs = {}, wavs = {};
         for (const engine of ['python', 'rust']) {
-          dirs[engine] = join(tmpdir(), 'thanham-ab-seeded', engine, slug);
+          dirs[engine] = join(tmpdir(), 'vang-ab-seeded', engine, slug);
           const {code, text} = await run(engine, {protocol: 1, id: `ab-seeded-${slug}`, ...r, output_dir: dirs[engine], models_dir: join(data, 'models')});
           const events = text.split('\n').flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }); // the app skips lines that are not JSON
           const bad = events.find((e) => e.event === 'error' || e.error);
@@ -1599,7 +1602,7 @@ ConvertTo-Json -Compress -InputObject $items`));
         for (const [name, r] of Object.entries({'stt vi with speakers': stt('vi', true), 'stt auto': stt('auto', false)})) {
           const events = {};
           for (const engine of ['python', 'rust']) {
-            const {code, text} = await runWorker(rs, engine, {protocol: 1, id: `ab-${name.replaceAll(' ', '-')}`, ...r, output_dir: join(tmpdir(), 'thanham-ab-stt', engine), models_dir: models});
+            const {code, text} = await runWorker(rs, engine, {protocol: 1, id: `ab-${name.replaceAll(' ', '-')}`, ...r, output_dir: join(tmpdir(), 'vang-ab-stt', engine), models_dir: models});
             events[engine] = text.split('\n').filter((l) => l.trim()).map((l) => { try { return JSON.parse(l); } catch { return l; } });
             if (code !== 0 || !events[engine].some((e) => e.event === 'result')) diffs.push(`${name} on ${engine}: exit ${code}, ${JSON.stringify(events[engine].at(-1))}`);
           }
@@ -1643,11 +1646,11 @@ ConvertTo-Json -Compress -InputObject $items`));
     // a pinned NVDA, checks it and runs a portable copy with the silent synth, browse mode off on page load and an IO log that
     // records every sequence it would speak (nvdalog.mjs reads it). Page-level keys go over CDP; Ctrl+P and the native select
     // popup need OS input (nvda.ps1 -Keys), since CDP reaches neither WebView2's host accelerators nor the popup.
-    // nvdaStep() never rethrows, so every S-step runs. THANHAM_NVDA_BASELINE=1 runs it on 1.0.22, a release without these fixes
+    // nvdaStep() never rethrows, so every S-step runs. VANG_NVDA_BASELINE=1 runs it on 1.0.22, a release without these fixes
     // (the phase ABORTs on any other version; never set it in a gate run): a failing step marked baselineExpectFail logs
-    // `NOTE expected-fail-1.0.22`, a passing one logs FAIL, and S7b, the print detector's negative control, runs. Needs THANHAM_UX_AUDIO.
+    // `NOTE expected-fail-1.0.22`, a passing one logs FAIL, and S7b, the print detector's negative control, runs. Needs VANG_UX_AUDIO.
     const {readNew, speechOf} = await import('./nvdalog.mjs');
-    const baseline = process.env.THANHAM_NVDA_BASELINE === '1', nvdaLog = join(out, 'nvda.log'), jsonl = join(out, 'nvda-speech.jsonl');
+    const baseline = process.env.VANG_NVDA_BASELINE === '1', nvdaLog = join(out, 'nvda.log'), jsonl = join(out, 'nvda-speech.jsonl');
     const osKeys = (keys) => nvda('-Keys', keys, '-Pid', String(app.pid));
     const windows = () => JSON.parse(nvda('-Windows', '-Pid', String(app.pid)) || '[]');
     let cursor = {offset: 0, id: null}, heard = [], said = [], rec = null, carried = {heard: [], said: []}, s7fresh = [], projectId;
@@ -1719,17 +1722,17 @@ ConvertTo-Json -Compress -InputObject $items`));
     const segmentText = (n) => page.getByRole('textbox', {name: `Nội dung đoạn ${n}`});
     try {
       await step('voice model ready', voiceModel);
-      // The baseline verdicts (expected failures) are only true for 1.0.22; a gate run must never set THANHAM_NVDA_BASELINE.
+      // The baseline verdicts (expected failures) are only true for 1.0.22; a gate run must never set VANG_NVDA_BASELINE.
       if (baseline) await step('nvda baseline runs on 1.0.22 only', async () => {
-        const version = execFileSync('powershell', ['-NoProfile', '-Command', '(Get-Item -LiteralPath $env:THANHAM_EXE).VersionInfo.ProductVersion'], {encoding: 'utf8', env: {...process.env, THANHAM_EXE: exe}}).trim();
-        if (version !== '1.0.22') throw Error(`THANHAM_NVDA_BASELINE=1 is for the 1.0.22 installer only; this app is ${version || 'of unknown version'}`);
+        const version = execFileSync('powershell', ['-NoProfile', '-Command', '(Get-Item -LiteralPath $env:VANG_EXE).VersionInfo.ProductVersion'], {encoding: 'utf8', env: {...process.env, VANG_EXE: exe}}).trim();
+        if (version !== '1.0.22') throw Error(`VANG_NVDA_BASELINE=1 is for the 1.0.22 installer only; this app is ${version || 'of unknown version'}`);
         return `app ${version}`;
       });
       await step('nvda setup: download, verify, portable copy', async () => nvda('-Install', '-Out', out));
       await step('nvda start', async () => nvda('-Start', '-Out', out));
       await step('nvda seed project "NVDA kiểm tra"', async () => {
-        const src = process.env.THANHAM_UX_AUDIO;
-        if (!src || !existsSync(src)) throw Error(`THANHAM_UX_AUDIO missing: ${src}`);
+        const src = process.env.VANG_UX_AUDIO;
+        if (!src || !existsSync(src)) throw Error(`VANG_UX_AUDIO missing: ${src}`);
         const audio = join(saves, `nvda ${Date.now()}${src.slice(src.lastIndexOf('.'))}`);
         copyFileSync(src, audio);
         // import_asset does not probe the duration (duration_ms is null), so a WAV's comes from its header; other formats get 12 s.

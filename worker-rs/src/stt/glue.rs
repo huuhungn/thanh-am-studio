@@ -244,7 +244,7 @@ pub fn stt_windows(audio: &[f32]) -> Vec<usize> {
 // ---------------------------------------------------------------------------------------------------------------------------
 
 extern "C" {
-    fn thanham_pf_rfft_f64(input: *const f64, rows: usize, npts: usize, out: *mut f64, fct: f64) -> i32;
+    fn vang_pf_rfft_f64(input: *const f64, rows: usize, npts: usize, out: *mut f64, fct: f64) -> i32;
 }
 
 pub struct FeatureExtractor {
@@ -361,7 +361,7 @@ impl FeatureExtractor {
                 }
             }
             // SAFETY: `rows` holds n x N_FFT doubles and `out` n x N_BINS interleaved complex, what the shim reads and writes.
-            let rc = unsafe { thanham_pf_rfft_f64(rows.as_ptr(), n, N_FFT, out.as_mut_ptr(), 1.0) };
+            let rc = unsafe { vang_pf_rfft_f64(rows.as_ptr(), n, N_FFT, out.as_mut_ptr(), 1.0) };
             assert_eq!(rc, 0, "pocketfft rfft");
             dst.iter_mut().zip(&out).for_each(|(d, &v)| *d = v as f32);
         }
@@ -1271,8 +1271,8 @@ mod tests {
     #[test]
     fn mel_matches_python() {
         use sha2::{Digest, Sha256};
-        let Some(cases) = std::env::var_os("THANHAM_DECODE_CASES") else {
-            eprintln!("THANHAM_DECODE_CASES not set: skipped");
+        let Some(cases) = std::env::var_os("VANG_DECODE_CASES") else {
+            eprintln!("VANG_DECODE_CASES not set: skipped");
             return;
         };
         let sp = crate::tts::site_packages();

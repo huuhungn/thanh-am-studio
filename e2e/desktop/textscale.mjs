@@ -54,9 +54,9 @@ $null = [W]::GetClientRect($h, [ref]$c); $null = [W]::GetWindowRect($h, [ref]$w)
 @{ asked = @($cx, $cy); client = @($c.Rt, $c.B); window = @(($w.Rt - $w.L), ($w.B - $w.T)); dpi = $dpi } | ConvertTo-Json -Compress`));
 
 let app, page;
-// packaged.mjs's launch: Sandbox WebView2 ignores WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, so the app also reads THANHAM_E2E_CDP_PORT.
+// packaged.mjs's launch: Sandbox WebView2 ignores WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, so the app also reads VANG_E2E_CDP_PORT.
 async function launch() {
-  app = spawn(exe, [], {env: {...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9222', THANHAM_E2E_CDP_PORT: '9222'}, stdio: 'ignore'});
+  app = spawn(exe, [], {env: {...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9222', VANG_E2E_CDP_PORT: '9222'}, stdio: 'ignore'});
   let browser;
   for (let i = 0; i < 120 && !browser; i++) { try { browser = await chromium.connectOverCDP('http://127.0.0.1:9222'); } catch { await sleep(500); } }
   if (!browser) throw Error('app did not expose WebView2 CDP');
@@ -83,7 +83,7 @@ const nav = async (name) => {
 const metrics = () => page.evaluate(() => {
   const probe = document.createElement('div'), medium = document.createElement('div');
   probe.style.cssText = 'position:fixed;left:0;top:0;font:16px/1 Arial,sans-serif;white-space:nowrap;visibility:hidden';
-  probe.textContent = 'Thanh Âm Studio';
+  probe.textContent = 'Vang';
   medium.style.cssText = 'position:fixed;left:0;top:0;font-size:medium;visibility:hidden';
   medium.textContent = 'x';
   document.body.append(probe, medium);
@@ -123,7 +123,7 @@ async function openProject(first) {
   if (first) {
     // The start page's button also gets the voice and reads, which this probe does not need: the first segment is added by a file drop.
     const txt = join(out, 'textscale.txt');
-    writeFileSync(txt, 'Lan: Xin chào, đây là Thanh Âm Studio. Hôm nay trời Hà Nội trong xanh.\nMinh: Chúng tôi kiểm tra giọng đọc tiếng Việt trên máy tính.');
+    writeFileSync(txt, 'Lan: Xin chào, đây là Vang. Hôm nay trời Hà Nội trong xanh.\nMinh: Chúng tôi kiểm tra giọng đọc tiếng Việt trên máy tính.');
     await nav('Đọc');
     await page.evaluate((path) => window.__TAURI_INTERNALS__.invoke('plugin:event|emit', {event: 'tauri://drag-drop', payload: {paths: [path], position: {x: 400, y: 300}}}), resolve(txt));
     await page.getByRole('textbox', {name: 'Nội dung đoạn 2'}).waitFor();

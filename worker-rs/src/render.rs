@@ -351,7 +351,7 @@ mod tests {
         }
     }
 
-    /// Runs when FFmpeg is found (`THANHAM_FFMPEG`, or on PATH) with ffprobe beside it.
+    /// Runs when FFmpeg is found (`VANG_FFMPEG`, or on PATH) with ffprobe beside it.
     #[test]
     fn an_audiobook_carries_its_title_and_chapters_at_the_rendered_places() {
         let Some(ffmpeg) = executable("ffmpeg", None)

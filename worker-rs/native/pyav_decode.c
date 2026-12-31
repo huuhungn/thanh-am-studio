@@ -104,7 +104,7 @@ static void no_log(void *avcl, int level, const char *fmt, va_list vl) {
 
 // Binds every function through `sym` (a lookup over the loaded DLLs) and installs the log callback `import av` installs (one that
 // drops every line, av/logging.py). Returns NULL, or the first name not found. Called once, before any decode.
-const char *thanham_av_bind(void *(*sym)(void *ctx, const char *name), void *ctx) {
+const char *vang_av_bind(void *(*sym)(void *ctx, const char *name), void *ctx) {
 #define F(ret, name, args) \
   if (!(*(void **)&ff.name = sym(ctx, #name))) return #name;
   FUNCTIONS
@@ -128,10 +128,10 @@ typedef struct {
   int code;           // E_FFMPEG: FFmpeg's negative error code
   char where[256];    // err_check's `filename` ("" for none), or the RuntimeError text
   char strerror[64];  // av_strerror(code)
-} thanham_av_error;
+} vang_av_error;
 
 typedef struct {
-  thanham_av_error *err;
+  vang_av_error *err;
   int16_t *out;
   int64_t len, cap;
   // AudioFifo: the first frame's attributes (template) and the PyAV time base it came with
@@ -387,8 +387,8 @@ static int decode(state *st, AVCodecContext *ctx, const AVCodec *codec, int *ope
   return r;
 }
 
-// decode_audio(path): 0 with the samples in *out (malloc'd, free with thanham_av_free), or -1 with *err set.
-int thanham_av_decode_audio(const char *utf8_path, int16_t **out, int64_t *out_len, thanham_av_error *err) {
+// decode_audio(path): 0 with the samples in *out (malloc'd, free with vang_av_free), or -1 with *err set.
+int vang_av_decode_audio(const char *utf8_path, int16_t **out, int64_t *out_len, vang_av_error *err) {
   state st = {0};
   st.err = err;
   memset(err, 0, sizeof *err);
@@ -488,6 +488,6 @@ done:
   return res;
 }
 
-void thanham_av_free(int16_t *samples) {
+void vang_av_free(int16_t *samples) {
   free(samples);
 }

@@ -18,7 +18,7 @@ const invoke = (c, a = {}) => page.evaluate(([c, a]) => window.__TAURI_INTERNALS
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Fills the native save dialog (the same helper packaged.mjs uses).
 const dialog = (path) => log('dialog ' + execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(dirname(fileURLToPath(import.meta.url)), 'file-dialog.ps1'), '-Path', path], {encoding: 'utf8'}).trim());
-const procs = () => { try { return JSON.parse(execSync(`powershell -NoProfile -Command "Get-Process python,thanham-worker,vang -EA SilentlyContinue | Where-Object { $_.Path -like '${dirname(exe)}\\*' } | Select-Object Id,ProcessName,WorkingSet64 | ConvertTo-Json -Compress"`, {encoding: 'utf8'}) || '[]'); } catch { return []; } };
+const procs = () => { try { return JSON.parse(execSync(`powershell -NoProfile -Command "Get-Process python,vang-worker,vang -EA SilentlyContinue | Where-Object { $_.Path -like '${dirname(exe)}\\*' } | Select-Object Id,ProcessName,WorkingSet64 | ConvertTo-Json -Compress"`, {encoding: 'utf8'}) || '[]'); } catch { return []; } };
 const peak = {python: 0, app: 0};
 // Per-phase peaks plus a raw per-process timeline (ram.csv) to attribute worker memory to TTS, render or STT.
 let phase = 'tts';
@@ -26,7 +26,7 @@ const byPhase = {};
 const mb = (b) => Math.round(b / 2 ** 20);
 const sample = () => {
   const ps = [procs()].flat(), ph = (byPhase[phase] ??= {python_max_mb: 0, python_sum_max_mb: 0, python_procs_max: 0, app_max_mb: 0});
-  const isWorker = (p) => p.ProcessName === 'python' || p.ProcessName === 'thanham-worker'; // Python and native workers share the python_* columns
+  const isWorker = (p) => p.ProcessName === 'python' || p.ProcessName === 'vang-worker'; // Python and native workers share the python_* columns
   const py = ps.filter(isWorker);
   for (const p of ps) { const k = isWorker(p) ? 'python' : 'app'; peak[k] = Math.max(peak[k], p.WorkingSet64); ph[`${k}_max_mb`] = Math.max(ph[`${k}_max_mb`], mb(p.WorkingSet64)); }
   ph.python_sum_max_mb = Math.max(ph.python_sum_max_mb, mb(py.reduce((a, p) => a + p.WorkingSet64, 0)));
@@ -52,7 +52,7 @@ async function launch() {
   const held = () => fetch('http://127.0.0.1:9222/json/version', {signal: AbortSignal.timeout(2000)}).then(() => true, () => false);
   for (let i = 0; i < 40 && await held(); i++) await sleep(500);
   if (await held()) throw Error('port 9222 still held; another instance of the app is running');
-  app = spawn(exe, [], {env: {...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9222', THANHAM_E2E_CDP_PORT: '9222'}, stdio: 'ignore'});
+  app = spawn(exe, [], {env: {...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9222', VANG_E2E_CDP_PORT: '9222'}, stdio: 'ignore'});
   browser = undefined;
   for (let i = 0; i < 120 && !browser; i++) { try { browser = await chromium.connectOverCDP('http://127.0.0.1:9222'); } catch { await sleep(500); } }
   if (!browser) throw Error('app did not expose WebView2 CDP');
@@ -124,7 +124,7 @@ try {
     const before = (await ttsJobs(pid)).filter((j) => j.status === 'succeeded').length;
     execSync(`taskkill /F /T /PID ${app.pid}`); // hard crash, no graceful shutdown
     await sleep(3000);
-    report.orphan_workers_after_crash = procs().filter((x) => x.ProcessName === 'python' || x.ProcessName === 'thanham-worker').length;
+    report.orphan_workers_after_crash = procs().filter((x) => x.ProcessName === 'python' || x.ProcessName === 'vang-worker').length;
     log(`crashed after ${before} takes; orphan python=${report.orphan_workers_after_crash}`);
 
     report.restart_ms = await launch();

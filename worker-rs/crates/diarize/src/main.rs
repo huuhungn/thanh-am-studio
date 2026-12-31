@@ -1,14 +1,14 @@
-//! `thanham-diarize.exe`: the child process of `worker/diarize.py`'s `diarize_isolated()` for the native worker, with the same
+//! `vang-diarize.exe`: the child process of `worker/diarize.py`'s `diarize_isolated()` for the native worker, with the same
 //! command line as `diarize.py`'s `__main__`:
 //!
-//! `thanham-diarize <audio.npy> <turns.json> <JSON [model_dir, num_speakers, min_speakers, max_speakers]>`
+//! `vang-diarize <audio.npy> <turns.json> <JSON [model_dir, num_speakers, min_speakers, max_speakers]>`
 //!
 //! It runs `diarize()`, pyannote segmentation and CAM++ embedding clustering through sherpa-onnx 2.0.1 plus the speaker-count rules
 //! around them, on a float32 `.npy` and writes the turns as JSON. A failure prints `Type: message` to stderr and exits 1, as the
 //! Python child's traceback does. A native crash kills only this process, which is why diarization runs in one.
 //!
 //! sherpa-onnx is the Python wheel's own `sherpa-onnx-c-api.dll` (same build as `_sherpa_onnx.pyd`, with sherpa's ONNX Runtime 1.28.2
-//! beside it), loaded by full path from the folder `THANHAM_SHERPA_LIB` names, else from this exe's folder.
+//! beside it), loaded by full path from the folder `VANG_SHERPA_LIB` names, else from this exe's folder.
 
 use serde_json::{json, Value};
 use std::ffi::{c_char, c_void, CStr, CString, OsString};
@@ -425,7 +425,7 @@ fn run(args: &[OsString]) -> Result<(), Fail> {
     let audio = read_npy(Path::new(audio))?;
     let (model_dir, [num, min, max]) = parse_spec(&spec.to_string_lossy())?;
     let sherpa_dir =
-        std::env::var_os("THANHAM_SHERPA_LIB").filter(|d| !d.is_empty()).map(PathBuf::from).unwrap_or_else(|| {
+        std::env::var_os("VANG_SHERPA_LIB").filter(|d| !d.is_empty()).map(PathBuf::from).unwrap_or_else(|| {
             std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)).unwrap_or_default()
         });
     let turns = diarize(&sherpa_dir, &audio, &model_dir, num, min, max)?;
@@ -435,7 +435,7 @@ fn run(args: &[OsString]) -> Result<(), Fail> {
 
 fn main() {
     // Test hook, as diarize.py's: die with this exit code, as a native crash does.
-    let crash = std::env::var("THANHAM_DIARIZE_CRASH").ok().and_then(|v| v.trim().parse::<i64>().ok()).unwrap_or(0);
+    let crash = std::env::var("VANG_DIARIZE_CRASH").ok().and_then(|v| v.trim().parse::<i64>().ok()).unwrap_or(0);
     if crash != 0 {
         std::process::exit(crash as u32 as i32);
     }
@@ -485,7 +485,7 @@ mod tests {
 
     #[test]
     fn npy_and_arguments() {
-        let dir = std::env::temp_dir().join(format!("thanham-diarize-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("vang-diarize-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         // np.save(path, np.array([0.5, -1.0, 3.25], dtype=np.float32)), byte for byte.
         let mut header = "{'descr': '<f4', 'fortran_order': False, 'shape': (3,), }".to_string();
@@ -518,11 +518,11 @@ mod tests {
         );
     }
 
-    /// The wheel's sherpa-onnx loads and is 2.0.1: `THANHAM_SHERPA_LIB` names its `sherpa_onnx\lib` folder (skipped when unset).
+    /// The wheel's sherpa-onnx loads and is 2.0.1: `VANG_SHERPA_LIB` names its `sherpa_onnx\lib` folder (skipped when unset).
     #[test]
     fn loads_the_wheels_sherpa() {
-        let Some(dir) = std::env::var_os("THANHAM_SHERPA_LIB") else {
-            eprintln!("THANHAM_SHERPA_LIB not set: skipped");
+        let Some(dir) = std::env::var_os("VANG_SHERPA_LIB") else {
+            eprintln!("VANG_SHERPA_LIB not set: skipped");
             return;
         };
         Sherpa::load(Path::new(&dir)).unwrap();

@@ -20,7 +20,7 @@ import main as worker
 VIENEU_VERIFIED = 'e5013a1cadc2c754e292edc89bc7da0abfb42c96'
 
 # Real-model separation tests: an installed models/htdemucs folder. Skipped when absent.
-DEMUCS_MODELS = Path(os.environ.get('THANHAM_DEMUCS_MODELS', ''))
+DEMUCS_MODELS = Path(os.environ.get('VANG_DEMUCS_MODELS', ''))
 
 
 def diarize_child_here(calls):
@@ -434,15 +434,15 @@ class WorkerTests(unittest.TestCase):
     def test_vieneu_pin_was_verified(self):
         pin = re.search(r'VieNeu-TTS\.git@([0-9a-f]{40})', (ROOT / 'requirements-base.lock').read_text(encoding='utf-8')).group(1)
         self.assertEqual(pin, VIENEU_VERIFIED, 'The vieneu pin changed: run test_clone_preview_matches_what_synthesis_enrolls with '
-                         'THANHAM_VIENEU_MODELS set to an installed vieneu-v3 folder, then update VIENEU_VERIFIED.')
+                         'VANG_VIENEU_MODELS set to an installed vieneu-v3 folder, then update VIENEU_VERIFIED.')
 
-    @unittest.skipUnless(os.environ.get('THANHAM_VIENEU_MODELS'), 'needs THANHAM_VIENEU_MODELS = an installed vieneu-v3 model folder')
+    @unittest.skipUnless(os.environ.get('VANG_VIENEU_MODELS'), 'needs VANG_VIENEU_MODELS = an installed vieneu-v3 model folder')
     def test_clone_preview_matches_what_synthesis_enrolls(self):
         import numpy as np
         import soundfile as sf
         from unittest import mock
         from vieneu._v3_turbo_engine.onnx_denoiser import OnnxDenoiser
-        models = os.environ['THANHAM_VIENEU_MODELS']
+        models = os.environ['VANG_VIENEU_MODELS']
         sr = 24000
         t = np.arange(12 * sr) / sr
         # A noisy, syllable-gated harmonic tone after 1 s of near silence: something to trim, crop and denoise.
@@ -497,7 +497,7 @@ class WorkerTests(unittest.TestCase):
                  'soundfile': SimpleNamespace(write=lambda path, *a, **k: Path(path).write_bytes(b'RIFF'))}
         items = [{'text': 'A. [nghỉ 0.2s] B.', 'output_name': 'a.wav'}, {'text': 'C.', 'output_name': 'b.wav'}]
         with tempfile.TemporaryDirectory() as td, mock.patch.object(worker, 'verify_model'), mock.patch.object(worker, 'offline_mode'), \
-                mock.patch.dict(sys.modules, fakes), mock.patch.dict(os.environ, {'THANHAM_TTS_SEED': '7'}):
+                mock.patch.dict(sys.modules, fakes), mock.patch.dict(os.environ, {'VANG_TTS_SEED': '7'}):
             worker.tts({'model_path': td, 'items': items}, Path(td) / 'out', lambda *a: None, lambda i, **v: None)
         drawn = lambda name, call: np.random.RandomState(zlib.crc32(f'7|{name}|{call}'.encode())).random_sample()
         self.assertEqual(draws, [(drawn('a.wav', 1), drawn('a.wav', 2)), (drawn('a.wav', 3), drawn('a.wav', 4)),
@@ -1181,7 +1181,7 @@ def tone_bed(seconds, seed=0):
     return (bed * 10 ** (-18 / 20) / np.sqrt(np.mean(bed ** 2))).astype(np.float32)
 
 
-@unittest.skipUnless((DEMUCS_MODELS / 'installed.json').is_file(), 'set THANHAM_DEMUCS_MODELS to an installed models/htdemucs folder')
+@unittest.skipUnless((DEMUCS_MODELS / 'installed.json').is_file(), 'set VANG_DEMUCS_MODELS to an installed models/htdemucs folder')
 class RealSeparationTests(unittest.TestCase):
     def separate(self, audio, td, window_s=worker.SEPARATE_WINDOW_S):
         from unittest import mock

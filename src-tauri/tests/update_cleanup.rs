@@ -1,6 +1,6 @@
 use vang::update::{remove_installer_copies,LEGACY_NAMES};
 
-fn temp(tag:&str)->std::path::PathBuf{let t=std::env::temp_dir().join(format!("thanh-am cleanup {tag} {}",std::process::id()));let _=std::fs::remove_dir_all(&t);std::fs::create_dir_all(&t).unwrap();t}
+fn temp(tag:&str)->std::path::PathBuf{let t=std::env::temp_dir().join(format!("vang cleanup {tag} {}",std::process::id()));let _=std::fs::remove_dir_all(&t);std::fs::create_dir_all(&t).unwrap();t}
 
 #[test]
 fn removes_only_this_apps_updater_copies(){

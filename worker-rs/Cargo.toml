@@ -4,16 +4,16 @@ resolver = "2"
 members = [".", "crates/ortffi", "crates/diarize"]
 
 [package]
-name = "thanham-worker"
+name = "vang-worker"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.80"
 license = "Apache-2.0"
-description = "Thanh Am Studio native worker: protocol v1 on stdin/stdout, same events and codes as worker/main.py"
+description = "Vang native worker: protocol v1 on stdin/stdout, same events and codes as worker/main.py"
 publish = false
 
 [[bin]]
-name = "thanham-worker"
+name = "vang-worker"
 path = "src/main.rs"
 
 [dependencies]

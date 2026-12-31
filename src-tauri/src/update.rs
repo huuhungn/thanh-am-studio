@@ -16,12 +16,12 @@ fn builder(app:&AppHandle)->UpdaterBuilder{app.updater_builder().configure_clien
 fn dir(app:&AppHandle)->Result<PathBuf>{Ok(app.path().app_local_data_dir().map_err(|e|e.to_string())?.join("updates"))}
 fn summary(u:&Update)->Value{json!({"version":u.version,"notes":u.body,"date":u.date.map(|d|d.unix_timestamp())})}
 
-/// Looks for a newer release. THANHAM_UPDATE_MANIFEST (the packaged acceptance harness) reads a local manifest instead of
+/// Looks for a newer release. VANG_UPDATE_MANIFEST (the packaged acceptance harness) reads a local manifest instead of
 /// the release feed and also offers the installed version, so a test can reinstall the same signed build; the signature
 /// must still match and name that version. Left set by mistake, it only makes the app offer that same build again.
 #[tauri::command]
 pub async fn update_check(app:AppHandle,u:State<'_,Updates>)->Result<Value>{
- let found=match std::env::var("THANHAM_UPDATE_MANIFEST"){
+ let found=match std::env::var("VANG_UPDATE_MANIFEST"){
   Ok(path)=>{let raw:Value=serde_json::from_str(&std::fs::read_to_string(path).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
    builder(&app).version_comparator(|current,release|release.version>=current).build().map_err(|e|e.to_string())?.restore_update(raw).map_err(|e|e.to_string())?}
   Err(_)=>builder(&app).build().map_err(|e|e.to_string())?.check().await.map_err(|e|e.to_string())?,

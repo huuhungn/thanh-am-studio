@@ -89,7 +89,7 @@ pub fn run() {
   // Tauri's default WebView2 flags, plus an opt-in localhost DevTools port for the packaged acceptance harness
   // (some WebView2 runtimes ignore WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS).
   let mut args="--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection".to_string();
-  if let Some(port)=std::env::var("THANHAM_E2E_CDP_PORT").ok().and_then(|p|p.parse::<u16>().ok()){args+=&format!(" --remote-debugging-port={port}");}
+  if let Some(port)=std::env::var("VANG_E2E_CDP_PORT").ok().and_then(|p|p.parse::<u16>().ok()){args+=&format!(" --remote-debugging-port={port}");}
   #[cfg(windows)] single_instance::end_orphaned_webview(&root.join("EBWebView"));
   let mut window=tauri::WebviewWindowBuilder::from_config(app.handle(),&app.config().app.windows[0])?.additional_browser_args(&args);
   if titlebar::system_dark(){window=window.background_color(titlebar::DARK_GROUND);}

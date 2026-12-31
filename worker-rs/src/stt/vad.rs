@@ -30,7 +30,7 @@ impl Vad {
         if hex != SILERO_SHA256 {
             return Err(missing(format!("{} has SHA-256 {hex}, expected {SILERO_SHA256}", model.display())));
         }
-        let env = Env::load(&crate::health::ort_dll_path(), "thanham-stt")?;
+        let env = Env::load(&crate::health::ort_dll_path(), "vang-stt")?;
         let mut options = SessionOptions::new(&env)?;
         options.inter_op_threads(1)?.intra_op_threads(1)?.cpu_mem_arena(false)?.log_severity_level(4)?;
         let session = Session::from_file(&env, &model, &options)?;
@@ -159,11 +159,11 @@ mod tests {
     /// Every decode case with a `vad` record (`decode_cases.py --vad`): the probabilities bitwise (their SHA-256) and the chunks equal.
     #[test]
     fn vad_matches_python() {
-        let Some(cases) = std::env::var_os("THANHAM_DECODE_CASES") else {
-            eprintln!("THANHAM_DECODE_CASES not set: skipped");
+        let Some(cases) = std::env::var_os("VANG_DECODE_CASES") else {
+            eprintln!("VANG_DECODE_CASES not set: skipped");
             return;
         };
-        let sp = Path::new(&std::env::var_os("THANHAM_PYTHON").expect("THANHAM_PYTHON"))
+        let sp = Path::new(&std::env::var_os("VANG_PYTHON").expect("VANG_PYTHON"))
             .parent()
             .unwrap()
             .join("Lib\\site-packages");

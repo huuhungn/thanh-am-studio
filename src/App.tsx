@@ -47,6 +47,7 @@ const queueLabel='Hàng đợi'; // the top-bar button that opens the queue draw
 const maxMs=(n:number)=>n>3600000?'Từ 3.600.000 trở xuống.':null; // the store's limit for a gap, a trim start and a fade
 const AHEAD=8; // how many segments are made ahead of the voice: queued together they share one engine start
 const NOT_SAVED='Lưu chưa thành công',AUTO_NAMES=['Dự án mới','Dự án đầu tiên'],ENDED_BADLY=['failed','cancelled','interrupted'];
+// The keys keep the prefix thanh-am- of the app's first name: a renamed key would lose the user's choice.
 const pref=(key:string)=>{try{return localStorage.getItem(key);}catch{return null;}},setPref=(key:string,value:string)=>{try{localStorage.setItem(key,value);}catch{/* the choice just does not outlive the window */}};
 const errorText=(e:unknown)=>String(e instanceof Error?e.message:e);
 const live=(j:Job)=>j.status==='queued'||j.status==='running';

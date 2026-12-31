@@ -75,9 +75,9 @@ impl Runtime{
  /// Routes these operations to the native worker instead of the release's `RUST_OPS` (tests, and the gate's A/B runs).
  pub fn with_rust_ops(mut self,ops:&'static [&'static str])->Self{self.rust_ops=ops;self}
  pub fn worker(&self)->PathBuf{let p=self.resource.join("worker/main.py");if p.exists()||!cfg!(debug_assertions){p}else{self.source.join("worker/main.py")}}
- pub fn python(&self)->Option<PathBuf>{self.resolve("THANHAM_PYTHON",&["runtime/python/python.exe","runtime/python.exe","runtime/.venv/Scripts/python.exe",".venv/Scripts/python.exe"])}
- pub fn native_worker(&self)->Option<PathBuf>{self.resolve("THANHAM_NATIVE_WORKER",&["worker/thanham-worker.exe"])}
- pub fn ffmpeg(&self)->Option<PathBuf>{self.resolve("THANHAM_FFMPEG",&["runtime/ffmpeg/ffmpeg.exe","runtime/ffmpeg.exe"])}
+ pub fn python(&self)->Option<PathBuf>{self.resolve("VANG_PYTHON",&["runtime/python/python.exe","runtime/python.exe","runtime/.venv/Scripts/python.exe",".venv/Scripts/python.exe"])}
+ pub fn native_worker(&self)->Option<PathBuf>{self.resolve("VANG_NATIVE_WORKER",&["worker/vang-worker.exe"])}
+ pub fn ffmpeg(&self)->Option<PathBuf>{self.resolve("VANG_FFMPEG",&["runtime/ffmpeg/ffmpeg.exe","runtime/ffmpeg.exe"])}
  fn resolve(&self,env:&str,rels:&[&str])->Option<PathBuf>{// Release builds never look at the source checkout or developer env vars.
   let roots:&[&PathBuf]=if cfg!(debug_assertions){&[&self.resource,&self.source]}else{&[&self.resource]};for root in roots{for rel in rels{let p=root.join(rel);if p.is_file(){return Some(p)}}}if cfg!(debug_assertions){if let Some(p)=std::env::var_os(env).map(PathBuf::from).filter(|p|p.is_file()){return Some(p)}}None}
  pub fn status(&self)->Value{let p=self.python();let f=self.ffmpeg();let w=self.worker().is_file();let n=self.native_worker();json!({"python_ready":p.is_some(),"ffmpeg_ready":f.is_some(),"worker_ready":w,"native_worker_ready":n.is_some(),"python_path":p,"ffmpeg_path":f,"native_worker_path":n,"total_memory_mb":total_memory_mb(),"message":if !w{"Thiếu worker. Kiểm tra bộ cài."}else if p.is_none(){"Chưa có runtime Python riêng. Chạy scripts/setup-runtime.ps1 khi phát triển, hoặc cài gói runtime đầy đủ."}else if f.is_none(){"Thiếu FFmpeg riêng để xuất audio. TTS/STT có thể dùng sau khi tải model."}else{"Runtime đã tìm thấy. Cần tải model trước lần sử dụng đầu tiên."}})}
@@ -132,7 +132,7 @@ impl Runtime{
   let mut cmd=match engine{
    Engine::Python=>{let separating=request["operation"]=="separate";let python=if separating{crate::pack::ready_python(&s.root,&self.worker().with_file_name("models.json"))?}else{self.python().ok_or("RUNTIME_MISSING: Cài runtime Python riêng trước.")?};let mut c=Command::new(python);if separating{c.arg("-B");}c.arg("-I").arg("-X").arg("utf8").arg(self.worker()).env("PYTHONUTF8","1").env("PYTHONIOENCODING","utf-8");c},
    Engine::Rust=>Command::new(self.native_worker().ok_or("RUNTIME_MISSING: Thiếu bộ xử lý gốc.")?)};
-  if let Some(f)=self.ffmpeg(){cmd.env("THANHAM_FFMPEG",&f).env("THANHAM_FFPROBE",f.with_file_name("ffprobe.exe"));}cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::from(log)).env("HF_HUB_DISABLE_TELEMETRY","1");
+  if let Some(f)=self.ffmpeg(){cmd.env("VANG_FFMPEG",&f).env("VANG_FFPROBE",f.with_file_name("ffprobe.exe"));}cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::from(log)).env("HF_HUB_DISABLE_TELEMETRY","1");
   #[cfg(windows)] cmd.creation_flags(0x08000000);
   let mut child=cmd.spawn().map_err(|e|format!("WORKER_START: {e}"))?;
   let job=Job::new();job.adopt(&child);

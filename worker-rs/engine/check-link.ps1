@@ -1,5 +1,5 @@
 param(
-    # thanham-worker.exe built with `--features ct2`, with the shim libiomp5md.dll and libomp.dll next to it.
+    # vang-worker.exe built with `--features ct2`, with the shim libiomp5md.dll and libomp.dll next to it.
     [Parameter(Mandatory)][string]$Exe,
     # build-engine.ps1's output folder.
     [Parameter(Mandatory)][string]$Engine
@@ -7,7 +7,7 @@ param(
 # The two checks plan section 7 (bundle 2) asks for on the S1 F-a fixes, plus the link checks of plan section 3:
 # (a) the link-time libiomp5md.lib declares the two dead-code names, the exe imports neither, and every name the exe imports from
 #     libiomp5md.dll is exported by the shim; no VCOMP140.DLL; the cublas stubs hold no symbols;
-# (b) `thanham-worker health` shows the GEMM backend CTranslate2 chose, which must be the wheel's choice on this CPU: CT2_USE_MKL
+# (b) `vang-worker health` shows the GEMM backend CTranslate2 chose, which must be the wheel's choice on this CPU: CT2_USE_MKL
 #     when set, else MKL on a GenuineIntel CPU and oneDNN on any other. Without the .CRT$XCT initializer of native/ct2_glue.cc an
 #     Intel CPU gets oneDNN (S1 F-a (b)).
 $ErrorActionPreference = 'Stop'

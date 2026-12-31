@@ -1,4 +1,4 @@
-"""Thanh Am Studio CPU worker. One request per process; stdout is JSONL only."""
+"""Vang CPU worker. One request per process; stdout is JSONL only."""
 from __future__ import annotations
 
 import contextlib
@@ -373,7 +373,7 @@ def clip_recipe(clip, source_duration):
 
 
 def executable(name, explicit=None):
-    configured = explicit or os.environ.get('THANHAM_' + name.upper())
+    configured = explicit or os.environ.get('VANG_' + name.upper())
     candidate = configured or shutil.which(name)
     if not candidate or not Path(candidate).is_file():
         raise WorkerError('RUNTIME_MISSING', f'{name} is missing. Install the bundled audio runtime in Settings.')
@@ -714,7 +714,7 @@ def fetch_pack(url, part: Path, size, progress):
         have = 0
     if have == size:
         return
-    request = urllib.request.Request(url, headers={'Range': f'bytes={have}-', 'User-Agent': 'ThanhAmStudio'})
+    request = urllib.request.Request(url, headers={'Range': f'bytes={have}-', 'User-Agent': 'Vang'})
     try:
         with urllib.request.urlopen(request, timeout=60) as response:
             if have and response.status != 206:
@@ -863,7 +863,7 @@ def tts(payload, output_dir: Path, progress, emit_item=None):
         OnnxV3LiteEngine._fetch = staticmethod(original_fetch)
     v3turbo = importlib.import_module('vieneu.v3turbo')
     v3turbo.phonemize_text_with_emotions = vietnamese_reading(v3turbo.phonemize_text_with_emotions)
-    seed, draws = os.environ.get('THANHAM_TTS_SEED'), {'name': None, 'call': 0}
+    seed, draws = os.environ.get('VANG_TTS_SEED'), {'name': None, 'call': 0}
     if seed:  # parity hook (N12), the native worker has it too: numpy's draws are re-seeded before every engine call of a take
         engine_infer = engine.engine.infer
         def seeded_infer(*args, **kwargs):
@@ -1250,7 +1250,7 @@ def health(profile='base'):
     modules = {name: loads(name) for name in HEALTH_PROFILES[profile]}
     torch_imported_by_engines = profile == 'base' and 'torch' in sys.modules
     return {'python': sys.version.split()[0], 'profile': profile, 'modules': modules, 'torch_imported_by_engines': torch_imported_by_engines,
-        'ffmpeg': os.environ.get('THANHAM_FFMPEG') or shutil.which('ffmpeg'),
+        'ffmpeg': os.environ.get('VANG_FFMPEG') or shutil.which('ffmpeg'),
         'ready': all(modules.values()) and not torch_imported_by_engines}
 
 

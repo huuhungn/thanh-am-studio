@@ -68,15 +68,25 @@ Var VangOwned
   ${EndIf}
 !macroend
 
-; Closes what runs from an old install in dir. The template checks only the new exe in $INSTDIR, and a process that holds
-; python.exe or the worker would stop `File` on an Abort/Retry/Ignore box, which hangs a passive install. The prompt names the
-; app by its old window title.
-!macro VangCloseOld dir
-  ${If} ${FileExists} "${dir}\${VANG_OLDEXE}"
-    !insertmacro CheckIfAppIsRunning "${dir}\${VANG_OLDEXE}" "${VANG_OLD2}"
-    !insertmacro CheckIfAppIsRunning "${dir}\runtime\python\python.exe" "${VANG_OLD2}"
-    !insertmacro CheckIfAppIsRunning "${dir}\worker\thanham-worker.exe" "${VANG_OLD2}"
+; Closes the app exe in dir and what runs from that install, the app first so that it starts no other worker. The template checks
+; only the new exe in $INSTDIR, and only after the pre-install hook; a process that holds python.exe or a worker would stop `File`
+; on an Abort/Retry/Ignore box, which hangs a passive install, or keep a file that has to go. The prompt names the app by title,
+; its window title.
+!macro VangCloseApp dir exe title
+  ${If} ${FileExists} "${dir}\${exe}"
+    !insertmacro CheckIfAppIsRunning "${dir}\${exe}" "${title}"
+    !insertmacro CheckIfAppIsRunning "${dir}\runtime\python\python.exe" "${title}"
+    !insertmacro CheckIfAppIsRunning "${dir}\worker\vang-worker.exe" "${title}"
+    !insertmacro CheckIfAppIsRunning "${dir}\worker\vang-diarize.exe" "${title}"
+    !insertmacro CheckIfAppIsRunning "${dir}\worker\thanham-worker.exe" "${title}"
+    !insertmacro CheckIfAppIsRunning "${dir}\worker\thanham-diarize.exe" "${title}"
   ${EndIf}
+!macroend
+
+; The names of the native worker and its speaker child up to 2.0.0. An update writes the new ones next to them.
+!macro VangDeleteOldWorkers
+  Delete "$INSTDIR\worker\thanham-worker.exe"
+  Delete "$INSTDIR\worker\thanham-diarize.exe"
 !macroend
 
 ; Removes what this app put in the old name's default folder, only when $INSTDIR is neither that folder nor inside it and the
@@ -211,10 +221,12 @@ Var VangOwned
       RMDir "$LOCALAPPDATA\${PRODUCTNAME}"
     ${EndIf}
   ${EndIf}
-  !insertmacro VangCloseOld "$INSTDIR"
-  !insertmacro VangCloseOld "$LOCALAPPDATA\${VANG_OLD1}"
-  !insertmacro VangCloseOld "$LOCALAPPDATA\${VANG_OLD2}"
+  !insertmacro VangCloseApp "$INSTDIR" "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  !insertmacro VangCloseApp "$INSTDIR" "${VANG_OLDEXE}" "${VANG_OLD2}"
+  !insertmacro VangCloseApp "$LOCALAPPDATA\${VANG_OLD1}" "${VANG_OLDEXE}" "${VANG_OLD2}"
+  !insertmacro VangCloseApp "$LOCALAPPDATA\${VANG_OLD2}" "${VANG_OLDEXE}" "${VANG_OLD2}"
   System::Store "l"
+  !insertmacro VangDeleteOldWorkers
   Delete "$INSTDIR\runtime\python\Lib\site-packages\torch\lib\libiompstubs5md.dll"
   Delete "$INSTDIR\runtime\python\Lib\site-packages\ctranslate2\cudnn64_9.dll"
   !insertmacro VangRemovePackage "torch"
@@ -229,6 +241,8 @@ Var VangOwned
   ; The template removes a renamed exe only when the new name's uninstall entry recorded it, which the first install of the new
   ; name in a reused folder has not.
   Delete "$INSTDIR\${VANG_OLDEXE}"
+  ; Again, for a file that something (a virus scanner) held open before the copy.
+  !insertmacro VangDeleteOldWorkers
   !insertmacro VangSwapLnk "$SMPROGRAMS" "${VANG_OLD1}"
   !insertmacro VangSwapLnk "$SMPROGRAMS" "${VANG_OLD2}"
   !insertmacro VangSwapLnk "$DESKTOP" "${VANG_OLD1}"
@@ -276,6 +290,7 @@ Var VangOwned
       RMDir /r "$INSTDIR\runtime\ffmpeg"
       RMDir "$INSTDIR\runtime"
       RMDir /r "$INSTDIR\worker\__pycache__"
+      !insertmacro VangDeleteOldWorkers
       RMDir "$INSTDIR\worker"
       RMDir "$INSTDIR"
     ${EndIf}

@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.80"
 license = "MIT"
-description = "Minimal hand-written ONNX Runtime 1.31.1 C API bindings, loaded dynamically (Thanh Am Studio worker)"
+description = "Minimal hand-written ONNX Runtime 1.31.1 C API bindings, loaded dynamically (Vang worker)"
 publish = false
 
 [dependencies]
