@@ -8,7 +8,7 @@ your projects, voices and downloaded models.
 
 ![Vang reading a short story: the word being spoken is marked in yellow, with one play button and one save button below](docs/vang.png)
 
-- **Read.** 25 preset voices, or your own cloned voice. Paste text or open TXT, Word, EPUB, SRT or VTT (a book keeps its chapters); the word
+- **Read.** 25 preset voices, or your own cloned voice, from an audio file or recorded with the microphone in the settings. Paste text or open TXT, Word, EPUB, SRT or VTT (a book keeps its chapters); the word
   being read lights up in the text. Save as MP3, WAV, M4A, FLAC, Opus or an M4B audiobook with chapters.
 - **Read anywhere.** Select text in any other application, press `Ctrl+Alt+G`, and Vang reads it. Press it again to stop. Vang can wait beside the clock for it, from the moment Windows starts.
   The key can be changed or turned off in the settings.
@@ -184,7 +184,10 @@ What is signed or checkable:
 
 ## Privacy
 
-Text, audio, projects and voice references stay on your machine. The app makes two kinds of
+Text, audio, projects and voice references stay on your machine. The microphone is opened only when you
+press the record button for a voice sample, for at most 30 seconds, and closed when you stop, close the form
+or hide the window. A recording stays in memory until you choose to use it; one you do not use is never
+written to disk. The app makes two kinds of
 network requests, and neither carries your content:
 
 - **Model downloads** you start on the models page fetch pinned model files from Hugging Face
@@ -200,6 +203,7 @@ network requests, and neither carries your content:
 ## Scope
 
 v1 is TTS/STT, batch jobs, transcript editing and a compact audio edit recipe on CPU.
-DAW/multitrack, VST3, MIDI, microphone recording, fine-tuning, cloud providers, an HTTP/MCP
+The microphone records voice samples only (up to 30 seconds), not dictation or longer recordings.
+DAW/multitrack, VST3, MIDI, fine-tuning, cloud providers, an HTTP/MCP
 server and video dubbing are out of scope. Never commit user voice references, generated audio,
 models, credentials or third-party reverse-engineering evidence.
