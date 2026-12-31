@@ -350,3 +350,63 @@ fn a_based_on_loop_ends_and_broken_styles_are_rejected() {
     let broken = zip_parts(&[("word/document.xml", &body(&p("e02", "", "")), false), ("word/styles.xml", b"<w:styles><w:style></w:styles>", false)]);
     assert_eq!(docx_text(&broken), Err("INVALID_DOCX".to_string()));
 }
+
+/// Heading styles as Word and LibreOffice write them, one with a localized id, one custom, one without a level of its own.
+fn heading_styles() -> String {
+    let named = |id: &str, name: &str, inner: &str| format!(r#"<w:style w:type="paragraph" w:styleId="{id}"><w:name w:val="{name}"/>{inner}</w:style>"#);
+    let level = |n: u8| format!(r#"<w:pPr><w:outlineLvl w:val="{n}"/></w:pPr>"#);
+    [
+        named("Heading1", "heading 1", &level(0)),
+        named("Heading2", "heading 2", &level(1)),
+        named("Heading3", "heading 3", &level(2)),
+        named("u1", "Heading 1", ""),
+        named("Chuong", "Chương", r#"<w:basedOn w:val="Heading2"/>"#),
+        named("TOCHeading", "TOC Heading", &format!(r#"<w:basedOn w:val="Heading1"/>{}"#, level(9))),
+        named("Title", "Title", &level(0)),
+        named("Body", "Body", ""),
+    ]
+    .concat()
+}
+
+fn chapters(paras: &[(&str, &str)]) -> String {
+    styled(&heading_styles(), false, &paras.iter().map(|(text, id)| p(text, &if id.is_empty() { String::new() } else { ps(id) }, "")).collect::<String>())
+}
+
+#[test]
+fn heading_styles_open_chapters() {
+    assert_eq!(chapters(&[("Sách", "Title"), ("Một", "Heading1"), ("A.", ""), ("Hai", "u1"), ("B.", "Body"), ("Ba", "Chuong"), ("Mục", "Heading3"), ("C.", ""), ("Mục lục", "TOCHeading")]), "Sách\n# Một\nA.\n# Hai\nB.\n# Ba\nMục\nC.\nMục lục");
+    // the paragraph's own level wins over its style's, and one before a tracked change is not current
+    let own = |n: u8| format!(r#"<w:outlineLvl w:val="{n}"/>"#);
+    let inner = [p("Một", &own(0), ""), p("Hai", &(ps("Heading1") + &own(9)), ""), p("Ba", &format!("<w:pPrChange><w:pPr>{}</w:pPr></w:pPrChange>", own(0)), ""), p("Bốn", &own(1), "")].concat();
+    assert_eq!(styled(&heading_styles(), false, &inner), "# Một\nHai\nBa\n# Bốn");
+    // no styles part: the built-in ids still say it
+    assert_eq!(text(&[p("Một", &ps("Heading1"), ""), p("A.", "", "")].concat(), true), "# Một\nA.");
+}
+
+#[test]
+fn the_heading_levels_in_use_decide_which_open_chapters() {
+    let two = [("Một", "Heading2"), ("A.", ""), ("Mục", "Heading3"), ("Hai", "Heading2"), ("B.", "")];
+    assert_eq!(chapters(&two), "# Một\nA.\nMục\n# Hai\nB.");
+    // a lone top heading over them is the title of the document, unless it has words of its own
+    assert_eq!(chapters(&[&[("Sách", "Heading1"), ("", "")], &two[..]].concat()), "Sách\n\n# Một\nA.\nMục\n# Hai\nB.");
+    assert_eq!(chapters(&[&[("Sách", "Heading1"), ("Tựa.", "")], &two[..]].concat()), "# Sách\nTựa.\n# Một\nA.\nMục\n# Hai\nB.");
+    assert_eq!(chapters(&[("Một", "Heading3"), ("A.", ""), ("Hai", "Heading3")]), "# Một\nA.\n# Hai");
+    assert_eq!(chapters(&[("Sách", "Heading1"), ("Một", "Heading3"), ("A.", ""), ("Hai", "Heading3")]), "Sách\n# Một\nA.\n# Hai");
+    assert_eq!(chapters(&[("Một", "Heading1"), ("Mục", "Heading2"), ("A.", "")]), "# Một\n# Mục\nA.");
+}
+
+#[test]
+fn only_a_heading_with_words_outside_a_table_opens_a_chapter() {
+    let h = ps("Heading1");
+    let inner = [
+        p("Ẩn", &h, "<w:vanish/>"),
+        format!("<w:p><w:pPr>{h}</w:pPr><w:del w:id=\"1\"><w:r><w:delText>Xoá</w:delText></w:r></w:del></w:p>"),
+        p(" ", &h, ""),
+        table("", &[p("Ô", &h, "")]),
+        p("# Gõ tay", "", ""),
+        format!("<w:p><w:pPr>{h}</w:pPr><w:r><w:br w:type=\"page\"/><w:t>Chương 1</w:t><w:br/><w:t>Cơn bão</w:t></w:r></w:p>"),
+    ]
+    .concat();
+    // a line typed with "# " is handed on as it stands, as in a text file
+    assert_eq!(styled(&heading_styles(), false, &inner), "\n\n \nÔ\n# Gõ tay\n# Chương 1. Cơn bão");
+}
