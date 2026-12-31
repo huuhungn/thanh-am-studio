@@ -1536,3 +1536,13 @@ Published on 2026-12-31. The sections "In v2.0.0" and "After v1.0.32" above desc
   message to end reached tao during the setup, tao panicked, and the box "could not start" held the process until the Restart Manager gave up
   after 30 s. Fixed: the app ends at once in that phase. With a dry-run package such an uninstall takes 4 to 7 s in 9 of 10 runs; one took
   16 s, with the app gone after 0.4 s and two WebView2 processes still there 3 s later, and did not repeat.
+- v2.2.1 was published on 2027-01-01. The installed 2.2.0 found it, had it ready after 14 s and reopened as 2.2.1 on a hidden desktop; the 24 data
+  files and the database were kept and the four programs are byte-identical to the release.
+
+## v2.3.0
+
+- The small update package on a GitHub Windows machine: 19.4 MB instead of 222.7 MB, and 5.9 s instead of 53.7 s to install over an open
+  `vang-cli mcp`. Without an install, or with another runtime, it refuses with code 2 and leaves nothing behind.
+- Opened by hand it used to reach Tauri's page that uninstalls the old Vang before the new files are copied, and only then refused, so Vang was
+  gone. It now refuses before the first page; `release.yml` opens it by hand over an install on every run.
+- An installed app takes the small package only from 2.3.0 on: the update that brings 2.3.0 is the full one.
