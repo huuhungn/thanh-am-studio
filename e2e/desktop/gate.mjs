@@ -188,7 +188,8 @@ try {
   }
   report.render_s = Math.round((Date.now() - tr) / 1000);
   report.render_duration_ms = render.result.duration_ms;
-  report.render_expected_ms = report.audio_ms + 300 * N;
+  // The render plays each take between its trims, which the app sets around the speech, and then the gap.
+  report.render_expected_ms = p.segments.reduce((a, s) => a + (s.trim_end_ms ?? s.takes.find((t) => t.id === s.selected_take_id)?.duration_ms ?? 0) - s.trim_start_ms + s.gap_ms, 0);
   copyFileSync(render.result.path, join(pack, 'full-render.wav'));
   // The app saves the render to the chosen file on its next poll after the job succeeds.
   for (let i = 0; i < 60 && !(existsSync(savedRender) && statSync(savedRender).size > 0); i++) await sleep(500);
