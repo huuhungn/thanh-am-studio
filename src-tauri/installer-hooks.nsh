@@ -72,7 +72,8 @@ Var VangOwned
 ; would wait 30 seconds for it. Its workers end with it; the pause lets Windows release their files. The plugin goes by the name
 ; alone, so it is asked only when dir has one. An agent may start it again at once, which locks the file, and the Restart Manager's
 ; Ctrl+C then ends the agent too, in the console they share: so its name goes first (Windows renames a running program), and comes
-; back with the last file of an install. Changes $R9.
+; back with the last program file of an install. One that cannot be ended (an elevated one) gets its name back and is left to
+; the checks after this. Changes $R9.
 !macro VangCloseCli dir
   ${If} ${FileExists} "${dir}\vang-cli.exe"
     Delete "${dir}\vang-cli.old.exe"
@@ -83,6 +84,9 @@ Var VangOwned
       Sleep 1000
     ${EndIf}
     Delete "${dir}\vang-cli.old.exe"
+    ${If} ${FileExists} "${dir}\vang-cli.old.exe"
+      Rename "${dir}\vang-cli.old.exe" "${dir}\vang-cli.exe"
+    ${EndIf}
   ${EndIf}
 !macroend
 
@@ -242,6 +246,8 @@ Var VangOwned
     ${EndIf}
   ${EndIf}
   !insertmacro VangCloseApp "$INSTDIR" "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  ; The uninstaller of 2.2.0 can leave a vang-cli.exe that an agent keeps running, without the app.
+  !insertmacro VangCloseCli "$INSTDIR"
   !insertmacro VangCloseApp "$INSTDIR" "${VANG_OLDEXE}" "${VANG_OLD2}"
   !insertmacro VangCloseApp "$LOCALAPPDATA\${VANG_OLD1}" "${VANG_OLDEXE}" "${VANG_OLD2}"
   !insertmacro VangCloseApp "$LOCALAPPDATA\${VANG_OLD2}" "${VANG_OLDEXE}" "${VANG_OLD2}"

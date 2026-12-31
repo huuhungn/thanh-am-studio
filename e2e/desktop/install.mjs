@@ -3,11 +3,11 @@
 import {spawn, spawnSync, execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {createInterface} from 'node:readline';
-import {appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, statSync} from 'node:fs';
+import {appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import {join, relative} from 'node:path';
 import {tmpdir} from 'node:os';
 
-if (!process.env.GITHUB_ACTIONS) throw Error('this replaces the installed Vang; run it only in GitHub Actions');
+if (process.env.RUNNER_ENVIRONMENT !== 'github-hosted') throw Error('this replaces the installed Vang; run it only on a machine of GitHub Actions');
 const [setup, ...only] = process.argv.slice(2);
 const dir = join(process.env.LOCALAPPDATA, 'Vang'), cli = join(dir, 'vang-cli.exe'), data = join(process.env.LOCALAPPDATA, 'studio.thanham.desktop');
 const tmp = mkdtempSync(join(tmpdir(), 'vang-install-')), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -35,10 +35,11 @@ const clients = [];
 const client = async ({busy = false, respawn = false} = {}) => {
   const c = {starts: 0, closed: false, failed: 0};
   const start = () => new Promise((ready) => {
+    if (c.closed) return ready(false);
     c.starts++;
-    c.p = spawn(cli, ['mcp'], {stdio: ['pipe', 'pipe', 'ignore']});
-    const again = () => { ready(false); if (respawn && !c.closed) setTimeout(start, 100); };
-    c.p.on('error', () => { c.failed++; again(); });
+    const again = () => { ready(false); if (respawn) setTimeout(start, 100); }, fail = () => { c.failed++; again(); };
+    try { c.p = spawn(cli, ['mcp'], {stdio: ['pipe', 'pipe', 'ignore']}); } catch { return fail(); } // EBUSY while the installer writes it
+    c.p.on('error', fail);
     c.p.on('exit', again);
     c.p.stdin.on('error', () => {});
     const send = (m) => c.p.stdin.write(JSON.stringify({jsonrpc: '2.0', ...m}) + '\n');
@@ -67,32 +68,36 @@ process.on('SIGINT', () => { interrupts++; });
 const report = (name, ok, facts) => { ok &&= !interrupts; bad += ok ? 0 : 1; console.log(`${ok ? 'PASS' : 'FAIL'} ${name} ${JSON.stringify({...facts, interrupts})}`); interrupts = 0; };
 
 const KINDS = {idle: [{}, {}], busy: [{busy: true}], respawn: [{respawn: true}]};
-const install = async (kind, args) => {
+const install = async (kind, args, before = () => {}) => {
   mark();
   for (const o of KINDS[kind]) await client(o);
+  before();
   const mine = clients.slice(), r = await run(setup, args), d = compare(), left = running();
   const starts = mine.map((c) => c.starts), failed = mine.map((c) => c.failed);
   closeClients();
   await sleep(500);
   const fresh = spawnSync(cli, ['status']).status;
-  report(`install ${args.join(' ')} over, ${kind}`, r.code === 0 && !d.missing.length && !d.stale.length && !d.extra.length && fresh === 0 && entry(), {...r, ...d, left, starts, failed, status: fresh});
+  report(`install ${args.join(' ')} over${before.name === 'orphan' ? ' a folder without the app' : ''}, ${kind}`, r.code === 0 && !d.missing.length && !d.stale.length && !d.extra.length && fresh === 0 && entry(), {...r, ...d, left, starts, failed, status: fresh});
   if (args.includes('/R')) report('the app is open again', await until(() => running().some((x) => x.startsWith('vang.exe')), 20_000), {});
 };
 const uninstall = async (kind) => {
   if (!existsSync(cli)) await run(setup, ['/S']);
   for (const o of KINDS[kind]) await client(o);
-  const mine = clients.slice(), kept = walk(data).length, began = Date.now(), r = await run(join(dir, 'uninstall.exe'), ['/S']);
+  mkdirSync(data, {recursive: true});
+  writeFileSync(join(data, 'kept.txt'), 'x');
+  const mine = clients.slice(), began = Date.now(), r = await run(join(dir, 'uninstall.exe'), ['/S']);
   const gone = await until(() => !existsSync(dir) && !entry(), 60_000), s = ((Date.now() - began) / 1000).toFixed(1);
   await sleep(1500);
   const left = walk(dir), procs = running();
   closeClients();
-  report(`uninstall /S, ${kind}`, gone && !left.length && !existsSync(dir) && !LINKS.some(existsSync) && walk(data).length >= kept, {code: r.code, goneAfter: s, folder: existsSync(dir), left: left.slice(0, 8), entry: entry(), links: LINKS.filter(existsSync), procs, starts: mine.map((c) => c.starts), data: [kept, walk(data).length]});
+  report(`uninstall /S, ${kind}`, gone && !left.length && !existsSync(dir) && !LINKS.some(existsSync) && existsSync(join(data, 'kept.txt')), {code: r.code, goneAfter: s, folder: existsSync(dir), left: left.slice(0, 8), entry: entry(), links: LINKS.filter(existsSync), procs, starts: mine.map((c) => c.starts)});
 };
 
 const first = await run(setup, ['/S']);
 report('first install', first.code === 0 && !compare().missing.length, {...first, files: want.size, MiB: Math.round([...want.keys()].reduce((n, f) => n + statSync(join(dir, f)).size, 0) / 2 ** 20)});
 const PHASES = {
   silent: (k) => install(k, ['/S']),
+  orphan: (k) => install(k, ['/S'], function orphan() { rmSync(join(dir, 'vang.exe')); }), // what an uninstaller up to 2.2.0 can leave
   update: (k) => install(k, ['/P', '/UPDATE', '/R']), // the updater's arguments; from the second on the app is open too
   uninstall,
 };
