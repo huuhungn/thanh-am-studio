@@ -1,13 +1,22 @@
 //! Plain text of an EPUB book in reading order, one line per paragraph, each chapter opening with a `# Title` line
-//! (the import turns those into chapters). Uses the zip reader of `docx`.
-use crate::docx::{part, MAX_DOCUMENT_XML, MAX_TEXT};
+//! (the import turns those into chapters). The book's own table of contents says where chapters open; without one of
+//! use, its headings do. Uses the zip reader of `docx`.
+use crate::docx::{joint, part, MAX_DOCUMENT_XML, MAX_TEXT};
 use quick_xml::{escape::{resolve_html5_entity, unescape}, events::{BytesStart, Event}, Reader};
-use std::collections::{HashMap, HashSet};
+use std::{borrow::Cow, collections::{HashMap, HashSet}};
 
 const INVALID: &str = "INVALID_EPUB";
 const TOO_LARGE: &str = "TEXT_FILE_TOO_LARGE";
 /// Far above any real book. Finding a file walks the whole zip directory, so a made-up reading order must not repeat that without end.
 const MAX_CHAPTERS: usize = 10_000;
+/// Bytes of a file's path up to which its links are followed: each one is resolved against that path.
+const MAX_BASE: usize = 1_000;
+/// Levels of a table of contents told apart; deeper ones count as the last.
+const MAX_DEPTH: usize = 8;
+/// Bytes of text (some six minutes read aloud) that a nested entry holds on average to be a chapter, not a small section.
+const MIN_CHAPTER: usize = 6_000;
+/// Bytes from which a line is prose, never an entry of a printed contents page.
+const PROSE: usize = 300;
 /// Elements inside a line of text; any other element ends the line.
 const INLINE: &[&str] = &[
     "a", "abbr", "b", "bdi", "bdo", "big", "cite", "code", "data", "del", "dfn", "em", "font", "i", "img", "ins", "kbd", "label", "mark", "q", "rb", "ruby", "s", "samp", "small", "span", "strike", "strong", "sub", "sup", "time",
@@ -48,15 +57,33 @@ fn elements(xml: &str, mut f: impl FnMut(&str, &BytesStart)) -> Result<(), Strin
     }
 }
 
-/// The zip entry that `href` in the file `base` points to: fragment dropped, `%XX` decoded, `.` and `..` resolved.
-fn resolve(base: &str, href: &str) -> String {
-    let (href, mut bytes, mut i) = (href.split('#').next().unwrap_or(""), Vec::new(), 0);
+/// The text that an event inside an element stands for.
+fn chars<'a>(event: &'a Event) -> Option<Cow<'a, str>> {
+    Some(match event {
+        Event::Text(t) => Cow::Borrowed(&**t),
+        Event::CData(t) => Cow::Borrowed(&**t),
+        Event::GeneralRef(r) => match r.resolve_char_ref() {
+            Ok(Some(c)) => c.to_string().into(),
+            _ => resolve_html5_entity(r).unwrap_or(" ").into(),
+        },
+        _ => return None,
+    })
+}
+
+/// `%XX` decoded.
+fn decode(href: &str) -> String {
+    let (mut bytes, mut i) = (Vec::new(), 0);
     while let Some(&b) = href.as_bytes().get(i) {
         let code = if b == b'%' { href.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok()) } else { None };
         bytes.push(code.unwrap_or(b));
         i += if code.is_some() { 3 } else { 1 };
     }
-    let path = String::from_utf8_lossy(&bytes);
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// The zip entry that `href` in the file `base` points to: fragment dropped, `%XX` decoded, `.` and `..` resolved.
+fn resolve(base: &str, href: &str) -> String {
+    let path = decode(href.split('#').next().unwrap_or(""));
     let mut out: Vec<&str> = if path.starts_with('/') { Vec::new() } else { base.split('/').collect() };
     out.pop();
     for step in path.split('/') {
@@ -88,26 +115,126 @@ fn is_note(before: &str, text: &str, marked: bool) -> bool {
     !mark.is_empty() && mark.chars().all(|c| c.is_ascii_digit() || "[]()*†‡".contains(c)) && (marked || glued || mark.contains(['[', '*', '†', '‡']))
 }
 
+/// The words of `text` alone, with a space around each, so that two titles compare whatever their case and punctuation.
+fn words(text: &str) -> String {
+    text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).fold(" ".into(), |all, w| all + &w.to_lowercase() + " ")
+}
+
+/// An entry of the book's own table of contents: how deep it is nested, its title, and the file and id it points to.
+struct Entry {
+    depth: usize,
+    title: String,
+    path: String,
+    id: String,
+}
+
+/// The entries of an EPUB 3 `<nav epub:type="toc">` or an EPUB 2 `<navMap>` in the file `base`, and the pages that the
+/// landmarks next to it call the printed contents. Broken markup ends the list.
+fn contents(xml: &str, base: &str) -> (Vec<Entry>, Vec<String>) {
+    let (mut entries, mut printed) = (Vec::new(), Vec::new());
+    if base.len() > MAX_BASE {
+        return (entries, printed);
+    }
+    let mut reader = lenient(xml);
+    // the kind of `<nav>` around, the link being read, and whether text belongs to a title
+    let (mut toc, mut landmarks, mut depth, mut title, mut link, mut titling) = (false, false, 0usize, String::new(), None::<String>, false);
+    while let Ok(event) = reader.read_event() {
+        let mut found = None;
+        match &event {
+            Event::Eof => break,
+            Event::Start(e) => match &*e.local_name().as_ref().to_ascii_lowercase() {
+                "nav" => {
+                    let kind = attr(e, "epub:type").unwrap_or_default();
+                    let is = |name| kind.split_whitespace().any(|k| k == name);
+                    (toc, landmarks, depth) = (is("toc"), is("landmarks"), 0);
+                }
+                "ol" | "navpoint" => depth += 1,
+                "a" if toc => (link, title, titling) = (attr(e, "href"), String::new(), true),
+                "a" if landmarks && attr(e, "epub:type").is_some_and(|t| t.split_whitespace().any(|t| t == "toc")) => printed.extend(attr(e, "href").map(|h| resolve(base, &h))),
+                "br" => title.push(' '),
+                "navlabel" => (title, titling) = (String::new(), depth > 0),
+                "content" if depth > 0 => found = attr(e, "src"),
+                _ => {}
+            },
+            Event::End(e) => match &*e.local_name().as_ref().to_ascii_lowercase() {
+                "nav" => (toc, landmarks) = (false, false),
+                "ol" | "navpoint" => depth = depth.saturating_sub(1),
+                "a" => (found, titling) = (link.take(), false),
+                "navlabel" => titling = false,
+                _ => {}
+            },
+            _ if titling => title.push_str(&chars(&event).unwrap_or_default()),
+            _ => {}
+        }
+        if let Some(href) = found {
+            let title = std::mem::take(&mut title).split_whitespace().collect::<Vec<_>>().join(" ");
+            if title.contains(char::is_alphanumeric) {
+                entries.push(Entry { depth: depth.min(MAX_DEPTH), title, path: resolve(base, &href), id: decode(href.split_once('#').map_or("", |h| h.1)) });
+            }
+        }
+    }
+    (entries, printed)
+}
+
+/// Where an entry of the contents points: the line and the byte of the text, and whether its file starts there.
+struct Place {
+    line: usize,
+    at: usize,
+    first: bool,
+    entry: usize,
+}
+
+/// What a page is made of, to tell a printed table of contents from the book's text.
+#[derive(Default)]
+struct Page {
+    lines: usize,
+    /// Lines that are mostly a link to another file of the reading order.
+    linked: usize,
+    prose: bool,
+    targets: HashSet<usize>,
+}
+
+impl Page {
+    /// Whether the page only lists links to chapters. When the book itself says so (`declared`), half its lines being
+    /// links are enough; otherwise one line in five or so may be none. In doubt it is text.
+    fn is_contents(&self, declared: bool) -> bool {
+        let others = self.lines - self.linked;
+        !self.prose && if declared { self.targets.len() > 1 && others <= self.linked } else { self.targets.len() > 2 && others <= 1 + self.linked / 4 }
+    }
+}
+
 #[derive(Default)]
 struct Book {
     out: String,
     /// The last line written is a chapter title.
     titled: bool,
+    /// The contents says where chapters open, so a heading is a line like any other; for each line, whether it is one.
+    heads: Option<Vec<bool>>,
+    places: Vec<Place>,
+    /// Entries of the contents that point to the next line written, and those that point into the line being read.
+    next: Vec<usize>,
+    inside: Vec<usize>,
+    page: Page,
 }
 
 impl Book {
     /// Writes `line` with its spaces collapsed and empties it. Two titles in a row ("Chapter 1", "The storm") are one.
-    fn end_line(&mut self, line: &mut String, title: bool) -> Result<(), String> {
+    /// `linked` letters of it are links to other files of the book.
+    fn end_line(&mut self, line: &mut String, title: bool, heading: bool, linked: usize) -> Result<(), String> {
         let text = std::mem::take(line).split_whitespace().collect::<Vec<_>>().join(" ");
         if text.is_empty() {
+            self.next.append(&mut self.inside);
             return Ok(());
         }
+        self.page.prose |= text.len() >= PROSE;
+        self.page.linked += usize::from(linked > 0 && linked * 2 > letters(&text));
+        let title = title && self.heads.is_none();
         if self.out.len() + text.len() + 4 > MAX_TEXT {
             return Err(TOO_LARGE.into());
         }
         let last = self.out.rsplit('\n').next().unwrap_or("");
         if title && self.titled && last.len() < 200 {
-            self.out.push_str(if last.ends_with(['.', ',', ':', ';', '!', '?', '…']) { " " } else { ". " });
+            self.out.push_str(joint(last));
         } else {
             if !self.out.is_empty() {
                 self.out.push('\n');
@@ -116,12 +243,23 @@ impl Book {
                 self.out.push_str("# ");
             }
         }
+        if let Some(heads) = &mut self.heads {
+            self.places.extend(self.next.drain(..).map(|entry| Place { line: heads.len(), at: self.out.len(), first: self.page.lines == 0, entry }));
+            self.next.append(&mut self.inside);
+            heads.push(heading);
+        }
+        self.page.lines += 1;
         self.out.push_str(if title { &text } else { text.trim_start_matches("# ") });
         self.titled = title;
         Ok(())
     }
 
-    fn add(&mut self, xhtml: &str) -> Result<(), String> {
+    /// Reads the file `path`; `ids` are the entries of the contents that point into it, by id ("" for the file itself).
+    /// `files` numbers the reading order.
+    fn add(&mut self, xhtml: &str, path: &str, files: &HashMap<&str, usize>, mut ids: HashMap<&str, Vec<usize>>) -> Result<(), String> {
+        self.page = Page::default();
+        self.next.extend(ids.remove("").unwrap_or_default());
+        let (line_before, placed_before, start) = (self.heads.as_ref().map_or(0, Vec::len), self.places.len(), self.out.len());
         let mut rest = xhtml.trim_start_matches('\u{feff}');
         let mut reader = lenient(rest);
         let (mut line, mut heading, mut titles) = (String::new(), None::<u8>, 0usize);
@@ -129,6 +267,8 @@ impl Book {
         let (mut skip, mut unclosed) = (None::<(String, usize, &str)>, Vec::<String>::new());
         // where the text of a link starts, and whether the book says that it is a note
         let (mut link, mut raised) = (None::<(usize, bool)>, 0usize);
+        // where the text of a link to another file starts, and how many letters of the line such links hold
+        let (mut away, mut linked) = (None::<usize>, 0usize);
         loop {
             let event = reader.read_event().map_err(|_| INVALID)?;
             // A file's first heading of any level opens a chapter, and so does every later h1 or h2.
@@ -138,8 +278,12 @@ impl Book {
                     if title && !line.is_empty() {
                         titles += 1;
                     }
-                    self.end_line(&mut line, title)?;
-                    raised = 0;
+                    if let Some(from) = away.as_mut() {
+                        linked += letters(line.get(*from..).unwrap_or(""));
+                        *from = 0; // a link around whole paragraphs goes on
+                    }
+                    self.end_line(&mut line, title, heading.is_some(), linked)?;
+                    (raised, linked) = (0, 0);
                 }};
             }
             if let Some((name, depth, after)) = skip.as_mut() {
@@ -184,7 +328,11 @@ impl Book {
                         }
                     } else if name == "a" {
                         let note = raised > 0 || kind.contains("noteref") || attr(&e, "role").is_some_and(|r| r.contains("noteref"));
-                        link = attr(&e, "href").filter(|h| h.contains('#')).map(|_| (line.len(), note));
+                        let href = attr(&e, "href");
+                        let target = href.as_deref().filter(|_| path.len() <= MAX_BASE).and_then(|h| files.get(&*resolve(path, h)).copied()).filter(|to| files.get(path) != Some(to));
+                        self.page.targets.extend(target);
+                        away = target.map(|_| line.len());
+                        link = href.filter(|h| h.contains('#')).map(|_| (line.len(), note));
                     } else if name == "sup" {
                         raised += 1;
                         if let Some((_, note)) = link.as_mut() {
@@ -200,12 +348,21 @@ impl Book {
                             heading = Some(level - b'0');
                         }
                     }
+                    for name in if ids.is_empty() { &[][..] } else { &["id", "name"] } {
+                        if let Some(entries) = attr(&e, name).and_then(|id| ids.remove(&*id)) {
+                            // a mark after the text of a paragraph belongs to what follows it
+                            if line.is_empty() || heading.is_some() { &mut self.next } else { &mut self.inside }.extend(entries);
+                        }
+                    }
                 }
                 Event::End(e) => {
                     let name = e.local_name().as_ref().to_ascii_lowercase();
                     if name == "a" {
                         if let Some((at, _)) = link.take().filter(|&(at, note)| line.get(at..).is_some_and(|text| is_note(&line[..at], text, note))) {
                             line.truncate(at);
+                        }
+                        if let Some(from) = away.take() {
+                            linked += letters(line.get(from..).unwrap_or(""));
                         }
                     } else if name == "sup" {
                         raised = raised.saturating_sub(1);
@@ -216,17 +373,136 @@ impl Book {
                         }
                     }
                 }
-                Event::Text(t) => push(&mut line, &t),
-                Event::CData(t) => push(&mut line, &t),
-                Event::GeneralRef(r) => match r.resolve_char_ref() {
-                    Ok(Some(c)) => push(&mut line, c.encode_utf8(&mut [0; 4])),
-                    _ => push(&mut line, resolve_html5_entity(&r).unwrap_or(" ")),
-                },
-                _ => {}
+                other => push(&mut line, &chars(&other).unwrap_or_default()),
             }
         }
-        self.end_line(&mut line, false)
+        self.end_line(&mut line, false, false, linked)?;
+        // an id the file lacks leaves the file itself, unless another entry has its start
+        let lost = ids.into_values().flatten().min().filter(|_| self.page.lines > 0 && !self.places[placed_before..].iter().any(|p| p.line == line_before));
+        if let Some(entry) = lost {
+            self.places.push(Place { line: line_before, at: start, first: true, entry });
+        }
+        Ok(())
     }
+
+    /// The text with a `# Title` line where each chapter of the contents opens, or None when it has fewer than two.
+    /// Its top levels are chapters, and so is a deeper one that mostly starts files of its own or holds long texts:
+    /// parts and chapters are, the small sections of a chapter are not.
+    fn with_chapters(mut self, entries: &[Entry]) -> Result<Option<String>, String> {
+        let (heads, depth_of) = (self.heads.take().unwrap_or_default(), |p: &Place| entries[p.entry].depth);
+        self.places.sort_unstable_by_key(|p| (p.line, p.entry));
+        let mut deepest = None;
+        for depth in 0..=MAX_DEPTH {
+            let (mut places, mut own, mut firsts, mut length) = (0, 0, 0, 0);
+            let mut end = (usize::MAX, self.out.len(), self.out.len());
+            for p in self.places.iter().rev().filter(|p| depth_of(p) <= depth) {
+                if p.line != end.0 {
+                    (places, end) = (places + 1, (p.line, p.at, end.1));
+                }
+                if depth_of(p) == depth {
+                    (own, firsts, length) = (own + 1, firsts + usize::from(p.first), length + end.2 - p.at);
+                }
+            }
+            if own == 0 {
+                continue;
+            }
+            if deepest.is_some() && firsts * 2 <= own && length < own * MIN_CHAPTER {
+                break;
+            }
+            if places > 1 {
+                deepest = Some(depth);
+            }
+        }
+        let Some(deepest) = deepest else { return Ok(None) };
+        // the entries at one place: the last one, with the parts it is nested in
+        let mut chapters: Vec<(usize, Vec<&Entry>)> = Vec::new();
+        for p in self.places.iter().filter(|p| depth_of(p) <= deepest) {
+            if chapters.last().is_none_or(|c| c.0 != p.line) {
+                chapters.push((p.line, Vec::new()));
+            }
+            if let Some((_, titles)) = chapters.last_mut() {
+                titles.retain(|e| e.depth < depth_of(p));
+                titles.push(&entries[p.entry]);
+            }
+        }
+        let lines: Vec<&str> = self.out.split('\n').collect();
+        let (mut out, mut at) = (String::with_capacity(self.out.len()), 0);
+        for (i, (line, titles)) in chapters.iter().enumerate() {
+            let end = chapters.get(i + 1).map_or(lines.len(), |c| c.0);
+            let title = titles.iter().fold(String::new(), |all, e| if all.is_empty() { e.title.clone() } else { format!("{all}{}{}", joint(&all), e.title) });
+            let (title, printed) = opening(&title, &lines[*line..end], &heads[*line..end]);
+            for text in lines[at..*line].iter().copied().chain([&*format!("# {title}")]) {
+                if out.len() + text.len() + 1 > MAX_TEXT {
+                    return Err(TOO_LARGE.into());
+                }
+                out.push_str(if out.is_empty() { "" } else { "\n" });
+                out.push_str(text);
+            }
+            at = line + printed;
+        }
+        for text in &lines[at..] {
+            out.push('\n');
+            out.push_str(text);
+        }
+        if out.len() > MAX_TEXT { Err(TOO_LARGE.into()) } else { Ok(Some(out)) }
+    }
+}
+
+fn letters(text: &str) -> usize {
+    text.chars().filter(|c| c.is_alphanumeric()).count()
+}
+
+/// The title to read for a chapter that the contents calls `title`, and how many of its first `lines` print that title
+/// and are left out. Headings that say more than the contents ("Chapter 1" over the name) are the title themselves.
+fn opening(title: &str, lines: &[&str], heads: &[bool]) -> (String, usize) {
+    let (wanted, mut said, mut part_of) = (words(title), String::from(" "), 0);
+    let mut headings = true;
+    for (i, line) in lines.iter().enumerate().take(4).take_while(|(_, l)| l.len() < PROSE) {
+        let own = words(line);
+        said.push_str(&own[1..]);
+        headings &= heads[i];
+        if said == wanted {
+            return (title.into(), i + 1);
+        }
+        if own == wanted && said.len() < 200 || headings && said.contains(&wanted) {
+            return (lines[..i].iter().rev().fold(line.to_string(), |all, l| format!("{l}{}{all}", joint(l))), i + 1);
+        }
+        if headings && said.len() > 1 && wanted.contains(&said) {
+            part_of = i + 1;
+        }
+    }
+    (title.into(), part_of)
+}
+
+/// The book's text, its chapters opening where `entries` say or, without any, at its headings. None when the entries
+/// name fewer than two places in it. `printed` are the pages that the book calls its table of contents.
+fn read(pages: &[(String, String)], printed: &HashSet<String>, entries: &[Entry]) -> Result<Option<String>, String> {
+    let files: HashMap<&str, usize> = pages.iter().enumerate().map(|(i, (path, _))| (&**path, i)).collect();
+    let mut ids: Vec<HashMap<&str, Vec<usize>>> = vec![HashMap::new(); pages.len()];
+    for (i, e) in entries.iter().enumerate() {
+        if let Some(&file) = files.get(&*e.path) {
+            ids[file].entry(&e.id).or_default().push(i);
+        }
+    }
+    if !entries.is_empty() && ids.iter().map(HashMap::len).sum::<usize>() < 2 {
+        return Ok(None);
+    }
+    let mut book = Book { heads: (!entries.is_empty()).then(Vec::new), ..Book::default() };
+    for ((path, xhtml), ids) in pages.iter().zip(ids) {
+        let before = (book.out.len(), book.titled, book.heads.as_ref().map_or(0, Vec::len), book.places.len());
+        book.add(xhtml, path, &files, ids)?;
+        if book.page.is_contents(printed.contains(path)) {
+            book.out.truncate(before.0);
+            book.titled = before.1;
+            if let Some(heads) = &mut book.heads {
+                heads.truncate(before.2);
+            }
+            // a part whose page only lists its chapters still gives its title to the first of them
+            let left: Vec<usize> = book.places.drain(before.3..).map(|p| p.entry).collect();
+            book.next.extend(left);
+        }
+    }
+    if entries.is_empty() { Ok(Some(book.out)) } else { book.with_chapters(entries) }
 }
 
 /// The text of an EPUB 2 or 3 book. `EPUB_LOCKED` when its text is encrypted (DRM), `INVALID_EPUB` when it is no EPUB.
@@ -238,15 +514,29 @@ pub fn epub_text(zip: &[u8]) -> Result<String, String> {
         }
     })?;
     let package = package.ok_or(INVALID)?;
-    let (mut items, mut spine) = (HashMap::new(), Vec::new());
+    let (mut items, mut spine, mut hrefs) = (HashMap::new(), Vec::new(), HashMap::new());
+    // the tables of contents of EPUB 3 and EPUB 2, and the pages the book calls its printed one
+    let (mut nav, mut ncx, mut toc, mut printed) = (None, None, None, HashSet::new());
     elements(&file(zip, &package)?.ok_or(INVALID)?, |name, e| match name {
         "item" => {
-            let is_text = attr(e, "media-type").is_some_and(|t| t.contains("html")) && !attr(e, "properties").is_some_and(|p| p.split_whitespace().any(|p| p == "nav"));
-            if let (true, Some(id), Some(href)) = (is_text, attr(e, "id"), attr(e, "href")) {
-                items.insert(id, href);
+            let (id, href, kind) = (attr(e, "id"), attr(e, "href"), attr(e, "media-type").unwrap_or_default());
+            let is_nav = attr(e, "properties").is_some_and(|p| p.split_whitespace().any(|p| p == "nav"));
+            if is_nav && nav.is_none() {
+                nav = href.clone();
+            } else if kind == "application/x-dtbncx+xml" && ncx.is_none() {
+                ncx = href.clone();
+            }
+            if let (Some(id), Some(href)) = (id, href) {
+                if kind.contains("html") && !is_nav {
+                    items.insert(id, href);
+                } else {
+                    hrefs.insert(id, href);
+                }
             }
         }
+        "spine" => toc = attr(e, "toc"),
         "itemref" if attr(e, "linear").as_deref() != Some("no") => spine.extend(attr(e, "idref")),
+        "reference" if attr(e, "type").as_deref() == Some("toc") && package.len() <= MAX_BASE => printed.extend(attr(e, "href").map(|h| resolve(&package, &h))),
         _ => {}
     })?;
     // the same file also lists fonts that are only obfuscated, so it is the encrypted chapters that count
@@ -258,7 +548,7 @@ pub fn epub_text(zip: &[u8]) -> Result<String, String> {
             }
         })?;
     }
-    let (mut book, mut read, mut listed, mut seen) = (Book::default(), 0, HashSet::new(), HashSet::new());
+    let (mut pages, mut size, mut listed, mut seen) = (Vec::new(), 0, HashSet::new(), HashSet::new());
     for (id, href) in spine.iter().filter_map(|id| items.get_key_value(id)) {
         if !listed.insert(id) {
             continue;
@@ -274,11 +564,26 @@ pub fn epub_text(zip: &[u8]) -> Result<String, String> {
             continue; // a book lists each file once
         }
         let xhtml = file(zip, &path)?.ok_or(INVALID)?;
-        read += xhtml.len();
-        if read > MAX_DOCUMENT_XML {
+        size += xhtml.len();
+        if size > MAX_DOCUMENT_XML {
             return Err(TOO_LARGE.into());
         }
-        book.add(&xhtml)?;
+        pages.push((path, xhtml));
     }
-    Ok(book.out)
+    // a contents that is missing, broken or of no use is no reason to refuse the book
+    let ncx = toc.and_then(|id| hrefs.remove(&id)).or(ncx);
+    let mut lists = Vec::new();
+    for path in [nav, ncx].into_iter().flatten().map(|href| resolve(&package, &href)) {
+        if let Ok(Some(xml)) = file(zip, &path) {
+            let (entries, pages) = contents(&xml, &path);
+            lists.push(entries);
+            printed.extend(pages);
+        }
+    }
+    for entries in lists.iter().filter(|l| !l.is_empty()) {
+        if let Some(text) = read(&pages, &printed, entries)? {
+            return Ok(text);
+        }
+    }
+    read(&pages, &printed, &[]).map(Option::unwrap_or_default)
 }

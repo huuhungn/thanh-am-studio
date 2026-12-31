@@ -118,3 +118,163 @@ fn does_not_go_over_the_same_spaces_for_every_cell() {
     assert!(text(&format!("<table><tr>{spaces}A{cells}</tr></table>")).starts_with("A,"));
     assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
 }
+
+/// A book of `files` (name, body) in reading order, with the body of its EPUB 3 contents, its EPUB 2 contents (`navMap`) and a `guide`; an empty one is left out.
+fn book(files: &[(&str, &str)], nav: &str, ncx: &str, guide: &str) -> Vec<u8> {
+    let mut items: String = files.iter().enumerate().map(|(i, (name, _))| format!(r#"<item id="c{i}" href="Text/{}" media-type="application/xhtml+xml"/>"#, name.replace(' ', "%20"))).collect();
+    let refs: String = (0..files.len()).map(|i| format!(r#"<itemref idref="c{i}"/>"#)).collect();
+    let page = |body: &str| format!(r#"<html xmlns:epub="http://www.idpf.org/2007/ops"><head><title>Never read</title></head><body>{body}</body></html>"#);
+    let mut parts: Vec<(String, String)> = files.iter().map(|(name, body)| (format!("OEBPS/Text/{name}"), page(body))).collect();
+    if !nav.is_empty() {
+        items += r#"<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>"#;
+        parts.push(("OEBPS/nav.xhtml".into(), page(nav)));
+    }
+    if !ncx.is_empty() {
+        items += r#"<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>"#;
+        parts.push(("OEBPS/toc.ncx".into(), format!("<ncx><docTitle><text>The book</text></docTitle><navMap>{ncx}</navMap><pageList><pageTarget><navLabel><text>1</text></navLabel><content src=\"Text/a.xhtml\"/></pageTarget></pageList></ncx>")));
+    }
+    parts.push(("OEBPS/content.opf".into(), format!("<package><manifest>{items}</manifest><spine>{refs}</spine><guide>{guide}</guide></package>")));
+    let mut all: Vec<(&str, &[u8], bool)> = vec![("META-INF/container.xml", CONTAINER, true)];
+    all.extend(parts.iter().map(|(name, text)| (name.as_str(), text.as_bytes(), true)));
+    zip_parts(&all)
+}
+
+/// An EPUB 3 contents of `(title, href)`; a nested list is written into the title's place by the caller.
+fn toc(entries: &[(&str, &str)]) -> String {
+    format!(r#"<nav epub:type="toc"><h1>Contents</h1><ol>{}</ol></nav>"#, entries.iter().map(|(title, href)| format!(r#"<li><a href="{href}">{title}</a></li>"#)).collect::<String>())
+}
+
+fn point(title: &str, src: &str, inner: &str) -> String {
+    format!(r#"<navPoint><navLabel><text>{title}</text></navLabel><content src="{src}"/>{inner}</navPoint>"#)
+}
+
+fn read(files: &[(&str, &str)], nav: &str) -> String {
+    epub_text(&book(files, nav, "", "")).unwrap()
+}
+
+#[test]
+fn the_contents_of_the_book_set_the_chapters() {
+    let files = [("a.xhtml", "<h1>Lời tựa</h1><p>Tựa.</p>"), ("b c.xhtml", "<h2>Một</h2><p>A.</p><h2>Mục nhỏ</h2><p>B.</p><h2 id=\"hai\">Hai</h2><p>C.</p>")];
+    let expected = "Lời tựa\nTựa.\n# Một\nA.\nMục nhỏ\nB.\n# Hai\nC.";
+    assert_eq!(read(&files, &toc(&[("Một", "Text/b%20c.xhtml"), ("Hai", "./x/../Text/b%20c.xhtml#h%61i")])), expected);
+    let ncx = point("Một", "Text/b%20c.xhtml", "") + &point("Hai", "Text/b%20c.xhtml#hai", "");
+    assert_eq!(epub_text(&book(&files, "", &ncx, "")).unwrap(), expected);
+    // an EPUB 3 contents that says nothing leaves it to the EPUB 2 one
+    assert_eq!(epub_text(&book(&files, "<nav epub:type=\"landmarks\"><ol><li><a href=\"Text/a.xhtml\">Start</a></li></ol></nav>", &ncx, "")).unwrap(), expected);
+}
+
+#[test]
+fn a_chapter_title_is_read_once() {
+    let opens = |title: &str, body: &str| read(&[("a.xhtml", "<p>A.</p>"), ("b.xhtml", body)], &toc(&[("Mở", "Text/a.xhtml"), (title, "Text/b.xhtml")])).split_once("\n# ").unwrap().1.to_string();
+    assert_eq!(opens("Chương 1: Cơn bão", "<h2>CHƯƠNG 1</h2><h3>Cơn bão</h3><p>B.</p>"), "Chương 1: Cơn bão\nB.");
+    assert_eq!(opens("Chương 1: Cơn bão", "<p>Chương 1</p><p>Cơn bão</p><p>B.</p>"), "Chương 1: Cơn bão\nB.");
+    assert_eq!(opens("Cơn bão", "<h2>Chương 1</h2><h3>Cơn bão</h3><h3>Mục nhỏ</h3><p>B.</p>"), "Chương 1. Cơn bão\nMục nhỏ\nB.");
+    assert_eq!(opens("Cơn bão", "<p>Chương 1</p><p>Cơn bão</p><p>B.</p>"), "Chương 1. Cơn bão\nB.");
+    assert_eq!(opens("Chương 1. Cơn bão", "<h2>Cơn bão</h2><p>B.</p>"), "Chương 1. Cơn bão\nB.");
+    // other words are not the title: a heading of its own, and prose that only holds it
+    assert_eq!(opens("Cơn bão", "<h2>Đêm ấy</h2><p>B.</p>"), "Cơn bão\nĐêm ấy\nB.");
+    assert_eq!(opens("Cơn bão", "<p>Cơn bão đến.</p>"), "Cơn bão\nCơn bão đến.");
+    assert_eq!(opens("I", "<h2>Chương III</h2><p>B.</p>"), "I\nChương III\nB.");
+}
+
+#[test]
+fn a_chapter_opens_where_its_mark_stands() {
+    let files = [("a.xhtml", "<h1><a id=\"c1\"/>Một</h1><p>A.</p><p>Hết một.<a name=\"c2\"/></p><h1>Hai</h1><p>B.</p><span epub:type=\"pagebreak\" id=\"c3\">9</span><h1>Ba</h1><p>C.</p>")];
+    assert_eq!(read(&files, &toc(&[("Một", "Text/a.xhtml#c1"), ("Hai", "Text/a.xhtml#c2"), ("Ba", "Text/a.xhtml#c3")])), "# Một\nA.\nHết một.\n# Hai\nB.\n# Ba\nC.");
+}
+
+#[test]
+fn parts_and_chapters_open_chapters_and_small_sections_do_not() {
+    let files = [("p1.xhtml", "<h1>Phần I</h1>"), ("a.xhtml", "<h2>Một</h2><p>A.</p><h3 id=\"s1\">Mục 1</h3><p>B.</p><h3 id=\"s2\">Mục 2</h3><p>C.</p>"), ("b.xhtml", "<h1>Phần II</h1><h2>Hai</h2><p>D.</p>")];
+    let sections = point("Mục 1", "Text/a.xhtml#s1", "") + &point("Mục 2", "Text/a.xhtml#s2", "");
+    let ncx = point("Phần I", "Text/p1.xhtml", &point("Một", "Text/a.xhtml", &sections)) + &point("Phần II", "Text/b.xhtml", &point("Hai", "Text/b.xhtml", ""));
+    // a part that starts at the same place as its first chapter shares its title
+    assert_eq!(epub_text(&book(&files, "", &ncx, "")).unwrap(), "# Phần I\n# Một\nA.\nMục 1\nB.\nMục 2\nC.\n# Phần II. Hai\nD.");
+    // so does a part whose page only lists its chapters
+    let links = "<h1>Phần I</h1><p><a href=\"a.xhtml\">Một</a></p><p><a href=\"b.xhtml\">Hai</a></p><p><a href=\"c.xhtml\">Ba</a></p>";
+    let three = [("p1.xhtml", links), ("a.xhtml", "<p>A.</p>"), ("b.xhtml", "<p>B.</p>"), ("c.xhtml", "<p>C.</p>")];
+    let ncx = point("Phần I", "Text/p1.xhtml", &(point("Một", "Text/a.xhtml", "") + &point("Hai", "Text/b.xhtml", ""))) + &point("Ba", "Text/c.xhtml", "");
+    assert_eq!(epub_text(&book(&three, "", &ncx, "")).unwrap(), "# Phần I. Một\nA.\n# Hai\nB.\n# Ba\nC.");
+    // chapters inside one file are told from sections by their length
+    let long = |n: usize| format!("<h2 id=\"c{n}\">Chương {n}</h2><p>{}</p>", "Dài. ".repeat(1_000));
+    let (one, two) = (format!("<h1>Phần I</h1>{}{}", long(1), long(2)), format!("<h1>Phần II</h1>{}{}", long(3), long(4)));
+    let nested = |file: &str, a: usize| point(&format!("Chương {a}"), &format!("Text/{file}#c{a}"), "") + &point(&format!("Chương {}", a + 1), &format!("Text/{file}#c{}", a + 1), "");
+    let ncx = point("Phần I", "Text/a.xhtml", &nested("a.xhtml", 1)) + &point("Phần II", "Text/b.xhtml", &nested("b.xhtml", 3));
+    let out = epub_text(&book(&[("a.xhtml", &one), ("b.xhtml", &two)], "", &ncx, "")).unwrap();
+    assert_eq!(out.lines().filter(|l| l.starts_with("# ")).collect::<Vec<_>>(), ["# Phần I", "# Chương 1", "# Chương 2", "# Phần II", "# Chương 3", "# Chương 4"]);
+}
+
+#[test]
+fn entries_without_a_place_of_their_own_open_nothing() {
+    let files = [("bia.xhtml", "<img src=\"bia.jpg\"/>"), ("a.xhtml", "<h1>Một</h1><p>A.</p>"), ("b.xhtml", "<h1>Hai</h1><p>B.</p>")];
+    let entries = [("Bìa", "Text/bia.xhtml"), ("Một", "Text/a.xhtml"), ("Một", "Text/a.xhtml"), ("Mất", "Text/a.xhtml#mat"), ("Ngoài", "https://example.com/x.xhtml"), ("Không có", "Text/z.xhtml"), ("", "Text/b.xhtml"), ("Hai", "Text/b.xhtml#mat")];
+    assert_eq!(read(&files, &toc(&entries)), "# Một\nA.\n# Hai\nB.");
+}
+
+#[test]
+fn a_contents_of_no_use_leaves_the_headings() {
+    let files = [("a.xhtml", "<h2>Chương 1</h2><h3>Cơn bão</h3><p>A.</p><h2>Chương 2</h2><p>B.</p>"), ("b.xhtml", "<h3>Chương 3</h3><p>C.</p>")];
+    let expected = "# Chương 1. Cơn bão\nA.\n# Chương 2\nB.\n# Chương 3\nC.";
+    for nav in ["", "<p>No list</p>", "<nav epub:type=\"toc\"><ol><li><a href=\"Text/a.xhtml\">Một</a>", &toc(&[("Một", "Text/a.xhtml")]), &toc(&[("Một", "Text/a.xhtml"), ("Hai", "Text/a.xhtml")]), &toc(&[("Một", "Text/a.xhtml#x"), ("Hai", "Text/a.xhtml#y")]), &toc(&[("X", "x.xhtml"), ("Y", "y.xhtml")]), "<nav epub:type=\"toc\"><ol><li><a <<"] {
+        assert_eq!(read(&files, nav), expected, "{nav}");
+    }
+    assert_eq!(epub_text(&book(&files, "", "<navPoint><navLabel><text>Một", "")).unwrap(), expected);
+}
+
+const FOUR: [(&str, &str); 4] = [("a.xhtml", "<h1>Một</h1><p>A.</p>"), ("b.xhtml", "<h1>Hai</h1><p>B.</p>"), ("c.xhtml", "<h1>Ba</h1><p>C.</p>"), ("d.xhtml", "<h1>Bốn</h1><p>D.</p>")];
+const FOUR_READ: &str = "# Một\nA.\n# Hai\nB.\n# Ba\nC.\n# Bốn\nD.";
+
+/// What is read of a `page` before four chapters, up to the first of them.
+fn before_four(page: &str, guide: &str) -> String {
+    let files = [&[("p.xhtml", page)], &FOUR[..]].concat();
+    let nav = toc(&[("Trang đầu", "Text/p.xhtml"), ("Một", "Text/a.xhtml"), ("Hai", "Text/b.xhtml"), ("Ba", "Text/c.xhtml"), ("Bốn", "Text/d.xhtml")]);
+    let by_headings = epub_text(&book(&files, "", "", guide)).unwrap();
+    let by_contents = epub_text(&book(&files, &nav, "", guide)).unwrap();
+    let front = by_headings.strip_suffix(FOUR_READ).unwrap().trim_end().to_string();
+    assert!(by_contents.ends_with(FOUR_READ) && (by_contents == FOUR_READ) == front.is_empty(), "{by_contents}");
+    front
+}
+
+#[test]
+fn leaves_out_a_contents_page_printed_in_the_book() {
+    assert_eq!(before_four("<h1>Mục lục</h1><p><a href=\"a.xhtml\">Một</a></p><p><a href=\"b.xhtml\">Hai</a> 12</p><p><a href=\"../Text/c.xhtml#x\">Ba</a></p><p><a href=\"d.xhtml\">Bốn</a></p>", ""), "");
+    assert_eq!(before_four("<div>Contents</div><table><tr><td>I</td><td><a href=\"a.xhtml\">Một và hai</a></td></tr><tr><td><a href=\"b.xhtml\">Hai</a></td></tr></table><a href=\"c.xhtml\"><p>Ba</p></a><a href=\"d.xhtml\"><p>Bốn</p></a>", ""), "");
+    // half links are enough only when the book itself calls the page its contents
+    let half = "<p>Mục lục</p><p>Quyển đầu</p><p><a href=\"a.xhtml\">Một</a></p><p><a href=\"b.xhtml\">Hai</a></p><p>Quyển sau</p><p><a href=\"c.xhtml\">Ba</a></p>";
+    assert_eq!(before_four(half, "<reference type=\"toc\" href=\"Text/p.xhtml#x\"/>"), "");
+    assert_eq!(before_four(half, "<reference type=\"text\" href=\"Text/p.xhtml\"/>"), "Mục lục\nQuyển đầu\nMột\nHai\nQuyển sau\nBa");
+    let landmarks = "<nav epub:type=\"landmarks\"><ol><li><a epub:type=\"toc\" href=\"Text/p.xhtml\">Contents</a></li></ol></nav>";
+    assert_eq!(epub_text(&book(&[&[("p.xhtml", half)], &FOUR[..]].concat(), landmarks, "", "")).unwrap(), FOUR_READ);
+}
+
+#[test]
+fn keeps_every_page_that_is_no_list_of_the_chapters() {
+    let toc_here = "<reference type=\"toc\" href=\"Text/p.xhtml\"/>";
+    let notes: String = ["a", "b", "c", "d"].iter().map(|f| format!("<p>Câu văn có chú thích<a href=\"{f}.xhtml#n\">12</a> trong bài.</p>")).collect();
+    let outside: String = (0..9).map(|n| format!("<p><a href=\"https://example.com/{n}\">Sách số {n}</a></p>")).collect();
+    let people = "<h1>Nhân vật</h1><p>Lan, chị cả</p><p>Minh, em út</p><p>Bà Tư</p>";
+    let cover = "<h1>Bến sông</h1><p>Nguyễn Văn A</p><p><a href=\"a.xhtml\">Đọc</a></p>";
+    let itself: String = (0..9).map(|n| format!("<p><a href=\"#n{n}\">Mục {n}</a></p>")).collect();
+    let poem: String = (0..9).map(|n| format!("<p><a href=\"d.xhtml#n{n}\">Câu thơ {n}</a></p>")).collect();
+    let prose = format!("<p>{}</p>{}", "Một câu văn dài. ".repeat(30), ["a", "b", "c", "d"].map(|f| format!("<p><a href=\"{f}.xhtml\">Chương {f}</a></p>")).concat());
+    for (page, says) in [(&*notes, "Câu văn có chú thích trong bài."), (&outside, "Sách số 8"), (people, "Bà Tư"), (cover, "Nguyễn Văn A"), (&itself, "Mục 8"), (&poem, "Câu thơ 8"), (&prose, "Một câu văn dài.")] {
+        for guide in ["", toc_here] {
+            let front = before_four(page, guide);
+            assert!(front.contains(says), "{says}: {front}");
+        }
+    }
+}
+
+#[test]
+fn a_hostile_contents_takes_no_longer_than_a_long_one() {
+    let started = std::time::Instant::now();
+    let ids: String = (0..100_000).map(|n| format!("<p id=\"i{n}\">x</p>")).collect();
+    let nested: String = (0..100_000).map(|n| format!("<li><a href=\"Text/a.xhtml#i{n}\">x{n}</a><ol>")).collect();
+    let same = "<li><a href=\"Text/a.xhtml\">x</a></li>".repeat(100_000);
+    let links = "<a href=\"b.xhtml\">x</a> ".repeat(200_000);
+    let files = [("a.xhtml", &*ids), ("b.xhtml", "<p>B.</p>"), ("c.xhtml", &links)];
+    for list in [&nested, &same] {
+        epub_text(&book(&files, &format!("<nav epub:type=\"toc\"><ol>{list}</ol></nav>"), "", "")).unwrap();
+    }
+    assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
+}
