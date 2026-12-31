@@ -83,7 +83,7 @@ const install = async (kind, args, before = () => {}) => {
 const uninstall = async (kind) => {
   if (!existsSync(cli)) await run(setup, ['/S']);
   for (const o of KINDS[kind]) await client(o);
-  if (kind === 'starting') { spawn(join(dir, 'vang.exe'), {stdio: 'ignore', detached: true}).unref(); await until(() => running().some((x) => x.startsWith('vang.exe')), 10_000); }
+  if (kind === 'starting') { spawn(join(dir, 'vang.exe'), {stdio: 'ignore', detached: true}).unref(); if (!await until(() => running().some((x) => x.startsWith('vang.exe')), 10_000)) throw Error('the app did not start'); }
   mkdirSync(data, {recursive: true});
   writeFileSync(join(data, 'kept.txt'), 'x');
   const mine = clients.slice(), began = Date.now(), r = await run(join(dir, 'uninstall.exe'), ['/S']);

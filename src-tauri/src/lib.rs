@@ -80,8 +80,8 @@ pub fn startup_hook(dir:PathBuf,notify:impl Fn(&str)+Send+Sync+'static)->Box<dyn
 #[cfg(windows)] fn message_box(text:&str){use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW,MB_ICONERROR,MB_OK,MB_SETFOREGROUND};let w=|s:&str|s.encode_utf16().chain([0]).collect::<Vec<u16>>();unsafe{MessageBoxW(std::ptr::null_mut(),w(text).as_ptr(),w("Vang").as_ptr(),MB_OK|MB_ICONERROR|MB_SETFOREGROUND);}}
 #[cfg(not(windows))] fn message_box(_:&str){}
 
-/// For the start only: ends the process when Windows ends its windows (an installer, an uninstall, signing out). Until the event loop runs, tao
-/// panics on that message, and the error box of `startup_hook` then held the uninstaller for 30 seconds. Nothing needs saving yet: jobs start
+/// For the start only: ends the process when Windows ends its windows (an installer, an uninstall, signing out). Until setup has returned, tao
+/// has no free event handler and panics on that message, and the error box of `startup_hook` then held the uninstaller for 30 seconds. Nothing needs saving yet: jobs start
 /// with the window. Watches the windows of the calling thread until the returned function is called.
 #[cfg(windows)] pub fn end_with_session()->impl FnOnce(){
  use windows_sys::Win32::{Foundation::{LPARAM,LRESULT,WPARAM},System::Threading::GetCurrentThreadId,UI::WindowsAndMessaging::{CallNextHookEx,SetWindowsHookExW,UnhookWindowsHookEx,CWPSTRUCT,HC_ACTION,WH_CALLWNDPROC,WM_ENDSESSION}};
