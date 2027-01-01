@@ -55,6 +55,8 @@ fn sndfile_reads(path:&Path)->bool{
  use std::io::Read;let mut b=[0u8;12];if fs::File::open(path).and_then(|mut f|f.read_exact(&mut b)).is_err(){return false}
  match &b[..4]{b"RIFF"|b"RF64"=>&b[8..]==b"WAVE",b"FORM"=>b[8..11]==*b"AIF",b"fLaC"|b"OggS"=>true,_=>&b[..3]==b"ID3"||(b[0]==0xFF&&b[1]&0xE0==0xE0&&b[1]&0x06!=0/* bare AAC has layer 0 */)}
 }
+/// The containers FFmpeg may take a sample for. Not among them: playlists (hls, dash, concat), which are read as directions to other files.
+const SAMPLE_FORMATS:&str="wav,w64,aiff,caf,flac,ogg,mp3,aac,loas,ac3,amr,asf,mov,matroska,avi,flv,mpeg,mpegts";
 /// A voice sample as a file the workers can read: itself, or the WAV made of its sound once (M4A, AAC, WMA and videos) and kept in `samples` for the next reading.
 fn sample_path(s:&Store,id:&str,ffmpeg:Option<&Path>)->Result<Value>{
  let a=s.asset(id)?;let src=PathBuf::from(required(&a,"path")?);
@@ -64,7 +66,7 @@ fn sample_path(s:&Store,id:&str,ffmpeg:Option<&Path>)->Result<Value>{
  let mut c=Command::new(ffmpeg);#[cfg(windows)] c.creation_flags(0x08000000);
  // A voice is made of 8 s: ten minutes are plenty to choose them from, and a whole film would fill the disk.
  // `file` alone: a playlist under a sample's name must not make FFmpeg fetch what it names.
- let done=c.args(["-nostdin","-v","error","-protocol_whitelist","file","-i"]).arg(&src).args(["-map","0:a:0","-t","600","-c:a","pcm_s16le","-f","wav"]).arg(&part).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+ let done=c.args(["-nostdin","-v","error","-protocol_whitelist","file","-format_whitelist",SAMPLE_FORMATS,"-i"]).arg(&src).args(["-map","0:a:0","-t","600","-c:a","pcm_s16le","-f","wav"]).arg(&part).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
  // Another reading may have made the same file meanwhile and have it open: then this copy goes.
  let made=done.is_ok_and(|c|c.success())&&part.is_file()&&(fs::rename(&part,&wav).is_ok()||wav.is_file());let _=fs::remove_file(&part);
  if made{Ok(json!(wav))}else{Err("SAMPLE_UNREADABLE: no sound could be read from the voice sample".into())}
