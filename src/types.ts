@@ -3,7 +3,7 @@ export interface Take {id:string;asset_id:string;path:string;duration_ms:number;
 export interface Segment {id:string;text:string;normalized_text:string;voice_id:string|null;speaker:string;gap_ms:number;takes:Take[];selected_take_id:string|null;trim_start_ms:number;trim_end_ms:number|null;fade_in_ms:number;fade_out_ms:number;gain_db:number;speed?:number;cue_start_ms?:number|null;cue_end_ms?:number|null;chapter?:string|null;kept?:string}
 export interface TranscriptSegment {id:string;start_ms:number;end_ms:number;text:string;speaker?:number;overlap_speaker?:number|null}
 export interface ProjectSummary {id:string;name:string;updated_at:string;revision:number}
-export interface Project extends ProjectSummary {segments:Segment[];transcript:TranscriptSegment[];dictionary:Record<string,string>;source_asset_id:string|null;speaker_slots?:Record<string,number>}
+export interface Project extends ProjectSummary {segments:Segment[];transcript:TranscriptSegment[];dictionary:Record<string,string>;source_asset_id:string|null;speaker_slots?:Record<string,number>;/** Of the M4B: who wrote the book. */author?:string|null;/** Of the M4B: a JPEG that `import_cover` or an opened EPUB kept. */cover_asset_id?:string|null}
 export type WorkerEngine='auto'|'python';
 export interface AppSettings {dictionary:Record<string,string>;worker_engines?:Record<string,WorkerEngine>;/** '' is off; absent is `DEFAULT_HOTKEY`. */hotkey?:string;/** Closing the window keeps Vang running, so the key still works. */background?:boolean;/** Vang starts with Windows, without a window; only while `background` is on. */autostart?:boolean}
 export interface Asset{id:string;path:string;name:string;duration_ms:number|null;sample_rate:number|null}
