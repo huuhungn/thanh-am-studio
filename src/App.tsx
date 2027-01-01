@@ -210,9 +210,11 @@ export default function App(){
   while(savingRef.current)await savingRef.current; // two saves that waited must not both send this revision
   const current=projectRef.current;if(!current)throw Error('Hãy tạo hoặc mở dự án trước');if(!dirtyRef.current)return current;
   const version=versionRef.current;setSaveState('Đang lưu…');
-  const promise=call<Project>('save_project',{project:current});savingRef.current=promise;
+  const promise=call<Project>('save_project',{project:current}).then(async saved=>{const known=new Set(current.segments.flatMap(s=>s.takes.map(t=>t.id)));
+   // A reading that ended meanwhile comes back with the save. Its job says which words and voice it was made from, so the jobs come first: without them the take counts as up to date and "make all" leaves it out.
+   if(saved.segments.some(s=>s.takes.some(t=>!known.has(t.id))))await refresh().catch(()=>{});return saved;});savingRef.current=promise;
   try{const saved=await promise;if(projectRef.current?.id===saved.id){if(versionRef.current===version){projectRef.current=saved;dirtyRef.current=false;setProject(saved);setDirty(false);setSaveState('Đã lưu');}else {const newer={...projectRef.current,revision:saved.revision,updated_at:saved.updated_at};projectRef.current=newer;setProject(newer);}}return saved;}catch(e){setSaveState('Lưu chưa thành công');throw e;}finally{savingRef.current=null;}
- },[]);
+ },[refresh]);
  useEffect(()=>{if(!dirty)return;const timer=setTimeout(()=>void saveProject().catch(e=>{const m=String(e instanceof Error?e.message:e);setError(`Lưu dự án: ${m}${/[.!?…]$/.test(m)?'':'.'} Sao chép chữ đang sửa, rồi bấm “Tải lại” để lấy bản đã lưu trên máy.`);}),900);return()=>clearTimeout(timer);},[project,dirty,saveProject]);
  useEffect(()=>{const handler=(e:KeyboardEvent)=>{if((e.ctrlKey||e.metaKey)&&e.key==='s'){e.preventDefault();void run(saveProject);}};window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler);},[run,saveProject]);
  // Ctrl+K opens the command palette and ? the shortcut sheet; neither opens over another dialog, and ? is left alone while typing.
