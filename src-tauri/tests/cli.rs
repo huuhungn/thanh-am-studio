@@ -89,7 +89,7 @@ fn a_text_becomes_the_audio_the_app_would_make(){
  let e=setup(&["vieneu-v3"]);
  let r=e.json(&["speak","Giá 25.000đ. [nghỉ 1s]","-o","giọng đọc.mp3","--voice","TRÚC LY","--speed","1.25"]);assert_eq!(e.read("giọng đọc.mp3"),"Trúc Ly|1.25|Giá 25.000 đồng. [nghỉ 1s]\n");
  assert_eq!(r,json!({"output":e.at("work").join("giọng đọc.mp3"),"duration_ms":2500,"segments":1,"chapters":0,"voices":[{"speaker":"Người dẫn","voice":"Trúc Ly"}],"warning":null}));
- let (code,out,err)=e.run(&["speak","Một.\n\nĐọc lặp, lặp, lặp!","-o","lặp.wav"]);assert_eq!((code,err.contains("warning: words may be repeated in the passage from 0:01, at \"Đọc lặp, lặp, lặp!\"")),(0,true),"{out}{err}");fs::remove_file(e.at("work").join("lặp.wav")).unwrap();
+ let (code,out,err)=e.run(&["speak","Một.\n\nĐọc lặp, lặp, lặp!","-o","lặp.wav"]);assert_eq!((code,err.contains("warning: words may be repeated in the passage from 0:01;")),(0,true),"{out}{err}");fs::remove_file(e.at("work").join("lặp.wav")).unwrap();
  // Standard input with a byte order mark; a cast gets one voice each.
  let (code,out,err)=e.piped(&["speak","-","-o","b.wav"],"\u{feff}Lan: Chào anh.\r\nNam: Chào em.\r\nLan: Đi nhé.".as_bytes());assert_eq!((code,out.trim_end().ends_with("b.wav (2.5 s)")),(0,true),"{out}{err}");assert!(err.ends_with("100%\n"),"{err}");
  let lines=e.read("b.wav");let voice:Vec<&str>=lines.lines().map(|l|l.split('|').next().unwrap()).collect();assert!(voice[0]=="-"&&voice[1]!="-"&&voice[2]=="-","{lines}");

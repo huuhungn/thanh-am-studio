@@ -200,13 +200,13 @@ pub fn speak(host:&Host,a:&Speak,ctl:&Control)->Result<Value>{
  save(&a.output,a.force,|part|copy_unless(Path::new(from),part,ctl.stopped)).map_err(|e|ctl.go_on().err().unwrap_or(e))?;
  Ok(json!({"output":a.output,"duration_ms":done["result"]["duration_ms"],"segments":chunks.len(),"chapters":marks,"voices":cast.into_iter().map(|(s,v)|json!({"speaker":s,"voice":v.or_else(||catalog["default_voice"].as_str().map(str::to_string))})).collect::<Vec<_>>(),"warning":doubts(&project["segments"],&takes)}))
 }
-/// Where the engine may have said words too often even after it read the piece again, for a person or an agent to listen to; null when nowhere.
+/// Where the engine may have said words too often even after it read the piece again, for a person or an agent to listen to; null when nowhere. Times only: words of a document do not belong in a terminal or in what an agent is told.
 fn doubts(segments:&Value,jobs:&[Value])->Value{
  let (mut at,mut places)=(0.0,Vec::new());
  for (s,j) in segments.as_array().into_iter().flatten().zip(jobs){let r=&j["result"];
-  for t in r["doubtful"].as_array().into_iter().flatten().filter_map(Value::as_str){let (s,short)=((at/1000.0) as u64,t.chars().take(60).collect::<String>());places.push(format!("the passage from {}:{:02}, at \"{short}{}\"",s/60,s%60,if short.len()<t.len(){"…"}else{""}));}
+  if r["doubtful"].as_array().is_some_and(|d|!d.is_empty()){let s=(at/1000.0) as u64;places.push(format!("{}:{:02}",s/60,s%60));}
   at+=s["trim_end_ms"].as_f64().or(r["duration_ms"].as_f64()).unwrap_or(0.0)-s["trim_start_ms"].as_f64().unwrap_or(0.0)+s["gap_ms"].as_f64().unwrap_or(0.0);}
- if places.is_empty(){Value::Null}else{json!(format!("words may be repeated in {}; listen to it, and read it again if so",places.join("; ")))}
+ if places.is_empty(){Value::Null}else{json!(format!("words may be repeated in the passage from {}; listen to it, and read it again if so",places.join(", ")))}
 }
 
 pub struct Transcribe{pub input:PathBuf,pub output:PathBuf,pub speakers:bool,pub force:bool}
@@ -311,7 +311,7 @@ pub fn main()->i32{
  #[test] fn a_doubtful_reading_is_named_with_its_place(){
   let seg=|end:Value|json!({"trim_start_ms":100.0,"trim_end_ms":end,"gap_ms":300});let segments=json!([seg(json!(60_100.0)),seg(Value::Null),seg(Value::Null)]);let job=|d:Value|json!({"result":{"duration_ms":2000,"doubtful":d}});
   assert_eq!(doubts(&segments,&[job(Value::Null),job(Value::Null),job(Value::Null)]),Value::Null);
-  let long="từ ".repeat(40);assert_eq!(doubts(&segments,&[job(Value::Null),job(json!(["Xin chào."])),job(json!([long]))]),format!("words may be repeated in the passage from 1:00, at \"Xin chào.\"; the passage from 1:02, at \"{}…\"; listen to it, and read it again if so","từ ".repeat(20)));
+  assert_eq!(doubts(&segments,&[job(Value::Null),job(json!(["Xin chào."])),job(json!(["Đi, đi."]))]),"words may be repeated in the passage from 1:00, 1:02; listen to it, and read it again if so");
  }
  #[test] fn a_name_that_appears_during_the_work_is_not_replaced(){
   let dir=tempfile::tempdir().unwrap();let out=dir.path().join("a.txt");let left=||fs::read_dir(dir.path()).unwrap().count();
