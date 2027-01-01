@@ -20,8 +20,10 @@ export const vietnamese=(s:string)=>/[đĐ\u0300-\u036f]/.test(s.normalize('NFD'
 const stripCode=(error:string)=>{const m=/^[A-Z][A-Z0-9_]+: ([\s\S]*)$/.exec(error)?.[1];return m&&vietnamese(m)?m:error;};
 const RENDER_MEDIA='Không đọc được một tệp âm thanh của dự án (bản đọc hoặc nhạc nền đã tách) nên chưa lưu được. Hãy tạo lại giọng cho đoạn bị lỗi hoặc tách lại nhạc nền rồi lưu lại.';
 const WORKER_AUDIO='Đoạn này đọc ra toàn im lặng. Hãy sửa chữ của đoạn (bỏ ký hiệu lạ) rồi tạo lại.',WORKER_VOICE='Không tìm thấy tệp âm thanh mẫu của giọng nhân bản này: tệp đã bị chuyển hoặc xóa. Hãy thêm lại giọng từ một tệp mẫu.',WORKER_MEDIA='Không tìm thấy tệp âm thanh hoặc video đã chọn: tệp đã bị chuyển hoặc xóa. Hãy chọn lại tệp rồi thử lại.',WORKER_TEXT='Đoạn này trống hoặc dài quá 100.000 ký tự. Hãy nhập nội dung hoặc chia đoạn ngắn hơn rồi tạo lại.';
+/** Also for a sound file both workers fail to open: a sample in a format no one converted (an older version's job, a damaged file). */
+const WORKER_SAMPLE='Không đọc được tiếng trong tệp mẫu của giọng này: tệp bị hỏng hoặc không có âm thanh. Hãy thêm lại giọng từ một tệp khác.';
 /** The Vietnamese text for the English `CODE: message` the native and Python workers fail with, for any job kind; undefined for every other error. */
-const workerError=(error:string)=>/^INVALID_AUDIO(:|$)/.test(error)?WORKER_AUDIO:error.startsWith('INPUT_MISSING: Reference voice file is missing.')?WORKER_VOICE:/^INPUT_MISSING(:|$)/.test(error)?WORKER_MEDIA:error.startsWith('INVALID_TEXT: Supply non-empty text')?WORKER_TEXT:undefined;
+const workerError=(error:string)=>/^INVALID_AUDIO(:|$)/.test(error)?WORKER_AUDIO:error.startsWith('INPUT_MISSING: Reference voice file is missing.')?WORKER_VOICE:/^INPUT_MISSING(:|$)/.test(error)?WORKER_MEDIA:error.startsWith('INVALID_TEXT: Supply non-empty text')?WORKER_TEXT:/^(SAMPLE_UNREADABLE:|WORKER_ERROR: LibsndfileError)/.test(error)?WORKER_SAMPLE:undefined;
 /** Asks yes or no. In the desktop app the dialog plugin replaces window.confirm with an async one that can also fail, so nothing else may call it: only a real "yes" is true. */
 export const askUser=async(text:string):Promise<boolean>=>await window.confirm(text)===true;
 /** A failed job's `CODE: message` as the short Vietnamese message for its code, else the message alone when it is Vietnamese (the worker wrote it for the user), else as it is (the INVALID_MEDIA text
@@ -55,7 +57,7 @@ export async function call<T>(command:string,args:Record<string,unknown>={}):Pro
 export const mediaUrl=(path:string)=>desktop?convertFileSrc(path):path;
 export async function pickFiles(kind:'text'|'audio'|'csv',multiple=false):Promise<string[]>{
  if(!desktop)throw Error('Chọn tệp từ máy cần bản cài trên Windows.');
- const result=await open({multiple,filters:kind==='text'?[{name:'Văn bản, Word, PDF, sách EPUB & phụ đề',extensions:['txt','docx','pdf','epub','srt','vtt']}]:kind==='csv'?[{name:'Bảng CSV',extensions:['csv']}]:[{name:'Âm thanh và video',extensions:['wav','mp3','m4a','flac','ogg','opus','mp4','mkv','webm','mov']}]});return result?Array.isArray(result)?result:[result]:[];
+ const result=await open({multiple,filters:kind==='text'?[{name:'Văn bản, Word, PDF, sách EPUB & phụ đề',extensions:['txt','docx','pdf','epub','srt','vtt']}]:kind==='csv'?[{name:'Bảng CSV',extensions:['csv']}]:[{name:'Âm thanh và video',extensions:['wav','mp3','m4a','aac','flac','ogg','opus','wma','aiff','mp4','mkv','webm','mov']}]});return result?Array.isArray(result)?result:[result]:[];
 }
 /** Content of one CSV the user picks, or null when cancelled. The browser preview has no file paths, so it reads through a file input. */
 export async function openCsv():Promise<string|null>{
