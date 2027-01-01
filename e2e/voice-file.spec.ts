@@ -14,8 +14,8 @@ const mock=()=>{
    case 'plugin:event|listen':w.__listeners[args.event]=callbacks[args.handler];return 1;
    case 'plugin:dialog|save':return w.__save;case 'plugin:dialog|open':return w.__open;
    case 'export_voice':if(w.__refuse)throw w.__refuse;return null;
-   case 'import_voice':if(w.__refuse)throw w.__refuse;return structuredClone(w.__voiceFile);
-   case 'import_asset':return asset('mic',args.path.split('\\').pop());case 'get_asset':return asset(args.id);
+   case 'import_voice':if(args.path===w.__slow)await new Promise(r=>setTimeout(r,500));if(w.__refuse)throw w.__refuse;return structuredClone(w.__files?.[args.path]??w.__voiceFile);
+   case 'import_asset':if(args.path===w.__slow)await new Promise(r=>setTimeout(r,500));return asset('mic',args.path.split('\\').pop());case 'get_asset':return asset(args.id);
    case 'match_recordings':return {recordings:args.assetIds.map(()=>({odd:false,error:null})),best:0,similarity:[]};
    case 'save_voice':voices=[args.voice,...voices];return args.voice;
    default:return null;}}};
@@ -29,6 +29,9 @@ const rows=(page:Page)=>page.getByRole('list',{name:'Các bản thu'}).getByRole
 const consent=(page:Page)=>page.getByRole('checkbox',{name:/^Tôi có quyền/});
 const maker=(page:Page)=>page.getByRole('heading',{level:1,name:'Tạo giọng'});
 const own=(page:Page)=>button(page,/^Mẹ: kể/).click();
+const file=(name:string,...ids:string[])=>({name,recordings:ids.map(id=>({id,path:`C:\\assets\\${id}.m4a`,name:`${id}.m4a`,duration_ms:null,sample_rate:null}))});
+/** Answers the next question and gives what it said. */
+const answer=(page:Page,yes:boolean)=>new Promise<string>(r=>page.once('dialog',async d=>{r(d.message());await (yes?d.accept():d.dismiss());}));
 
 test('a voice of one\'s own is saved as a file, with a word about whom to give it to',async({page})=>{
  await voices(page);await button(page,/^An/).click();await expect(button(page,'Lưu ra tệp'),'a built-in voice is on every computer').toHaveCount(0);
@@ -59,14 +62,30 @@ test('a voice file dropped on any page opens the same form, one at a time',async
  expect(await calls(page,'enqueue_job'),'cleaned like any sample, not transcribed').toMatchObject([{kind:'clone_preview',payload:{asset_id:'b1'}}]);
 });
 test('a voice that is there already is named and no form opens; a damaged or newer file says so',async({page})=>{
- await voices(page);await set(page,{__voiceFile:{voice:{id:'own1',name:'Mẹ: kể/chuyện',kind:'reference',reference_asset_id:'a9',consent:true,engine_voice_id:null}}});
- await button(page,'Mở tệp giọng').click();await expect(page.getByText('Giọng này đã có trong Vang, tên là “Mẹ: kể/chuyện”.')).toBeVisible();await expect(maker(page)).toHaveCount(0);
- for(const [code,said] of [['INVALID_VOICE_FILE','tệp đã hỏng hoặc không phải tệp giọng của Vang'],['VOICE_FILE_NEWER','do một bản Vang mới hơn tạo ra']]){
+ await voices(page);const voice={id:'own1',name:'Mẹ: kể/chuyện',kind:'reference',reference_asset_id:'a9',consent:true,engine_voice_id:null};
+ for(const [restored,said] of [[false,'Giọng này đã có trong Vang, tên là “Mẹ: kể/chuyện”.'],[true,'Đã lấy lại bản ghi âm của giọng “Mẹ: kể/chuyện” từ tệp này.']] as const){await set(page,{__voiceFile:{voice,restored}});
+  await button(page,'Mở tệp giọng').click();await expect(page.getByText(said)).toBeVisible();await expect(maker(page)).toHaveCount(0);}
+ for(const [code,said] of [['INVALID_VOICE_FILE','tệp đã hỏng hoặc không phải tệp giọng của Vang'],['VOICE_FILE_NEWER','do một bản Vang mới hơn tạo ra'],
+  ['There is not enough space on the disk. (os error 112)','Ổ đĩa đã đầy. Hãy dọn bớt rồi thử lại.'],['The system cannot find the file specified. (os error 2)','Không tìm thấy tệp hoặc thư mục'],['The system cannot find the path specified. (os error 3)','ổ đĩa đã được rút ra'],['The device is not ready. (os error 21)','ổ đĩa đã được rút ra']]){
   await set(page,{__refuse:code});await button(page,'Mở tệp giọng').click();await expect(page.getByRole('alert')).toContainText(said);await expect(maker(page)).toHaveCount(0);}
 });
-test('a form that holds something already takes a voice file as it takes any recording',async({page})=>{
- await voices(page);await drop(page,'C:\\thu.m4a');await page.getByLabel('Tên giọng').fill('Giọng dì');await consent(page).check();
- await drop(page,'C:\\a.vangvoice');await expect(rows(page)).toHaveText([/bà kể/,/bà hát/]);await expect(page.getByLabel('Tên giọng')).toHaveValue('Giọng dì');await expect(consent(page),'the agreement was for the other recording').not.toBeChecked();
+test('a voice file takes the place of a voice that is not saved yet, never mixes with it, and asks first',async({page})=>{
+ const name=page.getByLabel('Tên giọng');await voices(page);await drop(page,'C:\\thu.m4a');await name.fill('Giọng dì');await consent(page).check();
+ let asked=answer(page,false);await drop(page,'C:\\a.vangvoice');expect(await asked).toBe('Giọng đang tạo chưa được lưu và sẽ được thay bằng giọng trong tệp này. Tiếp tục?');
+ await expect(name).toHaveValue('Giọng dì');await expect(consent(page)).toBeChecked();await expect(page.getByText('thu.m4a')).toBeVisible();expect(await calls(page,'import_voice'),'nothing is taken in after a no').toEqual([]);
+ await set(page,{__refuse:'INVALID_VOICE_FILE'});asked=answer(page,true);await drop(page,'C:\\a.vangvoice');await asked;await expect(page.getByRole('alert')).toContainText('tệp đã hỏng');await expect(name,'a file that cannot be opened replaces nothing').toHaveValue('Giọng dì');await set(page,{__refuse:null});
+ asked=answer(page,true);await drop(page,'C:\\a.vangvoice');await asked;await expect(name).toHaveValue('Giọng bà');await expect(rows(page)).toHaveText([/bà kể/,/bà hát/]);await expect(consent(page),'the agreement was for the other voice').not.toBeChecked();
+ // The same for a form that was left for the list, or for another page.
+ await button(page,'Tất cả giọng').click();await set(page,{__voiceFile:file('Giọng ông','o1','o2')});asked=answer(page,true);await button(page,'Mở tệp giọng').click();await asked;await expect(name).toHaveValue('Giọng ông');await expect(rows(page)).toHaveText([/o1/,/o2/]);
+ await button(page,'Chép lời').click();asked=answer(page,false);await drop(page,'C:\\a.vangvoice');await asked;await expect(maker(page),'a no leaves the page as well').toHaveCount(0);
+ await set(page,{__voiceFile:file('Giọng dượng','d1')});asked=answer(page,true);await drop(page,'C:\\a.vangvoice');await asked;await expect(name).toHaveValue('Giọng dượng');await expect(page.getByText('d1.m4a')).toBeVisible();await expect(rows(page)).toHaveCount(0);
+});
+test('a name alone is no voice yet: a voice file brings its own without a question',async({page})=>{
+ await voices(page);await page.locator('.voice-new').click();await page.getByLabel('Tên giọng').fill('Giọng dì');await drop(page,'C:\\a.vangvoice');await expect(page.getByLabel('Tên giọng')).toHaveValue('Giọng bà');await expect(rows(page)).toHaveCount(2);
+});
+for(const first of ['C:\\ông.vangvoice','C:\\thu.m4a'])test(`of two files dropped one right after the other, ${first.slice(3)} and a voice file, the last one is the voice`,async({page})=>{
+ await voices(page);await set(page,{__slow:first,__files:{'C:\\ông.vangvoice':file('Giọng ông','o1','o2')}});const asked=answer(page,true);
+ await drop(page,first);await drop(page,'C:\\bà.vangvoice');expect(await asked).toContain('chưa được lưu');await expect(page.getByLabel('Tên giọng')).toHaveValue('Giọng bà');await expect(rows(page)).toHaveText([/bà kể/,/bà hát/]);
 });
 test('the page with its new actions stays inside a narrow window, in the dark too',async({page})=>{
  for(const scheme of ['light','dark'] as const){await page.emulateMedia({colorScheme:scheme,reducedMotion:'reduce'});await voices(page);await own(page);
