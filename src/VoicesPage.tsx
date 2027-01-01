@@ -8,7 +8,7 @@ import {hasWords,uid} from './domain';
 import {VoiceFigure} from './figure';
 import {voiceRings} from './mark';
 import {spoken} from './reading';
-import {problemText,RECORDINGS,Recordings,useMatch} from './Recordings';
+import {aloneText,RECORDINGS,Recordings,useMatch} from './Recordings';
 import type {Match} from './Recordings';
 import {RecordVoice} from './RecordVoice';
 import {IconButton,ReasonButton} from './ui';
@@ -40,7 +40,7 @@ export function VoicesPage({chosen,draft,setDraft,kept,uses,dictionary,codeSwitc
  const [shownId,setShown]=useState(chosen),[born,setBorn]=useState<string|null>(null),[making,setMaking]=useState(false),[trouble,setTrouble]=useState(''),[mic,setMic]=useState(false),micLevel=useRef(0),turn=useRef(0),made=useRef(new Map<string,string>()),stage=useRef<HTMLElement>(null);
  const voice=voices.find(v=>v.id===shownId)??voices.find(v=>v.id===chosen)??voices.find(v=>v.id===DEFAULT_VOICE),id=voice?.id??DEFAULT_VOICE,own=voice?.kind==='reference';
  // The recording the new voice will read from: the one most like the others, the first until that is known.
- const {match,comparing}=useMatch(draft?.samples??NEW_VOICE.samples,ready),lead=draft?.samples[match?.best??0]??null;
+ const {match,comparing,checking}=useMatch(draft?.samples??NEW_VOICE.samples,ready),lead=draft?.samples[match?.best??0]??null;
  const sound=voice?voiceSample(id,voices,jobs,version):null,speaking=playing===id||playing===TRIAL,clean=lead?jobs.find(j=>isPreview(j,lead.id)&&j.status==='succeeded'):undefined;
  const fromMic=useCallback(()=>Math.min(1,micLevel.current*2.4),[]),onMic=useCallback((v:number|null)=>{micLevel.current=v??0;setMic(v!==null);},[]);
  const shownName=draft?draft.name.trim()||'Giọng mới':voice?.name??DEFAULT_VOICE;
@@ -76,7 +76,7 @@ export function VoicesPage({chosen,draft,setDraft,kept,uses,dictionary,codeSwitc
      {own&&<IconButton icon={Trash2} label={`Xóa giọng ${voice!.name}`} disabled={busy} onClick={remove}/>}</div>
     {voice&&<Trial blocked={ready?null:missing} making={making} speaking={playing===TRIAL} trouble={trouble} onTry={text=>void tryOut(id,text)} onQuiet={quiet} onStop={giveUp}/>}</>}
   </section>
-  {draft?<Maker {...shared} sample={lead} match={match} comparing={comparing} draft={draft} setDraft={setDraft} onPickSample={onPickSample} onMic={onMic} onSaved={saved} onBack={()=>{quiet();kept.current=draft;setDraft(null);}}/>
+  {draft?<Maker {...shared} sample={lead} match={match} comparing={comparing} checking={checking} draft={draft} setDraft={setDraft} onPickSample={onPickSample} onMic={onMic} onSaved={saved} onBack={()=>{quiet();kept.current=draft;setDraft(null);}}/>
   :<section className="voice-library" aria-labelledby="voices-title"><h1 id="voices-title" className="page-title">Giọng</h1>{pack}
    {desktop||voices.length?<Library voices={voices} current={id} playing={playing===TRIAL?id:playing} onPick={choose} onNew={()=>setDraft(kept.current)}/>:<p className="hint">Các giọng chỉ có trong bản cài trên Windows.</p>}</section>}
  </div>;
@@ -107,16 +107,16 @@ function Library({voices,current,playing,onPick,onNew}:{voices:Voice[];current:s
   {!found.length&&narrowed&&<div className="voice-none"><p>Không có giọng nào khớp.</p><button type="button" className="outlined" onClick={()=>{setQuery('');setKind(null);}}>Xem tất cả giọng</button></div>}</>;
 }
 /** Making a voice: a recording, a name and the right to use it. The recording is cleaned at once, so a file that is no good says so here and not at the first reading. */
-function Maker({jobs,ready,pack,busy,playing,hear,quiet,run,refresh,sample,match,comparing,draft,setDraft,onPickSample,onMic,onSaved,onBack}:Shared&{sample:Asset|null;match:Match|null;comparing:boolean;draft:VoiceDraft;setDraft:React.Dispatch<React.SetStateAction<VoiceDraft|null>>;onPickSample:()=>void;onMic:(level:number|null)=>void;onSaved:(v:Voice)=>void;onBack:()=>void}){
+function Maker({jobs,ready,pack,busy,playing,hear,quiet,run,refresh,sample,match,comparing,checking,draft,setDraft,onPickSample,onMic,onSaved,onBack}:Shared&{sample:Asset|null;match:Match|null;comparing:boolean;checking:boolean;draft:VoiceDraft;setDraft:React.Dispatch<React.SetStateAction<VoiceDraft|null>>;onPickSample:()=>void;onMic:(level:number|null)=>void;onSaved:(v:Voice)=>void;onBack:()=>void}){
  const {samples,several,name,consent}=draft,change=(patch:Partial<VoiceDraft>)=>setDraft(d=>d&&{...d,...patch}),field=useId(),sources=useRef<HTMLDivElement>(null),agree=useRef<HTMLInputElement>(null),full=samples.length===RECORDINGS;
- const job=sample?jobs.find(j=>isPreview(j,sample.id)):undefined,clean=job?.status==='succeeded'&&job.result?.path?String(job.result.path):null,on=playing===CLEAN||!several&&!!sample&&playing===sample.id,[bars,setBars]=useState<number[]>([]),[trouble,setTrouble]=useState(''),warning=several?'':problemText(match,0);
+ const job=sample?jobs.find(j=>isPreview(j,sample.id)):undefined,clean=job?.status==='succeeded'&&job.result?.path?String(job.result.path):null,on=playing===CLEAN||!several&&!!sample&&playing===sample.id,[bars,setBars]=useState<number[]>([]),[trouble,setTrouble]=useState(''),warning=several?'':aloneText(match);
  const broken=job?.status==='failed'?jobError(job.error??'','clone_preview'):job?.status==='cancelled'||job?.status==='interrupted'?'Việc làm sạch mẫu đã dừng giữa chừng.':'',unusable=/^(ASSET_NOT_FOUND|SAMPLE_UNREADABLE|INVALID_AUDIO|INPUT_MISSING|WORKER_ERROR: LibsndfileError)/.test(job?.status==='failed'?job.error??'':''),seconds=clean?Number(job?.result?.duration_ms??0)/1000:0;
  const prepare=useCallback(async(a:Asset,again:boolean,still:()=>boolean)=>{
   setTrouble('');
   try{const old=(await call<Job[]>('list_jobs')).find(j=>isPreview(j,a.id));if(!still()||old&&(running(old)||old.status==='succeeded'||old.status==='failed'&&!again))return;await call('enqueue_job',{kind:'clone_preview',projectId:null,payload:{asset_id:a.id,name:a.name,version}});await refresh();}
   catch(e){if(still())setTrouble(message(e));}
  },[refresh]);
- useEffect(()=>{if(!sample||!ready||comparing)return;let here=true;void prepare(sample,false,()=>here);return()=>{here=false;};},[sample?.id,ready,comparing]);
+ useEffect(()=>{if(!sample||!ready||checking)return;let here=true;void prepare(sample,false,()=>here);return()=>{here=false;};},[sample?.id,ready,checking]);
  useEffect(()=>{setBars([]);if(!clean)return;let here=true;void takePeaks(clean).then(b=>{if(here)setBars(b);},()=>{});return()=>{here=false;};},[clean]);
  const lacks=!sample?'chọn hoặc thu một mẫu giọng':several&&match?.recordings.some(r=>r.error)?'bỏ bản thu không đọc được':unusable?'chọn một tệp khác':!name.trim()?'đặt tên cho giọng':!consent?'xác nhận bạn có quyền dùng giọng này':null;
  const add=()=>void run(async()=>{const voice:Voice={id:uid(),name:name.trim(),kind:'reference',reference_asset_id:sample!.id,...samples.length>1&&{more_asset_ids:samples.filter(s=>s!==sample).map(s=>s.id)},consent:true,engine_voice_id:null};quiet();await call('save_voice',{voice});await refresh();onSaved(voice);});
@@ -128,7 +128,7 @@ function Maker({jobs,ready,pack,busy,playing,hear,quiet,run,refresh,sample,match
  return <section className="voice-maker" aria-labelledby="maker-title"><button type="button" className="quiet back" onClick={onBack}><ArrowLeft size={16}/>Tất cả giọng</button><h1 id="maker-title" className="page-title" tabIndex={-1}>Tạo giọng</h1>{pack}
   <div className={`sample${sample?'':' is-empty'}`}><h2>Mẫu giọng</h2>
    {sample?<><div className="sample-row"><IconButton icon={on?Square:Play} label={on?'Dừng mẫu':clean?'Nghe mẫu đã làm sạch':'Nghe tệp gốc'} onClick={()=>on?quiet():void(clean?hear(CLEAN,{kind:'clean',path:clean},60000):hear(sample.id,{kind:'recording',assetId:sample.id},60000))}/>
-     <div><strong title={sample.name}>{sample.name}</strong><p role="status">{running(job)?job!.status==='queued'?'Đang chờ đến lượt làm sạch…':'Đang lọc ồn và chọn đoạn rõ nhất…':clean?`Đã làm sạch · ${seconds.toLocaleString('vi-VN',{maximumFractionDigits:1})} giây dùng làm mẫu`:ready||broken?'':'Mẫu được làm sạch khi có gói giọng đọc.'}{warning&&<span className="is-problem">{warning}</span>}</p></div>
+     <div><strong title={sample.name}>{sample.name}</strong><p role="status">{running(job)?job!.status==='queued'?'Đang chờ đến lượt làm sạch…':'Đang lọc ồn và chọn đoạn rõ nhất…':clean?`Đã làm sạch · ${seconds.toLocaleString('vi-VN',{maximumFractionDigits:1})} giây dùng làm mẫu`:broken?'':!ready?'Mẫu được làm sạch khi có gói giọng đọc.':checking&&!several?'Đang chờ đến lượt làm sạch…':''}</p><p role="status" className="is-problem">{warning}</p></div>
      {bars.length>0&&<div className="waveform fit" aria-hidden="true">{bars.map((v,i)=><i key={i} style={{height:`${Math.max(4,v*92)}%`}}/>)}</div>}</div>
     {(broken||trouble)&&<p role="alert" className="is-problem"><TriangleAlert size={16}/><span>{broken||trouble}</span>{!unusable&&<button type="button" className="quiet" onClick={()=>void prepare(sample,true,()=>true)}><RotateCcw size={14}/>Thử lại</button>}</p>}</>
    :<p>Thả tệp vào cửa sổ này, hoặc chọn một cách bên dưới. Nhận MP3, M4A, WAV, video và hầu hết tệp ghi âm.</p>}

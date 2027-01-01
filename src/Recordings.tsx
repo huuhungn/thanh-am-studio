@@ -9,16 +9,18 @@ export const RECORDINGS=5;
 export type Match={recordings:{odd:boolean;error:string|null;problem:string|null}[];best:number|null};
 /** What is wrong with a recording and what to do: beside it, and short for the line about all of them. */
 const PROBLEMS:Record<string,[string,string]>={
- quiet:['Bản thu này rất nhỏ nên giọng có thể kém giống. Hãy nói gần micrô hơn rồi thu lại.','rất nhỏ'],
- clipped:['Bản thu này bị rè vì tiếng quá to. Hãy ngồi xa micrô hơn hoặc giảm mức micrô rồi thu lại.','bị rè'],
- short:['Bản thu này có dưới 3 giây tiếng nói nên giọng có thể không giống. Nên thu từ 5 giây.','quá ngắn']};
+ quiet:['Bản thu này rất nhỏ, hãy nói gần micrô hơn rồi thu lại hoặc chọn tệp khác.','rất nhỏ'],
+ clipped:['Bản thu này bị rè vì tiếng quá to, hãy giảm âm lượng micrô rồi thu lại hoặc chọn tệp khác.','bị rè'],
+ short:['Bản thu này có dưới 3 giây tiếng nói, hãy dùng bản từ 5 giây trở lên.','quá ngắn']};
 export const problemText=(match:Match|null,i:number)=>PROBLEMS[match?.recordings[i]?.problem??'']?.[0]??'';
-/** Looks at the recordings again whenever the list changes, and ends a running comparison that nobody waits for. One alone is only checked, which needs no voice pack and is waited for by nothing. A comparison that fails gives no match: the first recording leads and nothing is flagged. */
-export function useMatch(refs:Asset[],ready:boolean):{match:Match|null;comparing:boolean}{
+/** The same for a voice of one recording. A silent one has an error as well as a problem; one that cannot be read has only the error, which the cleaning tells. */
+export const aloneText=(match:Match|null)=>{const row=match?.recordings[0];return row?.error&&row.problem?'Không nghe thấy tiếng nói trong bản thu này, hãy thu lại hoặc chọn tệp khác.':problemText(match,0);};
+/** Looks at the recordings again whenever the list changes, and ends a running comparison that nobody waits for. One alone is only checked, which needs no voice pack; only the cleaning waits for that (`checking`), as both read the whole file. A comparison that fails gives no match: the first recording leads and nothing is flagged. */
+export function useMatch(refs:Asset[],ready:boolean):{match:Match|null;comparing:boolean;checking:boolean}{
  const key=ready||refs.length===1?refs.map(r=>r.id).join():'',[found,setFound]=useState<{key:string;match:Match|null}|null>(null),running=useRef(false);
  useEffect(()=>{if(!key){if(running.current)void call('match_recordings',{assetIds:[]}).catch(()=>{});running.current=false;return;}running.current=true;let live=true;const done=(match:Match|null)=>{if(live){running.current=false;setFound({key,match});}};void call<Match>('match_recordings',{assetIds:key.split(',')}).then(done,()=>done(null));return()=>{live=false;};},[key]);
  const current=key&&found?.key===key?found:null;
- return {match:current?.match??null,comparing:refs.length>1&&!!key&&!current};
+ const checking=!!key&&!current;return {match:current?.match??null,comparing:refs.length>1&&checking,checking};
 }
 /** What the check of `n` recordings says in one line, for the eye and the screen reader. */
 export function matchNote(n:number,match:Match|null,comparing:boolean):string{
