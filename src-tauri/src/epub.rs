@@ -635,6 +635,10 @@ pub fn epub_about(zip: &[u8]) -> (Option<String>, Option<String>, Option<Vec<u8>
     let (mut role, mut roles) = (None::<(String, String)>, HashMap::<String, bool>::new());
     let mut reader = lenient(&xml);
     while let Ok(event) = reader.read_event() {
+        // a title that is never closed ends where the next thing about the book begins
+        if matches!(&event, Event::End(e) if e.local_name().as_ref() == "title") || matches!(&event, Event::Start(e) if ["title", "creator", "meta"].contains(&e.local_name().as_ref())) {
+            title = title.or(heading.take().and_then(|t| credited(&t)).filter(|t| t.chars().any(char::is_alphanumeric)));
+        }
         match &event {
             Event::Eof => break,
             Event::Start(e) => match e.local_name().as_ref() {
@@ -655,7 +659,6 @@ pub fn epub_about(zip: &[u8]) -> (Option<String>, Option<String>, Option<Vec<u8>
                 }
                 _ => {}
             },
-            Event::End(e) if e.local_name().as_ref() == "title" => title = title.or(heading.take().and_then(|t| credited(&t))),
             Event::End(e) if e.local_name().as_ref() == "creator" => {
                 if let Some((id, name)) = name.take().and_then(|(id, n)| Some((id, credited(&n)?))).filter(|_| people.len() < 100) {
                     people.push((id, name));

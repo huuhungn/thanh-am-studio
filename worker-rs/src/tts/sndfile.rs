@@ -33,6 +33,8 @@ const SEEK_CUR: c_int = 1;
 const SEEK_END: c_int = 2;
 /// Floats read in one turn: 23 minutes of mono sound at 48 kHz.
 const STEP: usize = 1 << 26;
+/// Samples that one byte of a file may stand for: speech in Opus at 6 kbit/s.
+const DENSEST: u64 = 64;
 
 /// WAV subtypes the clone path writes.
 #[derive(Clone, Copy)]
@@ -217,9 +219,13 @@ impl SndFile {
         }
         let frames = if f.seekable() { f.info.frames - f.seek(0, SEEK_CUR)? } else { f.info.frames };
         let channels = f.info.channels.max(1) as usize;
-        // The header may claim any length, so memory is asked for as the sound comes. An ordinary recording takes one turn.
+        // The header may claim any length. One that the size of the file can hold gets its room at once; else memory is asked for as the
+        // sound comes, which takes twice as much while it moves. The room is not written to, so what stays empty costs nothing.
         let mut samples: Vec<f32> = Vec::new();
         let claimed = (frames.max(0) as usize).saturating_mul(channels);
+        if std::fs::metadata(path).is_ok_and(|m| claimed as u64 / DENSEST <= m.len()) {
+            samples.try_reserve_exact(claimed).map_err(|e| WorkerError::py("MemoryError", e))?;
+        }
         loop {
             let wanted = (claimed - samples.len()).min(samples.len().max(STEP)) / channels;
             samples.try_reserve_exact(wanted * channels).map_err(|e| WorkerError::py("MemoryError", e))?;

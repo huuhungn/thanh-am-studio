@@ -1,4 +1,4 @@
-import {test,expect} from '@playwright/test';
+import {test,expect,type Page} from '@playwright/test';
 // A reading ends while the voice of its passage is being changed: the save brings the take back before the list of jobs, which is asked for
 // every 2.5 s, says which voice it was made with. "Make all" must take that passage too. Tauri is mocked; the clock is the test's.
 const mock=()=>{
@@ -9,7 +9,7 @@ const mock=()=>{
  w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:()=>1,unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},
   invoke:async(cmd:string,args:any)=>{switch(cmd){
    case 'list_projects':return [copy(project)];case 'load_project':return copy(project);case 'get_settings':return {dictionary:{}};
-   case 'list_voices':return ['Trúc Ly','Hải Đăng'].map(voice);case 'list_jobs':w.__polls++;return [copy(job)];
+   case 'list_voices':return ['Trúc Ly','Hải Đăng'].map(voice);case 'list_jobs':w.__polls++;if(w.__mute)await new Promise(()=>{});return [copy(job)];
    case 'list_models':return [{id:'vieneu-v3',name:'Giọng đọc tiếng Việt',engine:'tts',installed:true,revision:'r',license:'Apache-2.0',description:''}];
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
    // The store keeps the take of a job that ended since the page last loaded the project, and selects it.
@@ -18,11 +18,13 @@ const mock=()=>{
    case 'enqueue_job':w.__sent.push(args.payload.voice_id);return {...copy(job),id:'j2',payload:args.payload,status:'queued',result:null};
    default:return null;}}};
 };
-test('"make all" takes a passage whose reading ended while its voice was changed',async({page})=>{
+const open=async(page:Page)=>{
  await page.clock.install();await page.addInitScript(mock);await page.goto('/');
  await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 1'})).toBeVisible();
- const polls=()=>page.evaluate(()=>(window as any).__polls as number),all=page.getByRole('button',{name:'Tạo giọng tất cả',exact:true});
+};
+test('"make all" takes a passage whose reading ended while its voice was changed',async({page})=>{
+ await open(page);const polls=()=>page.evaluate(()=>(window as any).__polls as number),all=page.getByRole('button',{name:'Tạo giọng tất cả',exact:true});
  // stop the clock right after a turn of the job list: the next one is 2.5 s away, the save 0.9 s
  const now=await page.evaluate(()=>Date.now());await page.clock.pauseAt(now+1000);
  for(const n=await polls();await polls()===n;)await page.clock.runFor(100);
@@ -30,4 +32,9 @@ test('"make all" takes a passage whose reading ended while its voice was changed
  await page.clock.runFor(1000);await expect(page.getByText('Đã lưu',{exact:true})).toBeVisible();
  await expect(all).toBeEnabled();await all.click();
  await expect.poll(()=>page.evaluate(()=>(window as any).__sent)).toEqual(['Hải Đăng']);
+});
+test('a save ends although the list of jobs never answers',async({page})=>{
+ await open(page);await page.evaluate(()=>{(window as any).__mute=true;});
+ await page.getByRole('combobox',{name:'Giọng đoạn 1'}).selectOption('Hải Đăng');await expect(page.getByText('Đang lưu…',{exact:true})).toBeVisible();
+ await page.clock.runFor(2500);await expect(page.getByText('Đã lưu',{exact:true})).toBeVisible();
 });
