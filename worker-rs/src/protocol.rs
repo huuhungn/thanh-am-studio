@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 const MAX_REQUEST_CHARS: usize = 4 * 1024 * 1024;
 
 const OPERATIONS: &[&str] =
-    &["health", "probe", "tts", "stt", "render", "download", "clone_preview", "voice_match", "separate"];
+    &["health", "probe", "tts", "stt", "render", "download", "clone_preview", "voice_match", "voice_fit", "separate"];
 
 /// Writes events as JSON lines; the request id is known only after the request is read.
 pub struct Emitter {

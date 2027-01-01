@@ -528,12 +528,26 @@ impl Enroller {
     /// `_enroll_reference(<the crop>, denoise=True, use_ref_codes=True)`: the 192-d speaker embedding and the reference codes
     /// `(T, 16)` row-major.
     pub fn enroll(&self, io: &Io, crop: &Crop, trace: &Trace) -> Result<(Vec<f32>, Vec<i64>)> {
+        let clean = self.clean(io, crop, trace)?;
+        Ok((self.embedding(io, &clean, trace)?, self.codes(io, &clean, trace)?))
+    }
+
+    /// The seconds of the crop that make a voice, without noise, at 44.1 kHz.
+    pub fn clean(&self, io: &Io, crop: &Crop, trace: &Trace) -> Result<Vec<f32>> {
         let (mut wav, sr) = io.cleaned(crop, trace)?;
         wav.truncate((CLONE_SECONDS * f64::from(sr)) as usize);
-        let clean = self.denoiser.denoise(io, &wav, sr, trace)?;
-        let emb = embed(&self.env, &self.speaker, io, &clean, WAV_RATE, trace)?;
+        self.denoiser.denoise(io, &wav, sr, trace)
+    }
+
+    /// The speaker embedding of 44.1 kHz sound.
+    pub fn embedding(&self, io: &Io, clean: &[f32], trace: &Trace) -> Result<Vec<f32>> {
+        embed(&self.env, &self.speaker, io, clean, WAV_RATE, trace)
+    }
+
+    /// The reference codes of 44.1 kHz sound.
+    pub fn codes(&self, io: &Io, clean: &[f32], trace: &Trace) -> Result<Vec<i64>> {
         // _encode_ref_wav: 48 kHz, zero-padded to whole codec frames, the same signal on two channels, cut to n_padded / 3840 frames
-        let mut wav48 = io.resample(&clean, WAV_RATE, CODEC_RATE, trace)?;
+        let mut wav48 = io.resample(clean, WAV_RATE, CODEC_RATE, trace)?;
         if wav48.len() % CODEC_FRAME != 0 {
             wav48.resize(wav48.len() + CODEC_FRAME - wav48.len() % CODEC_FRAME, 0.0);
         }
@@ -555,7 +569,7 @@ impl Enroller {
             let bytes: Vec<u8> = codes.iter().flat_map(|c| c.to_le_bytes()).collect();
             json!([Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>(), codes.len()])
         });
-        Ok((emb, codes))
+        Ok(codes)
     }
 }
 
@@ -649,10 +663,10 @@ pub fn clone_preview(
 }
 
 /// The most recordings one voice holds; the desktop has the same limit (`MAX_RECORDINGS` in store.rs).
-const MAX_RECORDINGS: usize = 5;
+pub const MAX_RECORDINGS: usize = 20;
 /// Two recordings whose speaker embeddings are less alike than this (cosine) do not sound like one person. Measured on 19 VIVOS speakers,
 /// clean, noisy, echoing and clipped: 1 of 486 pairs of one person is under it, 2.7 % of 6,400 pairs of two persons are not.
-const SAME_PERSON: f32 = 0.5;
+pub const SAME_PERSON: f32 = 0.5;
 
 /// The recording most like all the others together, the first one of equals. `like[i][j]` is the cosine of recordings i and j; an unreadable
 /// one has no row. Of recordings of unequal quality it is the clearest: noise, echo and clipping each move an embedding their own way.
@@ -680,7 +694,7 @@ pub fn voice_match(payload: &Map<String, Json>, progress: &dyn Fn(f64, &str), si
     let listed = payload.get("reference_paths").and_then(Json::as_array).map(Vec::as_slice).unwrap_or_default();
     let paths: Vec<&str> = listed.iter().filter_map(Json::as_str).collect();
     if paths.len() != listed.len() || !(1..=MAX_RECORDINGS).contains(&paths.len()) {
-        return Err(WorkerError::new("INVALID_REQUEST", "reference_paths must list 1..5 recordings."));
+        return Err(WorkerError::new("INVALID_REQUEST", "reference_paths must list 1..20 recordings."));
     }
     let io = Io::load(site_packages, None)?;
     let env = Env::load(&crate::health::ort_dll_path(), "vang-clone")?;
