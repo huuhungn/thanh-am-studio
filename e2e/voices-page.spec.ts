@@ -89,6 +89,11 @@ test('from the page a voice goes to the open project or to a new reading',async(
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 1'})).toBeVisible();await expect(page.locator('.voice-chip')).toContainText('Minh Đức');
  await button(page,'Giọng').click();await button(page,/^Giọng mẹ/).click();await button(page,'Đọc bài mới').click();await expect(page.getByRole('textbox',{name:'Nội dung cần đọc'})).toBeFocused();await expect(page.getByRole('region',{name:'Giọng đọc'}).getByRole('button',{name:'Giọng mẹ'})).toHaveAttribute('aria-pressed','true');
 });
+test('a name of 170 letters without a space stays inside its card, the stage and the start page',async({page})=>{
+ await voices(page);await button(page,/^Giọng mẹ/).click();await button(page,'Đổi tên giọng Giọng mẹ').click();const field=page.getByLabel('Tên mới của giọng');await field.fill('ệ'.repeat(170));await field.press('Enter');await expect(stage(page).getByRole('heading')).toHaveText('ệ'.repeat(170));
+ const wide=()=>page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);for(const width of [1440,760,320]){await page.setViewportSize({width,height:800});expect(await wide()).toBeLessThanOrEqual(0);}
+ await button(page,'Đọc').click();await expect(page.getByRole('region',{name:'Giọng đọc'})).toBeVisible();expect(await wide()).toBeLessThanOrEqual(0);
+});
 for(const [width,height] of [[1440,900],[1024,720],[683,480],[456,320],[320,480]])test(`the page and the making of a voice fit ${width}x${height}`,async({page})=>{
  await page.setViewportSize({width,height});await voices(page);const fits=()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth);expect(await fits()).toBe(true);
  await button(page,/^Giọng mẹ/).click();expect(await fits()).toBe(true);await expect(button(page,'Dừng')).toBeInViewport(); // wherever the list is scrolled to, the voice can be stopped and used

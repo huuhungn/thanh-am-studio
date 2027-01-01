@@ -48,7 +48,7 @@ const mock=(o:W)=>{
    case 'save_project':{const next={...ipc(args.project),revision:args.project.revision+1},i=store.findIndex(p=>p.id===next.id);if(i<0)store.unshift(next);else store[i]=next;return ipc(next);}
    case 'delete_project':store.splice(store.findIndex(p=>p.id===args.id),1);return null;
    case 'list_jobs':w.__polls++;return ipc(jobs);
-   case 'list_voices':return o.models?[{id:'v1',name:'Giọng thử',kind:'reference',reference_asset_id:'ref1',consent:true,engine_voice_id:null}]:[];
+   case 'list_voices':return o.models?[{id:'Hải Đăng',name:'Hải Đăng',kind:'preset',reference_asset_id:null,consent:true,engine_voice_id:'Hải Đăng'},{id:'v1',name:'Giọng thử',kind:'reference',reference_asset_id:'ref1',consent:true,engine_voice_id:null}]:[];
    case 'list_models':return MODELS.map(([id,name,engine,kind])=>({id,name,engine,kind,installed:o.models,revision:'r1abcdef0123456',license:'Apache-2.0',description:''}));
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,native_worker_ready:true,python_path:null,ffmpeg_path:null,native_worker_path:null,fallback_count:0,total_memory_mb:null,message:''};
    case 'get_settings':return {dictionary:o.projects?{UBND:'ủy ban nhân dân'}:{}};
@@ -148,7 +148,7 @@ const ROWS:Row[]=[
  ['dock: Nghe','studio','tts',[],['button','Nghe',DOCK]],
  ['dock: Đổi giọng','studio','tts',[],VOICE],
  ['voice picker: Tốc độ đọc','studio','tts',[VOICE],['combobox','Tốc độ đọc',DIALOG]],
- ...each(['Giọng thử','Thêm giọng của bạn…','Xong','Đóng chọn giọng'],n=>[`voice picker: ${n}`,'studio','tts',[VOICE],['button',n,DIALOG]]),
+ ...each(['Giọng thử Giọng của bạn','Thêm giọng của bạn…','Xong','Đóng chọn giọng'],n=>[`voice picker: ${n}`,'studio','tts',[VOICE],['button',n,DIALOG]]),
  ['dock: So sánh bản đọc','studio','tts',[],['toolbar','So sánh bản đọc',DOCK]],
  ['dock: Bản 1','studio','tts',[],['button',/^Bản 1 · /,DOCK]],
  ['dock: Bản 2','studio','tts',[],['button',/^Bản 2 · /,DOCK]],
@@ -204,7 +204,8 @@ const ROWS:Row[]=[
  ['settings: Chi tiết','fresh','models',[],F(['text','Chi tiết'])],
  ['settings: Tải gói in Thêm gói','fresh','models',[MORE],PACK],
  ['settings: Kiểm tra lại gói','studio','models',[],['button','Kiểm tra lại gói']],
- ...each(['Giọng thử Giọng của bạn','Nghe','Dùng cho bài đang mở','Đọc bài mới','Đọc thử','Đổi tên giọng Giọng thử','Xóa giọng Giọng thử','Nữ','Nam'],n=>[`voices: ${n}`,'studio','voices',[],['button',n,'main']]),
+ ...each(['Giọng thử Giọng của bạn','Hải Đăng Nam · tự nhiên','Tạo giọng mới Từ tệp có sẵn hoặc thu 10 giây','Nghe','Dùng cho Nhân vật 1','Đọc bài mới','Đọc thử','Tất cả','Nữ','Nam'],n=>[`voices: ${n}`,'studio','voices',[],['button',n,'main']]),
+ ...each(['Đổi tên giọng Giọng thử','Xóa giọng Giọng thử'],n=>[`voices: ${n}`,'studio','voices',[['button','Giọng thử Giọng của bạn','main']],['button',n,'main']]),
  ['voices: the sentence to try','studio','voices',[],['textbox','Cho giọng này đọc thử câu của bạn']],
  ['voices: the search','studio','voices',[],['searchbox','Tìm giọng']],
  ['making a voice: Tên giọng','studio','voices',[MAKE],['textbox','Tên giọng']],
@@ -244,7 +245,7 @@ test('with the panel closed, "Chỉnh" and "Chi tiết đoạn 1" each open it w
  for(const way of [['button','Chỉnh',TB],['button','Chi tiết đoạn 1',SEG]] as L[]){
   await shut();await act(page,way);await expect(at(page,['combobox','Giọng đoạn 1',INSP])).toBeVisible();expect(await read(page,()=>(window as any).__clicks as number)).toBe(1);
  }
- await shut();await act(page,VOICE);await expect(at(page,['button','Giọng thử',DIALOG])).toBeVisible();
+ await shut();await act(page,VOICE);await expect(at(page,['button','Giọng thử Giọng của bạn',DIALOG])).toBeVisible();
 });
 // A save that failed leaves the text on screen; "Tải lại" then comes with the message, with no click to reach it.
 test('reach tts | error: Tải lại',async({page:p})=>{
@@ -293,13 +294,13 @@ const SCENARIOS:Scenario[]=[
  ['"Mỗi chương một tệp", "Lưu âm thanh"','studio','tts',async p=>{await act(p,SAVE);await act(p,['checkbox','Mỗi chương một tệp',DOCK]);await act(p,['button','Lưu âm thanh',DOCK]);},'tts',undefined,queued('render')],
  ['"Thêm giọng…" next to the voice select, which opens the making of a voice with the focus on it','studio','tts',p=>act(p,['button','Thêm giọng…',INSP]),'voices',undefined,async p=>{await expect(at(p,['textbox','Tên giọng'])).toBeVisible();await expect(p.getByRole('heading',{name:'Tạo giọng',exact:true})).toBeFocused();}],
  ['the arrow keys through every voice of the voice select','studio','tts',async p=>{await at(p,['combobox','Giọng đoạn 1',INSP]).focus();for(const k of ['ArrowDown','ArrowDown','ArrowUp','ArrowUp'])await p.keyboard.press(k);},'tts',undefined,p=>expect(at(p,['combobox','Giọng đoạn 1',INSP])).toBeFocused()],
- ['"Thêm giọng của bạn…" in the voice picker','studio','tts',async p=>{await act(p,VOICE);await act(p,['button','Thêm giọng của bạn…',DIALOG]);},'models',undefined,p=>expect(at(p,['textbox','Tên giọng'])).toBeVisible()],
+ ['"Thêm giọng của bạn…" in the voice picker','studio','tts',async p=>{await act(p,VOICE);await act(p,['button','Thêm giọng của bạn…',DIALOG]);},'voices',undefined,p=>expect(at(p,['textbox','Tên giọng'])).toBeVisible()],
  ['"Tải" of the missing voice pack','bare','tts',p=>act(p,['button',/^Tải \(\d+ MB\)$/]),'tts',undefined,downloads([{id:'vieneu-v3'}])],
  ['"Tải" of the missing transcribing pack','fresh','stt',p=>act(p,['button',/^Tải \(\d+ MB\)$/]),'stt',undefined,downloads([{id:'whisper-small'}])],
  ['"Tải gói" in the settings','fresh','models',p=>act(p,F(['button','Tải gói'])),'models',undefined,downloads([{id:'vieneu-v3'}])],
  ['"Kiểm tra lại gói"','studio','models',p=>act(p,['button','Kiểm tra lại gói']),'models',undefined,downloads([{id:'separation-runtime'}])],
  ['"Đồng ý và tải" of a pack with its own licence','fresh','models',async p=>{await act(p,MORE);await act(p,['css','#pack-action']);await act(p,['button','Đồng ý và tải',DIALOG]);},'models',undefined,downloads([{id:'separation-runtime',licenseAccepted:true}])],
- ...([['Đi tới Đọc','tts'],['Mở Thư viện','projects'],['Mở Cài đặt','models'],['Mở Thư viện giọng','models'],['Dự án mới','tts'],['Nghe từ đoạn đang chọn (Space)','tts'],['Lưu âm thanh','tts'],['Đóng Chỉnh','tts'],['Thêm đoạn','tts'],['Tạo thêm một bản đọc cho đoạn đang chọn','tts'],['Mở bài mẫu Làng chài','tts']] as const).map(([n,lands]):Scenario=>[`palette "${n}"`,'studio','stt',paletteOption(n),lands]),
+ ...([['Đi tới Đọc','tts'],['Mở Thư viện','projects'],['Mở Cài đặt','models'],['Đi tới Giọng','voices'],['Tạo giọng của bạn','voices'],['Dự án mới','tts'],['Nghe từ đoạn đang chọn (Space)','tts'],['Lưu âm thanh','tts'],['Đóng Chỉnh','tts'],['Thêm đoạn','tts'],['Tạo thêm một bản đọc cho đoạn đang chọn','tts'],['Mở bài mẫu Làng chài','tts']] as const).map(([n,lands]):Scenario=>[`palette "${n}"`,'studio','stt',paletteOption(n),lands]),
  ['palette "Tạo giọng tất cả"','studio','stt',async p=>{await act(p,NAV('tts'));await act(p,['button','Thêm đoạn',FOOT]);await act(p,[['textbox','Nội dung đoạn 3'],'Câu mới.']);await act(p,NAV('stt'));await paletteOption('Tạo giọng tất cả')(p);},'tts',undefined,queued('tts')], // it needs a segment with no audio
  ['palette "Đi tới Chép lời"','studio','models',paletteOption('Đi tới Chép lời'),'stt'],
  ['palette "Mở Hàng đợi" opens the queue drawer, the page stays','studio','stt',paletteOption('Mở Hàng đợi'),'stt',undefined,drawer],

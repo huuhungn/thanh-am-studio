@@ -8,7 +8,7 @@ const mock=()=>{
   invoke:async(cmd:string,args:any)=>{calls.push({cmd,args});switch(cmd){
    case 'list_projects':case 'list_jobs':return [];case 'get_settings':return {dictionary:{}};case 'list_voices':return [];case 'list_models':return w.__models;
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
-   case 'plugin:dialog|open':return 'C:\\mẫu.wav';
+   case 'plugin:dialog|open':return w.__files??'C:\\mẫu.wav';
    case 'import_asset':return asset('a'+(w.__again??++picked)); // the id comes from the content, so the same file has the same one
    case 'get_asset':return asset(args.id);
    case 'match_recordings':return new Promise((ok,no)=>{w.__match=(odd:number[],best:number|null,bad:number[]=[])=>ok({recordings:args.assetIds.map((_:string,i:number)=>({odd:odd.includes(i),error:bad.includes(i)?'INVALID_AUDIO':null})),best});w.__matchFails=()=>no('WORKER_ERROR: x');});
@@ -19,23 +19,23 @@ const calls=(page:Page,cmd:string)=>page.evaluate(c=>(window as any).__calls.fil
 const button=(page:Page,name:string)=>page.getByRole('button',{name,exact:true});
 const rows=(page:Page)=>page.getByRole('list',{name:'Các bản thu'}).getByRole('listitem');
 const answer=(page:Page,odd:number[],best:number|null,bad:number[]=[])=>page.evaluate(([o,b,x])=>(window as any).__match(o,b,x),[odd,best,bad] as const);
-const open=async(page:Page)=>{await page.addInitScript(mock);await page.goto('/');await button(page,'Cài đặt').click();await page.getByText('Thư viện giọng',{exact:true}).click();};
+const open=async(page:Page)=>{await page.addInitScript(mock);await page.goto('/');await button(page,'Giọng').click();await page.getByRole('button',{name:/^Tạo giọng/}).click();};
 const agree=(page:Page)=>page.getByRole('checkbox',{name:'Tôi có quyền dùng giọng trong các bản thu này.'});
-const add=async(page:Page,n:number)=>{await button(page,'Chọn tệp mẫu').click();await expect(rows(page)).toHaveCount(n);};
-const two=async(page:Page)=>{await button(page,'Chọn tệp mẫu').click();await button(page,'Thêm bản thu').click();await add(page,2);};
+const add=async(page:Page,n:number)=>{await button(page,'Thêm tệp').click();await expect(rows(page)).toHaveCount(n);};
+const two=async(page:Page)=>{await button(page,'Chọn tệp có sẵn').click();await button(page,'Thêm bản thu').click();await add(page,2);};
 
 test('one recording stays the plain form and is saved without the new field',async({page})=>{
  await open(page);await expect(button(page,'Thêm bản thu')).toHaveCount(0);
- await button(page,'Chọn tệp mẫu').click();await expect(button(page,'bản a1.wav')).toBeVisible();await expect(rows(page)).toHaveCount(0);
- await button(page,'bản a1.wav').click();await expect(button(page,'bản a2.wav'),'another file replaces the one').toBeVisible();
- await page.getByLabel('Tên giọng').fill('Một');await page.getByRole('checkbox',{name:'Tôi có quyền dùng giọng trong tệp này.'}).check();await button(page,'Thêm giọng').click();
+ await button(page,'Chọn tệp có sẵn').click();await expect(page.getByText('bản a1.wav')).toBeVisible();await expect(rows(page)).toHaveCount(0);
+ await button(page,'Chọn tệp khác').click();await expect(page.getByText('bản a2.wav'),'another file replaces the one').toBeVisible();await expect(page.getByText('bản a1.wav')).toHaveCount(0);
+ await page.getByLabel('Tên giọng').fill('Một');await page.getByRole('checkbox',{name:'Tôi có quyền dùng giọng trong mẫu này.'}).check();await button(page,'Thêm giọng').click();
  await expect.poll(()=>calls(page,'save_voice')).toEqual([{voice:{id:expect.any(String),name:'Một',kind:'reference',engine_voice_id:null,reference_asset_id:'a2',consent:true}}]);
  expect(await calls(page,'match_recordings')).toEqual([]);
 });
 
 test('the recording most like the others leads the voice, a stranger is named, and neither stops the saving',async({page})=>{
- await open(page);await button(page,'Chọn tệp mẫu').click();await page.getByRole('checkbox',{name:'Tôi có quyền dùng giọng trong tệp này.'}).check();
- await button(page,'Thêm bản thu').click();await expect(rows(page)).toHaveCount(1);await expect(button(page,'Chọn tệp mẫu')).toBeFocused();
+ await open(page);await button(page,'Chọn tệp có sẵn').click();await page.getByRole('checkbox',{name:'Tôi có quyền dùng giọng trong mẫu này.'}).check();
+ await button(page,'Thêm bản thu').click();await expect(rows(page)).toHaveCount(1);await expect(button(page,'Thêm tệp')).toBeFocused();
  await add(page,2);await expect(agree(page),'the agreement covered one file').not.toBeChecked();
  await add(page,3);expect(await calls(page,'match_recordings')).toEqual([{assetIds:['a1','a2']},{assetIds:['a1','a2','a3']}]);
  await page.getByLabel('Tên giọng').fill('Ba');await agree(page).check();
@@ -50,16 +50,16 @@ test('the recording most like the others leads the voice, a stranger is named, a
 
 test('five recordings are the most; taking all but one away brings the plain form back',async({page})=>{
  await open(page);await two(page);for(const n of [3,4])await add(page,n);
- await button(page,'Chọn tệp mẫu').click();await expect(rows(page)).toHaveCount(5);await expect(button(page,'Chọn tệp mẫu')).toHaveCount(0);await expect(button(page,'Thu giọng')).toHaveCount(0);await expect(agree(page)).toBeFocused();
- await button(page,'Bỏ bản a5.wav').click();await expect(rows(page)).toHaveCount(4);await expect(button(page,'Chọn tệp mẫu')).toBeFocused();
- await page.evaluate(()=>{(window as any).__again=2;});await button(page,'Chọn tệp mẫu').click();await expect(page.getByText('Bản thu này đã có trong danh sách.').first()).toBeVisible();await expect(rows(page)).toHaveCount(4);
+ await button(page,'Thêm tệp').click();await expect(rows(page)).toHaveCount(5);await expect(button(page,'Thêm tệp')).toHaveCount(0);await expect(button(page,'Thu giọng')).toHaveCount(0);await expect(agree(page)).toBeFocused();
+ await button(page,'Bỏ bản a5.wav').click();await expect(rows(page)).toHaveCount(4);await expect(button(page,'Thêm tệp')).toBeFocused();
+ await page.evaluate(()=>{(window as any).__again=2;});await button(page,'Thêm tệp').click();await expect(page.getByText('Bản thu này đã có trong danh sách.').first()).toBeVisible();await expect(rows(page)).toHaveCount(4);
  for(const n of [4,3,2])await button(page,`Bỏ bản a${n}.wav`).click();
- await expect(rows(page)).toHaveCount(0);await expect(button(page,'bản a1.wav')).toBeVisible();
+ await expect(rows(page)).toHaveCount(0);await expect(page.getByText('bản a1.wav')).toBeVisible();await expect(button(page,'Chọn tệp khác')).toBeFocused();
 });
 
 test('a recording that cannot be read has to go; a comparison that fails only leaves the first one leading',async({page})=>{
  await open(page);await two(page);await page.getByLabel('Tên giọng').fill('Hai');await agree(page).check();
- await answer(page,[],0,[1]);await expect(rows(page).nth(1)).toContainText('Không đọc được bản thu này.');await expect(button(page,'Thêm giọng')).toHaveAccessibleDescription('Bỏ bản thu không đọc được trước đã.');
+ await answer(page,[],0,[1]);await expect(rows(page).nth(1)).toContainText('Không đọc được bản thu này.');await expect(button(page,'Thêm giọng')).toHaveAccessibleDescription('Hãy bỏ bản thu không đọc được');
  await add(page,3);await page.evaluate(()=>(window as any).__matchFails());await expect(rows(page).nth(1)).not.toContainText('Không đọc được');
  await agree(page).check();await button(page,'Thêm giọng').click();
  await expect.poll(async()=>(await calls(page,'save_voice')).map((a:any)=>[a.voice.reference_asset_id,a.voice.more_asset_ids])).toEqual([['a1',['a2','a3']]]);
@@ -69,4 +69,11 @@ test('without the voice pack recordings are kept in the order given',async({page
  await page.addInitScript(()=>{addEventListener('DOMContentLoaded',()=>{(window as any).__models=[];});});
  await open(page);await two(page);await page.getByLabel('Tên giọng').fill('Hai');await agree(page).check();await button(page,'Thêm giọng').click();
  await expect.poll(async()=>(await calls(page,'save_voice')).map((a:any)=>[a.voice.reference_asset_id,a.voice.more_asset_ids])).toEqual([['a1',['a2']]]);expect(await calls(page,'match_recordings')).toEqual([]);
+});
+
+test('several files picked at once are the recordings of one voice, and the cleaned sample is that of the one it reads from',async({page})=>{
+ await open(page);await page.evaluate(()=>{(window as any).__files=['C:\\1.m4a','C:\\2.m4a','C:\\3.m4a','C:\\4.m4a','C:\\5.m4a','C:\\6.m4a'];});await button(page,'Chọn tệp có sẵn').click();
+ await expect(rows(page)).toHaveCount(5);await expect(page.getByText('Một giọng nhận nhiều nhất 5 bản thu, phần còn lại được bỏ qua.').first()).toBeVisible();await expect(page.getByLabel('Tên giọng')).toHaveValue('bản a1');
+ expect(await calls(page,'enqueue_job'),'nothing is cleaned before the comparison has named the one').toEqual([]);await answer(page,[],3);
+ await expect.poll(async()=>(await calls(page,'enqueue_job')).map((a:any)=>[a.kind,a.payload.asset_id])).toEqual([['clone_preview','a4']]);
 });

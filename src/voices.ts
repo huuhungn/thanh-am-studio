@@ -18,10 +18,10 @@ export function searchVoices(voices:Voice[],query:string,kind:VoiceKind|null):Vo
  const wanted=foldVi(query).trim().replace(/\s+/g,' '),all=voices.map(v=>({v,d:presets.get(v.id)})).filter(x=>!kind||x.d?.[0]===kind).map(({v,d})=>({v,text:foldVi([v.name,...d??[],REGIONS.find(r=>r[0]===d?.[1])?.[1],v.kind==='reference'?OWN:''].join(' · '))}));
  const whole=all.filter(x=>x.text.includes(wanted));return (whole.length?whole:all.filter(x=>wanted.split(' ').every(w=>x.text.includes(w)))).map(x=>x.v);
 }
-/** A few voices to choose from at once: three of your own, then a woman and a man of every region. A `current` voice that is not among them takes the last place. */
+/** A few voices to choose from at once: three of your own, then a woman and a man of every region, then any other. A `current` voice that is not among them takes the last place. */
 export function railVoices(voices:Voice[],current:string,most=6):Voice[]{
  const presetOf=(where:string,kind:VoiceKind)=>voices.find(v=>region(v)===where&&presets.get(v.id)?.[0]===kind&&v.id!==DEFAULT_VOICE);
- const few=[...new Set([...voices.filter(v=>v.kind==='reference').slice(0,3),voices.find(v=>v.id===DEFAULT_VOICE),...['Bắc','Nam','Trung'].flatMap(w=>[presetOf(w,'Nữ'),presetOf(w,'Nam')])])].filter(v=>!!v).slice(0,most),now=voices.find(v=>v.id===current);
+ const few=[...new Set([...voices.filter(v=>v.kind==='reference').slice(0,3),voices.find(v=>v.id===DEFAULT_VOICE),...['Bắc','Nam','Trung'].flatMap(w=>[presetOf(w,'Nữ'),presetOf(w,'Nam')]),...voices])].filter(v=>!!v).slice(0,most),now=voices.find(v=>v.id===current);
  return !now||few.includes(now)?few:[...few.slice(0,most-1),now];
 }
 /** The voices as the picker lists them: your own, then by region, then any preset the catalog does not know. */

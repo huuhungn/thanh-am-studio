@@ -28,7 +28,7 @@ const CLEANED={status:'succeeded',progress:1,result:{asset_id:'r1',path:'C:\\ass
 
 test('a picked file is cleaned at once, heard on request, and makes a voice that introduces itself',async({page})=>{
  await maker(page,{voiceModel:true});
- const add=button(page,'Thêm giọng'),lacks=(what:string)=>expect(add).toHaveAccessibleDescription(`Còn thiếu: ${what}`);
+ const add=button(page,'Thêm giọng'),lacks=(what:string)=>expect(add).toHaveAccessibleDescription(`Hãy ${what}`);
  await lacks('chọn hoặc thu một mẫu giọng');await pickSample(page);
  expect(await calls(page,'enqueue_job')).toEqual([{kind:'clone_preview',projectId:null,payload:{asset_id:'a1',name:'mẫu giọng.m4a',version}}]); // no consent needed: nothing is cloned yet
  await expect(page.getByText('Đang chờ đến lượt làm sạch…')).toBeVisible();await setJob(page,{status:'running',progress:0.5});await expect(page.getByText('Đang lọc ồn và chọn đoạn rõ nhất…')).toBeVisible();
@@ -64,7 +64,7 @@ test('without the voice pack the page offers it, and the voice can still be made
 test('a sample that cannot be used says so beside it: one with no sound wants another file, any other trouble can be tried again',async({page})=>{
  await maker(page,{voiceModel:true});await pickSample(page);
  await setJob(page,{status:'failed',error:'SAMPLE_UNREADABLE: no sound could be read from the voice sample'});
- const trouble=page.locator('.sample').getByRole('alert');await expect(trouble).toContainText('Không đọc được tiếng trong tệp mẫu');await expect(trouble.getByRole('button')).toHaveCount(0);await expect(button(page,'Thêm giọng')).toHaveAccessibleDescription('Còn thiếu: chọn một tệp khác');
+ const trouble=page.locator('.sample').getByRole('alert');await expect(trouble).toContainText('Không đọc được tiếng trong tệp mẫu');await expect(trouble.getByRole('button')).toHaveCount(0);await expect(button(page,'Thêm giọng')).toHaveAccessibleDescription('Hãy chọn một tệp khác');
  await setJob(page,{error:'WORKER_CRASHED'});await expect(trouble.getByRole('button',{name:'Thử lại'})).toBeVisible();await trouble.getByRole('button',{name:'Thử lại'}).click();
  await expect.poll(async()=>(await calls(page,'enqueue_job')).length).toBe(2);await setJob(page,{...CLEANED,result:{...CLEANED.result,duration_ms:1900}});
  await expect(page.getByText('Mẫu chỉ có 1,9 giây tiếng nói nên giọng có thể không giống. Nên dùng mẫu từ 5 giây.')).toBeVisible(); // a warning, not a refusal

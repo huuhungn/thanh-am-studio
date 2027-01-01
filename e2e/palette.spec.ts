@@ -28,7 +28,7 @@ test('Ctrl+K opens the palette, filters without tone marks, runs with arrows and
  await text.focus();await page.keyboard.press('Control+k');await expect(palette(page)).toBeVisible();await expect(box(page)).toBeFocused();
  await expect(palette(page).getByRole('option')).toHaveCount(20);await expect(palette(page)).not.toContainText('Nhấn ?');
  await box(page).fill('cai dat');await expect(palette(page).getByRole('option')).toHaveText(['Mở Cài đặt']);
- await box(page).fill('giong');await expect(palette(page).getByRole('option').locator('>span')).toHaveText(['Tạo giọng tất cả','Tạo giọng của bạn','Đi tới Giọng']);await expect(palette(page).getByRole('option').first()).toHaveAttribute('aria-selected','true');
+ await box(page).fill('giong');await expect(palette(page).getByRole('option').locator('>span')).toHaveText(['Đi tới Giọng','Tạo giọng của bạn','Tạo giọng tất cả']);await expect(palette(page).getByRole('option').first()).toHaveAttribute('aria-selected','true');
  await box(page).fill('HANG doi');await expect(palette(page).getByRole('option')).toHaveText(['Mở Hàng đợi']);
  await box(page).fill('xyz');await expect(palette(page).getByRole('option')).toHaveCount(0);await expect(palette(page)).toContainText('Không có lệnh nào khớp');
  await page.keyboard.press('Escape');await expect(palette(page)).toHaveCount(0);await expect(text).toBeFocused();

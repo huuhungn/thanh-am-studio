@@ -38,6 +38,7 @@ describe('voices',()=>{
   expect(ids.slice(0,2)).toEqual(['v-ref',DEFAULT_VOICE]);expect(new Set(ids).size).toBe(6);expect(railVoices(voices,ids[4])).toEqual(few);
   const other=presets.find(v=>!ids.includes(v.id))!;expect(railVoices(voices,other.id).map(v=>v.id)).toEqual([...ids.slice(0,5),other.id]);
   expect(railVoices([...Array.from({length:5},(_,i)=>({...mine,id:`m${i}`})),...presets],DEFAULT_VOICE).filter(v=>v.kind==='reference').length).toBe(3);expect(railVoices([],DEFAULT_VOICE)).toEqual([]);
+  const unknown:Voice={...mine,id:'v1',kind:'preset'};expect(railVoices([unknown],DEFAULT_VOICE)).toEqual([unknown]);
  });
  it('turns every voice\'s background figure towards the page',()=>{
   for(const v of presets){const r=backdropRings(v.id),core=r.at(-1)!;expect(r[0]).toEqual({x:50,y:50,r:50});expect(core.x).toBeLessThanOrEqual(50.001);expect(core.y).toBeGreaterThanOrEqual(49.999);}

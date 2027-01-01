@@ -39,7 +39,8 @@ import {Dock} from './Dock';
 import {Queue} from './Queue';
 import {NeedModel,Start} from './Start';
 import {VoicePicker,VoiceRail} from './VoicePicker';
-import {NEW_VOICE,VoicesPage} from './VoicesPage';
+import {NEW_VOICE,VoicesPage,withSamples} from './VoicesPage';
+import {RECORDINGS} from './Recordings';
 import type {VoiceDraft} from './VoicesPage';
 import {DictionaryEditor} from './Dictionary';
 import {Mark,VoiceMark} from './mark';
@@ -269,10 +270,12 @@ export default function App(){
   a.play().then(()=>{if(g===voiceGen.current)limit();},e=>{if(g!==voiceGen.current)return;stopVoice();const m=playError(e);if(m)setError(m);}); // the timer backs up timeupdate (and a play() that never settles), counted again from the moment playback starts
  }
  /** A file as the sample of the voice being made, which takes its name from it until it has one. */
- async function takeSample(path:string){const sample=await call<Asset>('import_asset',{path});stopVoice();setDraft(d=>({name:d?.name.trim()?d.name:sample.name.replace(/\.[^.]+$/,'').trim(),sample,consent:false}));}
+ async function takeSamples(paths:string[]){if(!paths.length)return;const got:Asset[]=[];for(const path of paths.slice(0,RECORDINGS))got.push(await call<Asset>('import_asset',{path}));stopVoice();
+  if(draft?.several&&got.every(a=>draft.samples.some(s=>s.id===a.id)))setNotice('Bản thu này đã có trong danh sách.');else if((draft?.several?draft.samples.length:0)+paths.length>RECORDINGS)setNotice(`Một giọng nhận nhiều nhất ${RECORDINGS} bản thu, phần còn lại được bỏ qua.`);
+  setDraft(d=>{const now=d??NEW_VOICE;return withSamples(now.name.trim()?now:{...now,name:got[0].name.replace(/\.[^.]+$/,'').trim()},got);});}
  // Native drag and drop delivers real paths; the listener reads the latest closure through a ref.
  const dropRef=useRef<(paths:string[])=>Promise<void>>(async()=>{});
- dropRef.current=async paths=>{const text=paths.filter(p=>/\.(txt|srt|vtt|docx|pdf|epub)$/i.test(p)),media=paths.filter(p=>/\.(wav|mp3|flac|ogg|opus|m4a|aac|mp4|mov|mkv|webm|wma|aiff)$/i.test(p));if(!text.length&&!media.length)throw Error('Chỉ nhận tệp chữ (TXT, Word, PDF, EPUB, SRT, VTT), âm thanh hoặc video.');if(page==='voices'&&media.length){await takeSample(media[0]);return;}for(const path of text)await importScript(path);if(media.length){setPage('stt');await transcribeFiles(media);}else setPage('tts');};
+ dropRef.current=async paths=>{const text=paths.filter(p=>/\.(txt|srt|vtt|docx|pdf|epub)$/i.test(p)),media=paths.filter(p=>/\.(wav|mp3|flac|ogg|opus|m4a|aac|mp4|mov|mkv|webm|wma|aiff)$/i.test(p));if(!text.length&&!media.length)throw Error('Chỉ nhận tệp chữ (TXT, Word, PDF, EPUB, SRT, VTT), âm thanh hoặc video.');if(page==='voices'&&media.length){await takeSamples(media);return;}for(const path of text)await importScript(path);if(media.length){setPage('stt');await transcribeFiles(media);}else setPage('tts');};
  useEffect(()=>{if(!desktop)return;let off:(()=>void)|undefined,live=true;void getCurrentWebview().onDragDropEvent(({payload:p})=>{if(p.type==='drop'){setDragging(false);void run(()=>dropRef.current(p.paths));}else setDragging(p.type!=='leave');}).then(u=>{if(live)off=u;else u();});return()=>{live=false;off?.();};},[run]);
  useEffect(()=>{void run(async()=>{const s=await call<AppSettings>('get_settings');setAppDictionary(s.dictionary);setEngines(s.worker_engines??{});setAnywhere({hotkey:s.hotkey??DEFAULT_HOTKEY,background:!!s.background,autostart:!!s.autostart});await checkKey();});},[run]);
  // Before the app goes away (window close or an update install): flush unsaved edits, letting the user discard them if the
@@ -548,7 +551,7 @@ export default function App(){
     {queuedChapters>0&&!queueOpen&&<div key={`queued-${queuedKey}`} className="alert notice" role="status"><span>{`Đang làm ${queuedChapters} tệp, mỗi chương một tệp. Xong thì lưu trong Hàng đợi.`}</span><button className="quiet" onClick={()=>{setQueuedChapters(0);setQueueOpen(true);}}>Mở hàng đợi</button><IconButton label="Đóng thông báo hàng đợi" icon={X} onClick={()=>{setQueuedChapters(0);focusMain();}}/></div>}
     {(updates.trouble||updates.state.phase==='failed'||page!=='models'&&updates.state.phase+updates.state.version!==updateLater)&&<UpdateBanner state={updates.state} trouble={updates.trouble} onInstall={installNow} onDownload={()=>{downloadUpdate();focusMain();}} onShowChanges={()=>setChanges([feedEntry(updates.state)])} onDismiss={()=>{updates.dismiss();focusMain();}} onLater={()=>{setUpdateLater(updates.state.phase+updates.state.version);focusMain();}}/>}
    </div>
-   {page==='voices'&&<VoicesPage voices={voices} jobs={jobs} ready={voiceReady} missing={ttsBlock} pack={needPack('vieneu-v3','Giọng đọc','Nghe thử câu của bạn và tạo giọng được')} busy={busy} playing={voicePlaying} level={voiceLevel} hear={hearSample} quiet={stopVoice} run={run} refresh={refresh} chosen={chosenVoice} draft={draft} setDraft={setDraft} dictionary={dictionary} codeSwitch={codeSwitch} ask={ask} onPickSample={()=>void run(async()=>{const [path]=await pickFiles('audio');if(path)await takeSample(path);})} onSaved={setNotice}
+   {page==='voices'&&<VoicesPage voices={voices} jobs={jobs} ready={voiceReady} missing={ttsBlock} pack={needPack('vieneu-v3','Giọng đọc','Nghe thử câu của bạn và tạo giọng được')} busy={busy} playing={voicePlaying} level={voiceLevel} hear={hearSample} quiet={stopVoice} run={run} refresh={refresh} chosen={chosenVoice} draft={draft} setDraft={setDraft} dictionary={dictionary} codeSwitch={codeSwitch} ask={ask} onPickSample={()=>void run(async()=>takeSamples(await pickFiles('audio',true)))} onSaved={setNotice}
      uses={[...active&&count?[{label:cast.length>1?`Dùng cho ${active.speaker||'nhân vật đang chọn'}`:'Dùng cho bài đang mở',run:(id:string)=>{setCastVoice(active.speaker,id);setPage('tts');}}]:[],{label:count?'Đọc bài mới':'Đọc bằng giọng này',run:(id:string)=>{keepLast(id);void run(newProject);}}]}/>}
    {blankPage&&<>{voiceDownloading||ENDED_BADLY.includes(lastDownload('vieneu-v3')?.status??'')?needPack('vieneu-v3','Giọng đọc','Đọc được'):null}
     <Start voice={voices.length?voiceName(chosenVoice,voices):null} level={voicePlaying?voiceLevel:null} rail={voices.length>0&&<VoiceRail voices={voices} current={chosenVoice} playing={voicePlaying} speed={startSpeed} onPick={pickStart} onSpeed={keepSpeed} onAll={()=>setPicking(true)}/>} hotkey={desktop&&keyActive?hotkeyLabel(anywhere.hotkey):''} action={!desktop?'Thêm vào bài':models.length&&!voiceReady?voiceDownloading?'Đọc khi tải xong':`Tải giọng rồi đọc (${formatBytes(modelSize('vieneu-v3')??0)})`:'Đọc'} busy={busy} recent={projects.filter(p=>p.id!==project?.id).slice(0,3)}

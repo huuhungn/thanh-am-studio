@@ -31,7 +31,7 @@ test('the bar marks the one page that is open, in its look too, and is the only 
 test('Tab goes through the bar from left to right',async({page})=>{
  await open(page);const stops:[string,number][]=[];await bar(page).getByRole('button',{name:'Thư viện',exact:true}).focus();
  for(let i=0;i<20;i++){const s=await page.evaluate(()=>{const a=document.activeElement as HTMLElement;return a.closest('.topbar')?[a.getAttribute('aria-label')||a.textContent,Math.round(a.getBoundingClientRect().left)] as [string,number]:null;});if(!s)break;stops.push(s);await page.keyboard.press('Tab');}
- expect(stops.map(s=>s[0])).toEqual(['Thư viện','Tên dự án','Đã lưu','Đọc','Chép lời','Hoàn tác (Ctrl+Z)','Làm lại (Ctrl+Shift+Z)','Lịch sử phiên bản','Hàng đợi','Chỉnh','Cài đặt']);
+ expect(stops.map(s=>s[0])).toEqual(['Thư viện','Tên dự án','Đã lưu','Đọc','Chép lời','Giọng','Hoàn tác (Ctrl+Z)','Làm lại (Ctrl+Shift+Z)','Lịch sử phiên bản','Hàng đợi','Chỉnh','Cài đặt']);
  expect(stops.map(s=>s[1])).toEqual(stops.map(s=>s[1]).sort((a,b)=>a-b));
 });
 
@@ -66,7 +66,7 @@ test('the queue button says whether its drawer is open, and stays on the page',a
 test('"Chỉnh" is there only when there is a script to change: not on the start page and not on the other pages',async({page})=>{
  await start(page);await expect(page.getByRole('textbox',{name:'Nội dung cần đọc'})).toBeVisible();await expect(tune(page)).toHaveCount(0);await page.keyboard.press(KEYS);expect(await saved(page)).toBeNull();
  await page.getByRole('button',{name:'Mở Làng chài'}).click();await expect(tune(page)).toBeVisible();
- for(const name of ['Chép lời','Thư viện','Cài đặt']){await go(page,name);await expect(tune(page)).toHaveCount(0);await page.keyboard.press(KEYS);}
+ for(const name of ['Chép lời','Giọng','Thư viện','Cài đặt']){await go(page,name);await expect(tune(page)).toHaveCount(0);await page.keyboard.press(KEYS);}
  expect(await saved(page)).toBeNull();await go(page,'Đọc');await expect(panel(page)).toHaveCount(0);
 });
 test('the button, Ctrl+Shift+F and the palette each open and close the panel, and the button says which',async({page})=>{
@@ -116,7 +116,7 @@ test('with reduced motion the panel opens with no movement',async({page})=>{
 const LONG='Truyện dài kỳ về những người giữ rừng ngập mặn cuối đất, tập mười hai';
 for(const [width,height] of [[1440,900],[1200,800],[1101,800],[1100,800],[921,720],[920,720],[660,720],[641,720],[640,720],[521,480],[520,480],[456,320]])test(`at ${width}x${height} the full bar fits: nothing scrolls sideways, no control is cut, covered or under 24 px`,async({page})=>{
  await open(page,{name:LONG,jobs:[{kind:'stt',payload:{name:'phong-van-co-giao-lang-chai-buoi-sang.wav'}}]},[width,height]);await tune(page).click();await expect(voice(page,1)).toBeVisible();
- for(const name of ['Đọc','Chép lời','Thư viện','Cài đặt']){
+ for(const name of ['Đọc','Chép lời','Giọng','Thư viện','Cài đặt']){
   await go(page,name);await expect(page.locator('.topbar [aria-current=page]')).toHaveCount(1);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth),`${name}: sideways scroll`).toBeLessThanOrEqual(0);
   expect(await page.evaluate(()=>{
@@ -132,7 +132,7 @@ for(const [width,height] of [[1440,900],[1200,800],[1101,800],[1100,800],[921,72
 // Windows text size 225 % turns the smallest window into 320 x 249 CSS px, less 15 px for the scroll bar that headless Chromium hides.
 test('at 320 px no control of the bar covers another and no page scrolls sideways',async({page})=>{
  await open(page,{},[305,249]);
- for(const name of ['Đọc','Chỉnh','Chép lời','Thư viện','Cài đặt']){
+ for(const name of ['Đọc','Chỉnh','Chép lời','Giọng','Thư viện','Cài đặt']){
   await go(page,name);
   const found=await page.evaluate(()=>{
    const d=document.documentElement,b=[...document.querySelectorAll('.topbar button,.topbar .wordmark')].map(e=>({name:e.getAttribute('aria-label')||e.textContent,r:e.getBoundingClientRect()})).filter(x=>x.r.width>1);
