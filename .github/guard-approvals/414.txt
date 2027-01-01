@@ -1,0 +1,7 @@
+reviewed 0ba0141f81ce192f94115c84fa2c185ac6cd7178
+src-tauri/src/engine.rs a8d21f09a6baabcd0c597c648026811b8519d85c
+src-tauri/src/lib.rs e202724bccd3c68f2d91052b03a9cf65e9359c0b
+src-tauri/src/store.rs 7cfc491aac0da30bb7168f2d0ed3729d893afece
+worker-rs/src/tts/clone.rs d0fdac940a8626cdc4017d3e9a3937faa760442b
+worker-rs/src/tts/mod.rs 103b59773e1ea79c54f6b4b1c6b4fca82cb39d49
+worker/README.md 1428944e6db2aea2f593d0d44b6f4985bad1b7b8
