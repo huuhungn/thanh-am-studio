@@ -36,6 +36,11 @@ test('asks for a long text in batches, not all at once',async({page})=>{
  // The next ones when 20 of the 27 or so seconds are left, and then none for as long again.
  await expect.poll(async()=>(await calls(page,'read_speak')).length,{timeout:15000}).toBe(2);await page.waitForTimeout(2000);expect(await calls(page,'read_speak')).toHaveLength(2);
 });
+test('does not ask for more while the sound it got is still being decoded',async({page})=>{
+ await page.addInitScript(()=>{const decode=BaseAudioContext.prototype.decodeAudioData;BaseAudioContext.prototype.decodeAudioData=async function(wav:ArrayBuffer){await new Promise(r=>setTimeout(r,120));return decode.call(this,wav);};});
+ await reader(page,{seconds:3,text:Array.from({length:24},(_,i)=>`Đoạn số ${i} ${'dài '.repeat(30)}`).join('\n')});
+ await expect(page.locator('.reader p')).toContainText('Đoạn số 0');await page.waitForTimeout(1500);expect((await calls(page,'read_speak')).map((a:any)=>a.texts.length)).toEqual([8]);
+});
 test('short lines go together, so the voice does not wait for the next batch',async({page})=>{
  await reader(page,{seconds:.3,text:Array.from({length:60},(_,i)=>`Mục ${i}`).join('\n')});await expect(page.locator('.reader p')).toHaveText('Mục 1');
  expect((await calls(page,'read_speak')).map((a:any)=>a.texts.length)).toEqual([60]);

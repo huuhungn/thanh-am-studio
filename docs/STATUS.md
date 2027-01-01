@@ -1603,3 +1603,9 @@ Published on 2026-12-31. The sections "In v2.0.0" and "After v1.0.32" above desc
 - FFmpeg 9.1 (a build from outside the app) never ends while it encodes AAC from two short clips; the bundled 9.0.2 takes under 2 s. Check this before
   the FFmpeg pin moves.
 - Not covered: a real microphone, a screen reader on the new page, a voice whose recording is louder or quieter than speech usually is.
+- v2.6.0 was published on 2027-01-01. The installed 2.5.0 took the small update package and ran as 2.6.0 20 s after it closed, on a hidden desktop;
+  data and models were kept and the five programs are byte-identical to the release. That installed release made voices from an M4A and from an M4A
+  renamed to .mp3, and read a new text with one of them. With the PC at about 60 % load the first sound came after 2.0 to 3.0 s with an own voice
+  and after 2.1 to 2.4 s with a built-in one (one of four took 6.0 s). The first reading of a new voice still takes about 8 s, more on a busy PC.
+- Known in 2.6.0 and fixed after it: the reader window could ask for its next batch before the last one was decoded, so a long text was synthesized
+  earlier than needed. Nothing wrong was heard. It showed as one failed browser test in CI on main.
