@@ -110,7 +110,7 @@ impl Recorder{
  fn keep(&self,store:&Store)->Result<Value>{
   let mut wav=self.wav.lock().unwrap();let bytes=wav.as_ref().ok_or("NO_RECORDING")?;
   // In a folder that the next start clears should Vang be killed right here.
-  let dir=store.root.join("jobs").join(format!("{READING}{}",uuid::Uuid::new_v4()));let file=dir.join(chrono::Local::now().format("Giọng thu %d-%m %Hh%M.wav").to_string());
+  let dir=store.root.join("jobs").join(format!("{READING}{}",uuid::Uuid::new_v4()));let file=dir.join(chrono::Local::now().format("Giọng thu %d-%m %Hh%Mp%S.wav").to_string());
   let done=std::fs::create_dir_all(&dir).and_then(|()|std::fs::write(&file,bytes)).map_err(|e|e.to_string()).and_then(|()|store.import_asset(&file));
   let _=std::fs::remove_dir_all(&dir);let asset=done?;*wav=None;Ok(asset)
  }

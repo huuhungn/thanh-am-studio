@@ -656,6 +656,10 @@ pub fn voice_match(payload: &Map<String, Json>, progress: &dyn Fn(f64, &str), si
             progress(0.1 + 0.9 * i as f64 / paths.len() as f64, "Comparing the recordings");
             let (mut wav, sr) = io.cleaned(&io.crop(&py_path(path), &trace), &trace)?;
             wav.truncate((CLONE_SECONDS * f64::from(sr)) as usize);
+            // Silence would be a person of its own, and lead a voice of two recordings.
+            if wav.iter().all(|v| v.abs() < 1e-3) {
+                return Err(WorkerError::new("INVALID_AUDIO", "The recording is silent."));
+            }
             let emb = embed(&env, &speaker, &io, &wav, sr, &trace)?;
             let norm = emb.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-9);
             Ok(emb.iter().map(|v| v / norm).collect())

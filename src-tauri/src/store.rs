@@ -25,7 +25,7 @@ const MAX_VERSION_BYTES:i64=32*1024*1024;
 const MAX_INFLATED:usize=256*1024*1024;
 /// A persistent version-write failure logs once per save; past this size the log stops growing.
 const MAX_VERSION_LOG:u64=256*1024;
-/// The most recordings one voice holds (`RECORDINGS` in src/voices.ts, `MAX_RECORDINGS` in the worker's clone.rs).
+/// The most recordings one voice holds (`RECORDINGS` in src/Recordings.tsx, `MAX_RECORDINGS` in the worker's clone.rs).
 pub const MAX_RECORDINGS:usize=5;
 /// The rules a project must meet to be stored: what a client save and a restored version both pass.
 fn check(p:&Value)->Result<()>{

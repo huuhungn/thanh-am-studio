@@ -233,7 +233,8 @@ impl Runtime{
  /// native worker can, whatever engine the settings name for reading.
  pub fn match_recordings(&self,s:&Store,ids:&[String])->Result<Value>{
   let mine=self.matching.fetch_add(1,Ordering::SeqCst)+1;
-  if !(1..=crate::store::MAX_RECORDINGS).contains(&ids.len()){return Err("INVALID_VOICE: 1 to 5 recordings".into())}
+  if ids.is_empty(){return Ok(Value::Null)}
+  if ids.len()>crate::store::MAX_RECORDINGS{return Err("INVALID_VOICE: 1 to 5 recordings".into())}
   let paths=ids.iter().map(|id|s.asset(id).map(|a|a["path"].clone())).collect::<Result<Vec<_>>>()?;
   let model=model_path(s,"vieneu-v3")?;if !model.join("installed.json").is_file(){return Err("MODEL_MISSING".into())}
   let id=format!("{READING}{}",uuid::Uuid::new_v4());let folder=Gone(s.root.join("jobs").join(&id));fs::create_dir_all(&folder.0).map_err(|e|e.to_string())?;

@@ -264,7 +264,7 @@ fn recordings_are_compared_natively_without_a_job_or_a_file_left(){
  assert_eq!(e.rt.match_recordings(&e.store,&ids).unwrap(),said);
  let paths:Vec<Value>=ids.iter().map(|i|e.store.asset(i).unwrap()["path"].clone()).collect();let calls=e.calls("rust");assert_eq!((calls.len(),&calls[0]["operation"],&calls[0]["recordings"]),(1,&json!("voice_match"),&json!(paths)));
  assert!(e.store.list_jobs().unwrap().is_empty());assert_eq!(fs::read_dir(e.store.root.join("jobs")).unwrap().count(),0);
- for (bad,why) in [(vec![],"INVALID_VOICE"),(vec![ids[0].clone();6],"INVALID_VOICE"),(vec!["nobody".to_string()],"ASSET_NOT_FOUND")]{assert!(e.rt.match_recordings(&e.store,&bad).unwrap_err().starts_with(why));}
+ for (bad,why) in [(vec![ids[0].clone();6],"INVALID_VOICE"),(vec!["nobody".to_string()],"ASSET_NOT_FOUND")]{assert!(e.rt.match_recordings(&e.store,&bad).unwrap_err().starts_with(why));}
  // An engine failure is an answer, not a reason to ask Python, which cannot compare.
  let e=setup(json!([{"do":"error","code":"WORKER_ERROR","message":"x"}]),json!([]));let ids=recordings(&e);assert_eq!(e.rt.match_recordings(&e.store,&ids).unwrap_err(),"WORKER_ERROR: x");assert!(e.calls("python").is_empty());
  fs::remove_dir_all(e.store.root.join("models/vieneu-v3")).unwrap();assert_eq!(e.rt.match_recordings(&e.store,&ids).unwrap_err(),"MODEL_MISSING");
@@ -273,6 +273,10 @@ fn a_newer_comparison_ends_the_older_one(){
  let e=setup(json!([{"do":"sleep","ms":3000},ok(json!({"best":0}))]),json!([]));let ids=recordings(&e);
  thread::scope(|t|{let older=t.spawn(||e.rt.match_recordings(&e.store,&ids));while e.calls("rust").is_empty(){thread::sleep(Duration::from_millis(20))}
   assert_eq!(e.rt.match_recordings(&e.store,&ids[..2]).unwrap()["best"],0);assert_eq!(older.join().unwrap().unwrap_err(),"CANCELLED");});
+ // An empty list only ends the running one.
+ let e=setup(json!([{"do":"sleep","ms":3000},ok(json!({"best":0}))]),json!([]));let ids=recordings(&e);
+ thread::scope(|t|{let older=t.spawn(||e.rt.match_recordings(&e.store,&ids));while e.calls("rust").is_empty(){thread::sleep(Duration::from_millis(20))}
+  assert_eq!(e.rt.match_recordings(&e.store,&[]).unwrap(),Value::Null);assert_eq!(older.join().unwrap().unwrap_err(),"CANCELLED");});
  assert_eq!(fs::read_dir(e.store.root.join("jobs")).unwrap().count(),0);
 }
 fn the_release_routes_stt_with_speakers_to_the_native_worker(){
