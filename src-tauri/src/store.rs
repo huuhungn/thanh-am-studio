@@ -34,7 +34,7 @@ pub fn recordings(v:&Value)->Vec<String>{std::iter::once(&v["reference_asset_id"
 /// What the worker made of a recording so that it can read with it, kept in `samples`. The version is in the name: another worker may make other numbers of the same sound.
 pub fn enrolled_name(asset:&str)->String{format!("{asset}.{}.voice",env!("CARGO_PKG_VERSION"))}
 /// The files `samples` may hold for a recording.
-fn kept_samples(asset:&str)->[String;2]{[format!("{asset}.wav"),enrolled_name(asset)]}
+pub(crate) fn kept_samples(asset:&str)->[String;2]{[format!("{asset}.wav"),enrolled_name(asset)]}
 /// The rules a project must meet to be stored: what a client save and a restored version both pass.
 fn check(p:&Value)->Result<()>{
  ident(p,"id")?; let name=ident(p,"name")?;
@@ -192,6 +192,8 @@ impl Store {
  pub fn job(&self,id:&str)->Result<Value>{let s=self.db.lock().map_err(err)?.query_row("SELECT data FROM jobs WHERE id=?1",[id],|r|r.get::<_,String>(0)).map_err(|_|"JOB_NOT_FOUND".to_string())?;parse(s)}
  pub fn claim_next(&self)->Result<Option<Value>>{let mut db=self.db.lock().map_err(err)?;let tx=db.transaction().map_err(err)?;let d:Option<String>=tx.query_row(CLAIM_NEXT,[],|r|r.get(0)).optional().map_err(err)?;let Some(d)=d else{return Ok(None)};let mut j=parse(d)?;j["status"]=json!("running");j["updated_at"]=json!(now());tx.execute("UPDATE jobs SET status='running',data=?1 WHERE id=?2",params![j.to_string(),j["id"].as_str()]).map_err(err)?;tx.commit().map_err(err)?;Ok(Some(j))}
  pub fn claim_queued(&self,kind:&str,limit:usize)->Result<Vec<Value>>{let mut db=self.db.lock().map_err(err)?;let tx=db.transaction().map_err(err)?;let rows:Vec<String>={let mut q=tx.prepare("SELECT data FROM jobs WHERE status='queued' AND kind=?1 ORDER BY created_at LIMIT ?2").map_err(err)?;let r=q.query_map(params![kind,limit as i64],|r|r.get::<_,String>(0)).map_err(err)?;r.collect::<std::result::Result<_,_>>().map_err(err)?};let mut out=Vec::new();for d in rows{let mut j=parse(d)?;j["status"]=json!("running");j["updated_at"]=json!(now());tx.execute("UPDATE jobs SET status='running',data=?1 WHERE id=?2",params![j.to_string(),j["id"].as_str()]).map_err(err)?;out.push(j);}tx.commit().map_err(err)?;Ok(out)}
+ /// How many jobs of a kind wait.
+ pub fn waiting(&self,kind:&str)->Result<usize>{self.db.lock().map_err(err)?.query_row("SELECT COUNT(*) FROM jobs WHERE status='queued' AND kind=?1",[kind],|r|r.get::<_,i64>(0)).map(|n|n as usize).map_err(err)}
  pub fn cancel(&self,id:&str)->Result<Value>{self.transition(id,&["queued","running","failed","cancelled","interrupted"],"cancelled",None)}
  /// Cancels every waiting job in one transaction and returns how many; a running one goes on.
  pub fn cancel_queued(&self)->Result<usize>{let mut db=self.db.lock().map_err(err)?;let tx=db.transaction().map_err(err)?;let rows:Vec<String>={let mut q=tx.prepare("SELECT data FROM jobs WHERE status='queued'").map_err(err)?;let r=q.query_map([],|r|r.get(0)).map_err(err)?;r.collect::<std::result::Result<_,_>>().map_err(err)?};let n=rows.len();for d in rows{let mut j=parse(d)?;j["status"]=json!("cancelled");j["updated_at"]=json!(now());tx.execute("UPDATE jobs SET status='cancelled',data=?1 WHERE id=?2",params![j.to_string(),j["id"].as_str()]).map_err(err)?;}tx.commit().map_err(err)?;Ok(n)}

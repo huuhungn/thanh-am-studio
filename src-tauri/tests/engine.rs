@@ -134,6 +134,14 @@ fn a_take_is_heard_while_it_is_made_until_it_has_to_begin_again(){
  // Python reads it from the start: what was heard has no end, and nothing of the new take follows it.
  let e=setup(json!([a,{"do":"exit","code":101}]),json!([item(0),ok(json!({}))]));e.rt.keep_reader(60);let id=job(&e);let heard=listen(&e,&id).0;e.rt.run_next(&e.store).unwrap();
  assert_eq!((heard.lock().unwrap().join(","),took(&e.store.job(&id).unwrap())),("a".into(),"python".into()));
+ // Called off and asked for again: the same job, heard from its start and nothing of the first time.
+ let e=setup(json!([a,wait,b,item(0),ok(json!({}))]),json!([]));e.rt.keep_reader(60);let id=job(&e);let first=listen(&e,&id).0;
+ thread::scope(|t|{let run=t.spawn(||e.rt.run_next(&e.store));while first.lock().unwrap().is_empty(){thread::sleep(Duration::from_millis(5))}e.store.cancel(&id).unwrap();let _=run.join().unwrap();});
+ e.store.retry(&id).unwrap();let again=listen(&e,&id).0;assert!(again.lock().unwrap().is_empty());e.rt.run_next(&e.store).unwrap();
+ assert_eq!((again.lock().unwrap().join(","),first.lock().unwrap().join(",")),("a,b,".into(),"a".into()));
+ // While a whole project is made nobody listens in, so the sound comes only when a take is done.
+ let e=setup(json!([item(0),ok(json!({}))]),json!([]));e.rt.keep_reader(60);let (_,r)=read(&e,1,&||false);r.unwrap();for _ in 0..10{job(&e);}
+ for _ in 0..2{e.rt.run_next(&e.store).unwrap();}let c=e.calls("rust");assert_eq!([&c[1]["aloud"],&c[2]["aloud"]],[&json!(null),&json!("take")]);
  // The command line listens to nobody and keeps no reader.
  let e=setup(json!([item(0),ok(json!({}))]),json!([]));e.tts(1).1.unwrap();assert!(e.calls("rust")[0]["aloud"].is_null());
 }
@@ -184,8 +192,10 @@ fn the_voice_is_loaded_before_a_reading_when_it_may_stay(){
  let (_,r)=read(&e,1,&||false);r.unwrap();e.rt.warm(&e.store);
  for _ in 0..400{if warm.exists(){break}thread::sleep(Duration::from_millis(10));}assert!(warm.exists());
  let (_,r)=read(&e,1,&||false);r.unwrap();let r=readers(&e);assert_eq!(r[0],r[1]);
- fs::remove_file(&warm).unwrap();e.store.save_settings(json!({"dictionary":{},"worker_engines":{"tts":"python"}})).unwrap();e.rt.warm(&e.store);thread::sleep(Duration::from_millis(300));assert!(!warm.exists(),"Python reads");
- let (_,r)=e.tts(1);let _=r;assert_eq!(e.calls("python").len(),1);
+ fs::remove_file(&warm).unwrap();let python=e.store.save_settings(json!({"dictionary":{},"worker_engines":{"tts":"python"}})).unwrap();e.rt.warm(&e.store);thread::sleep(Duration::from_millis(300));assert!(!warm.exists(),"Python reads");
+ // Nor does its memory stay taken: back on the native worker, a reading finds no kept one until the choice is put into effect again.
+ assert!(!e.rt.apply(&python));e.store.save_settings(json!({"dictionary":{},"worker_engines":{"tts":"auto"}})).unwrap();let (_,r)=read(&e,1,&||false);r.unwrap();assert!(!readers(&e).last().unwrap().1);
+ e.store.save_settings(python).unwrap();let (_,r)=e.tts(1);let _=r;assert_eq!(e.calls("python").len(),1);
 }
 fn item(i:usize)->Value{json!({"do":"item","index":i})}
 fn item_error(i:usize,code:&str)->Value{json!({"do":"item","index":i,"error":{"code":code,"message":"x"}})}
@@ -421,7 +431,7 @@ fn a_failed_item_keeps_its_reason_when_its_worker_is_stopped_after_the_last_item
 }
 fn cancelling_a_job_kills_what_its_worker_started(){
  let dir=tempfile::tempdir().unwrap();let pidfile=dir.path().join("grandchild.pid");
- let e=Arc::new(setup(json!([{"do":"grandchild","pidfile":pidfile},{"do":"sleep","ms":60000}]),json!([ok(json!({"done":1}))])));
+ let e=Arc::new(setup(json!([{"do":"grandchild","pidfile":pidfile},{"do":"sleep","ms":600000}]),json!([ok(json!({"done":1}))])));
  let j=e.store.enqueue("model_download",None,json!({"model_id":"whisper-small"})).unwrap();let job=e.store.claim_next().unwrap().unwrap();
  let worker={let e=e.clone();thread::spawn(move||e.rt.execute(&e.store,&[job]))};
  for _ in 0..400{if pidfile.exists()&&!fs::read_to_string(&pidfile).unwrap_or_default().is_empty(){break}thread::sleep(Duration::from_millis(50))}

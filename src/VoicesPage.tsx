@@ -136,6 +136,6 @@ function Maker({jobs,ready,pack,busy,playing,hear,quiet,run,refresh,sample,match
    {source}<p className="hint">{several?'Các bản thu phải của cùng một người, tối đa 5 bản. Từ 3 bản, Vang so và đọc theo bản tiêu biểu nhất.':'Mẫu nên rõ, chỉ một người nói, ít nhạc nền và tiếng ồn. Vang tự chọn 8 giây to và liền mạch nhất rồi lọc ồn.'}</p></div>
   <div className="maker-name"><label htmlFor={field}>Tên giọng</label><input id={field} maxLength={170} placeholder="Ví dụ: Giọng kể của tôi" value={name} onChange={e=>change({name:e.target.value})}/></div>
   <label className="check consent"><input ref={agree} type="checkbox" checked={consent} onChange={e=>change({consent:e.target.checked})}/><span>{several?'Tôi có quyền dùng giọng trong các bản thu này.':'Tôi có quyền dùng giọng trong mẫu này.'}</span></label>
-  <div className="maker-end"><ReasonButton className="primary" blocked={comparing?'Đang so các bản thu…':lacks&&`Hãy ${lacks}`} disabled={busy||!desktop} onClick={add}><Check size={16}/>Thêm giọng</ReasonButton><p className="hint">{lacks?`Hãy ${lacks}.`:'Xong rồi. Vang sẽ đọc thử ngay bằng giọng này.'}</p></div>
+  <div className="maker-end"><ReasonButton className="primary" blocked={comparing?'Đang so các bản thu…':checking?'Đang kiểm tra bản thu…':lacks&&`Hãy ${lacks}`} disabled={busy||!desktop} onClick={add}><Check size={16}/>Thêm giọng</ReasonButton><p className="hint">{lacks?`Hãy ${lacks}.`:'Xong rồi. Vang sẽ đọc thử ngay bằng giọng này.'}</p></div>
  </section>;
 }

@@ -39,9 +39,12 @@ pub fn exit_hint(code:Option<i32>)->&'static str{match code.map(|c|c as u32){
 /// A running worker. Dropping it ends it and everything it started, so that nothing holds its files open.
 struct Process{child:std::process::Child,job:Job,input:Option<std::process::ChildStdin>,lines:Receiver<String>,
  /// For the kept reader: the idle seconds after which it ends by itself, and the mark that it is at work. None for a worker of one request.
- kept:Option<(u64,Arc<AtomicBool>)>}
+ kept:Option<(u64,Arc<AtomicBool>)>,since:Instant}
 impl Process{fn tell(&mut self,line:&str)->std::io::Result<()>{match &mut self.input{Some(i)=>writeln!(i,"{line}"),None=>Ok(())}}}
 impl Drop for Process{fn drop(&mut self){self.job.kill();let _=self.child.kill();let _=self.child.wait();if let Some((_,busy))=&self.kept{busy.store(false,Ordering::SeqCst);}}}
+/// With more takes waiting than a reading asks for ahead (`AHEAD` in `App.tsx`) a whole project is being made: nobody listens in, and giving the sound
+/// out while it is made costs time.
+const AHEAD:usize=8;
 /// The take being made, as far as its sound is there already, and the job somebody listens to (`Runtime::hear`).
 #[derive(Default)] struct Heard{job:String,bits:Vec<Vec<u8>>,to:Option<(String,Hear)>}
 pub type Hear=Box<dyn FnMut(Vec<u8>)+Send>;
@@ -171,21 +174,28 @@ impl Runtime{
  fn heard(&self,job:&str,wav:Vec<u8>){let mut h=self.heard.lock().unwrap();if h.job!=job{h.job=job.into();h.bits.clear();}if let Some((_,send))=h.to.as_mut().filter(|t|t.0==job){send(wav.clone());}h.bits.push(wav);}
  /// The take of `job` is in the store, or (`made` false) it is given up.
  fn heard_out(&self,job:&str,made:bool){let mut h=self.heard.lock().unwrap();if h.job==job{h.job.clear();h.bits.clear();}if let Some((_,mut send))=h.to.take_if(|t|t.0==job){if made{send(Vec::new());}}}
- /// Runs claimed jobs (one job, or a batch of TTS jobs) on the worker their operation routes to, and reruns what a failing native worker
- /// could not finish on Python, once.
+ /// Runs claimed jobs (one job, or a batch of TTS jobs).
  pub fn execute(&self,s:&Store,jobs:&[Value])->Result<()> {
+  // A kept reader has the files of the voice pack open: none may stay or come while that is installed anew.
+  let keep=if jobs[0]["kind"]=="model_download"&&jobs[0]["payload"]["model_id"]=="vieneu-v3"{let k=self.keep.swap(0,Ordering::Relaxed);self.let_go();k}else{0};
+  let done=self.run(s,jobs);
+  for j in jobs{self.heard_out(j["id"].as_str().unwrap_or(""),false);} // failed or cancelled: a retry has the same id and begins anew
+  if keep>0{let _=self.keep.compare_exchange(0,keep,Ordering::Relaxed,Ordering::Relaxed);if done.is_ok(){self.warm(s);}}
+  done
+ }
+ /// On the worker their operation routes to; what a failing native worker could not finish is rerun on Python, once.
+ fn run(&self,s:&Store,jobs:&[Value])->Result<()> {
   let _awake=Awake::hold();let j=&jobs[0];let id=required(j,"id")?;
   let is_tts=j["kind"]=="tts";let mut ids:Vec<String>=Vec::new();
   // A batch runs under the request of its first usable job: one that cannot be prepared, the first included, fails alone.
   let request=if is_tts{let (mut items,mut first)=(Vec::new(),None);for job in jobs{let jid=required(job,"id")?;match prepare_request(s,job,self.ffmpeg().as_deref()){Ok(r)=>{let mut item=r["payload"].clone();item["output_name"]=json!(format!("{jid}.wav"));items.push(item);ids.push(jid);first.get_or_insert(r);},Err(e)=>{let _=s.fail(&jid,&e);}}}let Some(mut r)=first else{return Ok(())};r["payload"]=json!({"model_path":items[0]["model_path"].clone(),"items":items});r}else{prepare_request(s,j,self.ffmpeg().as_deref())?};
   let out=PathBuf::from(request["output_dir"].as_str().ok_or("INVALID_OUTPUT")?);let _=fs::remove_dir_all(&out);fs::create_dir_all(&out).map_err(|e|e.to_string())?;
   let op=request["operation"].as_str().unwrap_or("").to_string();let engine=self.engine_for(s,&request);let mut request=request;
-  if is_tts&&ids.len()==1&&engine==Engine::Rust&&self.keep.load(Ordering::Relaxed)>0{request["payload"]["items"][0]["aloud"]=json!("take");}
-  let new_voice=op=="download"&&request["payload"]["model_id"]=="vieneu-v3";if new_voice{self.let_go();} // it has the old files open
+  if is_tts&&ids.len()==1&&engine==Engine::Rust&&self.keep.load(Ordering::Relaxed)>0&&s.waiting("tts")?<=AHEAD{request["payload"]["items"][0]["aloud"]=json!("take");}
   let mut run=self.attempt(s,engine,false,&request,&out,&ids)?;
   let Some((code,exit))=(engine==Engine::Rust).then(||fallback_reason(&run,&request,is_tts)).flatten() else{
    if engine==Engine::Rust{if let (Some(code),true)=(run.exit,run.result.is_some()){if code!=0{engine::log_fallback(&s.root,&op,"EXIT_AFTER_RESULT",Some(code),"exit_after_result",request["payload"]["reference_path"].is_string());}}}
-   let done=self.conclude(s,j,&id,&out,engine,false,is_tts,&ids,run);if new_voice&&done.is_ok(){self.warm(s);}return done;
+   return self.conclude(s,j,&id,&out,engine,false,is_tts,&ids,run);
   };
   for id in &ids{self.heard_out(id,false);}
   // Rerun once, with only what the native worker did not finish: its job folder is emptied (finished outputs were already imported).
@@ -237,7 +247,7 @@ impl Runtime{
     for line in w.lines.iter(){if let Ok(e)=serde_json::from_str::<Value>(&line){if e["id"]==id.as_str()&&e["protocol"]==1{self.on_event(s,engine,fell_back,&mut run,&e,&id,ids,request,false)}}}
     run.exit=exit.code();
     // The native worker's `result` is final whatever its exit code; Python's crash after a result still fails the job.
-    if !exit.success()&&run.failure.is_none()&&(engine==Engine::Python||run.result.is_none()){run.failure=Some(format!("WORKER_EXIT: {exit}. {}Xem worker.log trong thư mục job.",exit_hint(exit.code())))}
+    if !exit.success()&&run.failure.is_none()&&(engine==Engine::Python||run.result.is_none()){let why=format!("WORKER_EXIT: {exit}. {}Xem worker.log trong thư mục job.",exit_hint(exit.code()));run.failure=Some(if w.kept.is_some(){why.replace("worker.log trong thư mục job","reader.log trong thư mục dữ liệu").replace("worker.log","reader.log")}else{why})}
     return Ok(run)}
    line=match w.lines.recv_timeout(Duration::from_millis(100)){Ok(l)=>Some(l),Err(RecvTimeoutError::Timeout)=>None,Err(_)=>{thread::sleep(Duration::from_millis(20));None}};
   }
@@ -273,7 +283,8 @@ impl Runtime{
  /// Ends a request before its answer. The kept reader only breaks off the reading, and says so before the folder of the reading goes.
  fn call_off(&self,mut w:Process,id:&str){
   if w.kept.is_none()||self.shutdown.load(Ordering::Relaxed){return}
-  self.ending.store(true,Ordering::SeqCst);let until=Instant::now()+Duration::from_secs(3);
+  // One that was just started loads the voice before it sees the cancel; that is over sooner than another start.
+  self.ending.store(true,Ordering::SeqCst);let until=(Instant::now()+Duration::from_secs(3)).max(w.since+Duration::from_secs(8));
   let ended=w.tell("cancel").is_ok()&&loop{match w.lines.recv_timeout(until.saturating_duration_since(Instant::now())){
    Ok(l)=>if serde_json::from_str::<Value>(&l).is_ok_and(|e|e["id"]==id&&is_last(&e)){break true},Err(_)=>break false}};
   if ended{self.give_back(w);}else{drop(w);}self.ending.store(false,Ordering::SeqCst);
@@ -281,7 +292,7 @@ impl Runtime{
  /// How long the kept reader may stay without a reading, in seconds: `u64::MAX` is as long as Vang runs, 0 keeps none.
  pub fn keep_reader(&self,idle:u64){if self.keep.swap(idle,Ordering::Relaxed)!=idle{self.let_go();}}
  /// Puts the choice of the user into effect; true when the voice is to be there before anybody asks for it.
- pub fn apply(&self,settings:&Value)->bool{let stays=reader_stays(settings);self.keep_reader(if stays{u64::MAX}else{SPARE});stays}
+ pub fn apply(&self,settings:&Value)->bool{let python=settings["worker_engines"]["tts"]=="python";let stays=!python&&reader_stays(settings);self.keep_reader(if python{0}else if stays{u64::MAX}else{SPARE});stays}
  /// Ends the kept reader while nothing is read with it; the next reading starts another.
  pub fn let_go(&self){drop(self.reader.lock().unwrap().take());}
  /// Has the kept reader load the voice before it is asked to read. Nothing happens when it has it, may not stay or cannot run here.
@@ -301,7 +312,7 @@ impl Runtime{
   #[cfg(windows)] cmd.creation_flags(0x08000000);
   let mut child=cmd.spawn().map_err(|e|format!("WORKER_START: {e}"))?;
   let job=Job::new(0);job.adopt(&child);
-  let (input,stdout)=(child.stdin.take(),child.stdout.take());let(tx,lines)=std::sync::mpsc::channel();let w=Process{child,job,input,lines,kept:idle.map(|i|(i,self.busy.clone()))};
+  let (input,stdout)=(child.stdin.take(),child.stdout.take());let(tx,lines)=std::sync::mpsc::channel();let w=Process{child,job,input,lines,kept:idle.map(|i|(i,self.busy.clone())),since:Instant::now()};
   let stdout=stdout.ok_or("WORKER_STDOUT")?;thread::spawn(move||{for line in BufReader::new(stdout).lines(){match line{Ok(s)=>{if tx.send(s).is_err(){break}},Err(_)=>break}}});
   Ok(w)
  }

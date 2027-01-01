@@ -3,8 +3,8 @@ test.use({storageState:{cookies:[],origins:[]}});
 // The main path of the app: paste text, press one button, hear it from top to bottom, save it as one file. Tauri is mocked by a small store that behaves like the
 // real one where it matters here: jobs run one after another, a finished one adds a take to the saved project, and only a segment's first take is selected by it.
 const wav=(ms:number)=>{const rate=8000,n=Math.round(rate*ms/1000),b=Buffer.alloc(44+n*2);b.write('RIFF',0);b.writeUInt32LE(36+n*2,4);b.write('WAVEfmt ',8);b.writeUInt32LE(16,16);b.writeUInt16LE(1,20);b.writeUInt16LE(1,22);b.writeUInt32LE(rate,24);b.writeUInt32LE(rate*2,28);b.writeUInt16LE(2,32);b.writeUInt16LE(16,34);b.write('data',36);b.writeUInt32LE(n*2,40);return b;};
-type Options={voice?:boolean;jobMs?:number;fail?:string;askMs?:number;full?:number;file?:string;oldFont?:boolean;len?:number;coming?:{ms:number;every:number;whole?:boolean}[]}; // `coming`: what is heard of the first takes while they are made, in bits of `ms` sent `every` so many ms; not `whole`: it never ends. `full`: so many jobs can be stored before the disk is full
-const mock=({voice=true,jobMs=60,fail,askMs=0,full=Infinity,file='C:/sách/Bến sông.epub',oldFont=false,len=300,coming=[]}:Options)=>{
+type Options={voice?:boolean;jobMs?:number;fail?:string;askMs?:number;full?:number;file?:string;oldFont?:boolean;len?:number;coming?:{ms:number;every:number;whole?:boolean}[];lead?:number}; // `lead`: silence at the start of a take, trimmed as the store does it. // `coming`: what is heard of the first takes while they are made, in bits of `ms` sent `every` so many ms; not `whole`: it never ends. `full`: so many jobs can be stored before the disk is full
+const mock=({voice=true,jobMs=60,fail,askMs=0,full=Infinity,file='C:/sách/Bến sông.epub',oldFont=false,len=300,coming=[],lead=0}:Options)=>{
  const callbacks:any[]=[],w=window as any;w.isTauri=true;w.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:()=>{}};
  const now=()=>new Date().toISOString(),copy=(v:any)=>JSON.parse(JSON.stringify(v)),stored=JSON.parse(sessionStorage.getItem('store')??'{}'),projects:any[]=stored.projects??[],jobs:any[]=stored.jobs??[],played:string[]=[];addEventListener('pagehide',()=>sessionStorage.setItem('store',JSON.stringify({projects,jobs}))); // what is stored outlives a restart of the app
  const model=(id:string,engine:string,installed:boolean)=>({id,name:id,engine,installed,revision:'r',license:'MIT',description:'',kind:'model'}),models=[model('vieneu-v3','tts',voice),model('whisper-small','stt',false),model('whisper-turbo','stt',false)];
@@ -18,7 +18,7 @@ const mock=({voice=true,jobMs=60,fail,askMs=0,full=Infinity,file='C:/sách/Bến
   if(!j||jobs.some(x=>x.status==='running'))return;j.status='running';setTimeout(()=>{if(j.status!=='running')return pump();
   if(j.kind==='tts'){if(fail&&j.payload.text.includes(fail)||!/[\p{L}\p{N}]/u.test(j.payload.text.replace(/\[nghỉ[^\]]*\]/g,''))){j.status='failed';j.error='INVALID_AUDIO';}
    else{j.status='succeeded';const p=projects.find(x=>x.id===j.project_id),s=p.segments.find((x:any)=>x.id===j.payload.segment_id),t={id:`take-${j.id}`,asset_id:`a-${j.id}`,path:`/tone-${j.id}.wav`,duration_ms:len+10*Number(j.id.slice(1)),sample_rate:8000,created_at:now()};
-    j.result={asset_id:t.asset_id};if(s){s.takes.push(t);s.selected_take_id??=t.id;p.revision++;}}}
+    j.result={asset_id:t.asset_id};if(s){s.takes.push(t);if(!s.selected_take_id)s.trim_start_ms=lead;s.selected_take_id??=t.id;p.revision++;}}}
   else if(j.kind==='model_download'){models.find(m=>m.id===j.payload.model_id)!.installed=true;j.status='succeeded';j.result={};}
   else{j.status='succeeded';j.result={asset_id:'mix',path:'/mix.mp3'};}
   j.updated_at=now();pump();},jobMs);};
@@ -65,6 +65,14 @@ test('a part is heard while it is made, and the next one follows without hearing
 test('a take whose sound runs out before its end goes on from there once it is made',async({page})=>{
  await start(page,{jobMs:900,len:2000,coming:[{ms:400,every:300,whole:false}]});await box(page).fill('Chỉ một câu thôi.');await page.locator('.composer').getByRole('button',{name:'Đọc'}).click();
  await expect.poll(()=>db(page,d=>d.played.includes('j1'))).toBe(true);const from=await db(page,d=>d.from[d.played.indexOf('j1')]);expect(from).toBeGreaterThanOrEqual(300);expect(from).toBeLessThan(1400);
+});
+test('a take with silence cut off at its start goes on where its sound ran out, and the part after it begins at its beginning',async({page})=>{
+ await start(page,{jobMs:900,len:2000,lead:300,coming:[{ms:200,every:300,whole:false}]});await box(page).fill('Chỉ một câu thôi.');await page.locator('.composer').getByRole('button',{name:'Đọc'}).click();
+ await expect.poll(()=>db(page,d=>d.played.includes('j1')),{timeout:15000}).toBe(true);const [bits,from]=await db(page,d=>[d.played.indexOf('j1'),d.from[d.played.indexOf('j1')]]);expect(from,'in the file, as `start` gets it').toBe(Math.max(300,200*bits-100));
+});
+test('a sound that runs out just before its end leaves the next part whole',async({page})=>{
+ await start(page,{jobMs:900,len:2000,coming:[{ms:200,every:300}]});await box(page).fill(TEXT);await page.locator('.composer').getByRole('button',{name:'Đọc'}).click();
+ await expect.poll(()=>db(page,d=>d.played.includes('j2')),{timeout:15000}).toBe(true);expect(await db(page,d=>d.from[d.played.indexOf('j2')])).toBe(0);
 });
 test('a stop while a take is heard that is still being made is a stop, and another press reads on',async({page})=>{
  await start(page,{jobMs:1500,coming:[{ms:100,every:80}]});await box(page).fill(TEXT);await page.locator('.composer').getByRole('button',{name:'Đọc'}).click();
