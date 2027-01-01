@@ -45,6 +45,14 @@ test('a picked file is cleaned at once, heard on request, and makes a voice that
  await page.getByRole('button',{name:/^Tạo giọng/}).click();await expect(name).toHaveValue('');await expect(button(page,'Chọn tệp có sẵn')).toBeVisible(); // the next one starts empty
 });
 
+test('the press that stops the raw file starts nothing, also when the cleaned one came meanwhile',async({page})=>{
+ await maker(page,{voiceModel:true});await pickSample(page);await button(page,'Nghe tệp gốc').click();await expect.poll(async()=>(await played(page)).length).toBe(1);
+ await setJob(page,CLEANED);await expect(page.getByText('Đã làm sạch · 8 giây dùng làm mẫu')).toBeVisible();await button(page,'Dừng mẫu').click();await expect(button(page,'Nghe mẫu đã làm sạch')).toBeVisible();expect(await played(page)).toHaveLength(1);
+});
+test('a cleaning that was cancelled says so and can be run again',async({page})=>{
+ await maker(page,{voiceModel:true});await pickSample(page);await setJob(page,{status:'cancelled'});await expect(page.getByRole('alert')).toContainText('Việc làm sạch mẫu đã dừng giữa chừng.');
+ await button(page,'Thử lại').click();await expect.poll(async()=>(await calls(page,'enqueue_job')).length).toBe(2);await setJob(page,CLEANED);await expect(page.getByText('Đã làm sạch · 8 giây dùng làm mẫu')).toBeVisible();
+});
 test('a sample cleaned by this version is used again, one of another version is not',async({page})=>{
  const done=(id:string,v:string)=>({id,kind:'clone_preview',project_id:null,payload:{asset_id:'a1',name:'mẫu giọng.m4a',version:v},...CLEANED,error:null,created_at:new Date(0).toISOString(),updated_at:new Date(0).toISOString()});
  await maker(page,{voiceModel:true,jobs:[done('j0','0.0.1')]});await pickSample(page);

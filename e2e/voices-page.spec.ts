@@ -4,9 +4,9 @@ import {readFileSync} from 'node:fs';
 const presets=JSON.parse(readFileSync('worker/voices.json','utf8')).voices.map((v:any)=>({id:v.id,name:v.id,kind:'preset',reference_asset_id:null,consent:false,engine_voice_id:v.id}));
 const project={id:'p1',name:'Bài mở',revision:1,created_at:'2026-01-01T00:00:00Z',updated_at:'2026-01-01T00:00:00Z',dictionary:{},transcript:[],segments:[{id:'s1',text:'Xin chào.',normalized_text:'',speaker:'',voice_id:null,emotion:'neutral',speed:1,pause_ms:200,gain_db:0,fade_in_ms:0,fade_out_ms:0,trim_start_ms:0,trim_end_ms:null,takes:[],selected_take_id:null}]};
 const first:string=JSON.parse(readFileSync('worker/voices.json','utf8')).default_voice;
-type World={ready?:boolean;hold?:boolean;project?:boolean;refuse?:string};
+type World={ready?:boolean;hold?:boolean;project?:boolean;/** The project is a transcript nothing reads yet. */transcript?:boolean;refuse?:string};
 const mock=({o,presets,project}:{o:World;presets:any[];project:any})=>{
- const w=window as any,calls:any[]=[],callbacks:any[]=[],jobs:any[]=[];let projects:any[]=o.project?[project]:[],voices=[...presets,{id:'own1',name:'Giọng mẹ',kind:'reference',reference_asset_id:'a9',consent:true,engine_voice_id:null}];
+ const w=window as any,calls:any[]=[],callbacks:any[]=[],jobs:any[]=[];let projects:any[]=o.transcript?[{...project,segments:[],transcript:[{id:'r1',start_ms:0,end_ms:2000,text:'Một câu đã chép'}]}]:o.project?[project]:[],voices=[...presets,{id:'own1',name:'Giọng mẹ',kind:'reference',reference_asset_id:'a9',consent:true,engine_voice_id:null}];
  w.isTauri=true;w.__calls=calls;w.__jobs=jobs;w.__played=[];w.__listeners={};
  HTMLMediaElement.prototype.play=function(){w.__played.push(this.getAttribute('src'));return Promise.resolve();};
  w.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:()=>{}};
@@ -17,7 +17,7 @@ const mock=({o,presets,project}:{o:World;presets:any[];project:any})=>{
    case 'list_voices':return structuredClone(voices);case 'get_settings':return {dictionary:{VN:'Việt Nam'}};
    case 'list_models':return [{id:'vieneu-v3',name:'Giọng đọc tiếng Việt',engine:'tts',installed:o.ready!==false,revision:'r',license:'Apache-2.0',description:''}];
    case 'list_jobs':return structuredClone([...jobs].reverse());case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
-   case 'get_asset':return {id:args.id,path:`C:\\assets\\${args.id}.m4a`,name:'',duration_ms:null,sample_rate:null};case 'import_asset':return {id:'dropped',path:'C:\\assets\\d.m4a',name:args.path.split('\\').pop(),duration_ms:null,sample_rate:null};
+   case 'get_asset':return {id:args.id,path:`C:\\assets\\${args.id}.m4a`,name:'',duration_ms:null,sample_rate:null};case 'import_asset':if(args.path.includes('hỏng'))throw 'FILE_IN_USE';return {id:args.path.includes('mẹ')?'a9':'dropped',path:'C:\\assets\\d.m4a',name:args.path.split('\\').pop(),duration_ms:null,sample_rate:null};
    case 'enqueue_job':{const job={id:'j'+(jobs.length+1),kind:args.kind,project_id:args.projectId,payload:args.payload,status:'queued',progress:0,error:null,result:null,created_at:new Date().toISOString(),updated_at:new Date().toISOString()};jobs.push(job);return job;}
    case 'save_voice':voices=voices.map(v=>v.id===args.voice.id?args.voice:v);return args.voice;
    case 'delete_voice':if(o.refuse)throw o.refuse;voices=voices.filter(v=>v.id!==args.id);return null;
@@ -45,10 +45,12 @@ test('the voice on stage reads a sentence of the user, once per sentence, and a 
  await voices(page,{hold:true});const field=page.getByLabel('Cho giọng này đọc thử câu của bạn');await field.fill('Chào VN');await field.press('Enter');
  await expect(button(page,'Đang đọc thử… Bỏ')).toBeVisible();expect(await calls(page,'read_speak')).toEqual([{texts:['Chào Việt Nam'],voiceId:first}]);expect(await calls(page,'enqueue_job')).toEqual([]);
  await button(page,'Đang đọc thử… Bỏ').click();await page.evaluate(()=>(window as any).__speak());await page.waitForTimeout(150);expect(await played(page)).toEqual([]);
- await button(page,'Đọc thử').click();await page.evaluate(()=>(window as any).__speak());await expect.poll(()=>played(page)).toEqual([expect.stringMatching(/^blob:/)]);
+ await button(page,'Đọc thử').click();await expect(button(page,'Đang đọc thử… Bỏ')).toBeFocused();await page.evaluate(()=>(window as any).__speak());await expect.poll(()=>played(page)).toEqual([expect.stringMatching(/^blob:/)]);await expect(page.locator('.trial').getByRole('button',{name:'Dừng'})).toBeFocused();
  await page.locator('.trial').getByRole('button',{name:'Dừng'}).click();await button(page,'Đọc thử').click();await expect.poll(async()=>(await played(page)).length).toBe(2);expect(await calls(page,'read_speak')).toHaveLength(2); // heard again, not made again
  await field.fill('Câu khác');await field.press('Enter');await expect.poll(async()=>(await calls(page,'read_speak')).length).toBe(3); // while the first is still heard, a changed sentence is read at once
- await page.evaluate(()=>(window as any).__speak());await field.fill('...');await expect(button(page,'Đọc thử')).toHaveAttribute('aria-disabled','true');
+ await page.evaluate(()=>(window as any).__speak());await expect.poll(async()=>(await played(page)).length).toBe(3);
+ await field.fill('Chào VN');await field.press('Enter');await expect.poll(async()=>(await played(page)).length,'one made before is heard at once too').toBe(4);expect(await calls(page,'read_speak')).toHaveLength(3);
+ await field.fill('...');await expect(button(page,'Đọc thử')).toHaveAttribute('aria-disabled','true');
 });
 test('without the voice pack a sentence cannot be tried, and the page says why and offers the pack',async({page})=>{
  await voices(page,{ready:false});await expect(button(page,'Đọc thử')).toHaveAccessibleDescription('Chưa tải giọng đọc');await expect(page.getByRole('region',{name:'Giọng đọc'})).toBeVisible();
@@ -69,6 +71,22 @@ test('a file dropped on this page becomes a sample; on the other pages it is sti
  await voices(page);const drop=(type:string)=>page.evaluate(t=>{const f=(window as any).__listeners;const payload={type:t,paths:['C:\\AN222.m4a'],position:{x:1,y:1}};f[`tauri://drag-${t}`]?.({event:`tauri://drag-${t}`,id:1,payload});},type);
  await drop('enter');await expect(page.getByText('Thả để tạo giọng')).toBeVisible();await drop('drop');
  await expect(page.getByRole('heading',{level:1,name:'Tạo giọng'})).toBeVisible();await expect(page.getByLabel('Tên giọng')).toHaveValue('AN222');await expect(page.getByText('AN222.m4a')).toBeVisible();expect(await calls(page,'import_asset')).toEqual([{path:'C:\\AN222.m4a'}]);
+});
+const drop=(page:Page,...paths:string[])=>page.evaluate(paths=>(window as any).__listeners['tauri://drag-drop']({event:'tauri://drag-drop',id:1,payload:{type:'drop',paths,position:{x:1,y:1}}}),paths);
+test('of several files the one that cannot be taken is named, and the others are in',async({page})=>{
+ await voices(page);await drop(page,'C:\\hỏng.m4a','C:\\AN222.m4a');await expect(page.getByLabel('Tên giọng')).toHaveValue('AN222');await expect(page.getByRole('alert')).toContainText('tệp đang mở trong chương trình khác');
+});
+test('a voice being made waits while another page is open, without the recordings that were deleted meanwhile',async({page})=>{
+ await voices(page);const again=()=>page.locator('.voice-new').click(),name=page.getByLabel('Tên giọng');
+ await drop(page,'C:\\mẹ.m4a');await name.fill('Giọng dì');await page.getByRole('checkbox',{name:/^Tôi có quyền/}).check();await button(page,'Tất cả giọng').click();
+ await button(page,'Chép lời').click();await button(page,'Giọng').click();await again();await expect(name).toHaveValue('Giọng dì');await expect(page.getByText('mẹ.m4a')).toBeVisible();
+ await button(page,'Tất cả giọng').click();await button(page,/^Giọng mẹ/).click();await button(page,'Xóa giọng Giọng mẹ').click();await expect(page.getByText('Đã xóa giọng Giọng mẹ.')).toBeVisible();
+ await again();await expect(name).toHaveValue('Giọng dì');await expect(button(page,'Chọn tệp có sẵn')).toBeVisible();await expect(page.getByRole('checkbox',{name:/^Tôi có quyền/})).not.toBeChecked();
+});
+test('a voice put to work leaves an open transcript open',async({page})=>{
+ await start(page,{transcript:true});await button(page,'Mở Bài mở').click();await button(page,'Giọng').click();await button(page,/^Minh Đức/).click();await button(page,'Đọc bằng giọng này').click();
+ await expect(page.getByRole('textbox',{name:'Nội dung cần đọc'})).toBeFocused();await expect(page.getByRole('region',{name:'Giọng đọc'}).getByRole('button',{name:'Minh Đức'})).toHaveAttribute('aria-pressed','true');
+ await button(page,'Chép lời').click();await expect(page.getByText('Một câu đã chép')).toBeVisible();
 });
 test('a voice is chosen before the first reading, heard at once, and reads what is typed next at the chosen speed',async({page})=>{
  await start(page);const rail=page.getByRole('region',{name:'Giọng đọc'}),pick=rail.getByRole('button');await expect(pick).toHaveCount(7);await expect(rail.getByRole('button',{name:first})).toHaveAttribute('aria-pressed','true');
