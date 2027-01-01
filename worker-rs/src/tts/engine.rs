@@ -14,6 +14,7 @@ use serde_json::Value as Json;
 use sha2::{Digest, Sha256};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 /// Preset sampling temperature of the worker (`PRESET_TEMPERATURE`).
 pub const PRESET_TEMPERATURE: f64 = 0.5;
@@ -120,6 +121,16 @@ fn f32_bytes(a: &[f32]) -> Vec<u8> {
 
 /// Frames per call of the streaming codec decoder (`_DECODE_WINDOW`).
 const DECODE_WINDOW: usize = 25;
+/// Gets the next bit of a reading that is heard while it is made.
+pub type Aloud<'a> = &'a mut dyn FnMut(&[f32]) -> Result<()>;
+/// Frames per call of the codec for such a reading. The first call takes one more: a start that is not cut off by the next one being late.
+const ALOUD_WINDOW: usize = 5;
+/// The end of the sound so far that is not given out yet: what `without_click` may change.
+const HELD: usize = audio::SR / 10;
+/// Seconds of sound in a frame.
+const FRAME_S: f64 = 0.08;
+/// The sound is given out early only where making it takes at most this share of hearing it, or it would stop inside a sentence.
+const PACE: f64 = 0.85;
 
 /// A state tensor of the streaming codec decoder at the start of a take: float zeros, or int32 filled with `ints`.
 struct CodecState {
@@ -449,7 +460,8 @@ impl Engine {
         Ok((codes, eos))
     }
 
-    /// `_gen_once`: the frames of one generation.
+    /// `_gen_once`: the frames of one generation. `each` gets those so far after every further one.
+    #[allow(clippy::too_many_arguments)] // the steps of one generation, each called in few places
     fn gen_once(
         &self,
         prompt: &[f32],
@@ -458,6 +470,7 @@ impl Engine {
         max_frames: usize,
         rng: &mut Mt19937,
         trace: &mut Option<Trace>,
+        each: &mut dyn FnMut(&[Vec<i64>]) -> Result<()>,
     ) -> Result<Vec<Vec<i64>>> {
         let ids = &self.ids;
         let t_prompt = prompt.len() / HIDDEN;
@@ -474,8 +487,10 @@ impl Engine {
             (0..ids.layers).flat_map(|i| [format!("past_k_{i}"), format!("past_v_{i}")]).collect();
         let outs_dec: Vec<&str> = self.names_dec.iter().map(String::as_str).collect();
         for t in 0..max_frames {
+            crate::protocol::wanted()?;
             let (codes, eos) = self.acoustic_frame(&h, p, &mut hist, rng, trace)?;
             frames.push(codes.clone());
+            each(&frames)?;
             if eos {
                 break;
             }
@@ -502,40 +517,9 @@ impl Engine {
     /// `_decode_codes`: the codec decodes `(T, 16)` codes into the mono waveform (`audio[0].mean(0)`), 25 frames at a time. The state
     /// carries over between the calls; one call for the whole take needs far more memory.
     fn decode_codes(&self, frames: &[Vec<i64>], trace: &mut Option<Trace>) -> Result<Vec<f32>> {
-        let len = |s: &CodecState| s.shape.iter().product::<i64>() as usize;
-        let most = self.codec_states.iter().map(len).max().unwrap_or(0);
-        let (floats, zeros, unset) = (vec![0f32; most], vec![0i32; most], vec![-1i32; most]);
-        let mut state = Vec::new();
-        for s in &self.codec_states {
-            state.push(match s.ints {
-                None => self.env.tensor(&floats[..len(s)], &s.shape)?,
-                Some(0) => self.env.tensor(&zeros[..len(s)], &s.shape)?,
-                Some(_) => self.env.tensor(&unset[..len(s)], &s.shape)?,
-            });
-        }
-        let outs: Vec<&str> = self.names_codec.iter().map(String::as_str).collect();
-        let mut wav: Vec<f32> = Vec::new();
+        let (mut state, mut wav) = (None, Vec::new());
         for window in frames.chunks(DECODE_WINDOW) {
-            let codes: Vec<i32> = window.iter().flat_map(|f| f.iter().map(|&c| c as i32)).collect();
-            let lens = [window.len() as i32];
-            let c_v = self.env.tensor(&codes, &[1, window.len() as i64, N_VQ as i64])?;
-            let l_v = self.env.tensor(&lens, &[1])?;
-            let mut inputs = vec![("audio_codes", &c_v), ("audio_code_lengths", &l_v)];
-            inputs.extend(self.codec_states.iter().map(|s| s.input.as_str()).zip(&state));
-            let mut out = self.sess_codec.run(&inputs, &outs)?;
-            let shape = out[0].info()?.shape;
-            let data = out[0].to_vec::<f32>()?;
-            let samples = out[1].to_vec::<i32>()?[0].max(0) as usize;
-            // (1, C, N): mean over the channel axis, sequential float32 sum then a float64 divide by C rounded to float32.
-            let (c, n) = (shape[1] as usize, shape[2] as usize);
-            wav.extend((0..n.min(samples)).map(|i| {
-                let mut s = data[i];
-                for ch in 1..c {
-                    s += data[ch * n + i];
-                }
-                ((f64::from(s)) / c as f64) as f32
-            }));
-            state = out.split_off(2);
+            self.decode_window(window, &mut state, &mut wav)?;
         }
         if let Some(t) = trace.as_mut() {
             t.gens.push(frames.to_vec());
@@ -544,9 +528,60 @@ impl Engine {
         Ok(wav)
     }
 
+    /// Adds the sound of the next frames to `wav`; `state` is None at the start of a reading.
+    fn decode_window(
+        &self,
+        window: &[Vec<i64>],
+        state: &mut Option<Vec<Value<'static>>>,
+        wav: &mut Vec<f32>,
+    ) -> Result<()> {
+        let len = |s: &CodecState| s.shape.iter().product::<i64>() as usize;
+        let most = if state.is_some() { 0 } else { self.codec_states.iter().map(len).max().unwrap_or(0) };
+        let (floats, zeros, unset) = (vec![0f32; most], vec![0i32; most], vec![-1i32; most]);
+        let mut fresh = Vec::new();
+        if state.is_none() {
+            for s in &self.codec_states {
+                fresh.push(match s.ints {
+                    None => self.env.tensor(&floats[..len(s)], &s.shape)?,
+                    Some(0) => self.env.tensor(&zeros[..len(s)], &s.shape)?,
+                    Some(_) => self.env.tensor(&unset[..len(s)], &s.shape)?,
+                });
+            }
+        }
+        let outs: Vec<&str> = self.names_codec.iter().map(String::as_str).collect();
+        let codes: Vec<i32> = window.iter().flat_map(|f| f.iter().map(|&c| c as i32)).collect();
+        let lens = [window.len() as i32];
+        let c_v = self.env.tensor(&codes, &[1, window.len() as i64, N_VQ as i64])?;
+        let l_v = self.env.tensor(&lens, &[1])?;
+        let mut inputs = vec![("audio_codes", &c_v), ("audio_code_lengths", &l_v)];
+        let names = self.codec_states.iter().map(|s| s.input.as_str());
+        match state {
+            Some(kept) => inputs.extend(names.zip(kept.iter())),
+            None => inputs.extend(names.zip(&fresh)),
+        }
+        let mut out = self.sess_codec.run(&inputs, &outs)?;
+        let shape = out[0].info()?.shape;
+        let data = out[0].to_vec::<f32>()?;
+        let samples = out[1].to_vec::<i32>()?[0].max(0) as usize;
+        // (1, C, N): mean over the channel axis, sequential float32 sum then a float64 divide by C rounded to float32.
+        let (c, n) = (shape[1] as usize, shape[2] as usize);
+        wav.extend((0..n.min(samples)).map(|i| {
+            let mut s = data[i];
+            for ch in 1..c {
+                s += data[ch * n + i];
+            }
+            ((f64::from(s)) / c as f64) as f32
+        }));
+        *state = Some(out.split_off(2));
+        Ok(())
+    }
+
     /// `OnnxV3LiteEngine.infer(phonemes=..., speaker_emb, ref_codes, temperature, ...)` for one chunk. The engine reads a chunk of up to
     /// three syllables again when it babbles. A reading that still has sound the text does not is read again here within the same
     /// number of tries, and a click left at its end is cut off, which Python does not do: also returns how often it was read again, and whether the best reading is still doubtful.
+    ///
+    /// `aloud` gets the sound of a reading while it is made, all but what may still change at its end. What has been heard is not read
+    /// again, so a text that often needs it goes without, and so does a computer that would not keep up.
     fn infer_phonemes(
         &self,
         phonemes: &str,
@@ -554,6 +589,7 @@ impl Engine {
         temperature: f64,
         rng: &mut Mt19937,
         trace: &mut Option<Trace>,
+        aloud: Option<Aloud>,
     ) -> Result<(Vec<i64>, Vec<f32>, usize, bool)> {
         let max_frames = MAX_NEW_FRAMES.min(audio::max_expected_frames(phonemes));
         let anchor = self.anchor(&voice.speaker_emb)?;
@@ -561,15 +597,42 @@ impl Engine {
         let rows = self.build_rows(&ph_ids, voice.codes.as_deref());
         let prompt = self.embed_rows(&rows, &anchor);
         let p = Params { temperature, top_k: TOP_K, top_p: TOP_P, rep_pen: REP_PEN };
-        let frames = self.gen_once(&prompt, &anchor, &p, max_frames, rng, trace)?;
+        let mut aloud = aloud.filter(|_| !audio::often_read_again(phonemes));
+        let (mut state, mut early, mut decoded, mut heard, mut first) = (None, Vec::new(), 0, 0, None);
+        let frames = self.gen_once(&prompt, &anchor, &p, max_frames, rng, trace, &mut |frames| {
+            let first = *first.get_or_insert_with(Instant::now);
+            let Some(hear) =
+                aloud.as_mut().filter(|_| frames.len() - decoded >= ALOUD_WINDOW + usize::from(decoded == 0))
+            else {
+                return Ok(());
+            };
+            self.decode_window(&frames[decoded..], &mut state, &mut early)?;
+            decoded = frames.len();
+            if heard == 0 && first.elapsed().as_secs_f64() > PACE * FRAME_S * (decoded - 1) as f64 {
+                aloud = None;
+                return Ok(());
+            }
+            let now = early.len().saturating_sub(HELD);
+            hear(&early[heard..now])?;
+            heard = now;
+            Ok(())
+        })?;
         if frames.is_empty() {
             return Ok((ph_ids, Vec::new(), 0, false));
+        }
+        if heard > 0 {
+            if decoded < frames.len() {
+                self.decode_window(&frames[decoded..], &mut state, &mut early)?;
+            }
+            let wav = audio::without_click(&early).unwrap_or(early);
+            let doubtful = audio::surplus(&wav, phonemes) > 0;
+            return Ok((ph_ids, wav, 0, doubtful));
         }
         let mut wav = self.decode_codes(&frames, trace)?;
         let mut best: Babble = audio::babble_suspect(&wav, phonemes, max_frames, frames.len());
         let mut tries = 0;
         while best.0 && tries < audio::BABBLE_MAX_RETRIES {
-            let f2 = self.gen_once(&prompt, &anchor, &p, max_frames, rng, trace)?;
+            let f2 = self.gen_once(&prompt, &anchor, &p, max_frames, rng, trace, &mut |_| Ok(()))?;
             tries += 1;
             if f2.is_empty() {
                 continue;
@@ -583,7 +646,7 @@ impl Engine {
         }
         let (mut surplus, mut reread) = (audio::surplus(&wav, phonemes), 0);
         while surplus > 0 && tries + reread < audio::BABBLE_MAX_RETRIES {
-            let again = self.gen_once(&prompt, &anchor, &p, max_frames, rng, trace)?;
+            let again = self.gen_once(&prompt, &anchor, &p, max_frames, rng, trace, &mut |_| Ok(()))?;
             reread += 1;
             if again.is_empty() {
                 continue;
@@ -604,6 +667,8 @@ impl Engine {
 
     /// The wrapper's `infer(text, voice=..., temperature=...)`: chunk the text, phonemise every chunk, one engine call per chunk (the
     /// draws re-seeded first under `VANG_TTS_SEED`), then join with the boundary pauses. `call` counts the engine calls of the take.
+    /// `aloud` hears the first chunk while it is made; a text of more than one paragraph or 256 characters has others.
+    #[allow(clippy::too_many_arguments)] // as the wrapper's own, plus the draws
     pub fn infer(
         &self,
         text: &str,
@@ -612,6 +677,7 @@ impl Engine {
         draws: &mut Draws,
         output_name: &str,
         call: &mut usize,
+        mut aloud: Option<Aloud>,
     ) -> Result<Reading> {
         let (chunks, gaps) = text::chunks_with_gaps(text, self.front.normalizer());
         let mut reading = Reading::default();
@@ -630,7 +696,8 @@ impl Engine {
             };
             let mut trace =
                 self.trace.as_ref().map(|_| Trace { logits: Sha256::new(), gens: Vec::new(), pcm: Vec::new() });
-            let (ph_ids, wav, reread, doubtful) = self.infer_phonemes(ph, voice, temperature, rng, &mut trace)?;
+            let (ph_ids, wav, reread, doubtful) =
+                self.infer_phonemes(ph, voice, temperature, rng, &mut trace, aloud.take())?;
             if let (Some(path), Some(t)) = (&self.trace, trace) {
                 let line = serde_json::json!({"item": output_name, "call": *call, "phonemes": ph, "ids": ph_ids, "gens": t.gens,
                     "logits": hex(t.logits.finalize()), "pcm": t.pcm});

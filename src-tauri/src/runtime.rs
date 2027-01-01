@@ -1,12 +1,14 @@
 use crate::{engine::{self,Engine},store::{Result,Store}};
 use serde_json::{json,Value};
 use sha2::{Digest,Sha256};
-use std::{fs,io::{BufRead,BufReader,Write},path::{Path,PathBuf},process::{Command,Stdio},sync::{Arc,atomic::{AtomicBool,AtomicUsize,Ordering}},thread,time::Duration};
+use std::{fs,io::{BufRead,BufReader,Write},path::{Path,PathBuf},process::{Command,Stdio},sync::{Arc,Mutex,mpsc::{Receiver,RecvTimeoutError},atomic::{AtomicBool,AtomicU64,AtomicUsize,Ordering}},thread,time::{Duration,Instant}};
 #[cfg(windows)] use std::os::windows::process::CommandExt;
 
 pub const MODELS:&[(&str,&str,&str,&str)] = &[("vieneu-v3","VieNeu v3 Turbo","tts","Apache-2.0"),("whisper-small","Whisper Small","stt","MIT"),("whisper-turbo","Whisper Large v3 Turbo","stt","MIT"),("diarization","Phân biệt người nói (pyannote + CAM++)","stt","MIT, Apache-2.0"),("htdemucs","Tách giọng và nhạc nền (HTDemucs)","separation","Mã MIT; trọng số chưa rõ giấy phép (huấn luyện trên MusDB-HQ, chỉ cho nghiên cứu, và 800 bài hát chưa công bố)"),("separation-runtime","Gói chạy tách nhạc nền (Python + PyTorch)","runtime","BSD-3-Clause (PyTorch), MIT (Demucs), Giấy phép Phần mềm Đơn giản của Intel (oneMKL), Apache-2.0 kèm ngoại lệ LLVM (LLVM OpenMP), PSF-2.0 (Python)")];
 /// Queued TTS jobs share one worker process so the model loads once (~13 s on CPU).
 pub const TTS_BATCH:usize=32;
+/// Up to this many takes at once are read by the kept reader, which spares the wait for the model; more would hold it up for minutes.
+const FEW_TAKES:usize=3;
 /// Folders in `jobs` that belong to `Runtime::speak` or to a recording being kept, which no job names.
 pub(crate) const READING:&str="read-";
 /// Workers join a kill-on-close job object so a crashed or killed app never leaves Python running.
@@ -36,7 +38,23 @@ pub fn exit_hint(code:Option<i32>)->&'static str{match code.map(|c|c as u32){
  Some(0xC0000017)|Some(0xC00000FD)=>"Máy hết bộ nhớ. Đóng bớt ứng dụng rồi thử lại. ",
  Some(0xC0000005)|Some(0xC0000409)=>"Engine dừng đột ngột. Thử lại; nếu lặp lại, hãy gửi kèm worker.log khi báo lỗi. ",
  _=>""}}
-pub struct Runtime {pub resource:PathBuf,pub source:PathBuf,pub shutdown:AtomicBool,matching:AtomicUsize,rust_ops:&'static [&'static str]}
+/// A running worker. Dropping it ends it and everything it started, so that nothing holds its files open.
+struct Process{child:std::process::Child,job:Job,input:Option<std::process::ChildStdin>,lines:Receiver<String>,
+ /// For the kept reader: the idle seconds after which it ends by itself, and the mark that it is at work. None for a worker of one request.
+ kept:Option<(u64,Arc<AtomicBool>)>}
+impl Process{fn tell(&mut self,line:&str)->std::io::Result<()>{match &mut self.input{Some(i)=>writeln!(i,"{line}"),None=>Ok(())}}}
+impl Drop for Process{fn drop(&mut self){self.job.kill();let _=self.child.kill();let _=self.child.wait();if let Some((_,busy))=&self.kept{busy.store(false,Ordering::SeqCst);}}}
+/// Seconds the kept reader waits for the next reading when it does not stay as long as Vang runs.
+const SPARE:u64=300;
+pub struct Runtime {pub resource:PathBuf,pub source:PathBuf,pub shutdown:AtomicBool,matching:AtomicUsize,rust_ops:&'static [&'static str],
+ /// The kept reader while no reading uses it: a native worker that holds the speech engine, so that a voice begins at once.
+ reader:Mutex<Option<Process>>,/// It is at work, or being started.
+ busy:Arc<AtomicBool>,/// Its reading is being called off: it is free in a moment.
+ ending:AtomicBool,/// The idle seconds it may stay; 0 keeps none (the command line, and until `keep_reader`).
+ keep:AtomicU64}
+/// Whether the voice stays in memory as long as Vang runs: for the key that reads anywhere, when the user wants it, or has not said and
+/// the computer has about 12 GB or more.
+pub fn reader_stays(settings:&Value)->bool{!crate::read::hotkey_of(settings).is_empty()&&settings["keep_reader"].as_bool().unwrap_or_else(||total_memory_mb().as_u64().is_some_and(|m|m>=12_000))}
 fn required(v:&Value,k:&str)->Result<String>{v[k].as_str().filter(|x|!x.is_empty()).map(str::to_string).ok_or_else(||format!("INVALID_PAYLOAD: {k}"))}
 fn model_path(s:&Store,id:&str)->Result<PathBuf>{if !MODELS.iter().any(|m|m.0==id){return Err("INVALID_MODEL".into())}Ok(s.models.join(id))}
 /// Imports a TTS or render output (and a take's reading before its speed change) as assets; the job folder keeps no second copy.
@@ -120,7 +138,7 @@ pub fn remove_imported_copies(root:&Path){
 }
 pub fn validate_output(output_dir:&Path,path:&Path)->Result<PathBuf>{let root=output_dir.canonicalize().map_err(|e|e.to_string())?;let file=path.canonicalize().map_err(|e|e.to_string())?;if !file.starts_with(root)||!file.is_file(){return Err("INVALID_OUTPUT: Worker returned a path outside its job directory".into())}Ok(file)}
 impl Runtime{
- pub fn new(resource:PathBuf,source:PathBuf)->Self{Self{resource,source,shutdown:AtomicBool::new(false),matching:AtomicUsize::new(0),rust_ops:engine::RUST_OPS}}
+ pub fn new(resource:PathBuf,source:PathBuf)->Self{Self{resource,source,shutdown:AtomicBool::new(false),matching:AtomicUsize::new(0),rust_ops:engine::RUST_OPS,reader:Mutex::new(None),busy:Arc::default(),ending:AtomicBool::new(false),keep:AtomicU64::new(0)}}
  /// Routes these operations to the native worker instead of the release's `RUST_OPS` (tests, and the gate's A/B runs).
  pub fn with_rust_ops(mut self,ops:&'static [&'static str])->Self{self.rust_ops=ops;self}
  pub fn worker(&self)->PathBuf{let p=self.resource.join("worker/main.py");if p.exists()||!cfg!(debug_assertions){p}else{self.source.join("worker/main.py")}}
@@ -147,10 +165,11 @@ impl Runtime{
   let request=if is_tts{let (mut items,mut first)=(Vec::new(),None);for job in jobs{let jid=required(job,"id")?;match prepare_request(s,job,self.ffmpeg().as_deref()){Ok(r)=>{let mut item=r["payload"].clone();item["output_name"]=json!(format!("{jid}.wav"));items.push(item);ids.push(jid);first.get_or_insert(r);},Err(e)=>{let _=s.fail(&jid,&e);}}}let Some(mut r)=first else{return Ok(())};r["payload"]=json!({"model_path":items[0]["model_path"].clone(),"items":items});r}else{prepare_request(s,j,self.ffmpeg().as_deref())?};
   let out=PathBuf::from(request["output_dir"].as_str().ok_or("INVALID_OUTPUT")?);let _=fs::remove_dir_all(&out);fs::create_dir_all(&out).map_err(|e|e.to_string())?;
   let op=request["operation"].as_str().unwrap_or("").to_string();let engine=self.engine_for(s,&request);
+  let new_voice=op=="download"&&request["payload"]["model_id"]=="vieneu-v3";if new_voice{self.let_go();} // it has the old files open
   let mut run=self.attempt(s,engine,false,&request,&out,&ids)?;
   let Some((code,exit))=(engine==Engine::Rust).then(||fallback_reason(&run,&request,is_tts)).flatten() else{
    if engine==Engine::Rust{if let (Some(code),true)=(run.exit,run.result.is_some()){if code!=0{engine::log_fallback(&s.root,&op,"EXIT_AFTER_RESULT",Some(code),"exit_after_result",request["payload"]["reference_path"].is_string());}}}
-   return self.conclude(s,j,&id,&out,engine,false,is_tts,&ids,run);
+   let done=self.conclude(s,j,&id,&out,engine,false,is_tts,&ids,run);if new_voice&&done.is_ok(){self.warm(s);}return done;
   };
   // Rerun once, with only what the native worker did not finish: its job folder is emptied (finished outputs were already imported).
   engine::log_fallback(&s.root,&op,&code,exit,"rerun",request["payload"]["reference_path"].is_string()||request["payload"]["items"].as_array().is_some_and(|a|a.iter().any(|i|i["reference_path"].is_string())));
@@ -185,16 +204,20 @@ impl Runtime{
  fn attempt(&self,s:&Store,engine:Engine,fell_back:bool,request:&Value,out:&Path,ids:&[String])->Result<Attempt>{
   let id=request["id"].as_str().ok_or("INVALID_REQUEST")?.to_string();let is_tts=!ids.is_empty();
   let mut run=Attempt{pending:(0..ids.len()).collect(),..Attempt::default()};
-  let (mut child,job,rx)=self.spawn_worker(s,engine,request,out)?;
+  let few=is_tts&&ids.len()<=FEW_TAKES&&request["payload"]["items"].as_array().is_some_and(|a|a.iter().all(|i|i["check_model_path"].is_null()));
+  let mut w=self.worker_for(s,engine,request,out,few)?;
   loop{
    let all_cancelled=if is_tts{run.pending.iter().all(|&i|s.job(&ids[i]).map(|x|x["status"]=="cancelled").unwrap_or(true))}else{s.job(&id)?["status"]=="cancelled"};
-   if self.shutdown.load(Ordering::Relaxed)||all_cancelled{job.kill();let _=child.kill();let _=child.wait();
+   if self.shutdown.load(Ordering::Relaxed)||all_cancelled{self.call_off(w,&id);
     // Every segment has its end state and the worker is only unloading: the batch is over, not cancelled.
     return if is_tts&&run.pending.is_empty(){Ok(run)}else{Err("CANCELLED".into())}}
-   while let Ok(line)=rx.try_recv(){if line.len()>8_000_000{run.failure=Some("WORKER_PROTOCOL: oversized event".into());continue}if let Ok(e)=serde_json::from_str::<Value>(&line){if e["id"]!=id.as_str()||e["protocol"]!=1{continue}self.on_event(s,engine,fell_back,&mut run,&e,&id,ids,request,true)}}
-   if let Some(exit)=child.try_wait().map_err(|e|e.to_string())?{
-    job.kill(); // anything the worker started and left running dies with it, and no stray handle keeps its output open
-    for line in rx.iter(){if let Ok(e)=serde_json::from_str::<Value>(&line){if e["id"]==id.as_str()&&e["protocol"]==1{self.on_event(s,engine,fell_back,&mut run,&e,&id,ids,request,false)}}}
+   while let Ok(line)=w.lines.try_recv(){if line.len()>8_000_000{run.failure=Some("WORKER_PROTOCOL: oversized event".into());continue}if let Ok(e)=serde_json::from_str::<Value>(&line){if e["id"]!=id.as_str()||e["protocol"]!=1{continue}self.on_event(s,engine,fell_back,&mut run,&e,&id,ids,request,true)}}
+   // The kept reader goes on after its last event, unless its engine failed.
+   if w.kept.is_some()&&(run.result.is_some()||run.code.is_some()){if run.item_code.is_none()&&!run.code.as_deref().is_some_and(engine::eligible_code){self.give_back(w);}return Ok(run)}
+   if let Some(exit)=w.child.try_wait().map_err(|e|e.to_string())?{
+    if w.kept.is_some()&&exit.success(){w=self.worker_for(s,engine,request,out,false)?;continue} // it had just ended by itself
+    w.job.kill(); // anything the worker started and left running dies with it, and no stray handle keeps its output open
+    for line in w.lines.iter(){if let Ok(e)=serde_json::from_str::<Value>(&line){if e["id"]==id.as_str()&&e["protocol"]==1{self.on_event(s,engine,fell_back,&mut run,&e,&id,ids,request,false)}}}
     run.exit=exit.code();
     // The native worker's `result` is final whatever its exit code; Python's crash after a result still fails the job.
     if !exit.success()&&run.failure.is_none()&&(engine==Engine::Python||run.result.is_none()){run.failure=Some(format!("WORKER_EXIT: {exit}. {}Xem worker.log trong thư mục job.",exit_hint(exit.code())))}
@@ -202,50 +225,106 @@ impl Runtime{
    thread::sleep(Duration::from_millis(100));
   }
  }
- /// Starts one worker process on `request`; its output lines arrive on the channel, which closes when the process ends.
- fn spawn_worker(&self,s:&Store,engine:Engine,request:&Value,out:&Path)->Result<(std::process::Child,Job,std::sync::mpsc::Receiver<String>)>{
+ /// A worker at work on `request`: the kept reader when `few` lets it and it is free, else a process of its own.
+ fn worker_for(&self,s:&Store,engine:Engine,request:&Value,out:&Path,few:bool)->Result<Process>{
+  let line=request.to_string();
+  if few&&engine==Engine::Rust{if let Some(mut w)=self.kept_reader(s){if w.tell(&line).is_ok(){return Ok(w)}}}
   let log=fs::OpenOptions::new().create(true).append(true).open(out.join("worker.log")).map_err(|e|e.to_string())?;
+  let mut w=self.launch(s,engine,request["operation"]=="separate",None,log)?;w.tell(&line).map_err(|e|format!("WORKER_REQUEST: {e}"))?;w.input=None;Ok(w)
+ }
+ /// The kept reader, started when there is none yet; None when it may not stay or a reading that goes on has it.
+ fn kept_reader(&self,s:&Store)->Option<Process>{
+  let asked=Instant::now();
+  loop{
+   let idle=self.keep.load(Ordering::Relaxed);if idle==0{return None}
+   let mut slot=self.reader.lock().unwrap();
+   // One that ended by itself (idle, or memory ran short) is replaced.
+   if let Some(w)=slot.take().and_then(|mut w|matches!(w.child.try_wait(),Ok(None)).then_some(w)){self.busy.store(true,Ordering::SeqCst);return Some(w)}
+   let none=!self.busy.swap(true,Ordering::SeqCst);drop(slot);
+   if none{
+    let log=fs::File::create(s.root.join("reader.log"));
+    return log.map_err(|e|e.to_string()).and_then(|log|self.launch(s,Engine::Rust,false,Some(idle),log)).map_err(|_|self.busy.store(false,Ordering::SeqCst)).ok()}
+   // A reading that the new one ends needs a moment to see it.
+   if !self.ending.load(Ordering::SeqCst)&&asked.elapsed()>Duration::from_millis(200){return None}
+   thread::sleep(Duration::from_millis(5));
+  }
+ }
+ fn give_back(&self,w:Process){
+  let mut slot=self.reader.lock().unwrap();
+  if slot.is_none()&&!self.shutdown.load(Ordering::Relaxed)&&w.kept.as_ref().is_some_and(|k|k.0==self.keep.load(Ordering::Relaxed)){self.busy.store(false,Ordering::SeqCst);*slot=Some(w);}
+ }
+ /// Ends a request before its answer. The kept reader only breaks off the reading, and says so before the folder of the reading goes.
+ fn call_off(&self,mut w:Process,id:&str){
+  if w.kept.is_none()||self.shutdown.load(Ordering::Relaxed){return}
+  self.ending.store(true,Ordering::SeqCst);let until=Instant::now()+Duration::from_secs(3);
+  let ended=w.tell("cancel").is_ok()&&loop{match w.lines.recv_timeout(until.saturating_duration_since(Instant::now())){
+   Ok(l)=>if serde_json::from_str::<Value>(&l).is_ok_and(|e|e["id"]==id&&is_last(&e)){break true},Err(_)=>break false}};
+  if ended{self.give_back(w);}else{drop(w);}self.ending.store(false,Ordering::SeqCst);
+ }
+ /// How long the kept reader may stay without a reading, in seconds: `u64::MAX` is as long as Vang runs, 0 keeps none.
+ pub fn keep_reader(&self,idle:u64){if self.keep.swap(idle,Ordering::Relaxed)!=idle{self.let_go();}}
+ /// Puts the choice of the user into effect; true when the voice is to be there before anybody asks for it.
+ pub fn apply(&self,settings:&Value)->bool{let stays=reader_stays(settings);self.keep_reader(if stays{u64::MAX}else{SPARE});stays}
+ /// Ends the kept reader while nothing is read with it; the next reading starts another.
+ pub fn let_go(&self){drop(self.reader.lock().unwrap().take());}
+ /// Has the kept reader load the voice before it is asked to read. Nothing happens when it has it, may not stay or cannot run here.
+ pub fn warm(&self,s:&Store){
+  let Ok(model)=model_path(s,"vieneu-v3") else{return};let request=json!({"protocol":1,"id":"warm","operation":"warm","payload":{"model_path":model}});
+  if !model.join("installed.json").is_file()||self.engine_for(s,&json!({"operation":"tts","payload":{}}))!=Engine::Rust{return}
+  if let Some(mut w)=self.kept_reader(s){if w.tell(&request.to_string()).is_ok(){self.give_back(w);}}
+ }
+ /// Starts one worker process, the kept reader with the idle seconds it may stay; its output lines arrive on the channel, which closes
+ /// when the process ends.
+ fn launch(&self,s:&Store,engine:Engine,separating:bool,idle:Option<u64>,log:fs::File)->Result<Process>{
   let mut cmd=match engine{
-   Engine::Python=>{let separating=request["operation"]=="separate";let python=if separating{crate::pack::ready_python(&s.root,&self.worker().with_file_name("models.json"))?}else{self.python().ok_or("RUNTIME_MISSING: Cài runtime Python riêng trước.")?};let mut c=Command::new(python);if separating{c.arg("-B");}c.arg("-I").arg("-X").arg("utf8").arg(self.worker()).env("PYTHONUTF8","1").env("PYTHONIOENCODING","utf-8");c},
+   Engine::Python=>{let python=if separating{crate::pack::ready_python(&s.root,&self.worker().with_file_name("models.json"))?}else{self.python().ok_or("RUNTIME_MISSING: Cài runtime Python riêng trước.")?};let mut c=Command::new(python);if separating{c.arg("-B");}c.arg("-I").arg("-X").arg("utf8").arg(self.worker()).env("PYTHONUTF8","1").env("PYTHONIOENCODING","utf-8");c},
    Engine::Rust=>Command::new(self.native_worker().ok_or("RUNTIME_MISSING: Thiếu bộ xử lý gốc.")?)};
+  if let Some(idle)=idle{cmd.arg("serve").arg(idle.to_string());}
   if let Some(f)=self.ffmpeg(){cmd.env("VANG_FFMPEG",&f).env("VANG_FFPROBE",f.with_file_name("ffprobe.exe"));}cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::from(log)).env("HF_HUB_DISABLE_TELEMETRY","1");
   #[cfg(windows)] cmd.creation_flags(0x08000000);
   let mut child=cmd.spawn().map_err(|e|format!("WORKER_START: {e}"))?;
   let job=Job::new(0);job.adopt(&child);
-  let mut input=child.stdin.take().ok_or("WORKER_STDIN")?;if let Err(e)=writeln!(input,"{request}"){job.kill();let _=child.kill();let _=child.wait();return Err(format!("WORKER_REQUEST: {e}"))}drop(input);
-  let stdout=child.stdout.take().ok_or("WORKER_STDOUT")?;let(tx,rx)=std::sync::mpsc::channel();thread::spawn(move||{for line in BufReader::new(stdout).lines(){match line{Ok(s)=>{if tx.send(s).is_err(){break}},Err(_)=>break}}});
-  Ok((child,job,rx))
+  let (input,stdout)=(child.stdin.take(),child.stdout.take());let(tx,lines)=std::sync::mpsc::channel();let w=Process{child,job,input,lines,kept:idle.map(|i|(i,self.busy.clone()))};
+  let stdout=stdout.ok_or("WORKER_STDOUT")?;thread::spawn(move||{for line in BufReader::new(stdout).lines(){match line{Ok(s)=>{if tx.send(s).is_err(){break}},Err(_)=>break}}});
+  Ok(w)
  }
  /// Reads `texts` aloud without a job: `send` gets one WAV per text, in order (empty for a text without anything to say). Nothing goes into
  /// the database, and the folder with the audio is gone when it ends. What a failing native worker could not finish runs on Python, once.
- pub fn speak(&self,s:&Store,texts:&[String],voice:Option<&str>,stopped:&dyn Fn()->bool,send:&mut dyn FnMut(Vec<u8>))->Result<()>{
+ /// With `aloud`, `send` gets the sound of a text while it is made, in any number of WAVs, and an empty one after each text.
+ pub fn speak(&self,s:&Store,texts:&[String],voice:Option<&str>,aloud:bool,stopped:&dyn Fn()->bool,send:&mut dyn FnMut(Vec<u8>))->Result<()>{
   if texts.is_empty(){return Ok(())}
   let model=model_path(s,"vieneu-v3")?;if !model.join("installed.json").is_file(){return Err("MODEL_MISSING".into())}
   let id=format!("{READING}{}",uuid::Uuid::new_v4());let ffmpeg=self.ffmpeg();
-  let items=texts.iter().enumerate().map(|(i,t)|prepare_request(s,&json!({"kind":"tts","id":i.to_string(),"payload":{"text":t,"voice_id":voice}}),ffmpeg.as_deref()).map(|r|r["payload"].clone())).collect::<Result<Vec<_>>>()?;
+  let items=texts.iter().enumerate().map(|(i,t)|prepare_request(s,&json!({"kind":"tts","id":i.to_string(),"payload":{"text":t,"voice_id":voice}}),ffmpeg.as_deref()).map(|r|{let mut item=r["payload"].clone();if aloud{item["aloud"]=json!(true);}item})).collect::<Result<Vec<_>>>()?;
   let folder=Gone(s.root.join("jobs").join(&id));let out=&folder.0;fs::create_dir_all(out).map_err(|e|e.to_string())?;
   let mut request=json!({"protocol":1,"id":id,"operation":"tts","payload":{"model_path":model,"items":items},"output_dir":out,"models_dir":s.models});
-  let mut engine=self.engine_for(s,&request);
+  let (mut engine,mut keep)=(self.engine_for(s,&request),true);
   let (mut audio,mut next,mut said,mut refused)=(vec![None;texts.len()],0,false,None);
+  let sound=|of:&Value,key|required(of,key).and_then(|p|validate_output(out,Path::new(&p))).and_then(|p|{let a=fs::read(&p).map_err(|e|e.to_string())?;let _=fs::remove_file(p);Ok(a)});
   let error=|e:&Value|{let code=e["code"].as_str().unwrap_or("WORKER_ERROR");(code.to_string(),format!("{code}: {}",e["message"].as_str().unwrap_or("Lỗi worker")))};
   loop{
    let todo:Vec<usize>=(0..texts.len()).filter(|&i|audio[i].is_none()).collect();request["payload"]["items"]=json!(todo.iter().map(|&i|&items[i]).collect::<Vec<_>>());
-   let (mut child,job,rx)=self.spawn_worker(s,engine,&request,out)?;let (mut code,mut failure)=(None,None);
-   // The worker must be gone before its folder can be deleted.
-   let end=|child:&mut std::process::Child|{job.kill();let _=child.kill();let _=child.wait();};
-   loop{
-    if stopped()||self.shutdown.load(Ordering::Relaxed){end(&mut child);return Err("CANCELLED".into())}
-    let line=match rx.recv_timeout(Duration::from_millis(50)){Ok(l)=>l,Err(std::sync::mpsc::RecvTimeoutError::Timeout)=>continue,Err(_)=>break};
+   // The worker, dropped before `folder`, is done with the folder when that is deleted.
+   let mut w=self.worker_for(s,engine,&request,out,keep)?;let (mut code,mut failure,mut answered,mut heard)=(None,None,false,None);
+   while !answered{
+    if stopped()||self.shutdown.load(Ordering::Relaxed){self.call_off(w,&id);return Err("CANCELLED".into())}
+    let line=match w.lines.recv_timeout(Duration::from_millis(20)){Ok(l)=>l,Err(RecvTimeoutError::Timeout)=>continue,Err(_)=>break};
     let Some(e)=serde_json::from_str::<Value>(&line).ok().filter(|e|e["id"]==id.as_str()&&e["protocol"]==1) else{continue};
     match e["event"].as_str(){
      Some("item")=>{let Some(&i)=e["index"].as_u64().and_then(|k|todo.get(k as usize)) else{continue};
-      if e["error"].is_null(){match required(&e["result"],"path").and_then(|p|validate_output(out,Path::new(&p))).and_then(|p|fs::read(&p).map(|a|(a,p)).map_err(|e|e.to_string())){Ok((a,path))=>{audio[i]=Some(a);said=true;let _=fs::remove_file(path);},Err(e)=>{end(&mut child);return Err(e)}}}
+      // A bit of a text whose turn has not come, because an earlier one runs again, is heard with the whole.
+      if !e["sound"].is_null(){let a=sound(&e,"sound")?;if i==next{send(a);heard=Some(i);}continue}
+      if e["error"].is_null(){let a=sound(&e["result"],"path")?;audio[i]=Some(if heard==Some(i){Vec::new()}else{a});said=true;}
       else{let (c,text)=error(&e["error"]);if engine==Engine::Rust&&engine::eligible_code(&c){code=Some(c);}else{audio[i]=Some(Vec::new());refused=Some(text);}}
-      while let Some(wav)=audio.get_mut(next).and_then(Option::as_mut){send(std::mem::take(wav));next+=1;}}
+      while let Some(wav)=audio.get_mut(next).and_then(Option::as_mut){let wav=std::mem::take(wav);if aloud&&!wav.is_empty(){send(wav);send(Vec::new());}else{send(wav);}next+=1;}}
      Some("error")=>{let (c,text)=error(&e);failure=Some(text);code=Some(c);}
      _=>{}}
+    answered=w.kept.is_some()&&is_last(&e);
    }
-   let exit=child.wait().map_err(|e|e.to_string())?.code();job.kill();
+   let exit=if answered{None}else{w.child.wait().map_err(|e|e.to_string())?.code()};
+   if answered{if !code.as_deref().is_some_and(engine::eligible_code){self.give_back(w);}}
+   else if w.kept.is_some()&&exit==Some(0){keep=false;continue} // it had just ended by itself
+   else{drop(w);}
    if next==texts.len(){break}
    if engine==Engine::Rust&&code.as_deref().map_or_else(||engine::eligible_exit(exit),engine::eligible_code){
     engine::log_fallback(&s.root,"tts",code.as_deref().unwrap_or("WORKER_EXIT"),exit,"rerun",items.iter().any(|i|i["reference_path"].is_string()));engine=Engine::Python;continue}
@@ -266,15 +345,14 @@ impl Runtime{
   let model=model_path(s,"vieneu-v3")?;if !model.join("installed.json").is_file(){return Err("MODEL_MISSING".into())}
   let id=format!("{READING}{}",uuid::Uuid::new_v4());let folder=Gone(s.root.join("jobs").join(&id));fs::create_dir_all(&folder.0).map_err(|e|e.to_string())?;
   let request=json!({"protocol":1,"id":id,"operation":"voice_match","payload":{"model_path":model,"reference_paths":paths},"output_dir":folder.0,"models_dir":s.models});
-  let (mut child,job,rx)=self.spawn_worker(s,Engine::Rust,&request,&folder.0)?;let mut end=None;
+  let mut w=self.worker_for(s,Engine::Rust,&request,&folder.0,false)?;let mut end=None;
   let stopped=loop{
    if self.matching.load(Ordering::SeqCst)!=mine||self.shutdown.load(Ordering::Relaxed){break true}
-   match rx.recv_timeout(Duration::from_millis(50)){Ok(l)=>if let Some(e)=serde_json::from_str::<Value>(&l).ok().filter(|e|e["id"]==id.as_str()&&e["protocol"]==1){match e["event"].as_str(){
+   match w.lines.recv_timeout(Duration::from_millis(50)){Ok(l)=>if let Some(e)=serde_json::from_str::<Value>(&l).ok().filter(|e|e["id"]==id.as_str()&&e["protocol"]==1){match e["event"].as_str(){
      Some("result")=>end=Some(Ok(e["result"].clone())),Some("error")=>end=Some(Err(format!("{}: {}",e["code"].as_str().unwrap_or("WORKER_ERROR"),e["message"].as_str().unwrap_or("Lỗi worker")))),_=>{}}},
-    Err(std::sync::mpsc::RecvTimeoutError::Timeout)=>{},Err(_)=>break false}};
-  // The worker must be gone before its folder can be deleted.
-  if stopped{job.kill();let _=child.kill();}let exit=child.wait().map_err(|e|e.to_string())?.code();job.kill();
-  if stopped{return Err("CANCELLED".into())}
+    Err(RecvTimeoutError::Timeout)=>{},Err(_)=>break false}};
+  // The worker, dropped before `folder`, is done with the folder when that is deleted.
+  if stopped{return Err("CANCELLED".into())}let exit=w.child.wait().map_err(|e|e.to_string())?.code();
   end.unwrap_or_else(||Err(format!("WORKER_EXIT: {exit:?}. {}",exit_hint(exit))))
  }
  #[allow(clippy::too_many_arguments)]
@@ -296,6 +374,8 @@ impl Runtime{
   if let Err(err)=outcome{let _=s.fail(jid,&err);}
  }
 }
+/// The event that ends a request.
+fn is_last(e:&Value)->bool{e["event"]=="result"||e["event"]=="error"}
 /// The folder of a worker run that no job names; gone when it ends.
 struct Gone(PathBuf);impl Drop for Gone{fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
 /// How one worker process ended and what it reported.

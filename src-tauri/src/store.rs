@@ -285,8 +285,8 @@ impl Store {
   let mut s=json!({"dictionary":d});if !engines.is_null(){s["worker_engines"]=engines;}
   // The reading key ("" is off), staying open in the background and starting with Windows: kept when absent, like the engines.
   if v["hotkey"].as_str().is_some_and(|k|!k.is_empty()&&crate::read::parse_hotkey(k).is_none())||!matches!(v["hotkey"],Value::Null|Value::String(_)){return Err("INVALID_SETTINGS: hotkey".into())}
-  for k in ["background","autostart"]{if !matches!(v[k],Value::Null|Value::Bool(_)){return Err(format!("INVALID_SETTINGS: {k}"))}}
-  for k in ["hotkey","background","autostart"]{let x=if v[k].is_null(){&old[k]}else{&v[k]};if !x.is_null(){s[k]=x.clone();}}
+  for k in ["background","autostart","keep_reader"]{if !matches!(v[k],Value::Null|Value::Bool(_)){return Err(format!("INVALID_SETTINGS: {k}"))}}
+  for k in ["hotkey","background","autostart","keep_reader"]{let x=if v[k].is_null(){&old[k]}else{&v[k]};if !x.is_null(){s[k]=x.clone();}}
   self.db.lock().map_err(err)?.execute("INSERT INTO settings VALUES('app',?1) ON CONFLICT(key) DO UPDATE SET data=excluded.data",[s.to_string()]).map_err(err)?;Ok(s)
  }
 }
