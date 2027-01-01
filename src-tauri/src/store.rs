@@ -220,15 +220,16 @@ impl Store {
   let a=json!({"id":id,"path":dest.to_string_lossy(),"name":path.file_name().unwrap_or_default().to_string_lossy(),"duration_ms":null,"sample_rate":null});self.db.lock().map_err(err)?.execute("INSERT OR IGNORE INTO assets VALUES(?1,?2)",params![id,a.to_string()]).map_err(err)?;self.asset(&id)
  }
  /// Makes assets of files that lie in `assets` under a name of their own, each given as (file, id, extension, name): all of them or none.
+ /// One that is an asset already keeps its name and place; only the answer has the name given here.
  pub fn keep_parts(&self,parts:&[(PathBuf,String,String,String)])->Result<Vec<Value>>{
   let mut db=self.db.lock().map_err(err)?;let mut new=Vec::new();
   let done=(||{let tx=db.transaction().map_err(err)?;let mut kept=Vec::new();
    for (part,id,ext,name) in parts{
     let old=tx.query_row("SELECT data FROM assets WHERE id=?1",[id],|r|r.get::<_,String>(0)).optional().map_err(err)?.map(parse).transpose()?;
-    let mut a=old.unwrap_or_else(||json!({"id":id,"path":self.root.join("assets").join(format!("{id}.{ext}")).to_string_lossy(),"duration_ms":null,"sample_rate":null}));a["name"]=json!(name);
+    let mut a=old.unwrap_or_else(||json!({"id":id,"path":self.root.join("assets").join(format!("{id}.{ext}")).to_string_lossy(),"name":name,"duration_ms":null,"sample_rate":null}));
     // Over an asset that is there too, as in `keep_asset_unless`; one that is open just now stays.
     let dest=PathBuf::from(a["path"].as_str().ok_or("ASSET_PATH")?);let there=dest.exists();if let Err(e)=fs::rename(part,&dest){if !there{return Err(err(e))}}else if !there{new.push(dest);}
-    tx.execute("INSERT INTO assets VALUES(?1,?2) ON CONFLICT(id) DO UPDATE SET data=excluded.data",params![id,a.to_string()]).map_err(err)?;kept.push(a);}
+    tx.execute("INSERT OR IGNORE INTO assets VALUES(?1,?2)",params![id,a.to_string()]).map_err(err)?;a["name"]=json!(name);kept.push(a);}
    tx.commit().map_err(err)?;Ok(kept)})();
   if done.is_err(){for f in &new{let _=fs::remove_file(f);}}done
  }

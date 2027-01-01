@@ -52,7 +52,8 @@ pub fn export(store: &Store, id: &str, to: &Path) -> Result<()> {
 }
 
 /// Puts the recordings of the voice file `path` into the library and answers with them and the voice's name, for the form of a new voice:
-/// `{name, recordings: Asset[]}`. No voice is saved. `{voice}` when a saved voice has the same recordings; then nothing is taken in.
+/// `{name, recordings: Asset[]}`. No voice is saved. `{voice, restored}` when a saved voice has the same recordings: those of them that were
+/// lost or damaged are put back, which `restored` tells, and nothing else is taken in.
 pub fn import(store: &Store, path: &Path) -> Result<Value> {
     let file = fs::File::open(path).map_err(|e| e.to_string())?;
     if file.metadata().map_err(|e| e.to_string())?.len() > MAX_BYTES + (1 << 20) {
@@ -64,8 +65,9 @@ pub fn import(store: &Store, path: &Path) -> Result<Value> {
         let has = recordings(v);
         v["kind"] == "reference" && has.len() == listed.len() && listed.iter().all(|r| has.contains(&r.sha))
     };
-    if let Some(v) = store.list_voices()?.into_iter().find(same) {
-        return Ok(json!({"voice": v}));
+    let voice = store.list_voices()?.into_iter().find(same);
+    if voice.is_some() && listed.iter().all(|r| whole(store, &r.sha)) {
+        return Ok(json!({"voice": voice, "restored": false}));
     }
     let (mut parts, mut left) = (Parts(Vec::new()), MAX_BYTES);
     for r in &listed {
@@ -81,7 +83,13 @@ pub fn import(store: &Store, path: &Path) -> Result<Value> {
         pour(&mut entry, &mut out, &mut left, &r.sha, INVALID).and_then(|()| out.sync_all()).map_err(|e| e.to_string())?;
     }
     let kept = store.keep_parts(&parts.0.iter().zip(listed).map(|(p, r)| (p.clone(), r.sha, r.ext, r.name)).collect::<Vec<_>>())?;
-    Ok(json!({"name": name, "recordings": kept}))
+    Ok(if voice.is_some() { json!({"voice": voice, "restored": true}) } else { json!({"name": name, "recordings": kept}) })
+}
+
+/// Whether the recording is in the library as it was added.
+fn whole(store: &Store, sha: &str) -> bool {
+    let Ok(a) = store.asset(sha) else { return false };
+    fs::File::open(a["path"].as_str().unwrap_or("")).is_ok_and(|mut f| pour(&mut f, &mut io::sink(), &mut { u64::MAX }, sha, GONE).is_ok())
 }
 
 /// What was unpacked and not taken in goes, whatever ended the import.
@@ -112,7 +120,7 @@ fn manifest(zip: &mut impl Read) -> Result<(String, Vec<Recording>)> {
         (true, Some(2..)) => return Err(NEWER.into()),
         _ => return Err(INVALID.into()),
     }
-    let name = label(&v["name"], 170).ok_or(INVALID)?;
+    let name = label(v["name"].as_str(), 170).ok_or(INVALID)?;
     let mut listed: Vec<Recording> = Vec::new();
     for r in v["recordings"].as_array().ok_or(INVALID)? {
         let (file, sha) = (r["file"].as_str().ok_or(INVALID)?, r["sha256"].as_str().ok_or(INVALID)?);
@@ -122,15 +130,16 @@ fn manifest(zip: &mut impl Read) -> Result<(String, Vec<Recording>)> {
         if !plain || !hash || listed.len() == MAX_RECORDINGS || listed.iter().any(|l| l.sha == sha || l.file == file) {
             return Err(INVALID.into());
         }
-        listed.push(Recording { file: file.into(), ext, name: label(&r["name"], 255).unwrap_or_else(|| file.into()), sha: sha.into() });
+        let known = r["name"].as_str().and_then(|n| n.rsplit(['/', '\\']).next());
+        listed.push(Recording { file: file.into(), ext, name: label(known, 255).unwrap_or_else(|| file.into()), sha: sha.into() });
     }
     if listed.is_empty() { Err(INVALID.into()) } else { Ok((name, listed)) }
 }
 
-/// A text from the file that is only ever shown: one line, no folders, at most `max` characters; None when nothing is left.
-fn label(v: &Value, max: usize) -> Option<String> {
-    let s = v.as_str()?.replace(char::is_control, " ");
-    let s: String = s.rsplit(['/', '\\']).next()?.trim().chars().take(max).collect();
+/// A text from the file that is only ever shown: one line that reads in the order it is written, at most `max` characters; None when nothing is left.
+fn label(text: Option<&str>, max: usize) -> Option<String> {
+    let bidi = |c| matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    let s: String = text?.replace(bidi, "").replace(char::is_control, " ").trim().chars().take(max).collect();
     (!s.is_empty()).then_some(s)
 }
 

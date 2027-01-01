@@ -91,7 +91,7 @@ fn a_voice_arrives_on_another_computer_as_it_was() {
     // Saved there, the same file again points at that voice, whatever it is called now and whichever recording leads.
     let ids: Vec<_> = got["recordings"].as_array().unwrap().iter().map(|a| a["id"].clone()).collect();
     let saved = there.voice("Má", &[&ids[1], &ids[0]]);
-    assert_eq!(import(&there.store, &to).unwrap(), json!({"voice": saved}));
+    assert_eq!(import(&there.store, &to).unwrap(), json!({"voice": saved, "restored": false}));
     there.store.delete_voice("Má").unwrap();
     assert!(there.left().is_empty());
 
@@ -222,13 +222,46 @@ fn a_failed_import_keeps_what_was_there_and_labels_are_only_labels() {
     assert!(taken.is_err() && a.store.asset(&sha(TWO)).is_err());
     assert_eq!(a.left(), [format!("{}.m4a", sha(ONE))]);
 
-    // Unknown entries and fields are for a later version; a name is one line without folders.
-    let mut m = with("/recordings/0/name", json!("C:\\Users\\ai đó\\mẹ\nkể.m4a"));
-    m["name"] = json!("../Mẹ\u{7}");
+    // Unknown entries and fields are for a later version; a name is one line that reads in the order it is written, a file name has no folders.
+    let mut m = with("/recordings/0/name", json!("C:\\Users\\ai đó\\mẹ\nkể\u{202e}\u{2066}.m4a"));
+    m["name"] = json!("\u{200f}../Mẹ\u{202e}\u{7}");
     m["consent"] = json!(true);
     zip(&to, &[("voice.json", m.to_string().as_bytes()), ("note.txt", b"?"), ("1.m4a", ONE), ("2.wav", TWO)]);
     let got = import(&a.store, &to).unwrap();
-    assert_eq!((&got["name"], &got["recordings"][0]["name"]), (&json!("Mẹ"), &json!("mẹ kể.m4a")));
+    assert_eq!((&got["name"], &got["recordings"][0]["name"]), (&json!("../Mẹ"), &json!("mẹ kể.m4a")));
     assert_eq!(got.as_object().unwrap().len(), 2, "no consent comes out of a file");
     assert_eq!(got["recordings"][0]["path"], mine["path"]);
+    assert_eq!(a.store.asset(&sha(ONE)).unwrap(), mine, "a recording the user has keeps the name they know");
+}
+
+#[test]
+fn a_voice_keeps_its_name_on_the_way() {
+    for name in ["Mẹ 12/2026", "Mẹ/", "Chị Lan (Bắc/Nam)", "Giọng A\\B", "Ông Ba 👴🏽"] {
+        let (here, there) = (pc(), pc());
+        here.voice(name, &[&here.add("a.wav", ONE)["id"]]);
+        let to = here.file("v.vangvoice");
+        export(&here.store, name, &to).unwrap();
+        assert_eq!(import(&there.store, &to).unwrap()["name"], name);
+    }
+}
+
+#[test]
+fn a_voice_gets_a_lost_or_damaged_recording_back_from_its_file() {
+    let a = pc();
+    let (one, two) = (a.add("một.m4a", ONE), a.add("hai.wav", TWO));
+    let mine = a.voice("Mẹ", &[&one["id"], &two["id"]]);
+    let to = a.file("v.vangvoice");
+    export(&a.store, "Mẹ", &to).unwrap();
+    let (first, second) = (Path::new(one["path"].as_str().unwrap()), Path::new(two["path"].as_str().unwrap()));
+    for spoil in [&(|| fs::remove_file(first).unwrap()) as &dyn Fn(), &|| fs::write(second, "damaged since").unwrap()] {
+        spoil();
+        assert_eq!(export(&a.store, "Mẹ", &a.file("again.vangvoice")).unwrap_err(), "ASSET_NOT_FOUND");
+        assert_eq!(import(&a.store, &to).unwrap(), json!({"voice": mine, "restored": true}));
+        assert_eq!((fs::read(first).unwrap(), fs::read(second).unwrap()), (ONE.to_vec(), TWO.to_vec()));
+        export(&a.store, "Mẹ", &a.file("again.vangvoice")).unwrap();
+        assert_eq!(import(&a.store, &to).unwrap(), json!({"voice": mine, "restored": false}));
+    }
+    assert_eq!(a.store.list_voices().unwrap(), [mine], "no second voice of the same person");
+    assert_eq!([a.store.asset(&sha(ONE)).unwrap(), a.store.asset(&sha(TWO)).unwrap()], [one.clone(), two.clone()]);
+    assert_eq!(a.left().len(), 2);
 }
