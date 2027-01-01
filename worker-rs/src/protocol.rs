@@ -13,7 +13,8 @@ use std::sync::{Arc, Mutex};
 /// A request line longer than this many characters is refused.
 const MAX_REQUEST_CHARS: usize = 4 * 1024 * 1024;
 
-const OPERATIONS: &[&str] = &["health", "probe", "tts", "stt", "render", "download", "clone_preview", "separate"];
+const OPERATIONS: &[&str] =
+    &["health", "probe", "tts", "stt", "render", "download", "clone_preview", "voice_match", "separate"];
 
 /// Writes events as JSON lines; the request id is known only after the request is read.
 pub struct Emitter {

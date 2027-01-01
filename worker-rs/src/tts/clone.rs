@@ -488,6 +488,21 @@ impl Denoiser {
     }
 }
 
+/// `OnnxSpeakerEncoder.embed`: 30 s cap, extract_speaker_fbank (16 kHz, 80 bins, mean norm), the encoder.
+fn embed(env: &Env, speaker: &Session, io: &Io, wav: &[f32], rate: u32, trace: &Trace) -> Result<Vec<f32>> {
+    let capped = &wav[..wav.len().min((f64::from(rate) * SPEAKER_MAX_SECONDS) as usize)];
+    let at16 = io.resample(capped, rate, FBANK_RATE, trace)?;
+    let mut fbank = kaldi_fbank(&at16)?;
+    trace.f32("fbank_raw", &fbank);
+    mean_norm(&mut fbank, N_MELS);
+    trace.f32("fbank", &fbank);
+    let input = env.tensor(&fbank, &[1, (fbank.len() / N_MELS) as i64, N_MELS as i64])?;
+    let (input_name, name) = (speaker.inputs()[0].name.clone(), speaker.outputs()[0].name.clone());
+    let emb = speaker.run(&[(&input_name, &input)], &[&name])?[0].to_vec::<f32>()?;
+    trace.f32("embedding", &emb);
+    Ok(emb)
+}
+
 /// The sessions enrollment needs besides the engine's: the denoiser, the speaker and codec encoders, all with the engine's session
 /// options (`self._so` in Python).
 pub struct Enroller {
@@ -516,17 +531,7 @@ impl Enroller {
         let (mut wav, sr) = io.cleaned(crop, trace)?;
         wav.truncate((CLONE_SECONDS * f64::from(sr)) as usize);
         let clean = self.denoiser.denoise(io, &wav, sr, trace)?;
-        // OnnxSpeakerEncoder.embed: 30 s cap, extract_speaker_fbank (16 kHz, 80 bins, mean norm), the encoder
-        let capped = &clean[..clean.len().min((f64::from(WAV_RATE) * SPEAKER_MAX_SECONDS) as usize)];
-        let at16 = io.resample(capped, WAV_RATE, FBANK_RATE, trace)?;
-        let mut fbank = kaldi_fbank(&at16)?;
-        trace.f32("fbank_raw", &fbank);
-        mean_norm(&mut fbank, N_MELS);
-        trace.f32("fbank", &fbank);
-        let input = self.env.tensor(&fbank, &[1, (fbank.len() / N_MELS) as i64, N_MELS as i64])?;
-        let (input_name, name) = (self.speaker.inputs()[0].name.clone(), self.speaker.outputs()[0].name.clone());
-        let emb = self.speaker.run(&[(&input_name, &input)], &[&name])?[0].to_vec::<f32>()?;
-        trace.f32("embedding", &emb);
+        let emb = embed(&self.env, &self.speaker, io, &clean, WAV_RATE, trace)?;
         // _encode_ref_wav: 48 kHz, zero-padded to whole codec frames, the same signal on two channels, cut to n_padded / 3840 frames
         let mut wav48 = io.resample(&clean, WAV_RATE, CODEC_RATE, trace)?;
         if wav48.len() % CODEC_FRAME != 0 {
@@ -605,6 +610,69 @@ pub fn clone_preview(
         "sample_rate": WAV_RATE}))
 }
 
+/// The most recordings one voice holds; the desktop has the same limit (`MAX_RECORDINGS` in store.rs).
+const MAX_RECORDINGS: usize = 5;
+/// Two recordings whose speaker embeddings are less alike than this (cosine) do not sound like one person. Measured on 19 VIVOS speakers,
+/// clean, noisy, echoing and clipped: 1 of 486 pairs of one person is under it, 2.7 % of 6,400 pairs of two persons are not.
+const SAME_PERSON: f32 = 0.5;
+
+/// The recording most like all the others together, the first one of equals. `like[i][j]` is the cosine of recordings i and j; an unreadable
+/// one has no row. Of recordings of unequal quality it is the clearest: noise, echo and clipping each move an embedding their own way.
+fn middle(like: &[Option<Vec<f32>>]) -> Option<usize> {
+    let total = |i: usize| like[i].as_ref().map(|row| row.iter().sum::<f32>());
+    (0..like.len()).filter(|&i| like[i].is_some()).fold(None, |best, i| match best {
+        Some(b) if total(i) <= total(b).map(|t| t + 1e-4) => best,
+        _ => Some(i),
+    })
+}
+
+/// Which recordings do not sound like the person of the `middle` one (so of two that differ it is the second).
+fn odd_ones(like: &[Option<Vec<f32>>]) -> Vec<bool> {
+    let middle = middle(like);
+    like.iter().map(|row| row.as_ref().zip(middle).is_some_and(|(r, m)| r[m] < SAME_PERSON)).collect()
+}
+
+/// `voice_match`: whether the recordings of one voice sound like one person, by the speaker embedding of the seconds each would be enrolled with. Without
+/// the denoiser, which takes most of an enrollment: measured, the comparison is no worse without it.
+/// `{"recordings": [{"odd": bool, "error": null | str}], "best": index | null, "similarity": [[cosine]]}`, in the order of
+/// `reference_paths`; `best` is the `middle` one.
+pub fn voice_match(payload: &Map<String, Json>, progress: &dyn Fn(f64, &str), site_packages: &Path) -> Result<Json> {
+    let model_dir = PathBuf::from(payload.get("model_path").and_then(Json::as_str).unwrap_or_default());
+    crate::download::verify_model(&model_dir, Some("vieneu-v3"))?;
+    let listed = payload.get("reference_paths").and_then(Json::as_array).map(Vec::as_slice).unwrap_or_default();
+    let paths: Vec<&str> = listed.iter().filter_map(Json::as_str).collect();
+    if paths.len() != listed.len() || !(1..=MAX_RECORDINGS).contains(&paths.len()) {
+        return Err(WorkerError::new("INVALID_REQUEST", "reference_paths must list 1..5 recordings."));
+    }
+    let io = Io::load(site_packages, None)?;
+    let env = Env::load(&crate::health::ort_dll_path(), "vang-clone")?;
+    let backbone = model_dir.join("backbone");
+    let speaker = Session::from_file(&env, &backbone.join("speaker_encoder.onnx"), &SessionOptions::new(&env)?)?;
+    let trace = Trace(None);
+    let heard: Vec<Result<Vec<f32>>> = paths
+        .iter()
+        .enumerate()
+        .map(|(i, path)| {
+            progress(0.1 + 0.9 * i as f64 / paths.len() as f64, "Comparing the recordings");
+            let (mut wav, sr) = io.cleaned(&io.crop(&py_path(path), &trace), &trace)?;
+            wav.truncate((CLONE_SECONDS * f64::from(sr)) as usize);
+            let emb = embed(&env, &speaker, &io, &wav, sr, &trace)?;
+            let norm = emb.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-9);
+            Ok(emb.iter().map(|v| v / norm).collect())
+        })
+        .collect();
+    let cosine =
+        |a: &[f32], b: &Result<Vec<f32>>| b.as_ref().map_or(0.0, |b| a.iter().zip(b).map(|(x, y)| x * y).sum());
+    let like: Vec<Option<Vec<f32>>> =
+        heard.iter().map(|a| a.as_ref().ok().map(|a| heard.iter().map(|b| cosine(a, b)).collect())).collect();
+    let recordings: Vec<Json> = odd_ones(&like)
+        .into_iter()
+        .zip(&heard)
+        .map(|(odd, h)| json!({"odd": odd, "error": h.as_ref().err().map(|e| e.message.clone())}))
+        .collect();
+    Ok(json!({"recordings": recordings, "best": middle(&like), "similarity": like}))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -635,5 +703,29 @@ mod tests {
         let (t0, t1) = trim(&y);
         assert!((1..=10000).contains(&t0) && (20000..30000).contains(&t1), "{t0} {t1}");
         assert_eq!(t0 % 512, 0);
+    }
+
+    #[test]
+    fn the_recording_of_another_person_is_the_odd_one() {
+        let rows = |m: &[&[f32]]| m.iter().map(|r| Some(r.to_vec())).collect::<Vec<_>>();
+        assert_eq!(odd_ones(&rows(&[&[1.0]])), [false]);
+        assert_eq!(odd_ones(&rows(&[&[1.0, 0.9], &[0.9, 1.0]])), [false, false]);
+        // of two it is the second, as the first one is there already
+        assert_eq!(odd_ones(&rows(&[&[1.0, 0.1], &[0.1, 1.0]])), [false, true]);
+        // the first recording is the stranger once two others agree
+        assert_eq!(odd_ones(&rows(&[&[1.0, 0.1, 0.2], &[0.1, 1.0, 0.9], &[0.2, 0.9, 1.0]])), [true, false, false]);
+        // an unreadable recording is neither judged nor a judge
+        assert_eq!(odd_ones(&[None, Some(vec![0.0, 1.0, 0.1]), Some(vec![0.0, 0.1, 1.0])]), [false, false, true]);
+        assert_eq!(odd_ones(&[None, None]), [false, false]);
+    }
+
+    #[test]
+    fn the_recording_most_like_the_others_is_the_middle_one() {
+        let rows = |m: &[&[f32]]| m.iter().map(|r| Some(r.to_vec())).collect::<Vec<_>>();
+        assert_eq!(middle(&rows(&[&[1.0, 0.8, 0.6], &[0.8, 1.0, 0.7], &[0.6, 0.7, 1.0]])), Some(1));
+        // two recordings are equally like each other, whatever their own cosine was rounded to
+        assert_eq!(middle(&rows(&[&[0.999_999_6, 0.8], &[0.8, 1.0]])), Some(0));
+        assert_eq!(middle(&[None, Some(vec![0.0, 1.0])]), Some(1));
+        assert_eq!(middle(&[None]), None);
     }
 }

@@ -346,6 +346,11 @@ pub fn clone_preview(payload: &Map<String, Value>, output_dir: &Path, progress: 
     clone::clone_preview(payload, output_dir, progress, &site_packages())
 }
 
+/// `voice_match(payload, progress)`.
+pub fn voice_match(payload: &Map<String, Value>, progress: &dyn Fn(f64, &str)) -> Result<Value> {
+    clone::voice_match(payload, progress, &site_packages())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

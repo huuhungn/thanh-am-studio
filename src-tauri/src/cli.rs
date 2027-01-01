@@ -193,7 +193,7 @@ pub fn speak(host:&Host,a:&Speak,ctl:&Control)->Result<Value>{
   "mp4"=>{let (title,mut list)=script::audiobook(&name.unwrap_or_default(),&starts())?;if chunks[0].chapter.is_none()&&!list.is_empty(){list.remove(0);}Some((title,list))},
   _=>None};
  host.need("vieneu-v3")?;let session=Session::new(host)?;let store=&session.store;let dictionary=script::Dictionary::new(&store.settings()?["dictionary"]);
- if let Some(v)=voice.filter(|v|v["kind"]=="reference"){let asset=host.app_row("SELECT data FROM assets WHERE id=?1",v["reference_asset_id"].as_str().unwrap_or(""))?;let mut own=v.clone();own["reference_asset_id"]=store.import_asset(Path::new(asset["path"].as_str().unwrap_or(""))).map_err(|e|format!("VOICE_NOT_FOUND: the recording of this voice cannot be read: {e}"))?["id"].clone();store.save_voice(own)?;}
+ if let Some(v)=voice.filter(|v|v["kind"]=="reference"){let asset=host.app_row("SELECT data FROM assets WHERE id=?1",v["reference_asset_id"].as_str().unwrap_or(""))?;let mut own=v.clone();if let Some(o)=own.as_object_mut(){o.remove("more_asset_ids");}/* only the one it reads from is needed here */own["reference_asset_id"]=store.import_asset(Path::new(asset["path"].as_str().unwrap_or(""))).map_err(|e|format!("VOICE_NOT_FOUND: the recording of this voice cannot be read: {e}"))?["id"].clone();store.save_voice(own)?;}
  let cast=cast(&chunks,voice.and_then(|v|v["id"].as_str()),&voices,&catalog,ctl)?;let voice_of=|speaker:&str|cast.iter().find(|(s,_)|s==speaker).and_then(|(_,v)|v.clone());
  // The project gives each job a segment to put its take on, which sets the trim the render uses.
  let mut project=store.create_project("vang-cli")?;let pid=project["id"].as_str().unwrap_or("").to_string();
