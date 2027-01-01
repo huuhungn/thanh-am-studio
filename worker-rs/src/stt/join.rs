@@ -32,6 +32,8 @@ const ADDED: (usize, f32) = (3, 0.8);
 const PAUSE_S: f64 = 1.0;
 /// At most this many such words join the row beside them.
 const FEW: usize = 4;
+/// A heard word with a pause on both sides, less sure than this, is a breath or a noise: in silence the recogniser writes "ừm".
+const ALONE: f32 = 0.6;
 /// A joined word below this probability is marked as doubtful.
 const DOUBT: f32 = 0.5;
 /// The recogniser gives starts only: a word lasts to the next one, at most this long.
@@ -364,6 +366,12 @@ fn into_rows(words: Vec<Joined>, rows: &[Row]) -> (Vec<Row>, Vec<Vec<Word>>) {
         while i < stop {
             let cut = (i + 1..stop).find(|&k| words[k].word.start - words[k - 1].word.start > PAUSE_S).unwrap_or(stop);
             let few = cut - i <= FEW;
+            let apart = |a: usize, b: usize| words[b].word.start - words[a].word.start > PAUSE_S;
+            let alone = cut == i + 1 && (i == 0 || apart(i - 1, i)) && (cut == n || apart(i, cut));
+            if alone && words[i].word.p < ALONE {
+                i = cut; // stays without a row, which leaves it out
+                continue;
+            }
             let row = match (before, after) {
                 (Some(r), Some(s)) if r == s => r,
                 (Some(r), _) if i == first && few && words[i].word.start <= rows[r].end + 0.3 => r,
@@ -378,7 +386,7 @@ fn into_rows(words: Vec<Joined>, rows: &[Row]) -> (Vec<Row>, Vec<Vec<Word>>) {
         }
     }
     let (mut out, mut lists, mut last) = (Vec::<Row>::new(), Vec::<Vec<Word>>::new(), None);
-    for (row, Joined { mut word, .. }) in owner.into_iter().zip(words) {
+    for (row, Joined { mut word, .. }) in owner.into_iter().zip(words).filter(|(row, _)| row.is_some()) {
         if row != last {
             last = row;
             let whole = row.and_then(|r| rows.get(r));
@@ -462,6 +470,17 @@ mod tests {
         assert_eq!((rows[0].start, words.len()), (0.2, 2));
         // Nobody speaks: a sign-off made from music is dropped.
         assert_eq!(joined(&[], &rows[..1].iter().map(|_| row("Hẹn gặp lại.", 0.0, 0.9)).collect::<Vec<_>>()).0, []);
+    }
+
+    #[test]
+    fn a_lone_unsure_sound_is_not_a_word() {
+        let lone = |at: f64, p: f32| Heard { start: at, text: "ừm".into(), p };
+        assert!(joined(&[lone(0.0, 0.01), lone(15.0, 0.5)], &[]).0.is_empty());
+        let (rows, _) = joined(&[lone(0.0, 0.01), lone(15.0, 0.9)], &[row("Vâng.", 30.0, 0.9)]);
+        assert_eq!(texts(&rows), ["Ừm"]);
+        // Said on from the words before it, it is kept.
+        let h = [heard("tôi nghĩ là", 0.0), vec![lone(1.0, 0.2)]].concat();
+        assert_eq!(texts(&joined(&h, &[row("Tôi nghĩ là", 0.0, 0.9)]).0), ["Tôi nghĩ là ừm"]);
     }
 
     #[test]
