@@ -73,7 +73,7 @@ pub fn author(name: &str) -> Option<String> {
     (!name.is_empty()).then(|| name.to_string())
 }
 
-/// The author a file names, unless that is only what programs write for "nobody".
+/// The author or title a file names, unless that is only what programs write for "nobody".
 pub fn credited(name: &str) -> Option<String> {
     author(name).filter(|n| !n.eq_ignore_ascii_case("unknown"))
 }

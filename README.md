@@ -70,7 +70,7 @@ models, voices and pronunciation dictionary, and never writes to its projects.
 $vang = "$env:LOCALAPPDATA\Vang\vang-cli.exe"
 & $vang status
 & $vang speak "Xin chào các bạn." -o hello.mp3
-& $vang speak --file book.epub -o book.m4b --voice "Trúc Ly" --speed 1.1   # with the author and cover of the book
+& $vang speak --file book.epub -o book.m4b --voice "Trúc Ly" --speed 1.1   # with the title, author and cover of the book
 & $vang speak --file story.txt -o story.mp4 --shape 9:16
 & $vang transcribe meeting.m4a -o meeting.srt
 & $vang models install vieneu-v3 --accept-license

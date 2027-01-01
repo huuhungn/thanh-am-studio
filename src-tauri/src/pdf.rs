@@ -44,7 +44,7 @@ fn run(command: &mut Command, memory: usize, time: Duration) -> Result<Document,
     // a reader that was stopped, or ran out of memory, leaves nothing or half an answer
     let answer: Value = out.and_then(|o| o.join().ok()?.ok()).and_then(|b| serde_json::from_slice(&b).ok()).ok_or(TOO_HEAVY)?;
     match (answer["text"].as_str(), answer["error"].as_str()) {
-        (Some(text), _) => Ok(Document { text: text.into(), old_font: answer["old_font"] == true, author: answer["author"].as_str().map(str::to_string), cover: None }),
+        (Some(text), _) => Ok(Document { text: text.into(), old_font: answer["old_font"] == true, author: answer["author"].as_str().map(str::to_string), ..Document::default() }),
         (_, error) => Err(error.unwrap_or(INVALID).into()),
     }
 }

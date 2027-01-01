@@ -184,7 +184,7 @@ pub fn speak(host:&Host,a:&Speak,ctl:&Control)->Result<Value>{
   // A piece without words is not read; the chapter it starts moves to the next one.
   let (mut chunks,mut pending)=(Vec::new(),None);for mut c in script::chunks(&d.text,book){pending=c.chapter.take().or(pending);if script::has_words(&c.text){c.chapter=pending.take();chunks.push(c);}}
   // The book's own cover only when there is no other; one that cannot be read is no reason to refuse the book.
-  let picture=given.or_else(||cover::jpeg(d.cover.filter(|_|is_book)?,ffmpeg.as_deref()).ok());Ok((chunks,name,d.author,picture))})?;
+  let picture=given.or_else(||cover::jpeg(d.cover.filter(|_|is_book)?,ffmpeg.as_deref()).ok());Ok((chunks,d.title.or(name),d.author,picture))})?;
  if chunks.is_empty(){return Err("NO_TEXT: there are no words to read".into())}
  let starts=||chunks.iter().map(|c|c.chapter.clone()).collect::<Vec<_>>();
  let book=match format.as_str(){
