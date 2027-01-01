@@ -14,6 +14,7 @@ const data=JSON.parse(readFileSync('e2e/fixtures/payload-project.json','utf8'));
 const expected:Record<string,unknown[]>=JSON.parse(readFileSync('e2e/fixtures/payloads-1.0.21.json','utf8'));
 const version=JSON.parse(readFileSync('package.json','utf8')).version;
 const mock=(d:any)=>{
+ localStorage.setItem('vang-careful','0'); // the quick way asks as 1.0.21 did; careful.spec.ts has the other one
  const w=window as any,ipc=(v:unknown)=>JSON.parse(JSON.stringify(v)),jobs:any[]=[];let project=d.project,settings=d.settings,voices=d.voices;w.isTauri=true;w.__sent=[];w.__jobs=jobs;
  const models=['vieneu-v3','whisper-small','whisper-turbo','diarization','htdemucs','separation-runtime'].map(id=>({id,name:id,engine:'x',kind:id==='separation-runtime'?'runtime':'model',installed:true,revision:'r',license:'',description:''}));
  w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:()=>1,unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},

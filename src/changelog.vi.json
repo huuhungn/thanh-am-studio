@@ -1,4 +1,10 @@
 [
+ {"version": "2.7.0", "date": "2027-01-02", "changes": [
+  "Bấm là nghe ngay: trên máy thử, câu đầu phát ra sau chưa tới 0,5 giây thay vì khoảng 2,5 giây, cả khi đọc trong Vang lẫn khi bấm phím đọc ở ứng dụng khác. Vang giữ sẵn giọng đọc trong bộ nhớ (khoảng 1,3 GB) trên máy từ 16 GB RAM; bật hoặc tắt trong Cài đặt.",
+  "Mang giọng của bạn sang máy khác: lưu giọng ra một tệp, rồi mở tệp đó trong Vang ở máy kia.",
+  "Khi tạo giọng, Vang báo ngay nếu bản thu quá nhỏ, bị rè vì quá to hoặc quá ngắn, và chỉ cách thu lại. Có nhiều bản thu thì Vang đọc theo bản tốt.",
+  "Mở sách EPUB thì bài và sách nói mang đúng tên cuốn sách. Mở được cả PDF có tên tác giả bị hỏng và bản thu ghi sai độ dài."
+ ]},
  {"version": "2.6.0", "date": "2027-01-01", "changes": [
   "Giọng có trang riêng bên cạnh Đọc và Chép lời: nghe từng giọng, đổi tên, xóa, và tạo giọng của bạn ở một chỗ.",
   "Tạo giọng được từ tệp M4A, AAC, WMA và video, kể cả tệp M4A đã đổi đuôi thành .mp3. Trước đây các tệp này bị báo lỗi.",

@@ -75,7 +75,7 @@ test('a sample that cannot be used says so beside it: one with no sound wants an
  const trouble=page.locator('.sample').getByRole('alert');await expect(trouble).toContainText('Không đọc được tiếng trong tệp mẫu');await expect(trouble.getByRole('button')).toHaveCount(0);await expect(button(page,'Thêm giọng')).toHaveAccessibleDescription('Hãy chọn một tệp khác');
  await setJob(page,{error:'WORKER_CRASHED'});await expect(trouble.getByRole('button',{name:'Thử lại'})).toBeVisible();await trouble.getByRole('button',{name:'Thử lại'}).click();
  await expect.poll(async()=>(await calls(page,'enqueue_job')).length).toBe(2);await setJob(page,{...CLEANED,result:{...CLEANED.result,duration_ms:1900}});
- await expect(page.getByText('Mẫu chỉ có 1,9 giây tiếng nói nên giọng có thể không giống. Nên dùng mẫu từ 5 giây.')).toBeVisible(); // a warning, not a refusal
+ await expect(page.getByText('Đã làm sạch · 1,9 giây dùng làm mẫu')).toBeVisible();await expect(trouble).toHaveCount(0);
 });
 
 test('a half-made voice waits while the user looks around',async({page})=>{

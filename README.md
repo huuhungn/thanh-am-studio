@@ -8,7 +8,7 @@ your projects, voices and downloaded models.
 
 ![Vang reading a short story: the word being spoken is marked in yellow, with one play button and one save button below](docs/vang.png)
 
-- **Read.** 25 preset voices, or your own cloned voice, made on the voices page from audio or video files or with the microphone. Paste text or open TXT, Word, PDF, EPUB, SRT or VTT (a book keeps its chapters); the word
+- **Read.** 25 preset voices, or your own cloned voice, made on the voices page from audio or video files or with the microphone, and carried to another computer as one file. Paste text or open TXT, Word, PDF, EPUB, SRT or VTT (a book keeps its chapters); the word
   being read lights up in the text. Save as MP3, WAV, M4A, FLAC, Opus, an M4B audiobook with chapters, or an MP4 video
   with the words on screen, each lit as it is said (9:16, 16:9 or 1:1).
 - **Read anywhere.** Select text in any other application, press `Ctrl+Alt+G`, and Vang reads it. Press it again to stop. Vang can wait beside the clock for it, from the moment Windows starts.
@@ -43,7 +43,7 @@ check off or checks on request. Versions
 
 Models are downloaded from their original publishers and keep their licences (VieNeu v3 Turbo and
 the MOSS audio tokenizer: Apache-2.0; faster-whisper conversions: MIT; pyannote segmentation-3.0:
-MIT; 3D-Speaker CAM++: Apache-2.0). The preset voices come with the VieNeu model. Its model card
+MIT; 3D-Speaker CAM++: Apache-2.0; viet-asr: Apache-2.0). The preset voices come with the VieNeu model. Its model card
 at the revision the app pins
 ([pnnbao-ump/VieNeu-TTS-v3-Turbo@61b85e3](https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/blob/61b85e3d937fbbacb387714180e8182823512523/README.md),
 "Usage Rights & Licensing FAQ") states that Apache-2.0 also covers the preset voices, that audio made
@@ -72,6 +72,7 @@ $vang = "$env:LOCALAPPDATA\Vang\vang-cli.exe"
 & $vang speak "Xin chào các bạn." -o hello.mp3
 & $vang speak --file book.epub -o book.m4b --voice "Trúc Ly" --speed 1.1   # with the title, author and cover of the book
 & $vang speak --file story.txt -o story.mp4 --shape 9:16
+& $vang speak "Xin chào các bạn." -o hello.mp3 --quick   # one reading; without it a passage is read up to five times and the best is kept
 & $vang transcribe meeting.m4a -o meeting.srt
 & $vang models install vieneu-v3 --accept-license
 ```
@@ -113,7 +114,8 @@ timeout (`tool_timeout_sec` in Codex) and send a text as one call instead of sen
 - **A job fails with `WORKER_EXIT`.** The job folder holds `worker.log`; attach it when you report
   the problem. The message names the likely cause for common crash codes (for example a CPU without
   an instruction set the engine needs, or running out of memory). TTS needs about 1.5 GB of RAM (3.1 GB with a cloned voice) on
-  top of the app; 8 GB in total is the tested minimum.
+  top of the app; 8 GB in total is the tested minimum. With about 12 GB or more the voice stays in memory (about 1.3 GB) so that
+  reading begins at once; a switch in the settings, beside the reading key, turns that off.
 - **Speech-to-text on a CPU without AVX** (Intel CPUs before Sandy Bridge, and many Pentium, Celeron
   and Atom models). The native engine needs AVX: its Whisper runtime (CTranslate2) stops with an
   illegal instruction (`0xC000001D`) right after the model starts loading (the open issue
