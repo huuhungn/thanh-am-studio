@@ -109,8 +109,19 @@ impl Clones {
         Ok(())
     }
 
-    /// The voice `_resolve_ref(None, crop, denoise=True, use_ref_codes=True)` enrolls from the crop of `reference`.
-    fn voice(&mut self, engine: &Engine, reference: &str) -> Result<&Voice> {
+    /// Whether the voice of `reference` needs no crop: this request has enrolled it, or an earlier one kept it at `cache`.
+    fn recall(&mut self, reference: &str, cache: Option<&Path>) -> bool {
+        if self.voices.iter().any(|(r, _)| r == reference) {
+            return true;
+        }
+        let Some((emb, codes)) = cache.and_then(|c| clone::recall(c, &self.model_dir)) else { return false };
+        self.voices.push((reference.to_string(), Voice::cloned(emb, codes)));
+        true
+    }
+
+    /// The voice `_resolve_ref(None, crop, denoise=True, use_ref_codes=True)` enrolls from the crop of `reference`, kept at `cache` for
+    /// the next request.
+    fn voice(&mut self, engine: &Engine, reference: &str, cache: Option<&Path>) -> Result<&Voice> {
         if let Some(at) = self.voices.iter().position(|(r, _)| r == reference) {
             return Ok(&self.voices[at].1);
         }
@@ -121,6 +132,15 @@ impl Clones {
         let crop = &self.crops.iter().find(|(r, _)| r == reference).expect("cropped before synthesis").1;
         let io = self.io.as_ref().expect("loaded with the crop");
         let (emb, codes) = self.enroller.as_ref().expect("loaded above").enroll(io, crop, &clone::Trace::from_env())?;
+        if let Some(cache) = cache {
+            if let Err(e) = clone::remember(cache, &self.model_dir, &emb, &codes) {
+                eprintln!("The voice was not kept: {e}");
+            }
+            // Deleted while this read with it: the desktop removes the recording first and the kept numbers last.
+            if !Path::new(reference).is_file() {
+                let _ = std::fs::remove_file(cache);
+            }
+        }
         self.voices.push((reference.to_string(), Voice::cloned(emb, codes)));
         Ok(&self.voices[self.voices.len() - 1].1)
     }
@@ -194,7 +214,8 @@ fn synth(engine: &Engine, draws: &mut Draws, clones: &mut Clones, item: &Value, 
     if final_path.exists() {
         return Err(WorkerError::new("OUTPUT_EXISTS", "A take already exists at that output name."));
     }
-    if let Some(r) = &reference {
+    let cache = item.get("voice_cache").and_then(Value::as_str).map(Path::new);
+    if let Some(r) = reference.as_ref().filter(|r| !clones.recall(r, cache)) {
         clones.crop(r, item.get("ffmpeg_path").and_then(Value::as_str))?;
     }
     let (parts, trailing) = text::split_pauses(item["text"].as_str().unwrap_or_default())?;
@@ -204,7 +225,7 @@ fn synth(engine: &Engine, draws: &mut Draws, clones: &mut Clones, item: &Value, 
         if speed != 1.0 { Some(executable("ffmpeg", item.get("ffmpeg_path").and_then(Value::as_str))?) } else { None };
     // A cloned voice samples at the engine's default temperature, a preset at the worker's.
     let (voice, temperature): (&Voice, f64) = match &reference {
-        Some(r) => (clones.voice(engine, r)?, CLONED_TEMPERATURE),
+        Some(r) => (clones.voice(engine, r, cache)?, CLONED_TEMPERATURE),
         None => (engine.voice(item.get("voice_id").filter(|v| truthy(v)))?, PRESET_TEMPERATURE),
     };
     let (mut pieces, mut unstretched): (Vec<Vec<f32>>, Vec<Vec<f32>>) = (Vec::new(), Vec::new());
@@ -483,8 +504,18 @@ mod tests {
             p.as_object().unwrap().clone()
         };
         let out = dir.path().join("out");
-        tts(&payload(json!({"text": "Xin chào.", "output_name": "take.wav"})), &out, &|_, _| {}, &|_, _, _| {})
-            .unwrap();
+        let (kept, again) = (dir.path().join("kept.voice"), dir.path().join("again.voice"));
+        let read = |name: &str, cache: &Path| {
+            let item = json!({"text": "Xin chào.", "output_name": name, "voice_cache": cache.to_string_lossy()});
+            tts(&payload(item), &out, &|_, _| {}, &|_, _, _| {}).unwrap();
+        };
+        read("take.wav", &kept);
+        // The next request takes what this one kept, and enrolling again gives the same numbers.
+        read("take2.wav", &kept);
+        assert_eq!(clone::DENOISED.with_borrow(Vec::len), 1);
+        read("take3.wav", &again);
+        assert_eq!(clone::DENOISED.with_borrow_mut(|d| d.drain(1..).count()), 1);
+        assert!(std::fs::read(&kept).unwrap() == std::fs::read(&again).unwrap());
         let preview = clone_preview(&payload(json!({"output_name": "preview.wav"})), &out, &|_, _| {}).unwrap();
         let captured = clone::DENOISED.take();
         let data = snd.read(preview["path"].as_str().unwrap()).unwrap();

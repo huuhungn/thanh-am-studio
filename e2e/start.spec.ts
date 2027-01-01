@@ -125,7 +125,7 @@ test('text pasted anywhere on the page lands in the box, after what is there; on
 });
 test('the keyboard alone is enough: Ctrl+Enter reads, Tab goes through the page in its visual order, Enter opens a recent project at its text',async({page})=>{
  await start(page,{voice:true,projects:2});await expect(box(page)).toBeFocused();await page.keyboard.type('Xin chào.');
- for(const name of ['Đọc','Mở tệp chữ','Chép lời từ âm thanh','Nghe bài mẫu','Mở Dự án 1','Mở Dự án 2']){await page.keyboard.press('Tab');await expect(page.locator('main').getByRole('button',{name,exact:true})).toBeFocused();}
+ for(const name of ['Đọc','Tốc độ đọc','Trúc Ly','Tất cả giọng','Mở tệp chữ','Chép lời từ âm thanh','Nghe bài mẫu','Mở Dự án 1','Mở Dự án 2']){await page.keyboard.press('Tab');await expect(page.locator('main').getByRole(name==='Tốc độ đọc'?'combobox':'button',{name,exact:true})).toBeFocused();}
  await page.keyboard.press('Enter');await expect(page.getByRole('textbox',{name:'Nội dung đoạn 1',exact:true})).toBeFocused();await expect(page.getByRole('textbox',{name:'Tên dự án'})).toHaveValue('Dự án 2');
  await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.getByRole('button',{name:'Dự án mới',exact:true}).click();await expect(box(page)).toHaveValue('Xin chào.');
  await page.keyboard.press('Control+Enter');await expect.poll(()=>asked(page)).toEqual([['tts','Xin chào.']]);await expect(page.locator('.play-button')).toBeFocused(); // Space stops it from here

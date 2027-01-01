@@ -559,6 +559,44 @@ impl Enroller {
     }
 }
 
+/// The SHA-256 that opens a kept enrollment: of the model pack it was made with and of the numbers themselves.
+fn seal(model_dir: &Path, body: &[u8]) -> std::io::Result<[u8; 32]> {
+    let pack = std::fs::read(model_dir.join("installed.json"))?;
+    Ok(Sha256::new().chain_update(pack).chain_update(body).finalize().into())
+}
+
+/// The enrollment an earlier request left at `path` ([`remember`]), or nothing when the file is missing, damaged or of another model pack.
+pub fn recall(path: &Path, model_dir: &Path) -> Option<(Vec<f32>, Vec<i64>)> {
+    let file = std::fs::read(path).ok()?;
+    let (sum, body) = file.split_at_checked(32)?;
+    if sum != seal(model_dir, body).ok()? {
+        return None;
+    }
+    let (count, rest) = body.split_first_chunk::<4>()?;
+    let (emb, codes) = rest.split_at_checked(u32::from_le_bytes(*count) as usize * 4)?;
+    Some((
+        emb.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect(),
+        codes.chunks_exact(8).map(|b| i64::from_le_bytes(b.try_into().expect("8 bytes"))).collect(),
+    ))
+}
+
+/// Keeps an enrollment for the next request: loading the three sessions and running them takes longer than reading a sentence. A file
+/// that cannot be written only means enrolling again.
+pub fn remember(path: &Path, model_dir: &Path, emb: &[f32], codes: &[i64]) -> std::io::Result<()> {
+    let mut body = (emb.len() as u32).to_le_bytes().to_vec();
+    body.extend(emb.iter().flat_map(|v| v.to_le_bytes()));
+    body.extend(codes.iter().flat_map(|v| v.to_le_bytes()));
+    std::fs::create_dir_all(path.parent().unwrap_or(Path::new("")))?;
+    // Two requests may keep the same voice at once.
+    let partial = path.with_file_name(format!("{}.part", uuid::Uuid::new_v4()));
+    let kept = std::fs::write(&partial, [&seal(model_dir, &body)?[..], &body].concat())
+        .and_then(|()| replace_with_retry(&partial, path));
+    if kept.is_err() {
+        let _ = std::fs::remove_file(&partial);
+    }
+    kept
+}
+
 /// `clone_preview(payload, output_dir, progress)`: the reference as a cloned `tts` enrolls it (the `clone_reference` crop, VieNeu's
 /// silence trim, its first 8 s and its denoiser), saved as a 44.1 kHz PCM_24 WAV.
 pub fn clone_preview(
@@ -707,6 +745,36 @@ mod tests {
         let (t0, t1) = trim(&y);
         assert!((1..=10000).contains(&t0) && (20000..30000).contains(&t1), "{t0} {t1}");
         assert_eq!(t0 % 512, 0);
+    }
+
+    #[test]
+    fn a_kept_enrollment_comes_back_to_the_bit_or_not_at_all() {
+        let dir = tempfile::tempdir().unwrap();
+        let (model, path) = (dir.path().join("model"), dir.path().join("samples").join("a.voice"));
+        std::fs::create_dir(&model).unwrap();
+        std::fs::write(model.join("installed.json"), "pack 1").unwrap();
+        let (emb, codes) = (vec![0.1f32, -0.0, f32::MIN_POSITIVE / 2.0], vec![7i64, -1, 1023, 0]);
+        assert!(recall(&path, &model).is_none());
+        remember(&path, &model, &emb, &codes).unwrap();
+        let (e, c) = recall(&path, &model).unwrap();
+        assert_eq!(
+            e.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            emb.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+        );
+        assert_eq!(c, codes);
+        assert_eq!(std::fs::read_dir(path.parent().unwrap()).unwrap().count(), 1, "no partial file stays");
+        // cut short, one bit changed, or empty
+        let file = std::fs::read(&path).unwrap();
+        let mut flipped = file.clone();
+        flipped[40] ^= 1;
+        for damaged in [&file[..file.len() - 8], &file[..20], &flipped, &[]] {
+            std::fs::write(&path, damaged).unwrap();
+            assert!(recall(&path, &model).is_none());
+        }
+        // another model pack makes other numbers
+        std::fs::write(&path, &file).unwrap();
+        std::fs::write(model.join("installed.json"), "pack 2").unwrap();
+        assert!(recall(&path, &model).is_none());
     }
 
     #[test]

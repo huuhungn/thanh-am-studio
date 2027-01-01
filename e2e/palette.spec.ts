@@ -26,9 +26,9 @@ test('the shortcuts the sheet lists work: Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z and Ctrl+
 test('Ctrl+K opens the palette, filters without tone marks, runs with arrows and Enter, and Escape returns focus',async({page})=>{
  await withSegment(page);const text=page.getByRole('textbox',{name:'Nội dung đoạn 1'});
  await text.focus();await page.keyboard.press('Control+k');await expect(palette(page)).toBeVisible();await expect(box(page)).toBeFocused();
- await expect(palette(page).getByRole('option')).toHaveCount(19);await expect(palette(page)).not.toContainText('Nhấn ?');
+ await expect(palette(page).getByRole('option')).toHaveCount(20);await expect(palette(page)).not.toContainText('Nhấn ?');
  await box(page).fill('cai dat');await expect(palette(page).getByRole('option')).toHaveText(['Mở Cài đặt']);
- await box(page).fill('giong');await expect(palette(page).getByRole('option').locator('>span')).toHaveText(['Mở Thư viện giọng','Tạo giọng tất cả']);await expect(palette(page).getByRole('option').first()).toHaveAttribute('aria-selected','true');
+ await box(page).fill('giong');await expect(palette(page).getByRole('option').locator('>span')).toHaveText(['Đi tới Giọng','Tạo giọng của bạn','Tạo giọng tất cả']);await expect(palette(page).getByRole('option').first()).toHaveAttribute('aria-selected','true');
  await box(page).fill('HANG doi');await expect(palette(page).getByRole('option')).toHaveText(['Mở Hàng đợi']);
  await box(page).fill('xyz');await expect(palette(page).getByRole('option')).toHaveCount(0);await expect(palette(page)).toContainText('Không có lệnh nào khớp');
  await page.keyboard.press('Escape');await expect(palette(page)).toHaveCount(0);await expect(text).toBeFocused();
@@ -40,10 +40,10 @@ test('Ctrl+K opens the palette, filters without tone marks, runs with arrows and
 });
 test('the palette goes to each page, opens the queue and the voice library, and adds a segment from any page',async({page})=>{
  await page.goto('/');await expect(page.getByRole('navigation')).toBeVisible();
- for(const [query,name] of [['chep loi','Chép lời'],['thu vien giong','Cài đặt'],['hang doi','Cài đặt'],['mo thu vien','Thư viện'],['cai dat','Cài đặt'],['di toi doc','Đọc']]){
+ for(const [query,name] of [['chep loi','Chép lời'],['di toi giong','Giọng'],['tao giong cua ban','Giọng'],['hang doi','Giọng'],['mo thu vien','Thư viện'],['cai dat','Cài đặt'],['di toi doc','Đọc']]){
   await page.keyboard.press('Control+k');await box(page).fill(query);await page.keyboard.press('Enter');await expect(current(page)).toHaveAccessibleName(name);
   if(query==='hang doi')await expect(page.getByRole('complementary',{name:'Hàng đợi'})).toBeVisible(); // "Mở Hàng đợi" opens the queue drawer on the page the user is on
-  if(query==='thu vien giong'){const section=page.locator('details.mc-voices');await expect(section).toHaveAttribute('open','');await expect(section.locator('summary')).toBeFocused();} // "Mở Thư viện giọng" opens the voice library
+  if(query==='tao giong cua ban')await expect(page.getByRole('heading',{name:'Tạo giọng',exact:true})).toBeFocused();
  }
  await page.getByRole('button',{name:'Cài đặt',exact:true}).click();await page.keyboard.press('Control+k');await box(page).fill('them doan');await page.keyboard.press('Enter');
  await expect(current(page)).toHaveAccessibleName('Đọc');await expect(page.getByRole('textbox',{name:'Nội dung đoạn 1'})).toBeVisible();

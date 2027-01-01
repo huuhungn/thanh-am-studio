@@ -26,20 +26,21 @@ export const levelWord=(level:number):[string,number]=>level<0.01?['Chưa có ti
 const clock=(ms:number)=>`0:${String(Math.floor(ms/1000)).padStart(2,'0')}`;
 /** "Thu giọng" beside the file button: reads a passage into the microphone, which only the start button opens. The host holds the recording in memory;
  *  "Dùng bản thu này" makes it an asset, the same as a picked file, and anything else (closing, leaving the page, recording again) drops it. */
-export function RecordVoice({onStart,onUse}:{onStart:()=>void;onUse:(a:Asset)=>void}){
+export function RecordVoice({onStart,onUse,onLevel}:{onStart:()=>void;onUse:(a:Asset)=>void;/** How loud the microphone hears you, 0 to 1, and null once it is closed. */onLevel?:(level:number|null)=>void}){
  const [open,setOpen]=useState(false),opener=useRef<HTMLButtonElement>(null),id=useId();
  const close=()=>{setOpen(false);opener.current?.focus();};
  return <><button ref={opener} type="button" className="outlined" disabled={!desktop} aria-expanded={open} aria-controls={id} onClick={()=>setOpen(!open)}><Mic size={16}/>Thu giọng</button>
-  <div id={id} className="recorder" hidden={!open}>{open&&<Recorder onStart={onStart} onUse={a=>{onUse(a);close();}} onClose={close}/>}</div></>;
+  <div id={id} className="recorder" hidden={!open}>{open&&<Recorder onStart={onStart} onLevel={onLevel} onUse={a=>{onUse(a);close();}} onClose={close}/>}</div></>;
 }
 /** The newest recording any form asked for. The host has room for one, so an older one is given up already and must not drop it. */
 let newest=0;
-function Recorder({onStart,onUse,onClose}:{onStart:()=>void;onUse:(a:Asset)=>void;onClose:()=>void}){
+function Recorder({onStart,onUse,onClose,onLevel:tell}:{onStart:()=>void;onUse:(a:Asset)=>void;onClose:()=>void;onLevel?:(level:number|null)=>void}){
  const [phase,setPhase]=useState<'idle'|'opening'|'recording'|'done'>('idle'),[ms,setMs]=useState(0),[level,setLevel]=useState(0),[heard,setHeard]=useState(false),[take,setTake]=useState<Take|null>(null),[error,setError]=useState(''),[playing,setPlaying]=useState(false);
  const run=useRef(0),box=useRef<HTMLDivElement>(null),player=useRef<HTMLAudioElement>(null),url=useRef(''),recent=useRef<number[]>([]),steps=useMediaQuery('(prefers-reduced-motion: reduce)');
  const drop=()=>void call('record_drop').catch(()=>{});
  const forget=()=>{player.current?.pause();setPlaying(false);URL.revokeObjectURL(url.current);url.current='';};
  useEffect(()=>()=>{if(run.current++)drop();URL.revokeObjectURL(url.current);},[]);
+ useEffect(()=>{if(phase==='recording')return()=>tell?.(null);},[phase==='recording']);
  // The pressed button is replaced by others when a recording starts or ends: the focus goes to the first of them ("Nghe lại", so a second press loses nothing).
  useEffect(()=>{if(!document.activeElement||document.activeElement===document.body)box.current?.querySelector<HTMLElement>('.update-actions button')?.focus();},[phase]);
  async function start(){
@@ -47,7 +48,7 @@ function Recorder({onStart,onUse,onClose}:{onStart:()=>void;onUse:(a:Asset)=>voi
   const onLevel=new Channel<{level:number;ms:number}>(v=>{
    if(over)return; // a level can come in after the answer that ends the recording
    if(mine!==run.current){if(asked===newest)drop();return;} // closed while the microphone was being opened: the first drop may have come too early
-   recent.current=[...recent.current.slice(-9),v.level];setPhase('recording');setMs(v.ms);setLevel(Math.max(...recent.current));if(v.level>=0.01)setHeard(true);});
+   recent.current=[...recent.current.slice(-9),v.level];setPhase('recording');setMs(v.ms);tell?.(v.level);setLevel(Math.max(...recent.current));if(v.level>=0.01)setHeard(true);});
   try{const t=await call<Take>('record_start',{onLevel}).finally(()=>{over=true;});if(mine!==run.current)return;setTake(t);setPhase(!t.problem||t.problem==='quiet'||t.problem==='clipping'?'done':'idle');}
   catch(e){if(mine!==run.current)return;setError(String(e instanceof Error?e.message:e));setPhase('idle');}
  }

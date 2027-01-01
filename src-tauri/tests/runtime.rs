@@ -8,6 +8,48 @@ fn stt_resolves_asset_id_and_never_trusts_payload_path(){
  let r=prepare_request(&s,&j,None).unwrap();assert_eq!(r["payload"]["input_path"],a["path"]);
  assert_eq!(r["protocol"],1);assert_eq!(r["operation"],"stt");
 }
+/// An FFmpeg that writes `out.wav` beside it, or fails when there is none, and writes what each run was asked for to `runs.txt`.
+#[cfg(windows)] fn stand_in(dir:&std::path::Path)->std::path::PathBuf{let p=dir.join("ffmpeg.cmd");std::fs::write(&p,"@echo off\r\n>>\"%~dp0runs.txt\" echo %*\r\n:next\r\nif not \"%~2\"==\"\" (shift /1 & goto next)\r\ncopy /y \"%~dp0out.wav\" \"%~1\" >nul 2>&1\r\n").unwrap();p}
+/// The start of an M4A; one that was only renamed keeps it.
+#[cfg(windows)] const M4A:&[u8]=b"\0\0\0\x18ftypM4A \0\0\0\0";
+#[cfg(windows)] #[test]
+fn a_voice_sample_no_worker_can_read_is_made_a_wav_once_whatever_its_name_says(){
+ let t=tempfile::tempdir().unwrap();let s=Store::open(&t.path().join("data")).unwrap();let ffmpeg=stand_in(t.path());std::fs::write(t.path().join("out.wav"),b"RIFF0000WAVE decoded").unwrap();
+ let asked=|name:&str,bytes:&[u8],kind:&str|{let p=t.path().join(name);std::fs::write(&p,bytes).unwrap();let a=s.import_asset(&p).unwrap();let own=s.save_voice(json!({"id":name,"name":name,"kind":"reference","reference_asset_id":a["id"],"consent":true,"engine_voice_id":null})).unwrap();
+  let j=s.enqueue(kind,None,if kind=="tts"{json!({"text":"câu","voice_id":own["id"]})}else{json!({"asset_id":a["id"]})}).unwrap();(a,prepare_request(&s,&j,Some(&ffmpeg)).unwrap()["payload"]["reference_path"].clone())};
+ let runs=||std::fs::read_to_string(t.path().join("runs.txt")).unwrap_or_default().lines().count();
+ let (_,made)=asked("mẫu của tôi.m4a",M4A,"clone_preview");let path=std::path::Path::new(made.as_str().unwrap());
+ assert_eq!(path.extension().unwrap(),"wav");assert_eq!(std::fs::read(path).unwrap(),b"RIFF0000WAVE decoded");assert_eq!(runs(),1);
+ assert_eq!(asked("đổi tên.mp3",&[M4A,b"another"].concat(),"tts").1.as_str().unwrap().rsplit('.').next(),Some("wav"),"a renamed M4A is still an M4A");assert_eq!(runs(),2);
+ assert_eq!(asked("mẫu của tôi.m4a",M4A,"tts").1,made,"reading with the voice takes the same file");assert_eq!(runs(),2,"and does not decode it again");
+ for (name,bytes) in [("a.mp3",b"ID3\x04\0\0\0\0\0\0aa".as_slice()),("b.mp3",b"\xff\xfb\x90\x64\0\0\0\0\0\0\0\0"),("a.wav",b"RIFF0000WAVE"),("a.flac",b"fLaC\0\0\0\x22aaaa"),("a.ogg",b"OggS\0\x02\0\0\0\0\0\0"),("a.aiff",b"FORM0000AIFF")]{let (a,path)=asked(name,bytes,"clone_preview");assert_eq!(path,a["path"],"{name} goes to the worker as it is");}
+ assert_eq!(runs(),2);
+ asked("a.aac",b"\xff\xf1\x50\x80\0\0\0\0\0\0\0\0","clone_preview");assert_eq!(runs(),3,"bare AAC looks much like an MP3");
+ asked("b.aac",b"ID3\x04\0\0\0\0\0\x02ab\xff\xf1\x50\x80","clone_preview");assert_eq!(runs(),4,"and so does one with a tag before it");
+ asked("c.mp3",b"ID3\x04\0\0\0\0\0\x02ab\xff\xfb\x90\x64","clone_preview");assert_eq!(runs(),4);
+ for line in std::fs::read_to_string(t.path().join("runs.txt")).unwrap().lines(){
+  let before=line.split(" -i ").next().unwrap();let formats=before.split("-format_whitelist ").nth(1).unwrap();
+  assert!(before.contains("-protocol_whitelist file ")&&formats.contains("mov")&&!["hls","dash","concat"].iter().any(|f|formats.contains(f)),"a playlist may not send FFmpeg to other files: {line}");
+ }
+}
+#[test]
+fn a_reading_with_an_own_voice_says_where_the_worker_keeps_what_it_made_of_it(){
+ let t=tempfile::tempdir().unwrap();let s=Store::open(t.path()).unwrap();let p=t.path().join("mẫu.wav");std::fs::write(&p,b"RIFF0000WAVE").unwrap();let a=s.import_asset(&p).unwrap();
+ s.save_voice(json!({"id":"own","name":"own","kind":"reference","reference_asset_id":a["id"],"consent":true})).unwrap();
+ let asked=|voice:&str|{let j=s.enqueue("tts",None,json!({"text":"câu","voice_id":voice,"voice_cache":"C:/elsewhere"})).unwrap();prepare_request(&s,&j,None).unwrap()["payload"]["voice_cache"].clone()};
+ assert_eq!(asked("own"),json!(t.path().join("samples").join(format!("{}.{}.voice",a["id"].as_str().unwrap(),env!("CARGO_PKG_VERSION")))));
+ assert!(asked("Hải Đăng").is_null(),"a built-in voice has nothing to work out");
+}
+#[cfg(windows)] #[test]
+fn a_voice_sample_without_sound_says_so_and_leaves_nothing_behind(){
+ let t=tempfile::tempdir().unwrap();let s=Store::open(&t.path().join("data")).unwrap();let ffmpeg=stand_in(t.path());
+ let p=t.path().join("phim.mp4");std::fs::write(&p,b"\0\0\0\x18ftypisom\0\0\0\0").unwrap();let a=s.import_asset(&p).unwrap();
+ let j=s.enqueue("clone_preview",None,json!({"asset_id":a["id"]})).unwrap();
+ assert!(prepare_request(&s,&j,Some(&ffmpeg)).unwrap_err().starts_with("SAMPLE_UNREADABLE"));
+ assert_eq!(std::fs::read_dir(t.path().join("data/samples")).unwrap().count(),0);
+ std::fs::remove_file(a["path"].as_str().unwrap()).unwrap();
+ assert_eq!(prepare_request(&s,&j,Some(&ffmpeg)).unwrap()["payload"]["reference_path"],a["path"],"the worker says that a file is gone");
+}
 #[test]
 fn clone_preview_resolves_the_sample_and_the_voice_model_and_never_trusts_payload_paths(){
  let t=tempfile::tempdir().unwrap();let s=Store::open(t.path()).unwrap();

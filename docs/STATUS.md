@@ -1580,3 +1580,17 @@ Published on 2026-12-31. The sections "In v2.0.0" and "After v1.0.32" above desc
   match: the application and `vang-cli` give the same answer on 14,000 random lines.
 - Not covered: a real microphone on different days, a screen reader on the new controls, the new voice check in the Python fallback, a minus that
   looks like a dash in a stock list, and recordings in M4A or AAC, which still cannot make a voice.
+
+## v2.6.0
+
+- Voice samples that libsndfile cannot read (M4A, AAC, WMA, video) are decoded once by the bundled FFmpeg, chosen by their first bytes and not by
+  their name. Six recordings from a user that all failed in 2.4.0, one of them an M4A renamed to .mp3, each make a voice that reads aloud.
+- Voices have a page of their own, and a new project has its voice and speed before the first reading. Checked in the real window on a hidden desktop
+  (built-in voice heard after 0.2 s, six voices made, three recordings compared, a take read with a chosen voice at 1.2x); files were dropped, the
+  Windows file dialog itself was not opened there.
+- The worker keeps the speaker embedding and codec codes of an own voice. On the maintainer's PC the first sound of a short sentence comes after 2.5 s
+  instead of 7.5 to 8.2 s, as with a built-in voice; the numbers kept and those of a new enrollment are equal to the byte. Only the native worker
+  does this.
+- FFmpeg 9.1 (a build from outside the app) never ends while it encodes AAC from two short clips; the bundled 9.0.2 takes under 2 s. Check this before
+  the FFmpeg pin moves.
+- Not covered: a real microphone, a screen reader on the new page, a voice whose recording is louder or quieter than speech usually is.

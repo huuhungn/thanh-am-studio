@@ -61,17 +61,14 @@ async function launch() {
   await page.getByRole('navigation', {name: 'Điều hướng chính'}).waitFor({timeout: 60000});
   return Date.now() - t;
 }
-// The nav landmark holds the two work pages; "Thư viện" and "Cài đặt" are top-bar buttons, and so is the queue button (its name carries the number of jobs, and it opens the queue drawer, not a page); "Thư viện giọng" is a section of the settings page, opened here.
+// The nav landmark holds the three work pages; "Thư viện" and "Cài đặt" are top-bar buttons, and so is the queue button (its name carries the number of jobs, and it opens the queue drawer, not a page).
 // "Hàng đợi" opens the drawer when it is closed; any other name closes it first.
 const nav = async (name) => {
   const queue = page.locator('.topbar-actions').getByRole('button', {name: /^Hàng đợi/});
   if ((await queue.getAttribute('aria-expanded', {timeout: 5000}) === 'true') !== (name === 'Hàng đợi')) await queue.click();
   if (name === 'Hàng đợi') return;
   if (name === 'Thư viện' || name === 'Cài đặt') return page.locator('.topbar').getByRole('button', {name, exact: true}).click();
-  if (name !== 'Thư viện giọng') return page.getByRole('navigation', {name: 'Điều hướng chính'}).getByRole('button', {name, exact: true}).click();
-  await nav('Cài đặt');
-  const group = page.locator('details.mc-voices');
-  if (await group.getAttribute('open', {timeout: 5000}) === null) await group.locator('> summary').click();
+  return page.getByRole('navigation', {name: 'Điều hướng chính'}).getByRole('button', {name, exact: true}).click();
 };
 
 // Original synthetic Vietnamese script, ~35-45 words (~8 s) per segment so 500 segments exceed 60 minutes.

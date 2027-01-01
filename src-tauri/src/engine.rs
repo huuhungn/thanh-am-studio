@@ -22,8 +22,8 @@ impl Engine{pub fn name(self)->&'static str{match self{Engine::Python=>"python",
 /// Error codes of the native worker that mean "its engine failed", not "your input is wrong".
 pub fn eligible_code(code:&str)->bool{matches!(code,"RUST_PANIC"|"WORKER_ERROR"|"RUNTIME_MISSING")}
 pub fn eligible_exit(code:Option<i32>)->bool{code.is_some_and(|c|FALLBACK_EXITS.contains(&(c as u32)))}
-/// Reference formats the parity rows proved bitwise in both workers (A4b, K-cond and P-op). The importer's other formats stay on
-/// Python: soundfile cannot read M4A, AAC, WMA or the video containers, so both workers would fail them.
+/// Reference formats the parity rows proved bitwise in both workers (A4b, K-cond and P-op). The importer's other formats (M4A, AAC,
+/// WMA and the video containers) reach a worker as the WAV `sample_path` in runtime.rs made of them: soundfile cannot read them.
 const NATIVE_REFERENCES:&[&str]=&["wav","flac","ogg","opus","mp3","aiff"];
 fn native_reference(path:&Value)->bool{
  path.is_null()||path.as_str().and_then(|p|Path::new(p).extension()?.to_str()).is_some_and(|e|NATIVE_REFERENCES.contains(&e.to_ascii_lowercase().as_str()))

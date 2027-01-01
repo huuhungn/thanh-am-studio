@@ -958,6 +958,108 @@ fn cancel_queued_cancels_every_waiting_job_and_no_other() {
 }
 
 #[test]
+fn a_deleted_voice_takes_its_recordings_along_but_not_what_something_else_uses() {
+    let t = tempfile::tempdir().unwrap();
+    let s = Store::open(t.path()).unwrap();
+    let file = |name: &str| {
+        let p = t.path().join(name);
+        std::fs::write(&p, name).unwrap();
+        s.import_asset(&p).unwrap()
+    };
+    let there = |a: &serde_json::Value| std::path::Path::new(a["path"].as_str().unwrap()).is_file();
+    let voice = |id: &str, a: &serde_json::Value| s.save_voice(json!({"id":id,"name":id,"kind":"reference","reference_asset_id":a["id"],"consent":true})).unwrap();
+    let (mine, shared, source, clean) = (file("mine.m4a"), file("shared.m4a"), file("source.m4a"), file("clean.wav"));
+    let (heard, second, twin) = (file("heard.m4a"), file("second.m4a"), file("twin.wav"));
+    for (id, a) in [("one", &mine), ("two", &shared), ("three", &shared), ("four", &source), ("five", &heard)] {
+        voice(id, a);
+    }
+    let sample = t.path().join("samples").join(format!("{}.wav", mine["id"].as_str().unwrap()));
+    std::fs::create_dir_all(sample.parent().unwrap()).unwrap();
+    std::fs::write(&sample, "made of it").unwrap();
+    let enrolled = sample.with_file_name(vang::store::enrolled_name(mine["id"].as_str().unwrap()));
+    std::fs::write(&enrolled, "worked out from it").unwrap();
+    let mut p = s.create_project("P").unwrap();
+    p["source_asset_id"] = source["id"].clone();
+    s.save_project(p).unwrap();
+
+    let job = s.enqueue("clone_preview", None, json!({"asset_id": mine["id"]})).unwrap();
+    assert_eq!(s.delete_voice("one").unwrap_err(), "VOICE_BUSY");
+    s.claim_next().unwrap().unwrap();
+    s.finish(job["id"].as_str().unwrap(), json!({"asset_id": clean["id"], "path": clean["path"]})).unwrap();
+    s.delete_voice("one").unwrap();
+    assert!(!there(&mine) && !sample.exists() && !enrolled.exists() && !there(&clean), "the recording, what was made of it and its cleaned preview are gone");
+    assert!(s.asset(mine["id"].as_str().unwrap()).is_err());
+    assert!(s.list_jobs().unwrap().is_empty());
+
+    s.delete_voice("two").unwrap();
+    assert!(there(&shared), "another voice reads from it");
+    s.delete_voice("three").unwrap();
+    assert!(!there(&shared));
+    let of_source = vang::store::enrolled_name(source["id"].as_str().unwrap());
+    std::fs::write(enrolled.with_file_name(&of_source), "worked out from it").unwrap();
+    s.delete_voice("four").unwrap();
+    assert!(there(&source), "a transcript was made from it");
+    assert!(!enrolled.with_file_name(of_source).exists(), "only a voice reads from this");
+
+    // Every recording of a voice goes, except one that only a transcription still names and a preview that is another recording's too.
+    s.save_voice(json!({"id":"six","name":"six","kind":"reference","reference_asset_id":second["id"],"more_asset_ids":[heard["id"]],"consent":true})).unwrap();
+    let stt = s.enqueue("stt", None, json!({"asset_id": heard["id"], "model_id": "whisper-small"})).unwrap();
+    for (kind, a) in [("stt", &heard), ("clone_preview", &second), ("clone_preview", &heard)] {
+        let job = if kind == "stt" { stt.clone() } else { s.enqueue(kind, None, json!({"asset_id": a["id"]})).unwrap() };
+        s.claim_next().unwrap().unwrap();
+        s.finish(job["id"].as_str().unwrap(), json!({"asset_id": twin["id"], "path": twin["path"]})).unwrap();
+    }
+    s.delete_voice("five").unwrap();
+    assert!(there(&heard), "the sixth voice has it too");
+    s.delete_voice("six").unwrap();
+    assert!(!there(&second) && there(&heard), "the transcription can be run again");
+    assert!(there(&twin), "the preview of the recording that stays is the same file");
+    assert!(s.list_voices().unwrap().is_empty());
+    assert_eq!(s.delete_voice("four").unwrap_err(), "VOICE_NOT_FOUND");
+}
+
+#[test]
+fn a_start_removes_the_converted_samples_no_voice_reads_from() {
+    let t = tempfile::tempdir().unwrap();
+    let s = Store::open(t.path()).unwrap();
+    let asset = |name: &str| {
+        let p = t.path().join(name);
+        std::fs::write(&p, name).unwrap();
+        s.import_asset(&p).unwrap()["id"].as_str().unwrap().to_owned()
+    };
+    let (first, second, tried) = (asset("1.m4a"), asset("2.m4a"), asset("3.m4a"));
+    s.sweep_samples().unwrap(); // no folder yet
+    std::fs::create_dir_all(t.path().join("samples")).unwrap();
+    let wav = |id: &str| t.path().join("samples").join(format!("{id}.wav"));
+    let half = t.path().join("samples").join("half.part");
+    let enrolled = |id: &str| t.path().join("samples").join(vang::store::enrolled_name(id));
+    let older = t.path().join("samples").join(format!("{first}.0.0.1.voice"));
+    for p in [wav(&first), wav(&second), wav(&tried), half.clone(), enrolled(&first), enrolled(&tried), older.clone()] {
+        std::fs::write(p, "x").unwrap();
+    }
+    s.save_voice(json!({"id":"v","name":"v","kind":"reference","reference_asset_id":first,"more_asset_ids":[second],"consent":true})).unwrap();
+    s.sweep_samples().unwrap();
+    assert!(wav(&first).is_file() && wav(&second).is_file() && enrolled(&first).is_file());
+    assert!(!wav(&tried).exists() && !half.exists() && !enrolled(&tried).exists());
+    assert!(!older.exists(), "another version of the app worked it out");
+}
+
+#[test]
+fn the_voice_made_last_is_listed_first_whatever_its_id_and_name() {
+    let t = tempfile::tempdir().unwrap();
+    let s = Store::open(t.path()).unwrap();
+    let save = |id: &str, name: &str| s.save_voice(json!({"id":id,"name":name,"kind":"preset"})).unwrap();
+    for id in ["b", "c", "a"] {
+        save(id, id);
+    }
+    save("b", "renamed");
+    s.delete_voice("c").unwrap();
+    save("d", "d");
+    let ids: Vec<_> = s.list_voices().unwrap().iter().map(|v| v["id"].as_str().unwrap().to_owned()).collect();
+    assert_eq!(ids, ["d", "a", "b"]);
+}
+
+#[test]
 fn a_voice_takes_one_to_five_recordings_that_are_all_there() {
     let tmp = tempfile::tempdir().unwrap();
     let s = Store::open(&tmp.path().join("data")).unwrap();
@@ -973,15 +1075,17 @@ fn a_voice_takes_one_to_five_recordings_that_are_all_there() {
     for none in [json!(null), json!([])] {
         assert_eq!(s.save_voice(voice(none)).unwrap(), json!({"id":"v","name":"Mẹ","kind":"reference","reference_asset_id":all[0]["id"],"consent":true}));
     }
-    assert_eq!(s.save_voice(voice(ids(1..5))).unwrap()["more_asset_ids"], ids(1..5));
     let film = asset("phim.mp4");
+    assert!(s.save_voice(voice(json!([film["id"]]))).is_ok(), "the sound of a video is a recording too");
+    assert_eq!(s.save_voice(voice(ids(1..5))).unwrap()["more_asset_ids"], ids(1..5));
+    let cover = s.keep_cover(b"jpeg", "bia.jpg").unwrap();
     std::fs::remove_file(all[5]["path"].as_str().unwrap()).unwrap();
     for (more, why) in [
         (ids(1..6), "INVALID_VOICE: too many recordings"),
         (ids(0..2), "INVALID_VOICE: the same recording twice"),
         (json!("x"), "INVALID_VOICE: more_asset_ids"),
         (json!([1]), "INVALID_VOICE: more_asset_ids"),
-        (json!([film["id"]]), "INVALID_VOICE: a recording is not audio"),
+        (json!([cover["id"]]), "INVALID_VOICE: a recording is not audio"),
         (json!(["nobody"]), "ASSET_NOT_FOUND"),
         (ids(5..6), "ASSET_NOT_FOUND"),
     ] {

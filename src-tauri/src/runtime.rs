@@ -50,6 +50,31 @@ fn spoken(clip:&mut Value,seg:&Value){
 }
 /// Title and chapters of an M4B or MP4 render: at most 1,000 chapters, each naming its first segment in rising order; titles are trimmed, never empty and at most 512 bytes.
 fn book(p:&Value,segments:usize)->Result<(Value,Value)>{let title=|v:&Value|v.as_str().map(str::trim).filter(|t|(1..=512).contains(&t.len())).map(|t|json!(t)).ok_or_else(||"INVALID_CHAPTERS".to_string());let mut chapters=Vec::new();let mut next=0;if !p["chapters"].is_null(){for c in p["chapters"].as_array().filter(|a|a.len()<=1000).ok_or("INVALID_CHAPTERS")?{let index=c["index"].as_u64().filter(|i|(next..segments as u64).contains(i)).ok_or("INVALID_CHAPTERS")?;next=index+1;chapters.push(json!({"index":index,"title":title(&c["title"])?}));}}Ok((if p["title"].is_null(){Value::Null}else{title(&p["title"])?},json!(chapters)))}
+/// Whether libsndfile, which both workers read a voice sample with, knows this kind of file. The first bytes say so, not the name: an M4A renamed to .mp3 is still one.
+fn sndfile_reads(path:&Path)->bool{
+ use std::io::{Read,Seek,SeekFrom};let mut b=[0u8;12];let Ok(mut f)=fs::File::open(path) else{return false};if f.read_exact(&mut b).is_err(){return false}
+ let aac=|b:&[u8]|b[0]==0xFF&&b[1]&0xE6==0xE0; // layer 0, which no MP3 has
+ match &b[..4]{b"RIFF"|b"RF64"=>&b[8..]==b"WAVE",b"FORM"=>b[8..11]==*b"AIF",b"fLaC"|b"OggS"=>true,
+  // The tag before the sound says its own length, seven bits to a byte.
+  _ if b.starts_with(b"ID3")=>{let tag=b[6..10].iter().fold(0u64,|n,x|n<<7|u64::from(x&0x7F))+if b[5]&0x10!=0{20}else{10};let mut s=[0u8;2];f.seek(SeekFrom::Start(tag)).and_then(|_|f.read_exact(&mut s)).is_err()||!aac(&s)}
+  _=>b[0]==0xFF&&b[1]&0xE0==0xE0&&!aac(&b)}
+}
+/// The containers FFmpeg may take a sample for. Not among them: playlists (hls, dash, concat), which are read as directions to other files.
+const SAMPLE_FORMATS:&str="wav,w64,aiff,caf,flac,ogg,mp3,aac,loas,ac3,amr,asf,mov,matroska,avi,flv,mpeg,mpegts";
+/// A voice sample as a file the workers can read: itself, or the WAV made of its sound once (M4A, AAC, WMA and videos) and kept in `samples` for the next reading.
+fn sample_path(s:&Store,id:&str,ffmpeg:Option<&Path>)->Result<Value>{
+ let a=s.asset(id)?;let src=PathBuf::from(required(&a,"path")?);
+ let Some(ffmpeg)=ffmpeg.filter(|_|src.is_file()&&!sndfile_reads(&src)) else{return Ok(a["path"].clone())};
+ let dir=s.root.join("samples");let wav=dir.join(src.file_stem().unwrap_or_default()).with_extension("wav");if wav.is_file(){return Ok(json!(wav))}
+ fs::create_dir_all(&dir).map_err(|e|e.to_string())?;let part=dir.join(format!("{}.part",uuid::Uuid::new_v4()));
+ let mut c=Command::new(ffmpeg);#[cfg(windows)] c.creation_flags(0x08000000);
+ // A voice is made of 8 s: ten minutes are plenty to choose them from, and a whole film would fill the disk.
+ // `file` alone: a playlist under a sample's name must not make FFmpeg fetch what it names.
+ let done=c.args(["-nostdin","-v","error","-protocol_whitelist","file","-format_whitelist",SAMPLE_FORMATS,"-i"]).arg(&src).args(["-map","0:a:0","-t","600","-c:a","pcm_s16le","-f","wav"]).arg(&part).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+ // Another reading may have made the same file meanwhile and have it open: then this copy goes.
+ let made=done.is_ok_and(|c|c.success())&&part.is_file()&&(fs::rename(&part,&wav).is_ok()||wav.is_file());let _=fs::remove_file(&part);
+ if made{Ok(json!(wav))}else{Err("SAMPLE_UNREADABLE: no sound could be read from the voice sample".into())}
+}
 /// Puts the author and the cover of an M4B on its payload, each only when the book has one.
 fn credits(s:&Store,p:&Value,payload:&mut Value)->Result<()>{
  if !p["author"].is_null(){payload["author"]=json!(p["author"].as_str().filter(|a|a.len()<=crate::cover::MAX_AUTHOR).and_then(crate::cover::author).ok_or("INVALID_AUTHOR")?);}
@@ -62,12 +87,13 @@ pub fn prepare_request(s:&Store,j:&Value,ffmpeg:Option<&Path>)->Result<Value>{
   "tts"=>{let text=required(p,"text")?;if text.len()>100_000{return Err("TEXT_TOO_LONG: Chia văn bản thành các đoạn nhỏ.".into())}let mut voice_id=p["voice_id"].as_str().map(str::to_string);let mut reference=p["reference_asset_id"].as_str().map(str::to_string);
    if let Some(id)=&voice_id {if let Some(v)=s.list_voices()?.iter().find(|v|v["id"]==id.as_str()){if v["kind"]=="reference"{if v["consent"]!=true{return Err("VOICE_CONSENT_REQUIRED".into())}reference=v["reference_asset_id"].as_str().map(str::to_string);voice_id=None;}else{voice_id=v["engine_voice_id"].as_str().map(str::to_string);}}}
    let speed=p["speed"].as_f64().unwrap_or(1.0);if !(0.5..=2.0).contains(&speed){return Err("INVALID_SPEED".into())}
-   let reference_path=reference.map(|id|s.asset(&id).map(|a|a["path"].clone())).transpose()?;
-   ("tts",json!({"text":text,"voice_id":voice_id,"reference_path":reference_path,"model_path":model_path(s,"vieneu-v3")?,"check_model_path":if p["check"]==true{Some(model_path(s,"whisper-small")?)}else{None},"speed":speed,"ffmpeg_path":ffmpeg.map(|p|p.to_string_lossy()),"output_name":format!("{id}.wav")}))},
+   let voice_cache=reference.as_ref().map(|id|s.root.join("samples").join(crate::store::enrolled_name(id)));
+   let reference_path=reference.map(|id|sample_path(s,&id,ffmpeg)).transpose()?;
+   ("tts",json!({"text":text,"voice_id":voice_id,"reference_path":reference_path,"voice_cache":voice_cache,"model_path":model_path(s,"vieneu-v3")?,"check_model_path":if p["check"]==true{Some(model_path(s,"whisper-small")?)}else{None},"speed":speed,"ffmpeg_path":ffmpeg.map(|p|p.to_string_lossy()),"output_name":format!("{id}.wav")}))},
   "stt"=>{let a=s.asset(&required(p,"asset_id")?)?;let mid=required(p,"model_id")?;if !["whisper-small","whisper-turbo"].contains(&mid.as_str()){return Err("INVALID_MODEL".into())}let lang=p["language"].as_str().unwrap_or("vi");let count=|k:&str|->Result<Option<u64>>{match &p[k]{Value::Null=>Ok(None),v=>match v.as_u64(){Some(n@1..=8)=>Ok(Some(n)),_=>Err("INVALID_SPEAKERS".into())}}};let(speakers,lo,hi)=(count("num_speakers")?,count("min_speakers")?,count("max_speakers")?);if lo.zip(hi).is_some_and(|(a,b)|a>b)||(speakers.is_some()&&(lo.is_some()||hi.is_some())){return Err("INVALID_SPEAKERS".into())}if !["vi","auto"].contains(&lang){return Err("INVALID_LANGUAGE".into())}("stt",json!({"input_path":a["path"],"model_path":model_path(s,&mid)?,"language":lang,"diarize_model_path":if p["diarize"]==true{Some(model_path(s,"diarization")?)}else{None},"num_speakers":if p["diarize"]==true{speakers}else{None},"min_speakers":if p["diarize"]==true{lo}else{None},"max_speakers":if p["diarize"]==true{hi}else{None}}))},
   "separate"=>{let a=s.asset(&required(p,"asset_id")?)?;("separate",json!({"input_path":a["path"],"model_path":model_path(s,"htdemucs")?,"ffmpeg_path":ffmpeg.map(|p|p.to_string_lossy()),"output_name":format!("{id}.flac")}))},
   "model_download"=>{let mid=required(p,"model_id")?;model_path(s,&mid)?;("download",json!({"model_id":mid,"license_accepted_at":p["license_accepted_at"].as_str()}))},
-  "clone_preview"=>{let a=s.asset(&required(p,"asset_id")?)?;("clone_preview",json!({"reference_path":a["path"],"model_path":model_path(s,"vieneu-v3")?,"output_name":format!("{id}.wav")}))},
+  "clone_preview"=>{("clone_preview",json!({"reference_path":sample_path(s,&required(p,"asset_id")?,ffmpeg)?,"model_path":model_path(s,"vieneu-v3")?,"output_name":format!("{id}.wav")}))},
   "render"=>{let segs=p["segments"].as_array().ok_or("INVALID_SEGMENTS")?;if segs.is_empty(){return Err("EMPTY_RENDER".into())}let timeline=p["timeline"]==true;let ms=|v:&Value|v.as_f64().filter(|x|x.is_finite()&&(0.0..=86_400_000.0).contains(x)).ok_or_else(||"INVALID_TIMELINE".to_string());let mut clips=Vec::new();for seg in segs{let tid=required(seg,"selected_take_id")?;let take=seg["takes"].as_array().and_then(|ts|ts.iter().find(|t|t["id"]==tid)).ok_or("TAKE_NOT_FOUND")?;let asset=s.asset(&required(take,"asset_id")?)?;clips.push(json!({"path":asset["path"],"trim_start_ms":seg["trim_start_ms"].as_f64().unwrap_or(0.0),"trim_end_ms":seg["trim_end_ms"],"gap_ms":seg["gap_ms"].as_f64().unwrap_or(0.0),"fade_in_ms":seg["fade_in_ms"].as_f64().unwrap_or(0.0),"fade_out_ms":seg["fade_out_ms"].as_f64().unwrap_or(0.0),"gain_db":seg["gain_db"].as_f64().unwrap_or(0.0)}));if timeline{let clip=clips.last_mut().unwrap();clip["at_ms"]=json!(ms(&seg["dub_at_ms"])?);clip["rate"]=json!(seg["dub_rate"].as_f64().filter(|r|(1.0..=2.0).contains(r)).ok_or("INVALID_TIMELINE")?);/* a take read at another speed fits its cue from the reading before the speed change; an older take without it is stretched again */if let (Some(raw),Some(speed))=(take["raw_asset_id"].as_str(),take["speed"].as_f64().filter(|v|(0.5..=2.0).contains(v))){if let Some(r)=s.asset(raw).ok().filter(|r|r["path"].as_str().is_some_and(|p|Path::new(p).is_file())){clip["raw_path"]=r["path"].clone();clip["speed"]=json!(speed);}}}}let format=p["format"].as_str().unwrap_or("wav");if !["wav","mp3","m4a","flac","opus","m4b","mp4"].contains(&format)||(format=="m4b"&&timeline){return Err("INVALID_FORMAT".into())}let mut payload=json!({"clips":clips,"normalize":p["normalize"].as_bool().unwrap_or(false),"format":format,"ffmpeg_path":ffmpeg.map(|p|p.to_string_lossy()),"timeline":timeline,"pad_to_ms":if timeline{Some(ms(&p["pad_to_ms"])?)}else{None},"background_path":match &p["background_asset_id"]{Value::Null=>Value::Null,v=>s.asset(v.as_str().filter(|_|timeline).ok_or("INVALID_BACKGROUND")?).map_err(|_|"INVALID_BACKGROUND")?["path"].clone()}});if ["m4b","mp4"].contains(&format){(payload["title"],payload["chapters"])=book(p,segs.len())?;}if format=="m4b"{credits(s,p,&mut payload)?;}if format=="mp4"{payload["video"]=match &p["video"]{Value::Null=>json!("9:16"),v if ["9:16","16:9","1:1"].iter().any(|s|v==s)=>v.clone(),_=>return Err("INVALID_FORMAT".into())};for (clip,seg) in payload["clips"].as_array_mut().unwrap().iter_mut().zip(segs){spoken(clip,seg);}}("render",payload)},
   _=>return Err("INVALID_JOB_KIND".into())
  };
@@ -104,7 +130,7 @@ impl Runtime{
  fn resolve(&self,env:&str,rels:&[&str])->Option<PathBuf>{// Release builds never look at the source checkout or developer env vars.
   let roots:&[&PathBuf]=if cfg!(debug_assertions){&[&self.resource,&self.source]}else{&[&self.resource]};for root in roots{for rel in rels{let p=root.join(rel);if p.is_file(){return Some(p)}}}if cfg!(debug_assertions){if let Some(p)=std::env::var_os(env).map(PathBuf::from).filter(|p|p.is_file()){return Some(p)}}None}
  pub fn status(&self)->Value{let p=self.python();let f=self.ffmpeg();let w=self.worker().is_file();let n=self.native_worker();json!({"python_ready":p.is_some(),"ffmpeg_ready":f.is_some(),"worker_ready":w,"native_worker_ready":n.is_some(),"python_path":p,"ffmpeg_path":f,"native_worker_path":n,"total_memory_mb":total_memory_mb(),"message":if !w{"Thiếu worker. Kiểm tra bộ cài."}else if p.is_none(){"Chưa có runtime Python riêng. Chạy scripts/setup-runtime.ps1 khi phát triển, hoặc cài gói runtime đầy đủ."}else if f.is_none(){"Thiếu FFmpeg riêng để xuất audio. TTS/STT có thể dùng sau khi tải model."}else{"Runtime đã tìm thấy. Cần tải model trước lần sử dụng đầu tiên."}})}
- pub fn start(self:Arc<Self>,store:Arc<Store>){thread::spawn(move||{remove_imported_copies(&store.root);while !self.shutdown.load(Ordering::Relaxed){match self.run_next(&store){Ok(true)=>{},Ok(false)=>thread::sleep(Duration::from_millis(300)),Err(_)=>thread::sleep(Duration::from_secs(1))}}});}
+ pub fn start(self:Arc<Self>,store:Arc<Store>){thread::spawn(move||{remove_imported_copies(&store.root);let _=store.sweep_samples();while !self.shutdown.load(Ordering::Relaxed){match self.run_next(&store){Ok(true)=>{},Ok(false)=>thread::sleep(Duration::from_millis(300)),Err(_)=>thread::sleep(Duration::from_secs(1))}}});}
  /// Runs the next waiting job to its end, TTS jobs up to `TTS_BATCH` at once; false when none waits.
  pub fn run_next(&self,store:&Store)->Result<bool>{
   let Some(j)=store.claim_next()? else{return Ok(false)};let mut jobs=vec![j];if jobs[0]["kind"]=="tts"{jobs.extend(store.claim_queued("tts",TTS_BATCH-1).unwrap_or_default());}
@@ -235,7 +261,8 @@ impl Runtime{
   let mine=self.matching.fetch_add(1,Ordering::SeqCst)+1;
   if ids.is_empty(){return Ok(Value::Null)}
   if ids.len()>crate::store::MAX_RECORDINGS{return Err("INVALID_VOICE: 1 to 5 recordings".into())}
-  let paths=ids.iter().map(|id|s.asset(id).map(|a|a["path"].clone())).collect::<Result<Vec<_>>>()?;
+  // A recording without a sound goes as it is: the worker then names it as the one it cannot read.
+  let ffmpeg=self.ffmpeg();let paths=ids.iter().map(|id|s.asset(id).map(|a|sample_path(s,id,ffmpeg.as_deref()).unwrap_or(a["path"].clone()))).collect::<Result<Vec<_>>>()?;
   let model=model_path(s,"vieneu-v3")?;if !model.join("installed.json").is_file(){return Err("MODEL_MISSING".into())}
   let id=format!("{READING}{}",uuid::Uuid::new_v4());let folder=Gone(s.root.join("jobs").join(&id));fs::create_dir_all(&folder.0).map_err(|e|e.to_string())?;
   let request=json!({"protocol":1,"id":id,"operation":"voice_match","payload":{"model_path":model,"reference_paths":paths},"output_dir":folder.0,"models_dir":s.models});

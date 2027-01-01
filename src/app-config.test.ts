@@ -17,6 +17,11 @@ describe('app config',()=>{
   for(const own of ['onCloseRequested','listen'])asked.delete(own); // events, in core:default
   expect(asked.has('close')).toBe(true);for(const c of asked)expect(capability.permissions).toContain(`core:window:allow-${c.replace(/[A-Z]/g,x=>`-${x.toLowerCase()}`)}`);
  });
+ // The figure of a voice moves with its sound, which the page fetches to measure: the clips of the app, a trial sentence (blob:) and the samples (asset:). The browser tests run without this policy.
+ it('lets the page fetch every sound it plays',()=>{
+  const allowed=(name:string)=>conf.app.security.csp.split('; ').find(d=>d.startsWith(name+' '))!.split(' ').slice(1);
+  for(const from of allowed('media-src'))expect(allowed('connect-src')).toContain(from);
+ });
  // The dialog plugin replaces window.confirm with an async one that calls its message command: a prompt that is not awaited, or not allowed, never asks.
  it('asks only through askUser, awaits every answer and allows the command behind it',()=>{
   const files=import.meta.glob<string>(['./*.ts','./*.tsx','!./*.test.ts'],{query:'?raw',import:'default',eager:true}),code=Object.values(files).join('\n');

@@ -71,6 +71,8 @@ pub struct Reader{
  kept:AtomicBool,
  /// Counts readings: one that is not the latest stops.
  run:Arc<AtomicU64>,
+ /// The same for the trial sentences of the main window.
+ trial:Arc<AtomicU64>,
 }
 impl Reader{
  fn stop(&self){self.end(&mut self.text.lock().unwrap());}
@@ -149,8 +151,9 @@ pub fn window_gone(app:&AppHandle,label:&str){
 /// The text to read; None when nothing was selected, `CLIPBOARD_KEPT` when the clipboard kept Vang from looking.
 #[tauri::command(async)] pub fn read_take(r:State<Reader>)->Result<Option<String>>{let text=r.text.lock().unwrap().clone();if text.is_none()&&r.kept.load(Ordering::Relaxed){return Err("CLIPBOARD_KEPT".into())}Ok(text)}
 /// Reads `texts` one after another: `on_audio` gets one WAV each, in order, an empty one for a text without anything to say.
-#[tauri::command] pub async fn read_speak(texts:Vec<String>,voice_id:Option<String>,on_audio:Channel<Response>,s:State<'_,AppState>,r:State<'_,Reader>)->Result<()>{
- let mine=r.run.fetch_add(1,Ordering::Relaxed)+1;let (store,runtime,run)=(s.store.clone(),s.runtime.clone(),r.run.clone());
+#[tauri::command] pub async fn read_speak(texts:Vec<String>,voice_id:Option<String>,on_audio:Channel<Response>,window:tauri::WebviewWindow,s:State<'_,AppState>,r:State<'_,Reader>)->Result<()>{
+ // A newer reading ends the older one of its own window only: a trial sentence in the main window does not cut off what the key reads.
+ let run=if window.label()==WINDOW{&r.run}else{&r.trial}.clone();let mine=run.fetch_add(1,Ordering::Relaxed)+1;let (store,runtime)=(s.store.clone(),s.runtime.clone());
  tauri::async_runtime::spawn_blocking(move||runtime.speak(&store,&texts,voice_id.as_deref(),&||run.load(Ordering::Relaxed)!=mine,&mut|wav|{let _=on_audio.send(Response::new(wav));})).await.map_err(|e|e.to_string())?
 }
 /// Sizes the window for `scale` (device pixels per CSS pixel, text size included) and, the first time, shows it above the taskbar of the
