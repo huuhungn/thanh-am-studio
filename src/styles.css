@@ -484,6 +484,7 @@ html:has(.transcript-panel .search input:not(:placeholder-shown)){scroll-padding
 .is-problem{color:var(--danger);font-size:14px}
 .trial .is-problem{min-height:22px;margin:0}
 .voice-library,.voice-maker{min-width:0;animation:rise .28s var(--ease-out)}
+.voices-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 16px;margin-bottom:28px}.voices-head .page-title{margin:0}
 .voice-tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
 .voice-tools .search{flex:1 1 240px}.voice-tools .search input{flex:1;width:auto;min-height:40px}
 .voice-kinds{display:flex;gap:2px}
