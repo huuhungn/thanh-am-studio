@@ -10,13 +10,13 @@ fn worker(exe:&Path){
  let emit=|mut e:Value|{e["protocol"]=json!(1);e["id"]=id.clone();println!("{e}");let _=std::io::stdout().flush();};
  let out=PathBuf::from(req["output_dir"].as_str().unwrap());let mut calls=fs::OpenOptions::new().create(true).append(true).open(exe.with_file_name("calls.jsonl")).unwrap();writeln!(calls,"{req}").unwrap();
  let read=|p:&Value|fs::read_to_string(p.as_str().unwrap()).unwrap();
- // "chờ" waits until it is killed, "hỏng" is a text the engine refuses.
+ // "chờ" waits until it is killed, "hỏng" is a text the engine refuses, "lặp" one it still doubts after it read it again.
  let react=|text:&str|{if text.contains("chờ"){fs::write(exe.with_file_name("waiting"),"").unwrap();thread::sleep(Duration::from_secs(120));}text.contains("hỏng")};
  let refused=|e:&str|{emit(json!({"event":"error","code":"INVALID_TEXT","message":e}));std::process::exit(1)};
  match req["operation"].as_str().unwrap(){
   "tts"=>{for (i,item) in p["items"].as_array().unwrap().iter().enumerate(){let text=item["text"].as_str().unwrap();emit(json!({"event":"progress","progress":0.5,"message":"x"}));
     if react(text){emit(json!({"event":"item","index":i,"error":{"code":"INVALID_TEXT","message":"không đọc được"}}));continue}
-    let f=out.join(item["output_name"].as_str().unwrap());fs::write(&f,format!("{}|{}|{}\n",item["voice_id"].as_str().unwrap_or(if item["reference_path"].is_string(){"own"}else{"-"}),item["speed"],text)).unwrap();emit(json!({"event":"item","index":i,"result":{"path":f,"duration_ms":1000,"sample_rate":48000}}));}
+    let f=out.join(item["output_name"].as_str().unwrap());fs::write(&f,format!("{}|{}|{}\n",item["voice_id"].as_str().unwrap_or(if item["reference_path"].is_string(){"own"}else{"-"}),item["speed"],text)).unwrap();emit(json!({"event":"item","index":i,"result":{"path":f,"duration_ms":1000,"sample_rate":48000,"doubtful":text.contains("lặp").then(||json!([text]))}}));}
    emit(json!({"event":"result","result":{}}));}
   "render"=>{let f=out.join(format!("out.{}",p["format"].as_str().unwrap()));let mut text:String=p["clips"].as_array().unwrap().iter().map(|c|read(&c["path"])).collect();if p["format"]=="m4b"{text+=&json!({"title":p["title"],"chapters":p["chapters"]}).to_string();}
    if p["format"]=="mp4"{text+=&json!({"title":p["title"],"chapters":p["chapters"],"video":p["video"],"words":p["clips"].as_array().unwrap().iter().map(|c|&c["words"]).collect::<Vec<_>>()}).to_string();}
@@ -88,7 +88,8 @@ fn wrong_arguments_exit_with_2_and_say_why(){
 fn a_text_becomes_the_audio_the_app_would_make(){
  let e=setup(&["vieneu-v3"]);
  let r=e.json(&["speak","Giá 25.000đ. [nghỉ 1s]","-o","giọng đọc.mp3","--voice","TRÚC LY","--speed","1.25"]);assert_eq!(e.read("giọng đọc.mp3"),"Trúc Ly|1.25|Giá 25.000 đồng. [nghỉ 1s]\n");
- assert_eq!(r,json!({"output":e.at("work").join("giọng đọc.mp3"),"duration_ms":2500,"segments":1,"chapters":0,"voices":[{"speaker":"Người dẫn","voice":"Trúc Ly"}]}));
+ assert_eq!(r,json!({"output":e.at("work").join("giọng đọc.mp3"),"duration_ms":2500,"segments":1,"chapters":0,"voices":[{"speaker":"Người dẫn","voice":"Trúc Ly"}],"warning":null}));
+ let (code,out,err)=e.run(&["speak","Một.\n\nĐọc lặp, lặp, lặp!","-o","lặp.wav"]);assert_eq!((code,err.contains("warning: words may be repeated in the passage from 0:01, at \"Đọc lặp, lặp, lặp!\"")),(0,true),"{out}{err}");fs::remove_file(e.at("work").join("lặp.wav")).unwrap();
  // Standard input with a byte order mark; a cast gets one voice each.
  let (code,out,err)=e.piped(&["speak","-","-o","b.wav"],"\u{feff}Lan: Chào anh.\r\nNam: Chào em.\r\nLan: Đi nhé.".as_bytes());assert_eq!((code,out.trim_end().ends_with("b.wav (2.5 s)")),(0,true),"{out}{err}");assert!(err.ends_with("100%\n"),"{err}");
  let lines=e.read("b.wav");let voice:Vec<&str>=lines.lines().map(|l|l.split('|').next().unwrap()).collect();assert!(voice[0]=="-"&&voice[1]!="-"&&voice[2]=="-","{lines}");
