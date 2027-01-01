@@ -268,11 +268,23 @@ fn a_voice_gets_a_lost_or_damaged_recording_back_from_its_file() {
         export(&a.store, "Mẹ", &a.file("again.vangvoice")).unwrap();
         assert_eq!(import(&a.store, &to).unwrap(), json!({"voice": mine, "restored": false}));
     }
-    // One that another program holds cannot be put back, and that is said.
-    fs::write(first, "damaged").unwrap();
-    let held = fs::OpenOptions::new().read(true).share_mode(1).open(first).unwrap();
-    assert_eq!(import(&a.store, &to).unwrap_err(), "FILE_IN_USE");
-    drop(held);
+    // One that another program holds cannot be put back, and that is said. What was made of it stays; one put right before it is read anew.
+    [first, second].iter().for_each(|f| fs::write(f, "damaged").unwrap());
+    [ONE, TWO].iter().for_each(|b| fs::write(made(&sha(b)), "worked out").unwrap());
+    for (held, left) in [(first, [true, true]), (second, [false, true])] {
+        let open = fs::OpenOptions::new().read(true).share_mode(1).open(held).unwrap();
+        assert_eq!(import(&a.store, &to).unwrap_err(), "RECORDING_IN_USE");
+        drop(open);
+        assert_eq!([ONE, TWO].map(|b| made(&sha(b)).exists()), left);
+    }
+    // Nor does the refusal leave the other recording where the voice is not known.
+    let b = pc();
+    let there = b.add("hai.wav", TWO);
+    fs::write(there["path"].as_str().unwrap(), "damaged").unwrap();
+    let open = fs::OpenOptions::new().read(true).share_mode(1).open(there["path"].as_str().unwrap()).unwrap();
+    assert_eq!(import(&b.store, &to).unwrap_err(), "RECORDING_IN_USE");
+    drop(open);
+    assert_eq!((b.left().len(), b.store.asset(&sha(ONE)).is_err()), (1, true));
     assert_eq!(import(&a.store, &to).unwrap()["restored"], true);
     assert_eq!(a.store.list_voices().unwrap(), [mine], "no second voice of the same person");
     assert_eq!([a.store.asset(&sha(ONE)).unwrap(), a.store.asset(&sha(TWO)).unwrap()], [one.clone(), two.clone()]);

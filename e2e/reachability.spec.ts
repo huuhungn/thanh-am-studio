@@ -216,6 +216,7 @@ const ROWS:Row[]=[
  ...each(['Theo hệ thống','Sáng','Tối','Tương phản cao'],n=>[`settings: ${n}`,'fresh','models',[],['button',n]]),
  ['settings: the reading key','fresh','models',[],['checkbox','Bôi đen chữ ở bất kỳ ứng dụng nào rồi bấm phím để nghe']],
  ['settings: Đổi phím đọc','fresh','models',[],['button','Đổi phím đọc, đang là Ctrl + Alt + G']],
+ ['settings: Giữ sẵn giọng đọc','fresh','models',[],['checkbox','Giữ sẵn giọng đọc trong bộ nhớ, bấm là nghe ngay']],
  ['settings: Vang vẫn chạy','fresh','models',[],['checkbox','Đóng cửa sổ thì Vang vẫn chạy cạnh đồng hồ, để phím này luôn dùng được']],
  ['settings: Tự kiểm tra và tải bản mới','studio','models',[],['checkbox','Tự kiểm tra và tải bản mới']],
  ['settings: Kiểm tra ngay','studio','models',[],['button','Kiểm tra ngay']],
