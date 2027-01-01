@@ -658,6 +658,8 @@ const SAME_PERSON: f32 = 0.5;
 const QUIET_DB: f32 = -50.0;
 /// The share of samples at the top from which a recording is distorted enough to hear it in the voice.
 const CLIPPED: f32 = 0.05;
+/// A channel this far (in dB) under the mean of all is not the one the voice is on.
+const UNUSED_DB: f32 = 10.0;
 /// Less speech than this is too little for a voice.
 const SHORT_SECONDS: f64 = 3.0;
 
@@ -698,15 +700,21 @@ impl Crop {
         let channels = audio.channels;
         let heard = &audio.samples[start * channels..end * channels];
         let mono = mean_channels(heard, channels);
-        // First, as the last bits of a silent file look like a cut wave.
-        if speech_level(&mono, audio.rate) < QUIET_DB {
+        let (from, to) = trim(&mono);
+        // First, as the last bits of a silent file look like a cut wave. Without the silence around it, in which a few words are lost.
+        let level = speech_level(&mono[from..to], audio.rate);
+        if level < QUIET_DB {
             return Some("quiet");
         }
-        // Each channel by itself: the mean of two that are cut at different moments has no flat top.
-        if (0..channels).any(|c| at_the_top(heard.iter().skip(c).step_by(channels).copied().collect()) > CLIPPED) {
+        // Each channel by itself: the mean of two that are cut at different moments has no flat top. But one the voice is not on has only hum or
+        // the last bits, which stay near their top too, and nobody hears it in the mean.
+        let cut = |c: usize| {
+            let one: Vec<f32> = heard.iter().skip(c).step_by(channels).copied().collect();
+            speech_level(&one, audio.rate) > level - UNUSED_DB && at_the_top(one) > CLIPPED
+        };
+        if (0..channels).any(cut) {
             return Some("clipped");
         }
-        let (from, to) = trim(&mono);
         (((to - from) as f64) < SHORT_SECONDS * f64::from(audio.rate)).then_some("short")
     }
 }
@@ -722,9 +730,14 @@ fn middle(like: &[Option<Vec<f32>>], fit: impl Fn(usize) -> bool) -> Option<usiz
     })
 }
 
-/// The recording to read from: the `middle` one of those without a problem, or of all when each has one.
+/// The recording to read from: the `middle` one of all, unless that is clipped or short and another one is neither. A quiet one may lead: the engine
+/// evens the level out, while noise, which does more harm, is not among the `problems`. Of three or more, the other one must sound like the person
+/// the `middle` one of all is: two clipped recordings of one person do not make way for a good one of somebody else.
 fn leader(like: &[Option<Vec<f32>>], problems: &[Option<&str>]) -> Option<usize> {
-    middle(like, |i| problems[i].is_none()).or_else(|| middle(like, |_| true))
+    let all = middle(like, |_| true)?;
+    let several = like.iter().flatten().count() > 2;
+    let same = |i: usize| like[i].as_ref().is_some_and(|row| row[all] >= SAME_PERSON);
+    middle(like, |i| !matches!(problems[i], Some("clipped" | "short")) && (!several || same(i))).or(Some(all))
 }
 
 /// Which recordings do not sound like the person of the one that leads (so of two that differ it is the second).
@@ -877,19 +890,40 @@ mod tests {
     }
 
     #[test]
-    fn a_recording_with_a_problem_leads_only_when_all_have_one() {
+    fn a_clipped_or_short_recording_leads_only_when_all_are() {
         let like: Vec<_> =
             [[1.0f32, 0.8, 0.6], [0.8, 1.0, 0.7], [0.6, 0.7, 1.0]].iter().map(|r| Some(r.to_vec())).collect();
         assert_eq!(leader(&like, &[None, None, None]), Some(1));
         assert_eq!(leader(&like, &[None, Some("clipped"), None]), Some(0));
-        assert_eq!(leader(&like, &[Some("quiet"), Some("clipped"), None]), Some(2));
-        assert_eq!(leader(&like, &[Some("quiet"), Some("clipped"), Some("quiet")]), Some(1));
+        assert_eq!(leader(&like, &[Some("short"), Some("clipped"), None]), Some(2));
+        assert_eq!(leader(&like, &[Some("short"), Some("clipped"), Some("short")]), Some(1));
         // of two that differ the good one leads, and the bad one is the stranger
         let two = [Some(vec![1.0f32, 0.1]), Some(vec![0.1, 1.0])];
         let lead = leader(&two, &[Some("clipped"), None]);
         assert_eq!((lead, odd_ones(&two, lead)), (Some(1), vec![true, false]));
         // a good recording that cannot be read does not lead
-        assert_eq!(leader(&[None, Some(vec![0.0, 1.0])], &[None, Some("quiet")]), Some(1));
+        assert_eq!(leader(&[None, Some(vec![0.0, 1.0])], &[None, Some("short")]), Some(1));
+    }
+
+    #[test]
+    fn a_quiet_recording_may_lead() {
+        // the cosines of a quiet recording and one in noise as loud as the speech, which has no `problem` but makes a far worse voice
+        let quiet_and_noisy = [Some(vec![1.0f32, 0.85]), Some(vec![0.85, 1.0])];
+        assert_eq!(leader(&quiet_and_noisy, &[Some("quiet"), None]), Some(0));
+        assert_eq!(leader(&quiet_and_noisy, &[Some("quiet"), Some("clipped")]), Some(0));
+    }
+
+    #[test]
+    fn a_good_recording_of_a_stranger_does_not_lead() {
+        // two clipped recordings of one person and a clean one of another, then also a clean one of the first person
+        let rows = |rows: &[&[f32]]| rows.iter().map(|r| Some(r.to_vec())).collect::<Vec<_>>();
+        let three = rows(&[&[1.0, 0.93, 0.2], &[0.93, 1.0, 0.12], &[0.2, 0.12, 1.0]]);
+        let lead = leader(&three, &[Some("clipped"), Some("clipped"), None]);
+        assert_eq!((lead, odd_ones(&three, lead)), (Some(0), vec![false, false, true]));
+        let four =
+            rows(&[&[1.0, 0.93, 0.2, 0.58], &[0.93, 1.0, 0.12, 0.6], &[0.2, 0.12, 1.0, 0.37], &[0.58, 0.6, 0.37, 1.0]]);
+        let lead = leader(&four, &[Some("clipped"), Some("clipped"), None, None]);
+        assert_eq!((lead, odd_ones(&four, lead)), (Some(3), vec![false, false, true, false]));
     }
 
     /// Eight seconds like speech: harmonics whose phases drift, in syllables, with the highest value `peak`.
@@ -908,12 +942,48 @@ mod tests {
         x.iter().map(|v| (v / top) as f32 * peak).collect()
     }
 
+    fn judge(samples: Vec<f32>, channels: usize, rate: u32) -> Option<&'static str> {
+        let end = samples.len() / channels;
+        Crop(Ok((Audio { rate, channels, samples }, 0, end))).problem()
+    }
+
+    #[test]
+    fn what_is_left_on_an_unused_channel_is_not_judged() {
+        let rate = 16000;
+        let x = speech(rate, 0.5);
+        let level = speech_level(&x, rate);
+        let hum = |below: f32| {
+            let amplitude = 2f32.sqrt() * 10f32.powf((level - below) / 20.0);
+            (0..x.len())
+                .map(|i| amplitude * (std::f32::consts::TAU * 50.0 * (i % 320) as f32 / 16000.0).sin())
+                .collect::<Vec<_>>()
+        };
+        let bits = |v: f32| (v * 32768.0).round() / 32768.0;
+        let dither = (0..x.len()).map(|i| ((i * 7919 % 3) as f32 - 1.0) / 32768.0).collect();
+        let crosstalk = x.iter().map(|v| bits(v * 1e-4)).collect();
+        for (name, rest) in [("hum", hum(50.0)), ("loud hum", hum(20.0)), ("bits", dither), ("crosstalk", crosstalk)] {
+            let of = |a: &[f32], b: &[f32]| judge(a.iter().zip(b).flat_map(|(a, b)| [*a, *b]).collect(), 2, rate);
+            assert_eq!((of(&x, &rest), of(&rest, &x)), (None, None), "{name}");
+            // the voice itself is still judged
+            let cut: Vec<f32> = x.iter().map(|v| (v * 16.0).clamp(-1.0, 1.0)).collect();
+            assert_eq!(of(&cut, &rest), Some("clipped"), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_word_in_a_long_quiet_is_short_and_not_quiet() {
+        let rate = 16000;
+        let word = |gain: f32| {
+            let mut y: Vec<f32> = (0..8 * rate).map(|i| (i % 2) as f32 / 8192.0).collect();
+            let x = speech(rate, gain);
+            y[48_000..52_800].copy_from_slice(&x[1000..5800]);
+            judge(y, 1, rate)
+        };
+        assert_eq!((word(0.5), word(0.005)), (Some("short"), Some("quiet")));
+    }
+
     #[test]
     fn a_quiet_cut_or_short_recording_is_told_from_a_normal_one() {
-        let judge = |samples: Vec<f32>, channels: usize, rate: u32| {
-            let end = samples.len() / channels;
-            Crop(Ok((Audio { rate, channels, samples }, 0, end))).problem()
-        };
         let rate = 16000;
         let x = speech(rate, 0.5);
         let gain = |db: f32| x.iter().map(|v| v * 10f32.powf(db / 20.0)).collect::<Vec<_>>();
