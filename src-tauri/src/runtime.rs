@@ -177,10 +177,10 @@ impl Runtime{
  /// Runs claimed jobs (one job, or a batch of TTS jobs).
  pub fn execute(&self,s:&Store,jobs:&[Value])->Result<()> {
   // A kept reader has the files of the voice pack open: none may stay or come while that is installed anew.
-  let keep=if jobs[0]["kind"]=="model_download"&&jobs[0]["payload"]["model_id"]=="vieneu-v3"{let k=self.keep.swap(0,Ordering::Relaxed);self.let_go();k}else{0};
+  let pack=jobs[0]["kind"]=="model_download"&&jobs[0]["payload"]["model_id"]=="vieneu-v3";let keep=if pack{let k=self.keep.swap(0,Ordering::Relaxed);self.let_go();k}else{0};
   let done=self.run(s,jobs);
   for j in jobs{self.heard_out(j["id"].as_str().unwrap_or(""),false);} // failed or cancelled: a retry has the same id and begins anew
-  if keep>0{let _=self.keep.compare_exchange(0,keep,Ordering::Relaxed,Ordering::Relaxed);if done.is_ok(){self.warm(s);}}
+  if keep>0{let _=self.keep.compare_exchange(0,keep,Ordering::Relaxed,Ordering::Relaxed);}if pack&&done.is_ok(){self.warm(s);}
   done
  }
  /// On the worker their operation routes to; what a failing native worker could not finish is rerun on Python, once.
