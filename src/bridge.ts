@@ -15,6 +15,8 @@ const ERRORS:Record<string,string>={INVALID_VOICE_FILE:'Không mở được t�
 const bytes=(text:string)=>new TextEncoder().encode(text).length; // the host's name and dictionary limits are in bytes
 const known=(e:unknown)=>Object.keys(ERRORS).find(k=>String(e).startsWith(k));
 const friendly=(e:unknown)=>{const m=jobError(String(e));return m===String(e)?e:Error(m);};
+/** A bare error of Windows, in its own language with the number at the end: a full disk, or a file, folder or drive that is not there. */
+const systemError=(e:string)=>{const n=/^[^:]*\(os error (\d+)\)$/.exec(e)?.[1]??'';return ['39','112'].includes(n)?'Ổ đĩa đã đầy. Hãy dọn bớt rồi thử lại.':['2','3','21','433','1167'].includes(n)?'Không tìm thấy tệp hoặc thư mục. Có thể nó đã bị chuyển hoặc xóa, hoặc ổ đĩa đã được rút ra.':undefined;};
 /** True when the text has Vietnamese letters, so the worker wrote it for the user. */
 export const vietnamese=(s:string)=>/[đĐ\u0300-\u036f]/.test(s.normalize('NFD'));
 const stripCode=(error:string)=>{const m=/^[A-Z][A-Z0-9_]+: ([\s\S]*)$/.exec(error)?.[1];return m&&vietnamese(m)?m:error;};
@@ -36,7 +38,7 @@ export const rowError=(error:string,kind:string)=>kind==='stt'||kind==='render'?
 /** A rejected `play()` as the Vietnamese message to show, or null for an AbortError: a pause or a new source interrupted it, nothing failed. */
 export const playError=(e:unknown):string|null=>{const name=(e as Error|null)?.name??String(e);return name==='AbortError'?null:name==='NotSupportedError'?'Không phát được âm thanh này: tệp không còn hoặc định dạng không được hỗ trợ.':name==='NotAllowedError'?'Vang chưa được phép phát âm thanh. Bấm phát lại một lần nữa.':name==='EncodingError'?'Không đọc được âm thanh của đoạn này: tệp có thể bị hỏng hoặc chưa ghi xong. Hãy tạo lại giọng.':`Không phát được âm thanh (${name}).`;};
 export async function call<T>(command:string,args:Record<string,unknown>={}):Promise<T>{
- if(desktop)return invoke<T>(command,args).catch(e=>{throw friendly(e);});
+ if(desktop)return invoke<T>(command,args).catch(e=>{throw !command.startsWith('update_')/* has its own words for these */&&systemError(String(e))||friendly(e);});
  const list=projects();let result:unknown;
  switch(command){
  case 'list_projects':result=list.map(({id,name,updated_at,revision}):ProjectSummary=>({id,name,updated_at,revision}));break;
