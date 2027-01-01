@@ -27,6 +27,10 @@ const MAX_INFLATED:usize=256*1024*1024;
 const MAX_VERSION_LOG:u64=256*1024;
 /// The most recordings one voice holds (`RECORDINGS` in src/Recordings.tsx, `MAX_RECORDINGS` in the worker's clone.rs).
 pub const MAX_RECORDINGS:usize=5;
+/// The files that can become an asset with sound, by their extension.
+pub const MEDIA:[&str;14]=["wav","mp3","flac","ogg","opus","m4a","m4b","aac","mp4","mov","mkv","webm","wma","aiff"];
+/// The asset ids of a reference voice, the recording it reads from first.
+pub fn recordings(v:&Value)->Vec<String>{std::iter::once(&v["reference_asset_id"]).chain(v["more_asset_ids"].as_array().into_iter().flatten()).filter_map(|a|a.as_str().map(str::to_string)).collect()}
 /// What the worker made of a recording so that it can read with it, kept in `samples`. The version is in the name: another worker may make other numbers of the same sound.
 pub fn enrolled_name(asset:&str)->String{format!("{asset}.{}.voice",env!("CARGO_PKG_VERSION"))}
 /// The files `samples` may hold for a recording.
@@ -211,9 +215,22 @@ impl Store {
  pub fn keep_asset(&self,path:&Path)->Result<Value>{self.keep_asset_unless(path,&||false)}
  /// The same, given up with CANCELLED once `stopped`: a long recording takes a while to copy.
  pub fn keep_asset_unless(&self,path:&Path,stopped:&dyn Fn()->bool)->Result<Value>{
-  let ext=path.extension().and_then(|s|s.to_str()).unwrap_or("").to_lowercase();if !["wav","mp3","flac","ogg","opus","m4a","m4b","aac","mp4","mov","mkv","webm","wma","aiff"].contains(&ext.as_str()){return Err("UNSUPPORTED_MEDIA".into())}
+  let ext=path.extension().and_then(|s|s.to_str()).unwrap_or("").to_lowercase();if !MEDIA.contains(&ext.as_str()){return Err("UNSUPPORTED_MEDIA".into())}
   let mut input=fs::File::open(path).map_err(err)?;let tmp=self.root.join("assets").join(format!("{}.part",Uuid::new_v4()));let mut out=fs::File::create(&tmp).map_err(err)?;let mut hash=Sha256::new();let mut buf=[0u8;65536];loop{let n=input.read(&mut buf).map_err(err)?;if n==0{break}if stopped(){drop(out);let _=fs::remove_file(&tmp);return Err("CANCELLED".into())}hash.update(&buf[..n]);out.write_all(&buf[..n]).map_err(err)?;}out.sync_all().map_err(err)?;drop(out);let id=format!("{:x}",hash.finalize());let dest=self.root.join("assets").join(format!("{id}.{ext}"));/* over an existing asset too: the same bytes, or the good ones when that file was damaged */if let Err(e)=fs::rename(&tmp,&dest){let _=fs::remove_file(&tmp);if !dest.exists(){return Err(err(e))}}
   let a=json!({"id":id,"path":dest.to_string_lossy(),"name":path.file_name().unwrap_or_default().to_string_lossy(),"duration_ms":null,"sample_rate":null});self.db.lock().map_err(err)?.execute("INSERT OR IGNORE INTO assets VALUES(?1,?2)",params![id,a.to_string()]).map_err(err)?;self.asset(&id)
+ }
+ /// Makes assets of files that lie in `assets` under a name of their own, each given as (file, id, extension, name): all of them or none.
+ pub fn keep_parts(&self,parts:&[(PathBuf,String,String,String)])->Result<Vec<Value>>{
+  let mut db=self.db.lock().map_err(err)?;let mut new=Vec::new();
+  let done=(||{let tx=db.transaction().map_err(err)?;let mut kept=Vec::new();
+   for (part,id,ext,name) in parts{
+    let old=tx.query_row("SELECT data FROM assets WHERE id=?1",[id],|r|r.get::<_,String>(0)).optional().map_err(err)?.map(parse).transpose()?;
+    let mut a=old.unwrap_or_else(||json!({"id":id,"path":self.root.join("assets").join(format!("{id}.{ext}")).to_string_lossy(),"duration_ms":null,"sample_rate":null}));a["name"]=json!(name);
+    // Over an asset that is there too, as in `keep_asset_unless`; one that is open just now stays.
+    let dest=PathBuf::from(a["path"].as_str().ok_or("ASSET_PATH")?);let there=dest.exists();if let Err(e)=fs::rename(part,&dest){if !there{return Err(err(e))}}else if !there{new.push(dest);}
+    tx.execute("INSERT INTO assets VALUES(?1,?2) ON CONFLICT(id) DO UPDATE SET data=excluded.data",params![id,a.to_string()]).map_err(err)?;kept.push(a);}
+   tx.commit().map_err(err)?;Ok(kept)})();
+  if done.is_err(){for f in &new{let _=fs::remove_file(f);}}done
  }
  /// Stores the JPEG that `cover::jpeg` made; `name` is the file it came from.
  pub fn keep_cover(&self,jpeg:&[u8],name:&str)->Result<Value>{
@@ -234,7 +251,7 @@ impl Store {
   for m in &more{let id=m.as_str().ok_or("INVALID_VOICE: more_asset_ids")?.to_string();if ids.contains(&id){return Err("INVALID_VOICE: the same recording twice".into())}ids.push(id);}
   if ids.len()>MAX_RECORDINGS{return Err("INVALID_VOICE: too many recordings".into())}
   for id in &ids{let a=self.asset(id)?;let path=Path::new(a["path"].as_str().unwrap_or(""));
-   if !path.extension().and_then(|e|e.to_str()).is_some_and(|e|["wav","mp3","flac","ogg","opus","m4a","m4b","aac","wma","aiff","mp4","mov","mkv","webm"].contains(&e)){return Err("INVALID_VOICE: a recording is not audio".into())}
+   if !path.extension().and_then(|e|e.to_str()).is_some_and(|e|MEDIA.contains(&e)){return Err("INVALID_VOICE: a recording is not audio".into())}
    if !path.is_file(){return Err("ASSET_NOT_FOUND".into())}}
   Ok(())
  }
@@ -243,7 +260,7 @@ impl Store {
  pub fn delete_voice(&self,id:&str)->Result<()>{
   let mut db=self.db.lock().map_err(err)?;let tx=db.transaction().map_err(err)?;let (mut gone,mut made):(Vec<PathBuf>,Vec<PathBuf>)=Default::default();
   let v=parse(tx.query_row("SELECT data FROM voices WHERE id=?1",[id],|r|r.get::<_,String>(0)).optional().map_err(err)?.ok_or("VOICE_NOT_FOUND")?)?;
-  let recordings:Vec<String>=std::iter::once(&v["reference_asset_id"]).chain(v["more_asset_ids"].as_array().into_iter().flatten()).filter_map(|a|a.as_str().map(str::to_string)).collect();
+  let recordings=recordings(&v);
   let yes=|sql:&str,p:&str|tx.query_row(sql,[p],|r|r.get::<_,bool>(0)).map_err(err);
   for key in std::iter::once(id).chain(recordings.iter().map(String::as_str)){if yes("SELECT EXISTS(SELECT 1 FROM jobs WHERE status IN ('queued','running') AND instr(data,?1))",key)?{return Err("VOICE_BUSY".into())}}
   tx.execute("DELETE FROM voices WHERE id=?1",[id]).map_err(err)?;
