@@ -269,39 +269,39 @@
       "id": "zipformer-vi",
       "name": "Zipformer Vietnamese (VietASR)",
       "engine": "sherpa-onnx",
-      "revision": "b2745a435379992ad3f299635468db0c34918e1e",
+      "revision": "e827965a37aab92a4455566fac49c0e80a23afef",
       "license": "Apache-2.0",
-      "description": "Local CPU model. VietASR zipformer transducer for Vietnamese (Apache-2.0, int8 ONNX export by csukuangfj), the second hearing of a transcription. Download verified artifacts before offline use.",
+      "description": "Local CPU model. VietASR zipformer transducer for Vietnamese (Apache-2.0, int8 ONNX export by its authors), the second hearing of a transcription. Download verified artifacts before offline use.",
       "artifacts": [
         {
           "path": "encoder.int8.onnx",
-          "repo": "csukuangfj/sherpa-onnx-zipformer-vi-int8-2025-04-20",
-          "revision": "b2745a435379992ad3f299635468db0c34918e1e",
-          "filename": "encoder-epoch-12-avg-8.int8.onnx",
+          "repo": "zzasdf/viet_iter3_pseudo_label",
+          "revision": "e827965a37aab92a4455566fac49c0e80a23afef",
+          "filename": "exp/encoder-epoch-12-avg-8.int8.onnx",
           "size": 70876129,
           "sha256": "b3abdef7a660fea7faf5e076b3c7613b0fc98406707103784d018189bb522124"
         },
         {
           "path": "decoder.onnx",
-          "repo": "csukuangfj/sherpa-onnx-zipformer-vi-int8-2025-04-20",
-          "revision": "b2745a435379992ad3f299635468db0c34918e1e",
-          "filename": "decoder-epoch-12-avg-8.onnx",
+          "repo": "zzasdf/viet_iter3_pseudo_label",
+          "revision": "e827965a37aab92a4455566fac49c0e80a23afef",
+          "filename": "exp/decoder-epoch-12-avg-8.onnx",
           "size": 5165084,
           "sha256": "d1d27cca84c824a8acf5ce6edf0f2c0880cfe295d2e69b95134de1707e1d9998"
         },
         {
           "path": "joiner.int8.onnx",
-          "repo": "csukuangfj/sherpa-onnx-zipformer-vi-int8-2025-04-20",
-          "revision": "b2745a435379992ad3f299635468db0c34918e1e",
-          "filename": "joiner-epoch-12-avg-8.int8.onnx",
+          "repo": "zzasdf/viet_iter3_pseudo_label",
+          "revision": "e827965a37aab92a4455566fac49c0e80a23afef",
+          "filename": "exp/joiner-epoch-12-avg-8.int8.onnx",
           "size": 1033417,
           "sha256": "38ec49e1c18e4feb0cad4de13e25c83a866cf56f4a66f22e8ff579d591a69a46"
         },
         {
           "path": "tokens.txt",
-          "repo": "csukuangfj/sherpa-onnx-zipformer-vi-int8-2025-04-20",
-          "revision": "b2745a435379992ad3f299635468db0c34918e1e",
-          "filename": "tokens.txt",
+          "repo": "zzasdf/viet_iter3_pseudo_label",
+          "revision": "e827965a37aab92a4455566fac49c0e80a23afef",
+          "filename": "data/Vietnam_bpe_2000_new/tokens.txt",
           "size": 25847,
           "sha256": "f536d03c2e95ebd2930cf0abec88e823bd17d3c1933da7ae6a82db3b80605e15"
         }

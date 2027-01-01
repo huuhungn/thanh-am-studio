@@ -26,6 +26,7 @@ use crate::paths::contained_path;
 use crate::pyfmt::{float_repr, tail_chars, truthy};
 use crate::render::number;
 pub(crate) use blas::OpenBlas;
+#[cfg(any(feature = "ct2", test))]
 pub(crate) use check::SAME_ENDING;
 #[cfg(feature = "ct2")]
 pub(crate) use clone::py_path;

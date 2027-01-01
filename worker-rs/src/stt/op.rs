@@ -265,7 +265,7 @@ pub fn stt(payload: &Map<String, Value>, progress: &dyn Fn(f64, &str)) -> Result
         .enumerate()
         .map(|(i, r)| {
             let mut row = json!({"start": r.start, "end": r.end, "text": r.text});
-            let doubt = result.words.get(i).map(|w| doubts(w)).unwrap_or_default();
+            let doubt = result.words.get(i).map(doubts).unwrap_or_default();
             if !doubt.is_empty() {
                 row["doubt"] = json!(doubt);
             }

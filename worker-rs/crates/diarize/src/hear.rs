@@ -174,7 +174,7 @@ mod tests {
     fn config_has_the_c_layout() {
         // c-api.h 2.0.1 on x64, field by field: 8 + 24 + 72 + 48 + 8 + 352 + 16 + 64 + 24 + 16 bytes
         assert_eq!(std::mem::offset_of!(RecognizerCfg, tokens), 8 + 24 + 72);
-        assert_eq!(std::mem::offset_of!(RecognizerCfg, lm_model), 104 + 48 + 8 + 352 - 0);
+        assert_eq!(std::mem::offset_of!(RecognizerCfg, lm_model), 104 + 48 + 8 + 352);
         assert_eq!(std::mem::offset_of!(RecognizerCfg, decoding_method), 512 + 16);
         assert_eq!(std::mem::size_of::<RecognizerCfg>(), 528 + 64 + 24 + 16 - 8);
     }
