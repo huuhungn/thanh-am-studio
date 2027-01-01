@@ -34,7 +34,7 @@ All JSON fields are snake_case. Times are milliseconds except worker STT segment
 - `open_mic_settings` -> void (opens the microphone page of the Windows privacy settings; takes no argument)
 - `set_titlebar({dark,color,text})` -> void (`color` and `text` are `[r,g,b]`, 0-255: caption and border, and the title; `dark` picks light or dark caption buttons). Windows 11 only: Windows 10 keeps its own title bar and nothing is reported. Call it at start, after every theme change and when the window gets the focus: the window library sets `dark` back to the Windows theme whenever any Windows setting changes, without telling the page. Before the page loads the window shows `DARK_GROUND` (`src-tauri/src/titlebar.rs`) when Windows is set to dark apps; keep it equal to the page's dark ground
 - `read_active` -> boolean (the reading key in the settings is registered; `false` when it is off or another application holds it)
-- `read_take` -> string|null (fails with `CLIPBOARD_KEPT`), `read_speak({texts,voiceId,onAudio})` -> void, `read_place({scale})`, `read_done({text})`, `read_close({openMain})` -> void: the reader window's own commands, see "Reading in any application"
+- `read_take` -> string|null (fails with `CLIPBOARD_KEPT`), `read_speak({texts,voiceId,onAudio})` -> void, `read_place({scale})`, `read_done({text})`, `read_close({openMain})` -> void: the reader window's own commands, see "Reading in any application" (the voices page also uses `read_speak`, to let a voice try a sentence)
 
 Use @tauri-apps/plugin-dialog for open/save dialogs; convertFileSrc(asset.path) for audio. Browser mode must label itself as preview; no fake inference successes.
 
