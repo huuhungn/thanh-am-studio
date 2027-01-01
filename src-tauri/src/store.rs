@@ -249,11 +249,20 @@ impl Store {
    let mut assets=vec![asset.clone()];
    {let mut q=tx.prepare("SELECT json_extract(data,'$.result.asset_id') FROM jobs WHERE kind='clone_preview' AND json_extract(data,'$.payload.asset_id')=?1").map_err(err)?;let r=q.query_map([asset],|r|r.get::<_,Option<String>>(0)).map_err(err)?;for a in r{assets.extend(a.map_err(err)?);}}
    tx.execute("DELETE FROM jobs WHERE kind='clone_preview' AND json_extract(data,'$.payload.asset_id')=?1",[asset]).map_err(err)?;
-   for a in assets{if let Some(d)=tx.query_row("SELECT data FROM assets WHERE id=?1",[&a],|r|r.get::<_,String>(0)).optional().map_err(err)?{gone.extend(parse(d)?["path"].as_str().map(PathBuf::from));tx.execute("DELETE FROM assets WHERE id=?1",[&a]).map_err(err)?;}gone.push(self.root.join("samples").join(format!("{a}.wav")));}
+   // Two recordings can sound the same to the byte once cleaned: then another preview has the same file.
+   for a in assets{if a!=*asset&&yes("SELECT EXISTS(SELECT 1 FROM jobs WHERE instr(data,?1)) OR EXISTS(SELECT 1 FROM projects WHERE instr(data,?1)) OR EXISTS(SELECT 1 FROM voices WHERE instr(data,?1))",&a)?{continue}
+    if let Some(d)=tx.query_row("SELECT data FROM assets WHERE id=?1",[&a],|r|r.get::<_,String>(0)).optional().map_err(err)?{gone.extend(parse(d)?["path"].as_str().map(PathBuf::from));tx.execute("DELETE FROM assets WHERE id=?1",[&a]).map_err(err)?;}gone.push(self.root.join("samples").join(format!("{a}.wav")));}
   }
   tx.commit().map_err(err)?;drop(db);
   // The window may still have just played one: a short wait lets go of it. A file that stays is only a file nobody lists.
   for p in gone.iter().filter(|p|p.starts_with(&self.root)){for _ in 0..10{match fs::remove_file(p){Err(e) if e.kind()!=std::io::ErrorKind::NotFound=>std::thread::sleep(std::time::Duration::from_millis(50)),_=>break}}}
+  Ok(())
+ }
+ /// Removes the WAVs in `samples` that no voice reads from: those of a recording that was only tried, and one that was still being made or
+ /// read when its voice was deleted. A WAV that is needed after all is made again.
+ pub fn sweep_samples(&self)->Result<()>{
+  let voices=self.list_voices()?;let used=|n:&str|voices.iter().any(|v|std::iter::once(&v["reference_asset_id"]).chain(v["more_asset_ids"].as_array().into_iter().flatten()).any(|a|a==n));
+  for f in fs::read_dir(self.root.join("samples")).into_iter().flatten().flatten(){let p=f.path();if !(p.extension().is_some_and(|e|e=="wav")&&p.file_stem().and_then(|n|n.to_str()).is_some_and(used)){let _=fs::remove_file(p);}}
   Ok(())
  }
  pub fn settings(&self)->Result<Value>{let d=self.db.lock().map_err(err)?.query_row("SELECT data FROM settings WHERE key='app'",[],|r|r.get::<_,String>(0)).optional().map_err(err)?;d.map_or(Ok(json!({"dictionary":{}})),parse)}

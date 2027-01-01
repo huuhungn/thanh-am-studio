@@ -969,7 +969,8 @@ fn a_deleted_voice_takes_its_recordings_along_but_not_what_something_else_uses()
     let there = |a: &serde_json::Value| std::path::Path::new(a["path"].as_str().unwrap()).is_file();
     let voice = |id: &str, a: &serde_json::Value| s.save_voice(json!({"id":id,"name":id,"kind":"reference","reference_asset_id":a["id"],"consent":true})).unwrap();
     let (mine, shared, source, clean) = (file("mine.m4a"), file("shared.m4a"), file("source.m4a"), file("clean.wav"));
-    for (id, a) in [("one", &mine), ("two", &shared), ("three", &shared), ("four", &source)] {
+    let (heard, second, twin) = (file("heard.m4a"), file("second.m4a"), file("twin.wav"));
+    for (id, a) in [("one", &mine), ("two", &shared), ("three", &shared), ("four", &source), ("five", &heard)] {
         voice(id, a);
     }
     let sample = t.path().join("samples").join(format!("{}.wav", mine["id"].as_str().unwrap()));
@@ -994,8 +995,45 @@ fn a_deleted_voice_takes_its_recordings_along_but_not_what_something_else_uses()
     assert!(!there(&shared));
     s.delete_voice("four").unwrap();
     assert!(there(&source), "a transcript was made from it");
+
+    // Every recording of a voice goes, except one that only a transcription still names and a preview that is another recording's too.
+    s.save_voice(json!({"id":"six","name":"six","kind":"reference","reference_asset_id":second["id"],"more_asset_ids":[heard["id"]],"consent":true})).unwrap();
+    let stt = s.enqueue("stt", None, json!({"asset_id": heard["id"], "model_id": "whisper-small"})).unwrap();
+    for (kind, a) in [("stt", &heard), ("clone_preview", &second), ("clone_preview", &heard)] {
+        let job = if kind == "stt" { stt.clone() } else { s.enqueue(kind, None, json!({"asset_id": a["id"]})).unwrap() };
+        s.claim_next().unwrap().unwrap();
+        s.finish(job["id"].as_str().unwrap(), json!({"asset_id": twin["id"], "path": twin["path"]})).unwrap();
+    }
+    s.delete_voice("five").unwrap();
+    assert!(there(&heard), "the sixth voice has it too");
+    s.delete_voice("six").unwrap();
+    assert!(!there(&second) && there(&heard), "the transcription can be run again");
+    assert!(there(&twin), "the preview of the recording that stays is the same file");
     assert!(s.list_voices().unwrap().is_empty());
     assert_eq!(s.delete_voice("four").unwrap_err(), "VOICE_NOT_FOUND");
+}
+
+#[test]
+fn a_start_removes_the_converted_samples_no_voice_reads_from() {
+    let t = tempfile::tempdir().unwrap();
+    let s = Store::open(t.path()).unwrap();
+    let asset = |name: &str| {
+        let p = t.path().join(name);
+        std::fs::write(&p, name).unwrap();
+        s.import_asset(&p).unwrap()["id"].as_str().unwrap().to_owned()
+    };
+    let (first, second, tried) = (asset("1.m4a"), asset("2.m4a"), asset("3.m4a"));
+    s.sweep_samples().unwrap(); // no folder yet
+    std::fs::create_dir_all(t.path().join("samples")).unwrap();
+    let wav = |id: &str| t.path().join("samples").join(format!("{id}.wav"));
+    let half = t.path().join("samples").join("half.part");
+    for p in [wav(&first), wav(&second), wav(&tried), half.clone()] {
+        std::fs::write(p, "x").unwrap();
+    }
+    s.save_voice(json!({"id":"v","name":"v","kind":"reference","reference_asset_id":first,"more_asset_ids":[second],"consent":true})).unwrap();
+    s.sweep_samples().unwrap();
+    assert!(wav(&first).is_file() && wav(&second).is_file());
+    assert!(!wav(&tried).exists() && !half.exists());
 }
 
 #[test]

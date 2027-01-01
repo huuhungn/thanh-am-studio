@@ -52,8 +52,12 @@ fn spoken(clip:&mut Value,seg:&Value){
 fn book(p:&Value,segments:usize)->Result<(Value,Value)>{let title=|v:&Value|v.as_str().map(str::trim).filter(|t|(1..=512).contains(&t.len())).map(|t|json!(t)).ok_or_else(||"INVALID_CHAPTERS".to_string());let mut chapters=Vec::new();let mut next=0;if !p["chapters"].is_null(){for c in p["chapters"].as_array().filter(|a|a.len()<=1000).ok_or("INVALID_CHAPTERS")?{let index=c["index"].as_u64().filter(|i|(next..segments as u64).contains(i)).ok_or("INVALID_CHAPTERS")?;next=index+1;chapters.push(json!({"index":index,"title":title(&c["title"])?}));}}Ok((if p["title"].is_null(){Value::Null}else{title(&p["title"])?},json!(chapters)))}
 /// Whether libsndfile, which both workers read a voice sample with, knows this kind of file. The first bytes say so, not the name: an M4A renamed to .mp3 is still one.
 fn sndfile_reads(path:&Path)->bool{
- use std::io::Read;let mut b=[0u8;12];if fs::File::open(path).and_then(|mut f|f.read_exact(&mut b)).is_err(){return false}
- match &b[..4]{b"RIFF"|b"RF64"=>&b[8..]==b"WAVE",b"FORM"=>b[8..11]==*b"AIF",b"fLaC"|b"OggS"=>true,_=>&b[..3]==b"ID3"||(b[0]==0xFF&&b[1]&0xE0==0xE0&&b[1]&0x06!=0/* bare AAC has layer 0 */)}
+ use std::io::{Read,Seek,SeekFrom};let mut b=[0u8;12];let Ok(mut f)=fs::File::open(path) else{return false};if f.read_exact(&mut b).is_err(){return false}
+ let aac=|b:&[u8]|b[0]==0xFF&&b[1]&0xE6==0xE0; // layer 0, which no MP3 has
+ match &b[..4]{b"RIFF"|b"RF64"=>&b[8..]==b"WAVE",b"FORM"=>b[8..11]==*b"AIF",b"fLaC"|b"OggS"=>true,
+  // The tag before the sound says its own length, seven bits to a byte.
+  _ if b.starts_with(b"ID3")=>{let tag=b[6..10].iter().fold(0u64,|n,x|n<<7|u64::from(x&0x7F))+if b[5]&0x10!=0{20}else{10};let mut s=[0u8;2];f.seek(SeekFrom::Start(tag)).and_then(|_|f.read_exact(&mut s)).is_err()||!aac(&s)}
+  _=>b[0]==0xFF&&b[1]&0xE0==0xE0&&!aac(&b)}
 }
 /// The containers FFmpeg may take a sample for. Not among them: playlists (hls, dash, concat), which are read as directions to other files.
 const SAMPLE_FORMATS:&str="wav,w64,aiff,caf,flac,ogg,mp3,aac,loas,ac3,amr,asf,mov,matroska,avi,flv,mpeg,mpegts";
@@ -125,7 +129,7 @@ impl Runtime{
  fn resolve(&self,env:&str,rels:&[&str])->Option<PathBuf>{// Release builds never look at the source checkout or developer env vars.
   let roots:&[&PathBuf]=if cfg!(debug_assertions){&[&self.resource,&self.source]}else{&[&self.resource]};for root in roots{for rel in rels{let p=root.join(rel);if p.is_file(){return Some(p)}}}if cfg!(debug_assertions){if let Some(p)=std::env::var_os(env).map(PathBuf::from).filter(|p|p.is_file()){return Some(p)}}None}
  pub fn status(&self)->Value{let p=self.python();let f=self.ffmpeg();let w=self.worker().is_file();let n=self.native_worker();json!({"python_ready":p.is_some(),"ffmpeg_ready":f.is_some(),"worker_ready":w,"native_worker_ready":n.is_some(),"python_path":p,"ffmpeg_path":f,"native_worker_path":n,"total_memory_mb":total_memory_mb(),"message":if !w{"Thiếu worker. Kiểm tra bộ cài."}else if p.is_none(){"Chưa có runtime Python riêng. Chạy scripts/setup-runtime.ps1 khi phát triển, hoặc cài gói runtime đầy đủ."}else if f.is_none(){"Thiếu FFmpeg riêng để xuất audio. TTS/STT có thể dùng sau khi tải model."}else{"Runtime đã tìm thấy. Cần tải model trước lần sử dụng đầu tiên."}})}
- pub fn start(self:Arc<Self>,store:Arc<Store>){thread::spawn(move||{remove_imported_copies(&store.root);while !self.shutdown.load(Ordering::Relaxed){match self.run_next(&store){Ok(true)=>{},Ok(false)=>thread::sleep(Duration::from_millis(300)),Err(_)=>thread::sleep(Duration::from_secs(1))}}});}
+ pub fn start(self:Arc<Self>,store:Arc<Store>){thread::spawn(move||{remove_imported_copies(&store.root);let _=store.sweep_samples();while !self.shutdown.load(Ordering::Relaxed){match self.run_next(&store){Ok(true)=>{},Ok(false)=>thread::sleep(Duration::from_millis(300)),Err(_)=>thread::sleep(Duration::from_secs(1))}}});}
  /// Runs the next waiting job to its end, TTS jobs up to `TTS_BATCH` at once; false when none waits.
  pub fn run_next(&self,store:&Store)->Result<bool>{
   let Some(j)=store.claim_next()? else{return Ok(false)};let mut jobs=vec![j];if jobs[0]["kind"]=="tts"{jobs.extend(store.claim_queued("tts",TTS_BATCH-1).unwrap_or_default());}

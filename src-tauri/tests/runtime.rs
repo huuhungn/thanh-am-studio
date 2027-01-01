@@ -8,8 +8,8 @@ fn stt_resolves_asset_id_and_never_trusts_payload_path(){
  let r=prepare_request(&s,&j,None).unwrap();assert_eq!(r["payload"]["input_path"],a["path"]);
  assert_eq!(r["protocol"],1);assert_eq!(r["operation"],"stt");
 }
-/// An FFmpeg that writes `out.wav` beside it, or fails when there is none, and counts its runs in `runs.txt`.
-#[cfg(windows)] fn stand_in(dir:&std::path::Path)->std::path::PathBuf{let p=dir.join("ffmpeg.cmd");std::fs::write(&p,"@echo off\r\n>>\"%~dp0runs.txt\" echo run\r\n:next\r\nif not \"%~2\"==\"\" (shift /1 & goto next)\r\ncopy /y \"%~dp0out.wav\" \"%~1\" >nul 2>&1\r\n").unwrap();p}
+/// An FFmpeg that writes `out.wav` beside it, or fails when there is none, and writes what each run was asked for to `runs.txt`.
+#[cfg(windows)] fn stand_in(dir:&std::path::Path)->std::path::PathBuf{let p=dir.join("ffmpeg.cmd");std::fs::write(&p,"@echo off\r\n>>\"%~dp0runs.txt\" echo %*\r\n:next\r\nif not \"%~2\"==\"\" (shift /1 & goto next)\r\ncopy /y \"%~dp0out.wav\" \"%~1\" >nul 2>&1\r\n").unwrap();p}
 /// The start of an M4A; one that was only renamed keeps it.
 #[cfg(windows)] const M4A:&[u8]=b"\0\0\0\x18ftypM4A \0\0\0\0";
 #[cfg(windows)] #[test]
@@ -25,6 +25,12 @@ fn a_voice_sample_no_worker_can_read_is_made_a_wav_once_whatever_its_name_says()
  for (name,bytes) in [("a.mp3",b"ID3\x04\0\0\0\0\0\0aa".as_slice()),("b.mp3",b"\xff\xfb\x90\x64\0\0\0\0\0\0\0\0"),("a.wav",b"RIFF0000WAVE"),("a.flac",b"fLaC\0\0\0\x22aaaa"),("a.ogg",b"OggS\0\x02\0\0\0\0\0\0"),("a.aiff",b"FORM0000AIFF")]{let (a,path)=asked(name,bytes,"clone_preview");assert_eq!(path,a["path"],"{name} goes to the worker as it is");}
  assert_eq!(runs(),2);
  asked("a.aac",b"\xff\xf1\x50\x80\0\0\0\0\0\0\0\0","clone_preview");assert_eq!(runs(),3,"bare AAC looks much like an MP3");
+ asked("b.aac",b"ID3\x04\0\0\0\0\0\x02ab\xff\xf1\x50\x80","clone_preview");assert_eq!(runs(),4,"and so does one with a tag before it");
+ asked("c.mp3",b"ID3\x04\0\0\0\0\0\x02ab\xff\xfb\x90\x64","clone_preview");assert_eq!(runs(),4);
+ for line in std::fs::read_to_string(t.path().join("runs.txt")).unwrap().lines(){
+  let before=line.split(" -i ").next().unwrap();let formats=before.split("-format_whitelist ").nth(1).unwrap();
+  assert!(before.contains("-protocol_whitelist file ")&&formats.contains("mov")&&!["hls","dash","concat"].iter().any(|f|formats.contains(f)),"a playlist may not send FFmpeg to other files: {line}");
+ }
 }
 #[cfg(windows)] #[test]
 fn a_voice_sample_without_sound_says_so_and_leaves_nothing_behind(){
