@@ -57,7 +57,8 @@ def compile_tree(tree):
     """Unchecked-hash bytecode for every .py (PEP 552): Python neither checks the source nor rewrites the file."""
     lib = Path(tree) / 'Lib'
     # py312_intrinsics.py is a SyntaxError under 3.11.
-    run = subprocess.run([str(Path(tree) / 'python.exe'), '-I', '-m', 'compileall', '-q', '-f', '-j', '0',
+    # -B, inherited by the workers of -j: one that starts late must not write its own time-stamped .pyc over a finished one.
+    run = subprocess.run([str(Path(tree) / 'python.exe'), '-I', '-B', '-m', 'compileall', '-q', '-f', '-j', '0',
                           '--invalidation-mode', 'unchecked-hash', '-x', 'py312_intrinsics', str(lib)])
     if run.returncode != 0:
         sys.exit(f'compileall failed with exit code {run.returncode}')

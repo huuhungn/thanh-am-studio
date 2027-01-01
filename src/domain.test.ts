@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {fileName,titleFrom,jsonEqual,matchWords,audiobook,chapterFileName,chapterGroups,dubPlan,dubSummary,dubOverruns,takeTrim,progressLabel,jobProgressLabel,taskbarProgress,parseSubtitles,exportSubtitles,normalizeText,splitText,splitTranscript,mergeTranscript,clipDuration,validateRecipe,ttsTranscript,makeSegment,splitSegment,mergeSegments,restoreSnapshot,addTranscriptRow,validRange,replaceInTranscript,searchParts,suspiciousRows,rowAt,spokenText,insertAtCursor,checkSummary,normalizedParts,transcriptToScript,barState,speakerSlots,scriptChunks,seconds,timestamp} from './domain';
+import {fileName,titleFrom,jsonEqual,matchWords,audiobook,videoTitles,chapterFileName,chapterGroups,dubPlan,dubSummary,dubOverruns,takeTrim,progressLabel,jobProgressLabel,taskbarProgress,parseSubtitles,exportSubtitles,normalizeText,splitText,splitTranscript,mergeTranscript,clipDuration,validateRecipe,ttsTranscript,makeSegment,splitSegment,mergeSegments,restoreSnapshot,addTranscriptRow,validRange,replaceInTranscript,searchParts,suspiciousRows,rowAt,spokenText,insertAtCursor,checkSummary,normalizedParts,transcriptToScript,barState,speakerSlots,scriptChunks,seconds,timestamp} from './domain';
 import {fuzzyRank,hasWords} from './domain';
 import type {Project,Take} from './types';
 describe('subtitle and text contracts',()=>{
@@ -97,6 +97,51 @@ describe('subtitle and text contracts',()=>{
   expect(normalizeText('* Mục một\n* trời *rất đẹp*, **thật** nhé',{})).toBe('Mục một\ntrời rất đẹp, thật nhé');
   for(const text of ['5*3','2 * 3 * 4','a*b*c'])expect(normalizeText(text,{})).toBe(text);
   expect(normalizeText('Gọi +84.28.1234.5678 hoặc +84-912-345-678.',{})).toBe('Gọi +84 28 1234 5678 hoặc +84 912 345 678.');
+ });
+ // Each reading on the right was heard back from pinned sea-g2p 0.10.0 as plain words: "28/4 đến 3/5" as "ngày hai mươi tám tháng tư đến ngày ba tháng năm", "(0912) 345 678" digit by digit after "hotline".
+ const reads=(rows:readonly (readonly [string,string])[])=>{for(const [text,read] of rows)expect(normalizeText(text,{}),text).toBe(read);},keeps=(texts:readonly string[])=>reads(texts.map(t=>[t,t]));
+ it('groups an amount of seven digits or more before đồng, which the engine reads digit by digit',()=>{
+  reads([['Giá 1500000 đồng.','Giá 1.500.000 đồng.'],['Giá 1500000 Đồng Việt Nam','Giá 1.500.000 Đồng Việt Nam'],['Giá 5000000 Đô La','Giá 5.000.000 Đô La'],['Nộp 5000000 đồng kiểm tra','Nộp 5.000.000 đồng kiểm tra'],['Vốn 150000000000 đồng','Vốn 150.000.000.000 đồng'],['Giá 1500000 đô la','Giá 1.500.000 đô la'],['Giá 1000000-1500000 đồng','Giá 1.000.000 đến 1.500.000 đồng'],['Từ 1000000 đến 1500000đ','Từ 1.000.000 đến 1.500.000 đồng'],['Phạt 1.000.000-3.000.000 đồng','Phạt 1.000.000 đến 3.000.000 đồng'],['Chọn 1000000 hoặc 1500000 đồng','Chọn 1.000.000 hoặc 1.500.000 đồng'],['HỌC PHÍ 1500000 ĐỒNG','HỌC PHÍ 1.500.000 ĐỒNG'],['1500000 đồng giá trị','1.500.000 đồng giá trị']]);
+  keeps(['Giá 150000 đồng','Số 0012345678 đồng','Khách hàng 1234567 đồng ý','Đơn 20240927 đồng thời giao','Mã 1234567','Mã 1234567 Đồng Nai','Tài khoản 1234567 đồng sở hữu','Có 1500000 người','Combo 3 - 99.000 đồng']);
+ });
+ it('reads a Latin eth typed for Đ as Đ, for the dictionary too, but leaves Icelandic names',()=>{
+  reads([['\u00d0ƯỜNG TU, \u00f0ẹp, \u00d0à Nẵng','ĐƯỜNG TU, đẹp, Đà Nẵng'],['H\u00d0ND, 12/Q\u00d0-UBND, L\u00d0L\u00d0','HĐND, 12/QĐ-UBND, LĐLĐ']]);keeps(['Daví\u00f0, Sigur\u00f0ur','NOR\u00d0UR','/\u00f0ə/']);
+  for(const key of ['Đức','\u00d0ức'])for(const text of ['Anh Đức','Anh \u00d0ức'])expect(normalizeText(text,{[key]:'đức đọc'})).toBe('Anh đức đọc');
+  expect(normalizedParts('Anh \u00d0ức đến.',{'Đức':'đức đọc'}).parts.find(p=>p.changed)).toEqual({text:'đức đọc',changed:true,rule:'“Đức” → “đức đọc”'});
+ });
+ it('reads a minus before money, lengths and any number after U+2212, never one of a range, code or list',()=>{
+  reads([['Nhiệt độ \u221210°C','Nhiệt độ âm 10°C'],['lỗ -10 USD','lỗ âm 10 USD'],['Độ sâu: -15 m','Độ sâu: âm 15 m'],['mực nước biển -50 m','mực nước biển âm 50 m'],['từ -5 m đến -2 m','từ âm 5 m đến âm 2 m'],['tín hiệu -70 dB','tín hiệu âm 70 dB'],['lỗ -$5, \u2212€3','lỗ âm $5, âm €3'],['(-5.000 VND)','(âm 5.000 VND)'],['lệch -5 cm','lệch âm 5 cm'],['từ \u22125 đến \u22122 kg','từ âm 5 đến âm 2 ki lô gam'],['7\u221210 = \u22123','7-10 = âm 3'],['\u22125°C\u22123°C','âm 5°C đến 3°C'],['từ 5\u221210kg','từ 5-10 ki lô gam']]);
+  reads([['Độ sâu (-5 m)','Độ sâu (âm 5 m)'],['Số dư: -5 USD','Số dư: âm 5 USD'],['Chi phí, -10 USD','Chi phí, âm 10 USD']]);keeps(['Kho còn: -5m dây','Cáp mạng, -5m, bấm sẵn.','Phụ kiện gồm: -5m cáp mạng, -2m dây loa','Vải lụa (-5m).','- 5 cm','-5 cm vải','AB-2,5','X-10 USD','3m -5m','10 USD -20 USD','$5 -$10','Nước mắm -500ml','Cáp sạc -2m','Ống nhựa Tiền Phong -27mm','Tủ lạnh -170 cm','Áo sơ mi -15 USD','Phở bò -45.000 VND','phiên bản 1-5 cm','\u2212 5 g']);
+ });
+ it('reads days of one month whatever follows, unless it counts them',()=>{
+  for(const after of [' với nhiều hoạt động',' theo lịch',' cho học sinh',' trên cả nước',' hằng năm',' năm nay',' tháng này',' người dân được nghỉ',' em nghỉ học','.'])reads([[`Hội chợ diễn ra từ 20-25/12${after}`,`Hội chợ diễn ra từ 20 đến 25 tháng 12${after}`]]);
+  reads([['Tuần 20-26/5 học online','Tuần 20 đến 26 tháng 5 học online']]);
+  for(const text of ['từ 25-30/1 lớp','từ 25-30/1 người','trong 8-10/7 ngày','trong 10-15/1 phút','Tỉ lệ: từ 25-30/1','Tỷ lệ : từ 25-30/1','từ 3-5/10 điểm','mỗi tuần 5-6/7 ngày','Tuần 8-9/10 điểm'])expect(normalizeText(text,{}),text).not.toContain('tháng');
+ });
+ it('reads a two-digit year after a word for a day',()=>{
+  reads([['ngày 2/9/45','ngày 2 tháng 9 năm 1945'],['Sáng 30.4.75.','Sáng ngày 30 tháng tư năm 1975.'],['sinh 1/5/09','sinh ngày 1 tháng 5 năm 2009'],['Hạn sử dụng đến ngày 31/12/30','Hạn sử dụng đến ngày 31 tháng 12 năm 30'],['Ngày 3/2/30 Đảng ra đời.','Ngày 3 tháng 2 năm 30 Đảng ra đời.'],['Ngày 1/9/39','Ngày 1 tháng 9 năm 39'],['sinh 1/9/39','sinh ngày 1 tháng 9 năm 1939'],['ngày 1/9/29','ngày 1 tháng 9 năm 2029'],['ngày 1/9/40','ngày 1 tháng 9 năm 1940'],['từ ngày 1/1/27 đến 1/1/32','từ ngày 1 tháng 1 năm 2027 đến ngày 1 tháng 1 năm 32'],['từ ngày 2/9/45 đến 30/4/75','từ ngày 2 tháng 9 năm 1945 đến ngày 30 tháng tư năm 1975']]);
+  const born=(new Date().getFullYear()+1)%100;reads([[`Sinh ngày 12/3/${born}`,`Sinh ngày 12 tháng 3 năm ${1900+born}`],[`sinh 12/3/${born-1}`,`sinh ngày 12 tháng 3 năm ${1999+born}`]]); // nobody is born next year
+  keeps(['phiên bản 30.4.75','bản 2/9/45','ngày 30/2/45','mỗi ngày 1.5 lít','ngày 192.168.1.1']);
+ });
+ it('reads a score with words before it, not a ratio',()=>{
+  reads([['Tỷ số trận đấu là 2-1','Tỷ số trận đấu là 2 1'],['tỉ số chung cuộc đang là 3 – 0, hết giờ','tỉ số chung cuộc đang là 3 0, hết giờ'],['Tỷ số: 2-1','Tỷ số: 2 1']]);
+  keeps(['tỷ số nợ trên vốn là 2-3 lần','tỷ số là 2-3 lần','tỷ số là 10-15%','tỷ số trận đấu là 2-1-3']);
+ });
+ it('reads a year-first date, not a house number, path or impossible day',()=>{
+  reads([['Hạn 2024/09/27.','Hạn ngày 27 tháng 9 năm 2024.'],['Hạn 2024-3-8.','Hạn ngày 8 tháng 3 năm 2024.'],['Ngày 2024/4/30 thống nhất','Ngày 30 tháng tư năm 2024 thống nhất'],['Ngày 2025/12/5 Công ty họp','Ngày 5 tháng 12 năm 2025 Công ty họp'],['2024-09-01 - 2024-09-05','ngày 1 tháng 9 năm 2024 đến ngày 5 tháng 9 năm 2024']]);
+  reads([['Ngày 2024/05/12 đường ngập','Ngày 12 tháng 5 năm 2024 đường ngập'],['2024-05-12 đường ngập','ngày 12 tháng 5 năm 2024 đường ngập']]);keeps(['Hạn 2024/13/27','Hạn 2024-02-30','số 1979/2/12','1979/2/12 Huỳnh Tấn Phát','Nhà em ở 1979/2/12 đường Huỳnh Tấn Phát','1806/12/17 đường Huỳnh Tấn Phát','Kho tại 1806/12/17 Huỳnh Tấn Phát','Giao đến 1806/12/7 Huỳnh Tấn Phát','2012/10/5 Phạm Thế Hiển','x.vn/2024/09/27','2024/09/27/','log-2024-09-27.txt','2024.09.27']);
+ });
+ it('reads a range of days or months, not fractions, marks or ratios',()=>{
+  reads([['Từ ngày 10-15/3.','Từ ngày 10 đến 15 tháng 3.'],['từ 10 – 15/4','từ 10 đến 15 tháng tư'],['nghỉ 10-15/3 vì bão','nghỉ 10 đến 15 tháng 3 vì bão'],['từ 10-15/3 năm 2026','từ 10 đến 15 tháng 3 năm 2026'],['tuần 3-9/12','tuần 3 đến 9 tháng 12'],['Từ ngày 10-15/3 chúng tôi nghỉ','Từ ngày 10 đến 15 tháng 3 chúng tôi nghỉ'],['Nghỉ lễ 28/4-3/5.','Nghỉ lễ ngày 28 tháng tư đến ngày 3 tháng 5.'],['Lịch trực: 28/12 - 3/1','Lịch trực: ngày 28 tháng 12 đến ngày 3 tháng 1'],['28/4-3/5/2024','ngày 28 tháng tư đến ngày 3 tháng 5 năm 2024'],['Từ tháng 3-5/2024.','Từ tháng 3 đến tháng 5 năm 2024.'],['từ 3/2024–5/2024','từ 3/2024 đến 5/2024']]);
+  keeps(['từ 3-5/10 điểm','Sĩ số từ 25-30/1 lớp','Tỷ lệ từ 10-15/2 giáo viên','Mỗi tuần 5-6/7 ngày làm việc','trong tuần 5-6/7 ngày','từ 1/2-2/3 dân số','1/3-1/2 chén','nhịp 3/4-6/8','mỗi ngày 1-3/4 cốc','tháng 3-5 lần','ngày 30-31/2','năm học 2023/2024-2024/2025','từ 15-10/3']);
+ });
+ it('gives a phone number the groups the engine reads digit by digit',()=>{
+  reads([['Hotline 0912 345 678.','Hotline (0912) 345 678.'],['0912-345-678','0912 345 678'],['Gọi 0912.345.678','Gọi 0912 345 678'],['0912 34 56 78','0912 345 678'],['(024) 3825 1234','024 3825 1234'],['Hotline 028-3825-1234','Hotline (028) 3825 1234'],['0243.8251234','024 3825 1234'],['0243-825-1234','0243 825 1234'],['091-234-5678','091 234 5678'],['Hotline 091 234 5678','Hotline (091) 234 5678'],['(+84) 912.345.678','+84 912 345 678'],['+84 (0)912 345 678','+84 912 345 678'],['0912 345 678/0987.654.321','0912 345 678, 0987 654 321'],['Hotline: 1900 1234','Hotline: 19001234'],['tổng đài 1800-6789','tổng đài 18006789'],['gọi 1900 54 54 54','gọi 1900545454']]);
+  keeps(['0912345678','+84912345678','0912 345 67','0912 345 6789','0381 000 123 456','05 12 23 34 41 45','0.912 345 678','giai đoạn 1900-1945','mã 8934 5678 9012','0912 345 678 100']);
+ });
+ it('lets the dictionary win over the date and phone rules',()=>{expect(normalizeText('Gọi 0912-345-678 ngày 2/9/45',{'0912-345-678':'số của Lan','2/9/45':'Quốc khánh'})).toBe('Gọi số của Lan ngày Quốc khánh');});
+ it('normalizes long made-up runs of numbers and dashes in linear time',()=>{
+  const t0=performance.now();for(const run of ['1','0 ','09 ','1-','1-1/','2024-1-','ngày 1/','tỷ số trận ','lễ a ','\u2212 ','-1.','\u00d0','+84 9 '])normalizeText('ngày 1 '+run.repeat(20_000),{});expect(performance.now()-t0).toBeLessThan(5000);
  });
  it('names currency symbols the engine would drop',()=>{expect(normalizeText('0,5₿, ₹50, 100₽ và 50¢.',{})).toBe('0,5 bitcoin, 50 rupi, 100 rúp và 50 xu.');expect(normalizeText('giá ₫ thấp, €10',{})).toBe('giá ₫ thấp, €10');});
  it('wraps English-only words in <en> only when code-switching is on',()=>{const cs={codeSwitch:true};expect(normalizeText('Cứ do it đi, gửi file cho team rồi push code.',{},cs)).toBe('Cứ do <en>it</en> đi, gửi <en>file</en> cho team rồi <en>push</en> code.');expect(normalizeText('Let it go là bài hát hay.',{},cs)).toBe('<en>Let it</en> go là bài hát hay.');expect(normalizeText('Gửi file nhé.',{})).toBe('Gửi file nhé.');});
@@ -325,6 +370,14 @@ describe('chapters',()=>{
   expect(audiobook('ạ'.repeat(171),segs('😀'.repeat(129)))).toEqual({title:'ạ'.repeat(170),chapters:[{index:0,title:'😀'.repeat(128)}]});
   expect(audiobook('x',segs(...Array(1000).fill('P'))).chapters).toHaveLength(1000);
   expect(()=>audiobook('x',segs(...Array(1001).fill('P')))).toThrow('tối đa 1.000 chương');
+ });
+ it('a video shows chapter names or the project name, but no name that repeats the text and none before the first chapter',()=>{
+  const text=(t:string,...chapters:(string|null)[])=>segs(...chapters).map(s=>({...s,text:t}));
+  expect(videoTitles('Dế Mèn phiêu lưu ký',text('Tôi sống độc lập.',null))).toEqual({title:'Dế Mèn phiêu lưu ký',chapters:[]});
+  for(const name of ['Tôi sống…','Dự án mới',' '])expect(videoTitles(name,text('Tôi sống độc lập.',null)).title,name).toBeUndefined();
+  expect(videoTitles('x',text('a',null,'P1','P2')).chapters).toEqual([{index:1,title:'P1'},{index:2,title:'P2'}]);
+  expect(videoTitles('x',text('a','P1',null)).chapters).toEqual([{index:0,title:'P1'}]);
+  expect(()=>videoTitles('x',segs(...Array(1001).fill('P')))).toThrow('MP4 chứa tối đa');
  });
  it('names chapter files with a 3-digit order and a sanitized label',()=>{
   expect([chapterFileName(1,'P1'),chapterFileName(12,'Chương 3: Mở/đầu?'),chapterFileName(2,'***'),chapterFileName(3,'a_b-c')]).toEqual(['001-P1','012-Chương_3_Mởđầu','002','003-a_b-c']);

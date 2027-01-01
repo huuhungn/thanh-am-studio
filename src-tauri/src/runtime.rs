@@ -7,20 +7,21 @@ use std::{fs,io::{BufRead,BufReader,Write},path::{Path,PathBuf},process::{Comman
 pub const MODELS:&[(&str,&str,&str,&str)] = &[("vieneu-v3","VieNeu v3 Turbo","tts","Apache-2.0"),("whisper-small","Whisper Small","stt","MIT"),("whisper-turbo","Whisper Large v3 Turbo","stt","MIT"),("diarization","Phân biệt người nói (pyannote + CAM++)","stt","MIT, Apache-2.0"),("htdemucs","Tách giọng và nhạc nền (HTDemucs)","separation","Mã MIT; trọng số chưa rõ giấy phép (huấn luyện trên MusDB-HQ, chỉ cho nghiên cứu, và 800 bài hát chưa công bố)"),("separation-runtime","Gói chạy tách nhạc nền (Python + PyTorch)","runtime","BSD-3-Clause (PyTorch), MIT (Demucs), Giấy phép Phần mềm Đơn giản của Intel (oneMKL), Apache-2.0 kèm ngoại lệ LLVM (LLVM OpenMP), PSF-2.0 (Python)")];
 /// Queued TTS jobs share one worker process so the model loads once (~13 s on CPU).
 pub const TTS_BATCH:usize=32;
-/// Folders in `jobs` that belong to `Runtime::speak`, which no job names.
-const READING:&str="read-";
+/// Folders in `jobs` that belong to `Runtime::speak` or to a recording being kept, which no job names.
+pub(crate) const READING:&str="read-";
 /// Workers join a kill-on-close job object so a crashed or killed app never leaves Python running.
 #[cfg(windows)] fn worker_job()->usize{static JOB:std::sync::OnceLock<usize>=std::sync::OnceLock::new();*JOB.get_or_init(||unsafe{use windows_sys::Win32::System::JobObjects::*;let h=CreateJobObjectW(std::ptr::null(),std::ptr::null());let mut info:JOBOBJECT_EXTENDED_LIMIT_INFORMATION=std::mem::zeroed();info.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;SetInformationJobObject(h,JobObjectExtendedLimitInformation,&info as *const _ as *const _,std::mem::size_of_val(&info) as u32);h as usize})}
 /// A job object of its own per worker, nested in the global one: ending or cancelling a worker takes down everything it started.
-struct Job(usize);
+pub(crate) struct Job(usize);
 #[cfg(windows)] impl Job{
- fn new()->Self{unsafe{use windows_sys::Win32::System::JobObjects::*;let h=CreateJobObjectW(std::ptr::null(),std::ptr::null());let mut info:JOBOBJECT_EXTENDED_LIMIT_INFORMATION=std::mem::zeroed();info.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;SetInformationJobObject(h,JobObjectExtendedLimitInformation,&info as *const _ as *const _,std::mem::size_of_val(&info) as u32);Job(h as usize)}}
+ /// `memory`: the bytes all its processes may use together, 0 for any.
+ pub(crate) fn new(memory:usize)->Self{unsafe{use windows_sys::Win32::System::JobObjects::*;let h=CreateJobObjectW(std::ptr::null(),std::ptr::null());let mut info:JOBOBJECT_EXTENDED_LIMIT_INFORMATION=std::mem::zeroed();info.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE|if memory>0{JOB_OBJECT_LIMIT_JOB_MEMORY}else{0};info.JobMemoryLimit=memory;SetInformationJobObject(h,JobObjectExtendedLimitInformation,&info as *const _ as *const _,std::mem::size_of_val(&info) as u32);Job(h as usize)}}
  /// The global job first, then this one: a process can join a job nested inside the one it is already in, not the other way round.
- fn adopt(&self,c:&std::process::Child){unsafe{use std::os::windows::io::AsRawHandle;use windows_sys::Win32::System::JobObjects::AssignProcessToJobObject;AssignProcessToJobObject(worker_job() as _,c.as_raw_handle() as _);AssignProcessToJobObject(self.0 as _,c.as_raw_handle() as _);}}
- fn kill(&self){unsafe{windows_sys::Win32::System::JobObjects::TerminateJobObject(self.0 as _,1);}}
+ pub(crate) fn adopt(&self,c:&std::process::Child){unsafe{use std::os::windows::io::AsRawHandle;use windows_sys::Win32::System::JobObjects::AssignProcessToJobObject;AssignProcessToJobObject(worker_job() as _,c.as_raw_handle() as _);AssignProcessToJobObject(self.0 as _,c.as_raw_handle() as _);}}
+ pub(crate) fn kill(&self){unsafe{windows_sys::Win32::System::JobObjects::TerminateJobObject(self.0 as _,1);}}
 }
 #[cfg(windows)] impl Drop for Job{fn drop(&mut self){unsafe{windows_sys::Win32::Foundation::CloseHandle(self.0 as _);}}}
-#[cfg(not(windows))] impl Job{fn new()->Self{Job(0)}fn adopt(&self,_:&std::process::Child){}fn kill(&self){}}
+#[cfg(not(windows))] impl Job{pub(crate) fn new(_:usize)->Self{Job(0)}pub(crate) fn adopt(&self,_:&std::process::Child){}pub(crate) fn kill(&self){}}
 /// Keeps Windows from sleeping (the screen may still turn off) while a worker runs. The request belongs to the
 /// calling thread, and the queue runs every worker on its one thread.
 pub struct Awake;
@@ -40,7 +41,14 @@ fn required(v:&Value,k:&str)->Result<String>{v[k].as_str().filter(|x|!x.is_empty
 fn model_path(s:&Store,id:&str)->Result<PathBuf>{if !MODELS.iter().any(|m|m.0==id){return Err("INVALID_MODEL".into())}Ok(s.models.join(id))}
 /// Imports a TTS or render output (and a take's reading before its speed change) as assets; the job folder keeps no second copy.
 fn import_output(s:&Store,out:&Path,result:&mut Value)->Result<()>{let path=validate_output(out,Path::new(&required(result,"path")?))?;let a=s.keep_asset(&path)?;let _=fs::remove_file(&path);result["asset_id"]=a["id"].clone();result["path"]=a["path"].clone();if let Some(raw)=result.as_object_mut().and_then(|o|o.remove("raw_path")){/* the take works without it (fitted with a second stretch) */if let Some(a)=raw.as_str().and_then(|r|validate_output(out,Path::new(r)).ok()).and_then(|r|{let a=s.keep_asset(&r).ok()?;let _=fs::remove_file(&r);Some(a)}){result["raw_asset_id"]=a["id"].clone();}}Ok(())}
-/// Title and chapters of an M4B render: at most 1,000 chapters, each naming its first segment in rising order; titles are trimmed, never empty and at most 512 bytes.
+/// Puts on a clip of a video the words of its segment and when each is said, as the lit line of the app has them: where the self-check heard them, else shared out over the speech.
+fn spoken(clip:&mut Value,seg:&Value){
+ let take=seg["takes"].as_array().and_then(|t|t.iter().find(|t|t["id"]==seg["selected_take_id"])).unwrap_or(&Value::Null);let check=&take["check"];
+ let heard:Vec<(String,f64)>=check["words"].as_array().filter(|_|check["error"].is_null()).into_iter().flatten().filter_map(|w|Some((w["text"].as_str()?.to_string(),w["start_ms"].as_f64()?))).collect();
+ let end=take["speech_end_ms"].as_f64().or(take["duration_ms"].as_f64()).unwrap_or(0.0);
+ clip["words"]=crate::script::shown_parts(seg["text"].as_str().unwrap_or(""),&heard,take["speech_start_ms"].as_f64().unwrap_or(0.0),end).into_iter().map(|(text,at)|at.map_or_else(||json!({"text":text}),|at|json!({"text":text,"start_ms":at}))).collect();clip["speech_end_ms"]=json!(end);
+}
+/// Title and chapters of an M4B or MP4 render: at most 1,000 chapters, each naming its first segment in rising order; titles are trimmed, never empty and at most 512 bytes.
 fn book(p:&Value,segments:usize)->Result<(Value,Value)>{let title=|v:&Value|v.as_str().map(str::trim).filter(|t|(1..=512).contains(&t.len())).map(|t|json!(t)).ok_or_else(||"INVALID_CHAPTERS".to_string());let mut chapters=Vec::new();let mut next=0;if !p["chapters"].is_null(){for c in p["chapters"].as_array().filter(|a|a.len()<=1000).ok_or("INVALID_CHAPTERS")?{let index=c["index"].as_u64().filter(|i|(next..segments as u64).contains(i)).ok_or("INVALID_CHAPTERS")?;next=index+1;chapters.push(json!({"index":index,"title":title(&c["title"])?}));}}Ok((if p["title"].is_null(){Value::Null}else{title(&p["title"])?},json!(chapters)))}
 pub fn prepare_request(s:&Store,j:&Value,ffmpeg:Option<&Path>)->Result<Value>{
  let kind=required(j,"kind")?;let p=&j["payload"];let id=required(j,"id")?;
@@ -54,14 +62,19 @@ pub fn prepare_request(s:&Store,j:&Value,ffmpeg:Option<&Path>)->Result<Value>{
   "separate"=>{let a=s.asset(&required(p,"asset_id")?)?;("separate",json!({"input_path":a["path"],"model_path":model_path(s,"htdemucs")?,"ffmpeg_path":ffmpeg.map(|p|p.to_string_lossy()),"output_name":format!("{id}.flac")}))},
   "model_download"=>{let mid=required(p,"model_id")?;model_path(s,&mid)?;("download",json!({"model_id":mid,"license_accepted_at":p["license_accepted_at"].as_str()}))},
   "clone_preview"=>{let a=s.asset(&required(p,"asset_id")?)?;("clone_preview",json!({"reference_path":a["path"],"model_path":model_path(s,"vieneu-v3")?,"output_name":format!("{id}.wav")}))},
-  "render"=>{let segs=p["segments"].as_array().ok_or("INVALID_SEGMENTS")?;if segs.is_empty(){return Err("EMPTY_RENDER".into())}let timeline=p["timeline"]==true;let ms=|v:&Value|v.as_f64().filter(|x|x.is_finite()&&(0.0..=86_400_000.0).contains(x)).ok_or_else(||"INVALID_TIMELINE".to_string());let mut clips=Vec::new();for seg in segs{let tid=required(seg,"selected_take_id")?;let take=seg["takes"].as_array().and_then(|ts|ts.iter().find(|t|t["id"]==tid)).ok_or("TAKE_NOT_FOUND")?;let asset=s.asset(&required(take,"asset_id")?)?;clips.push(json!({"path":asset["path"],"trim_start_ms":seg["trim_start_ms"].as_f64().unwrap_or(0.0),"trim_end_ms":seg["trim_end_ms"],"gap_ms":seg["gap_ms"].as_f64().unwrap_or(0.0),"fade_in_ms":seg["fade_in_ms"].as_f64().unwrap_or(0.0),"fade_out_ms":seg["fade_out_ms"].as_f64().unwrap_or(0.0),"gain_db":seg["gain_db"].as_f64().unwrap_or(0.0)}));if timeline{let clip=clips.last_mut().unwrap();clip["at_ms"]=json!(ms(&seg["dub_at_ms"])?);clip["rate"]=json!(seg["dub_rate"].as_f64().filter(|r|(1.0..=2.0).contains(r)).ok_or("INVALID_TIMELINE")?);/* a take read at another speed fits its cue from the reading before the speed change; an older take without it is stretched again */if let (Some(raw),Some(speed))=(take["raw_asset_id"].as_str(),take["speed"].as_f64().filter(|v|(0.5..=2.0).contains(v))){if let Some(r)=s.asset(raw).ok().filter(|r|r["path"].as_str().is_some_and(|p|Path::new(p).is_file())){clip["raw_path"]=r["path"].clone();clip["speed"]=json!(speed);}}}}let format=p["format"].as_str().unwrap_or("wav");if !["wav","mp3","m4a","flac","opus","m4b"].contains(&format)||(format=="m4b"&&timeline){return Err("INVALID_FORMAT".into())}let mut payload=json!({"clips":clips,"normalize":p["normalize"].as_bool().unwrap_or(false),"format":format,"ffmpeg_path":ffmpeg.map(|p|p.to_string_lossy()),"timeline":timeline,"pad_to_ms":if timeline{Some(ms(&p["pad_to_ms"])?)}else{None},"background_path":match &p["background_asset_id"]{Value::Null=>Value::Null,v=>s.asset(v.as_str().filter(|_|timeline).ok_or("INVALID_BACKGROUND")?).map_err(|_|"INVALID_BACKGROUND")?["path"].clone()}});if format=="m4b"{(payload["title"],payload["chapters"])=book(p,segs.len())?;}("render",payload)},
+  "render"=>{let segs=p["segments"].as_array().ok_or("INVALID_SEGMENTS")?;if segs.is_empty(){return Err("EMPTY_RENDER".into())}let timeline=p["timeline"]==true;let ms=|v:&Value|v.as_f64().filter(|x|x.is_finite()&&(0.0..=86_400_000.0).contains(x)).ok_or_else(||"INVALID_TIMELINE".to_string());let mut clips=Vec::new();for seg in segs{let tid=required(seg,"selected_take_id")?;let take=seg["takes"].as_array().and_then(|ts|ts.iter().find(|t|t["id"]==tid)).ok_or("TAKE_NOT_FOUND")?;let asset=s.asset(&required(take,"asset_id")?)?;clips.push(json!({"path":asset["path"],"trim_start_ms":seg["trim_start_ms"].as_f64().unwrap_or(0.0),"trim_end_ms":seg["trim_end_ms"],"gap_ms":seg["gap_ms"].as_f64().unwrap_or(0.0),"fade_in_ms":seg["fade_in_ms"].as_f64().unwrap_or(0.0),"fade_out_ms":seg["fade_out_ms"].as_f64().unwrap_or(0.0),"gain_db":seg["gain_db"].as_f64().unwrap_or(0.0)}));if timeline{let clip=clips.last_mut().unwrap();clip["at_ms"]=json!(ms(&seg["dub_at_ms"])?);clip["rate"]=json!(seg["dub_rate"].as_f64().filter(|r|(1.0..=2.0).contains(r)).ok_or("INVALID_TIMELINE")?);/* a take read at another speed fits its cue from the reading before the speed change; an older take without it is stretched again */if let (Some(raw),Some(speed))=(take["raw_asset_id"].as_str(),take["speed"].as_f64().filter(|v|(0.5..=2.0).contains(v))){if let Some(r)=s.asset(raw).ok().filter(|r|r["path"].as_str().is_some_and(|p|Path::new(p).is_file())){clip["raw_path"]=r["path"].clone();clip["speed"]=json!(speed);}}}}let format=p["format"].as_str().unwrap_or("wav");if !["wav","mp3","m4a","flac","opus","m4b","mp4"].contains(&format)||(format=="m4b"&&timeline){return Err("INVALID_FORMAT".into())}let mut payload=json!({"clips":clips,"normalize":p["normalize"].as_bool().unwrap_or(false),"format":format,"ffmpeg_path":ffmpeg.map(|p|p.to_string_lossy()),"timeline":timeline,"pad_to_ms":if timeline{Some(ms(&p["pad_to_ms"])?)}else{None},"background_path":match &p["background_asset_id"]{Value::Null=>Value::Null,v=>s.asset(v.as_str().filter(|_|timeline).ok_or("INVALID_BACKGROUND")?).map_err(|_|"INVALID_BACKGROUND")?["path"].clone()}});if ["m4b","mp4"].contains(&format){(payload["title"],payload["chapters"])=book(p,segs.len())?;}if format=="mp4"{payload["video"]=match &p["video"]{Value::Null=>json!("9:16"),v if ["9:16","16:9","1:1"].iter().any(|s|v==s)=>v.clone(),_=>return Err("INVALID_FORMAT".into())};for (clip,seg) in payload["clips"].as_array_mut().unwrap().iter_mut().zip(segs){spoken(clip,seg);}}("render",payload)},
   _=>return Err("INVALID_JOB_KIND".into())
  };
  Ok(json!({"protocol":1,"id":id,"operation":op,"payload":payload,"output_dir":s.root.join("jobs").join(id),"models_dir":s.models}))
 }
 pub fn transcript_rows(segments:&[Value])->Result<Vec<Value>>{let mut transcript=Vec::new();for seg in segments{let start=seg["start"].as_f64().ok_or("INVALID_TIMESTAMP")?;let end=seg["end"].as_f64().ok_or("INVALID_TIMESTAMP")?;if start<0.0||end<=start{return Err("INVALID_TIMESTAMP".into())}transcript.push(json!({"id":uuid::Uuid::new_v4().to_string(),"start_ms":(start*1000.0).round(),"end_ms":(end*1000.0).round(),"text":seg["text"],"speaker":seg["speaker"].as_u64(),"overlap_speaker":seg["overlap"].as_u64()}));}Ok(transcript)}
-/// After a separation ends in any state its job folder keeps only worker.log: the stem was imported as an asset, or is a cancelled or failed partial.
-pub fn remove_stems(dir:&Path){for e in fs::read_dir(dir).into_iter().flatten().flatten(){if e.path().extension().is_some_and(|x|x.eq_ignore_ascii_case("flac")){let _=fs::remove_file(e.path());}}}
+/// After a separation or a render ends in any state its job folder keeps only worker.log: the output was imported as an asset, and what is left is a cancelled or failed partial.
+pub fn remove_partials(dir:&Path){
+ // What a killed worker had started may hold its files for a moment longer.
+ for _ in 0..40{let mut left=false;for e in fs::read_dir(dir).into_iter().flatten().flatten(){if e.file_name()!="worker.log"{let p=e.path();left|=if e.file_type().is_ok_and(|t|t.is_dir()){fs::remove_dir_all(p)}else{fs::remove_file(p)}.is_err();}}if !left{break}thread::sleep(Duration::from_millis(50));}
+}
+/// The kinds of job that is done for.
+pub fn leaves_partials(kind:&Value)->bool{kind=="separate"||kind=="render"}
 /// Versions up to 1.0.31 left a second copy of every take and export in `jobs/<id>/`. Deletes a file there only when its exact bytes are an asset (assets are named by their SHA-256, checked again here).
 pub fn remove_imported_copies(root:&Path){
  // What a reading left behind when the app was killed in the middle of it.
@@ -90,7 +103,7 @@ impl Runtime{
  pub fn run_next(&self,store:&Store)->Result<bool>{
   let Some(j)=store.claim_next()? else{return Ok(false)};let mut jobs=vec![j];if jobs[0]["kind"]=="tts"{jobs.extend(store.claim_queued("tts",TTS_BATCH-1).unwrap_or_default());}
   if let Err(e)=self.execute(store,&jobs){if !self.shutdown.load(Ordering::Relaxed){for j in &jobs{let _=store.fail(j["id"].as_str().unwrap_or(""),&e);}}}
-  if let ("separate",Some(id))=(jobs[0]["kind"].as_str().unwrap_or(""),jobs[0]["id"].as_str()){remove_stems(&store.root.join("jobs").join(id));}
+  if let (true,Some(id))=(leaves_partials(&jobs[0]["kind"]),jobs[0]["id"].as_str()){remove_partials(&store.root.join("jobs").join(id));}
   Ok(true)
  }
  /// Runs claimed jobs (one job, or a batch of TTS jobs) on the worker their operation routes to, and reruns what a failing native worker
@@ -133,6 +146,7 @@ impl Runtime{
   let user_python=s.settings().is_ok_and(|x|x["worker_engines"][op]=="python");
   // The separation pack is a Python runtime only the Python worker knows how to fetch and verify.
   let pack=op=="download"&&request["payload"]["model_id"]=="separation-runtime";
+  if engine::native_only(request){return Engine::Rust}
   if self.rust_ops.contains(&op)&&!user_python&&!pack&&engine::native_can_run(request)&&self.native_worker().is_some(){Engine::Rust}else{Engine::Python}
  }
  /// One worker process for one request: its events are applied to the queue as they arrive; the outcome says how it ended.
@@ -165,7 +179,7 @@ impl Runtime{
   if let Some(f)=self.ffmpeg(){cmd.env("VANG_FFMPEG",&f).env("VANG_FFPROBE",f.with_file_name("ffprobe.exe"));}cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::from(log)).env("HF_HUB_DISABLE_TELEMETRY","1");
   #[cfg(windows)] cmd.creation_flags(0x08000000);
   let mut child=cmd.spawn().map_err(|e|format!("WORKER_START: {e}"))?;
-  let job=Job::new();job.adopt(&child);
+  let job=Job::new(0);job.adopt(&child);
   let mut input=child.stdin.take().ok_or("WORKER_STDIN")?;if let Err(e)=writeln!(input,"{request}"){job.kill();let _=child.kill();let _=child.wait();return Err(format!("WORKER_REQUEST: {e}"))}drop(input);
   let stdout=child.stdout.take().ok_or("WORKER_STDOUT")?;let(tx,rx)=std::sync::mpsc::channel();thread::spawn(move||{for line in BufReader::new(stdout).lines(){match line{Ok(s)=>{if tx.send(s).is_err(){break}},Err(_)=>break}}});
   Ok((child,job,rx))
@@ -233,6 +247,7 @@ impl Runtime{
 struct Attempt{result:Option<Value>,failure:Option<String>,code:Option<String>,exit:Option<i32>,pending:std::collections::HashSet<usize>,deferred:Vec<usize>,item_code:Option<String>}
 /// Why the native worker's run must be repeated on Python (code, exit code), or None when its outcome stands.
 fn fallback_reason(run:&Attempt,request:&Value,is_tts:bool)->Option<(String,Option<i32>)>{
+ if engine::native_only(request){return None}
  // An error about the input ends the run for good; an engine failure on an item reruns that item whatever else happened.
  let verdict=run.code.as_deref().is_some_and(|c|!engine::eligible_code(c));
  if is_tts&&!run.deferred.is_empty()&&!verdict{return Some((run.item_code.clone().unwrap_or_default(),run.exit))}

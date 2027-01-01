@@ -11,13 +11,18 @@ const CUE:&str=r"\[\s*(?:chuckle|cười|cuoi|sigh|thở dài|tho dai|clear thro
 const UNIT_TAIL:&str=r"(?:[²³]|\/(?:h|s|l|ha|[cdkm]?m[23²³]?)(?![\p{L}\p{N}]))";
 const PRICE:&str=r"\d{1,3}(?:[.,]\d{3})+";
 const DASH:&str=r"[ \t]*[-–][ \t]*";
-const MONEY:&str=r"[ \t]*[₫đ](?!\p{L})";
+const MONEY:&str=r"[ \t]*(?:[₫đ]|đồng)(?!\p{L})";
 const TO:&str=r"(?:[-–—]|[ \t]+[-–—][ \t]+)";
 const ALONE:&str=r"(?<![\p{L}\p{M}\d.,/:_–—-])";
 const NUM:&str=r"\d+(?:[.,]\d+)*";
 const CLOCK:&str=r"\d{1,2}(?:h(?:\d{2})?|:\d{2})";
 const ENDS:&str=r"(?![\p{L}\p{M}\d²³:])";
 const CHOICE:&str="(?:anh|chị|em|ông|bà|cô|chú|bác|cậu|mợ|dì|thím|cháu|con|bố|mẹ|ba|má|cha|bạn|thầy|vợ|chồng|nội|ngoại|nam|nữ|trai|gái|và|hoặc|hay|có|không|đúng|sai|được|chưa|rồi)";
+const ISO:&str=r"(?:1[5-9]|20)\d{2}([/-])\d{1,2}\2\d{1,2}(?!\d)";
+const DAY_CUE:&str=r"(?<![\p{L}\p{M}])((?:ngày(?<!(?:mỗi|một|hàng|hằng)[ \t]+ngày)|hôm|mùng|mồng|tết|dịp|tuần(?<!(?:mỗi|một|hàng|hằng)[ \t]+tuần)|hạn|(?:lễ|lịch)(?:[ \t]+\p{L}+)?:?)[ \t]+(?:từ[ \t]+)?|(?<!(?:t[ỷỉ] lệ|sĩ số|trung bình)[ \t]*:?[ \t]+)(?:từ|nghỉ|trong|diễn ra)[ \t]+)";
+const SEP:&str=r"\)?[ \u00a0.–-]?";
+const BELOW:&str=r"(?:(?<![\p{L}\p{M}])(?:(?:lệch|lỗ|độ sâu|độ cao|mực nước|biển|số dư|nhuận)(?:[ \t]+|[ \t]*[:(][ \t]*)|(?:từ|đến|tới|và|hay|là|còn|xuống|bằng)[ \t]+))";
+const LOOSE:&str=r"(?<![\p{L}\p{M}\d.,/_–—)%°²³-])(?<!\d[ \t]?(?!(?:đến|tới|và|hay|là|còn)[ \t])[\p{L}°%²³$€]{0,4}[ \t])";
 const MARK_AHEAD:&str=r"(?=\[[^\]]{0,60}\])";
 pub const NARRATOR:&str="Người dẫn";
 /// Characters a segment holds at most, counted as JavaScript does (UTF-16 units).
@@ -60,7 +65,7 @@ impl Dictionary{
  pub fn new(entries:&Value)->Self{
   let word=|s:&str|has(re!("u",r"^[\p{L}\p{M}\p{N}]$"),s);let mut readings=BTreeMap::new();let mut all:Vec<(&String,&str)>=entries.as_object().into_iter().flatten().filter_map(|(k,v)|Some((k,v.as_str()?))).filter(|(k,_)|!k.is_empty()).collect();
   // Of two spellings of one key the NFC one, sorted last, wins.
-  all.sort_by_key(|(k,_)|**k==nfc(k));for (k,v) in all{readings.insert(nfc(k),v.to_string());}
+  all.sort_by_key(|(k,_)|**k==nfc(k));for (k,v) in all{readings.insert(fix_eth(&nfc(k)),v.to_string());}
   let mut by:HashMap<char,Vec<_>>=HashMap::new();
   for (k,v) in readings{let (first,last)=(k.chars().next().unwrap(),k.chars().last().unwrap());let bounds=(word(&first.to_string()),word(&last.to_string()));by.entry(first).or_default().push((k,v,bounds.0,bounds.1));}
   for keys in by.values_mut(){keys.sort_by_key(|k|std::cmp::Reverse(len(&k.0)));}
@@ -80,9 +85,48 @@ impl Dictionary{
 
 /// The text a job sends: dictionary, number, unit and markup rules on the spoken parts, pause marks and cues as they are.
 pub fn normalize(s:&str,dictionary:&Dictionary)->String{
- let s=nfc(s);let (mut out,mut at)=(String::with_capacity(s.len()),0);
+ let s=fix_eth(&nfc(s));let (mut out,mut at)=(String::with_capacity(s.len()),0);
  for m in re!("iu",PAUSE,"|",CUE).find_iter(&s){out.push_str(&normalize_spoken(&s[at..m.start()],dictionary));out.push_str(&s[m.range()]);at=m.end();}
  out.push_str(&normalize_spoken(&s[at..],dictionary));out
+}
+fn fix_eth(s:&str)->String{
+ if !s.contains(['\u{d0}','\u{f0}']){return s.into()}
+ let s=sub(re!("u",r"(?<![\p{L}\p{M}])[B-DF-HJ-NP-TV-Z\u00d0]*\u00d0"),s,|g|g(0).replace('\u{d0}',"Đ"));
+ put(re!("u",r"(?<![\p{L}\p{M}/])\u00f0(?=\p{L})"),&s,"đ")
+}
+// Numbers are at most 15 digits here, and one that is missing counts as 0.
+fn int(s:String)->u32{s.parse().unwrap_or(0)}
+fn is_day(d:u32,m:u32)->bool{d>0&&(1..=12).contains(&m)&&d<=[31,29,31,30,31,30,31,31,30,31,30,31][m as usize-1]}
+fn day_month(d:u32,m:u32)->String{if m==4{format!("{d} tháng tư")}else{format!("{d} tháng {m}")}}
+fn full_year(yy:u32,born:bool)->u32{use chrono::Datelike;if !born&&(30..40).contains(&yy){return yy}yy+if yy<(if born{chrono::Local::now().year() as u32%100+1}else{30}){2000}else{1900}}
+fn dots(n:&str)->String{n.char_indices().fold(String::new(),|mut out,(i,c)|{if i>0&&(n.len()-i).is_multiple_of(3){out.push('.');}out.push(c);out})}
+fn digits(s:&str)->String{s.chars().filter(char::is_ascii_digit).collect()}
+/// Digits of a phone number without its 0 or 84, in groups the engine reads one by one; groups typed that way already are kept.
+fn phone_groups(n:&str)->[&str;3]{let (a,b)=if n.starts_with("24")||n.starts_with("28"){(2,6)}else{(3,6)};[&n[..a],&n[a..b],&n[b..]]}
+fn read_numbers(s:&str)->String{
+ if !s.contains(|c:char|c.is_ascii_digit()){return s.into()}
+ let s=sub(re!("iu",r"(?<![\p{L}\p{M}\d+]|\d[.,])((?:hotline|tổng đài|đầu số)[ \t]+)?(?<![\p{L}\p{M}\d+])(?:\((?=0\d{2,3}\)))?(0(?:[35789]\d(?:",SEP,r"\d){7}|2\d(?:",SEP,r"\d){8}))(?![.,:]?\d|/[1-9]|[–-]\d{1,2}(?!\d)|[ \u00a0][1-9]\d{2})"),s,|g|{let (cue,d)=(g(1),digits(&g(2)));if d==g(0)[cue.len()..]{return g(0)}let mut typed=put(re!("",r"\D+"),&g(2)," ");if !has(re!("",r"^\d{3,4}(?: \d{3,4}){2}$"),&typed){typed=format!("0{}",phone_groups(&d[1..]).join(" "));}if cue.is_empty(){typed}else{let (a,rest)=typed.split_once(' ').unwrap_or_default();format!("{cue}({a}) {rest}")}});
+ let s=put(re!("",r"(?<=\d{3})\/(?=0\d{2,3} \d{3,4} \d{3,4}(?!\d))"),&s,", ");
+ let s=sub(re!("u",r"(?:\(\+84\)|\+84)[ \u00a0.–-]?(?:\(0\)[ \u00a0]?)?\(?((?:[35789](?:",SEP,r"\d){8}|2(?:",SEP,r"\d){9}))(?![.,]?\d)"),&s,|g|if has(re!("",r"^\+(?:\d+|84(?: \d{2,4}){2,4}|84(?:[.–-]\d{2,4}){2,4})$"),&g(0)){g(0)}else{format!("+84 {}",phone_groups(&digits(&g(1))).join(" "))});
+ let s=sub(re!("iu",r"(?<![\p{L}\p{M}])((?:hotline|tổng đài|đầu số|gọi|điện thoại|liên hệ|s?đt|cskh)[ \t]*:?[ \t]+(?:số[ \t]+)?)(1[89]00(?:[ .–-]?\d){4}(?:(?:[ .–-]?\d){2})?)(?![.,]?\d|[ .–-]\d)"),&s,|g|g(1)+&digits(&g(2)));
+ let s=sub(re!("u",r"(?<![\p{L}\p{M}\d.,/:_-])(",ISO,")",DASH,"(?=",ISO,")"),&s,|g|format!("{} đến ",g(1)));
+ let s=sub(re!("u",r"((?:[Nn]gày|[Mm]ùng|[Mm]ồng)[ \t]+)?(?<![\p{L}\p{M}\d.,/:_-])((?:1[5-9]|20)\d{2})([/-])(\d{1,2})\3(\d{1,2})(?![\p{L}\p{M}\d]|[.,/:-]\d|\/)(?<!(?:[Ss]ố|[Nn]hà|chỉ|[Hh]ẻm|[Nn]gõ|[Kk]iệt|[Đđ]ường|(?<![\p{L}\p{M}])(?:[Ởở]|[Tt]ại))[ \t:]+[\d/-]+)(?!(?<=(?<!(?:[Nn]gày|[Mm]ùng|[Mm]ồng)[ \t]+)\b\d{4}\/[\d/]+)[ \t]+(?:đường|phố|hẻm|ngõ|ngách|kiệt|phường)(?![\p{L}\p{M}]))(?!(?<=(?<!(?:[Nn]gày|[Mm]ùng|[Mm]ồng)[ \t]+)\b\d{4}\/(?:[1-9]\/\d+|\d+\/[1-9]))[ \t]+\p{Lu})"),&s,|g|{let (d,m)=(int(g(5)),int(g(4)));if !is_day(d,m){return g(0)}format!("{}{} năm {}",if g(1).is_empty(){"ngày ".into()}else{g(1)},day_month(d,m),g(2))});
+ let s=sub(re!("iu",r"(?<![\p{L}\p{M}])((?:sinh(?:[ \t]+vào)?(?:[ \t]+ngày)?|ngày|hôm|sáng|trưa|chiều|tối|đêm|khuya)[ \t]+)(\d{1,2})([./-])(\d{1,2})\3(\d{2})(?:([ \t]*(?:đến|tới|[-–])[ \t]*)(\d{1,2})\3(\d{1,2})\3(\d{2}))?(?![\p{L}\p{M}\d]|[.,/-]\d)"),&s,|g|{
+  let n=|i|int(g(i));let to=!g(6).is_empty();if !is_day(n(2),n(4))||(to&&!is_day(n(7),n(8))){return g(0)}
+  let end=if to{format!(" đến ngày {} năm {}",day_month(n(7),n(8)),full_year(n(9),false))}else{String::new()};
+  format!("{}{}{} năm {}{end}",g(1),if has(re!("iu",r"(?:ngày|hôm)[ \t]+$"),&g(1)){""}else{"ngày "},day_month(n(2),n(4)),full_year(n(5),has(re!("iu","^sinh"),&g(1))))});
+ let weak=re!("iu",r"^(?:từ|nghỉ|trong|diễn ra)[ \t]+$");
+ let s=sub(re!("iu",DAY_CUE,r"(\d{1,2})",DASH,r"(\d{1,2})/(\d{1,2})(?![\p{L}\p{M}\d²³]|[ \t]*[/%]|[.,:-]\d)(?=[ \t]+((?:ngày|tuần|tháng)(?![ \t]+(?:nào|này|nay|sau|tới|đó|trong)(?![\p{L}\p{M}]))|(?:giờ|phút|giây|tiếng|buổi|tiết|điểm|câu|lớp|trường hợp|dân số)|(?<=/1[ \t]+)(?:người|em|bạn|học sinh|sinh viên|học viên|giáo viên|nhân viên|ca|phòng|nhóm|tổ|đội|bàn|hộ|suất|phần|lần|trận|bài|bộ|hộp|gói))(?![\p{L}\p{M}])|)"),&s,|g|{let (a,b,m)=(int(g(2)),int(g(3)),int(g(4)));if a>0&&a<b&&is_day(b,m)&&(b>m||!has(weak,&g(1)))&&(g(5).is_empty()||!has(re!("iu",r"^(?:từ|nghỉ|trong|diễn ra|tuần)[ \t]+$"),&g(1))){format!("{}{a} đến {}",g(1),day_month(b,m))}else{g(0)}});
+ let s=sub(re!("iu",DAY_CUE,r"?(?<![\p{L}\p{M}\d.,/:_–-])(\d{1,2})/(\d{1,2})(/\d{4})?",DASH,r"(\d{1,2})/(\d{1,2})(/\d{4})?(?![\p{L}\p{M}\d]|[.,/:-]\d|/)"),&s,|g|{
+  let (cue,d,m,y,d2,m2,y2)=(g(1),int(g(2)),int(g(3)),g(4),int(g(5)),int(g(6)),g(7));let (dated,cued)=(!y.is_empty()||!y2.is_empty(),!cue.is_empty());
+  if !(is_day(d,m)&&is_day(d2,m2)&&(dated||d>m||d2>m2||cued&&!has(weak,&cue))&&(!y.is_empty()||(m,d)<(m2,d2)||m>m2+5)){return g(0)}
+  if !cued&&!dated{return format!("{}/{} đến {}/{}",g(2),g(3),g(5),g(6))}
+  let year=|y:&str|y.strip_prefix('/').map_or(String::new(),|y|format!(" năm {y}"));
+  format!("{cue}{}{}{} đến ngày {}{}",if has(re!("iu",r"(?:ngày|hôm|mùng|mồng)[ \t]+$"),&cue){""}else{"ngày "},day_month(d,m),year(&y),day_month(d2,m2),year(&y2))});
+ let s=sub(re!("iu",r"(?<![\p{L}\p{M}])(tháng[ \t]+)(\d{1,2})",DASH,r"(\d{1,2})(?:/|[ \t]+năm[ \t]+)(\d{4})(?![\d/-])"),&s,|g|{let (a,b)=(int(g(2)),int(g(3)));if a>0&&a<b&&b<=12{format!("{}{a} đến tháng {b} năm {}",g(1),g(4))}else{g(0)}});
+ let s=sub(re!("iu",r"(?<![\p{L}\p{M}\d.,/:_–-])(\d{1,2}/\d{4})",DASH,r"(?=(?:tháng[ \t]+)?\d{1,2}/\d{4}(?![\d/-]))"),&s,|g|format!("{} đến ",g(1)));
+ let s=sub(re!("iu",r"(?<![\p{L}\p{M}])(t[ỉỷ] số(?![ \t]+\d)(?:[ \t]+(?:của|trận đấu|trận|chung cuộc|chung kết|cuối cùng|hiện tại|hiệp (?:một|hai|[12])))*(?:(?:[ \t]+(?:đang|hiện|vẫn|tạm))?[ \t]+là|[ \t]*:)?[ \t]+)(\d{1,2})[ \t]*[-–—][ \t]*(\d{1,2})(?![\p{L}\p{M}\d]|[ \t]*(?:%|phần trăm|lần)|[/.,:]\d|[ \t]*[-–—][ \t]*\d)"),&s,|g|format!("{}{} {}",g(1),g(2),g(3)));
+ sub(re!("u",r"(?<![\p{L}\p{M}\d.,])([1-9]\d{6,14})(",DASH,r"|[ \t]+(?:đến|tới|hoặc)[ \t]+)([1-9]\d{6,14})(?=[ \t]*(?:[₫đĐ]|[đĐ]ồng|ĐỒNG)(?!\p{L}))|(?<![\p{L}\p{M}\d.,])([1-9]\d{6,14})(?=[ \t]*(?:(?:đồng|ĐỒNG|Đồng(?![ \t]+(?!Việt Nam)\p{Lu}))(?![ \t]+(?:ý|thời|loạt|hồ|nghiệp|bộ|tình|hành|đội|sở hữu|chí|kiểm(?![ \t]+tra)|giá(?![ \t]+trị)))|[đĐ]ô [lL]a)(?!\p{L}))"),&s,|g|if g(4).is_empty(){format!("{}{}{}",dots(&g(1)),if g(2).contains(char::is_alphabetic){g(2)}else{" đến ".into()},dots(&g(3)))}else{dots(&g(4))})
 }
 fn read_ranges(s:&str)->String{
  let units=re!("u",ALONE,"(-?",NUM,r"([ \t]?(?:°[CF]?|%|km/h|m/s|km[2²]|m[23²³]|kWh|km|cm|mm|kg|mg|ml|tr|GB|MB|TB|m|g|l|L|k|nghìn|ngàn|triệu|tỷ|tỉ)))",TO,"(?=-?",NUM,r"\2",ENDS,")|",ALONE,"(([$€¥£₩₫])",NUM,"[KMB]?)",TO,r"(?=\4\d)|",ALONE,"(",CLOCK,")",TO,"(?=",CLOCK,ENDS,")|",ALONE,r"(\d{1,2})[-–—](?=\d{1,2}h(?:\d{2})?",ENDS,")");
@@ -92,8 +136,9 @@ fn read_ranges(s:&str)->String{
  sub(re!("",r"\+84(?:[.–-]\d{2,4}){2,4}(?!\d)"),&s,|g|g(0).replace(['.','–','-']," "))
 }
 fn normalize_spoken(s:&str,dictionary:&Dictionary)->String{
- let s=read_ranges(&dictionary.apply(&strip_markup(&nfc(s))));let number=|s:String|s.parse::<u32>().unwrap_or(0);
- let s=sub(re!("",r"\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b"),&s,|g|format!("{} tháng {} năm {}",number(g(1)),number(g(2)),g(3)));
+ let s=dictionary.apply(&strip_markup(&nfc(s)));let s=if s.contains('\u{2212}'){put(re!("u",r"\u2212(?<=(?:[\d)%°²³][ \t]*|[\p{L}\p{M}])\u2212|[\p{L}\p{M}][ \t]+\u2212(?=[ \t]))"),&s,"-")}else{s};let s=read_ranges(&read_numbers(&s));
+ let s=if s.contains(['-','\u{2212}']){put(re!("imu",r"(?=[-\u2212])",LOOSE,r"(?:\u2212(?=[$€¥£₩₫₿₹₽]?\d)|-(?=[$€¥£₩₫₿₹₽]\d)|(?<=",BELOW,r"|[(\[:=,;][ \t]*)-(?=\d[\d.,]*[ \t]?(?:USD|EUR|euro|VND|VNĐ|JPY|GBP|CNY)(?![\p{L}\p{M}\d²³]))|(?<=",BELOW,r")-(?=\d[\d.,]*[ \t]?[cdmn]?m(?![\p{L}\p{M}\d²³]))|(?<!^[ \t]*)-(?=\d[\d.,]*[ \t]?(?:km/h|m/s|dB)(?![\p{L}\p{M}\d²³])))"),&s,"âm ")}else{s};
+ let s=sub(re!("",r"\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b"),&s,|g|format!("{} năm {}",day_month(int(g(1)),int(g(2))),g(3)));
  let s=sub(re!("iu",r"((?<![\d.,])",PRICE,"(?=",DASH,PRICE,MONEY,r")|(?<![\p{L}\d.,/])\d{1,3}(?=[-–]",PRICE,MONEY,r")|\d(?=",DASH,r"\d[\d.,]*[ \t]*k[gm]",UNIT_TAIL,"))",DASH),&s,|g|format!("{} đến ",g(1)));
  let s=sub(re!("u",r"(\p{L}\d*)(?:[-–_]|(?<!\d)\.)(?=",PRICE,MONEY,")"),&s,|g|format!("{} - ",g(1)));
  let s=sub(re!("",r"(\d[\d.,]*)\s*[₫đ](?=\s|[.,;!?]|$)"),&s,|g|if has(re!("",r"\d{7}"),&g(1)){format!("{}đ",g(1))}else{format!("{} đồng",g(1))});
@@ -104,7 +149,7 @@ fn normalize_spoken(s:&str,dictionary:&Dictionary)->String{
  let s=put(re!("u",r"(?<![\p{L}\d])[-\u2212](?=\d+,\d|\d[\d.,]*\s*đ(?!\p{L}))"),&s,"âm ");
  let s=sub(re!("u",r"(?<![\p{L}\d.,])(\d[\d.,]*)k(?![\p{L}\d])"),&s,|g|format!("{} nghìn",g(1)));
  let s=sub(re!("u",r"(?<![\p{L}\d.,])(\d+)[.,](\d+)B(?![\p{L}\d])"),&s,|g|format!("{},{} tỷ",g(1),g(2)));
- let s=sub(re!("",r"(?<![\d.,])(\d{1,2})\.(\d{4})(?!\d|[.,]\d)"),&s,|g|if (1..=12).contains(&number(g(1)))&&!(1900..=2100).contains(&number(g(2))){format!("{} chấm {}",g(1),g(2).chars().map(String::from).collect::<Vec<_>>().join(" "))}else{g(0)});
+ let s=sub(re!("",r"(?<![\d.,])(\d{1,2})\.(\d{4})(?!\d|[.,]\d)"),&s,|g|if (1..=12).contains(&int(g(1)))&&!(1900..=2100).contains(&int(g(2))){format!("{} chấm {}",g(1),g(2).chars().map(String::from).collect::<Vec<_>>().join(" "))}else{g(0)});
  sub(re!("u",r"([₿₹₽¢])\s*(\d(?:[\d.,]*\d)?)|(\d(?:[\d.,]*\d)?)\s*([₿₹₽¢])"),&s,|g|format!("{}{} {}",g(2),g(3),match (g(1)+&g(4)).as_str(){"₿"=>"bitcoin","₹"=>"rupi","₽"=>"rúp",_=>"xu"}))
 }
 
@@ -176,6 +221,58 @@ pub fn chunks(text:&str,book:bool)->Vec<Chunk>{
  for (speaker,lines,chapter) in blocks{pending=chapter.or(pending);for text in split_text(&lines.join("\n")){out.push(Chunk{speaker:speaker.clone(),text,chapter:pending.take()});}}
  out
 }
+
+// ---- The words of a take and when each is said -----------------------------------------------------------------------------------------
+/// A stretch of a script: a word with the ms of the take it starts at, or what stands between two words.
+pub type Part=(String,Option<i64>);
+fn words(s:&str)->impl Iterator<Item=std::ops::Range<usize>>+'_{re!("u",r"[\p{L}\p{N}]+").find_iter(s).map(|m|m.range())}
+/// The text with pause marks, cues and tags blanked to the same number of bytes, so a word's place in it is its place in the script.
+fn words_only(s:&str)->String{[pause(),re!("iu",CUE),re!("",r"<\/?en>")].into_iter().fold(s.to_string(),|t,mark|sub(mark,&t,|g|" ".repeat(g(0).len())))}
+fn pause_ms(mark:&str)->f64{re!("",r"(\d+(?:[.,]\d+)?)\s*(ms)?").find(mark).map_or(1000.0,|m|group(&m,mark,1).replace(',',".").parse().unwrap_or(0.0)*if m.group(2).is_some(){1.0}else{1000.0})}
+fn syllables(word:&str)->f64{
+ if has(re!("u",r"^\p{N}+$"),word){return 1.7*len(word) as f64}
+ let bare=put(re!("u",r"\p{M}"),&icu_normalizer::DecomposingNormalizerBorrowed::new_nfd().normalize(word),"");(re!("i","[aeiouy]+").find_iter(&bare).count() as f64).max(1.0)
+}
+/// As Math.round does it.
+fn round(x:f64)->i64{(x+0.5).floor() as i64}
+/// `estimatedParts`: the speech between `from` and `to` shared out by syllables, with a rest after punctuation and the length of every pause mark.
+fn estimated_parts(src:&str,from:f64,to:f64)->Vec<Part>{
+ let blank=words_only(src);let pieces:Vec<_>=words(&blank).collect();
+ let gaps:Vec<&str>=pieces.iter().enumerate().map(|(i,p)|if i>0{&src[pieces[i-1].end..p.start]}else{""}).collect();
+ let pauses:Vec<f64>=gaps.iter().map(|g|pause().find_iter(g).map(|m|pause_ms(&g[m.range()])).sum()).collect();
+ let rests:Vec<f64>=gaps.iter().map(|g|{let p=put(pause(),g,"");if p.contains(['.','!','?','…','\n']){2.2}else if p.contains([',',';',':','–','—']){1.0}else{0.0}}).collect();
+ let spoken:Vec<f64>=pieces.iter().map(|p|syllables(&src[p.clone()])).collect();let sum=|a:&[f64]|a.iter().sum::<f64>();
+ let unit=(to-from-sum(&pauses)).max(0.0)/(sum(&rests)+sum(&spoken)).max(1.0);let (mut at,mut end,mut parts)=(from,0,Vec::new());
+ for (i,p) in pieces.into_iter().enumerate(){let start=at+pauses[i]+rests[i]*unit;at=start+spoken[i]*unit;
+  if p.start>end{parts.push((src[end..p.start].to_string(),None));}parts.push((src[p.clone()].to_string(),Some(round(start))));end=p.end;}
+ if end<src.len(){parts.push((src[end..].to_string(),None));}parts
+}
+/// `matchWords`: for each script word the start of the heard word it is, by the longest common subsequence.
+fn match_words(script:&[String],heard:&[(String,f64)])->Vec<Option<f64>>{
+ let h:Vec<(String,f64)>=heard.iter().flat_map(|(t,at)|{let t=nfc(t).to_lowercase();words(&t).map(|r|(t[r].to_string(),*at)).collect::<Vec<_>>()}).collect();
+ let (n,m)=(script.len(),h.len());let mut found=vec![None;n];if n==0||m==0||n*m>4_000_000{return found}
+ let at=|i:usize,j:usize|i*(m+1)+j;let mut l=vec![0i32;(n+1)*(m+1)];
+ for i in (0..n).rev(){for j in (0..m).rev(){l[at(i,j)]=if script[i]==h[j].0{l[at(i+1,j+1)]+1}else{l[at(i+1,j)].max(l[at(i,j+1)])};}}
+ let (mut i,mut j)=(0,0);while i<n&&j<m{if script[i]==h[j].0{found[i]=Some(h[j].1);i+=1;j+=1;}else if l[at(i+1,j)]>=l[at(i,j+1)]{i+=1;}else{j+=1;}}
+ found
+}
+/// `karaokeParts`: the estimate, with every word that was heard moved to its real start and the ones between two of those keeping their share of the time there.
+pub fn karaoke_parts(text:&str,heard:&[(String,f64)],from:f64,to:f64)->Vec<Part>{
+ let mut parts=estimated_parts(&nfc(text),from,to);let said:Vec<usize>=(0..parts.len()).filter(|&i|parts[i].1.is_some()).collect();
+ let real=match_words(&said.iter().map(|&i|parts[i].0.to_lowercase()).collect::<Vec<_>>(),heard);let guess:Vec<f64>=said.iter().map(|&i|parts[i].1.unwrap_or(0) as f64).collect();
+ let (mut last,mut i)=((from,from),0);
+ while i<said.len(){
+  let n=(i..said.len()).find(|&n|real[n].is_some()).unwrap_or(said.len());let next=if n<said.len(){(guess[n],real[n].unwrap_or(0.0))}else{(to,to)};
+  let scale=(next.1-last.1).max(0.0)/(next.0-last.0).max(1.0);
+  while i<n{parts[said[i]].1=Some(round(last.1+(guess[i]-last.0)*scale));i+=1;}
+  if n<said.len(){parts[said[n]].1=Some(round(next.1));}last=next;i+=1;}
+ parts
+}
+/// What a video shows of a take: `karaoke_parts` of the text without its markup, pause marks, cues and tags.
+pub fn shown_parts(text:&str,heard:&[(String,f64)],from:f64,to:f64)->Vec<Part>{
+ karaoke_parts(&strip_markup(&nfc(text)),heard,from,to).into_iter().map(|(t,at)|if at.is_some(){(t,at)}else{(collapse(&words_only(&put(re!("",r"<\/?en>"),&t,""))),at)}).collect()
+}
+
 /// The title of an M4B and its chapters: the first segment of each and its name.
 pub type Book=(Option<String>,Vec<(usize,String)>);
 /// The `Book` of a text whose segments start these chapters: a segment belongs to the nearest chapter start before it, and those before the first form `P0`.

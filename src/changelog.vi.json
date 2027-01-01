@@ -1,4 +1,11 @@
 [
+ {"version": "2.4.0", "date": "2027-01-01", "changes": [
+  "Lưu bản đọc thành video MP4 có chữ trên màn hình, từng từ sáng lên khi được đọc. Chọn khung dọc 9:16, ngang 16:9 hoặc vuông 1:1.",
+  "Thu giọng của bạn ngay trong Vang: bấm \"Thu giọng\", đọc một đoạn ngắn, nghe lại rồi dùng làm giọng đọc. Bản thu chỉ nằm trên máy của bạn.",
+  "Mở được tệp PDF có chữ (giữ chương, bỏ đầu trang và số trang), và đọc đúng tệp Word cũ dùng phông .VnTime hoặc VNI.",
+  "Nghe tiếp từ chỗ đã dừng lần trước, xem còn bao nhiêu phút và hẹn giờ dừng. Tốc độ đọc giờ chọn ở một chỗ.",
+  "Đọc đúng hơn số tiền dài, số âm, năm viết tắt, tỷ số, khoảng ngày tháng, số điện thoại và chữ Đ gõ nhầm."
+ ]},
  {"version": "2.3.0", "date": "2027-01-01", "changes": [
   "Từ bản sau, một lần cập nhật thường chỉ tải khoảng 20 MB thay vì hơn 200 MB: Vang chỉ tải phần thật sự thay đổi.",
   "Mất mạng khi đang tải bản mới thì Vang tự tải tiếp từ chỗ dừng. Bạn cũng dừng và tải tiếp được trong Cài đặt.",

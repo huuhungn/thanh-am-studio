@@ -20,11 +20,11 @@ const mock=(segments?:any[])=>{
 const formats=async(page:any)=>{await page.getByRole('button',{name:'Tùy chọn lưu',exact:true}).click();return page.getByRole('combobox',{name:'Định dạng âm thanh'});};
 const calls=(page:any,cmd:string)=>page.evaluate((c:string)=>(window as any).__calls.filter((x:any)=>x.cmd===c).map((x:any)=>x.args),cmd);
 
-for(const [value,label] of [['wav','WAV'],['mp3','MP3'],['m4a','M4A'],['flac','FLAC'],['opus','Opus'],['m4b','M4B (sách nói, có chương)']]){
+for(const [value,label] of [['wav','WAV'],['mp3','MP3'],['m4a','M4A'],['flac','FLAC'],['opus','Opus'],['m4b','M4B (sách nói, có chương)'],['mp4','MP4 (video có chữ)']]){
  test(`${value} is offered, sent as payload.format and saved with a ${value} file name and filter`,async({page})=>{
   await page.addInitScript(mock);await page.goto('/');await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
   const menu=await formats(page);await expect(menu).toHaveValue('mp3');
-  await expect(menu.locator('option')).toHaveText(['MP3','WAV','M4A','FLAC','Opus','M4B (sách nói, có chương)']);
+  await expect(menu.locator('option')).toHaveText(['MP3','WAV','M4A','FLAC','Opus','M4B (sách nói, có chương)','MP4 (video có chữ)']);
   await menu.selectOption(value);await page.getByRole('button',{name:'Lưu âm thanh',exact:true}).click();
   await expect.poll(async()=>(await calls(page,'enqueue_job')).length).toBe(1);
   expect((await calls(page,'enqueue_job'))[0].payload.format).toBe(value);
@@ -52,6 +52,27 @@ test('M4B without chapters is a plain file with a title, and other formats send 
  for(const f of ['m4b','m4a']){await (await formats(page)).selectOption(f);await page.getByRole('button',{name:'Lưu âm thanh',exact:true}).click();await expect.poll(async()=>(await calls(page,'enqueue_job')).at(-1)?.payload.format).toBe(f);}
  const [m4b,m4a]=(await calls(page,'enqueue_job')).map((c:any)=>c.payload);
  expect([m4b.title,m4b.chapters]).toEqual(['Xuất',[]]);expect('title' in m4a||'chapters' in m4a).toBe(false);
+});
+test('MP4 asks for the shape, keeps the choice and sends it with the titles; no other format has the control',async({page})=>{
+ await open(page,[{},{chapter:'Mở đầu'}]);
+ const menu=await formats(page),shape=page.getByRole('combobox',{name:'Khung hình'});await expect(shape).toHaveCount(0);
+ await menu.selectOption('mp4');await expect(shape).toHaveValue('9:16');await expect(shape.locator('option')).toHaveText(['Dọc 9:16','Ngang 16:9','Vuông 1:1']);
+ await menu.focus();await page.keyboard.press('Tab');await expect(shape).toBeFocused();await shape.selectOption('1:1');
+ await page.getByRole('button',{name:'Lưu âm thanh',exact:true}).click();await expect.poll(async()=>(await calls(page,'enqueue_job')).length).toBe(1);
+ const {payload}=(await calls(page,'enqueue_job'))[0];expect([payload.format,payload.video,payload.title,payload.chapters]).toEqual(['mp4','1:1','Xuất',[{index:1,title:'Mở đầu'}]]);
+ expect((await calls(page,'plugin:dialog|save'))[0].options.filters[0].name).toBe('Video');
+ await page.reload();await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
+ await expect(await formats(page)).toHaveValue('mp4');await expect(shape).toHaveValue('1:1');
+ await page.getByRole('combobox',{name:'Định dạng âm thanh'}).selectOption('mp3');await expect(shape).toHaveCount(0);
+});
+test('MP4 follows the subtitle timeline and can be one file per chapter',async({page})=>{
+ await open(page,[{chapter:'P1',cue_start_ms:0,cue_end_ms:4000},{chapter:'P2',cue_start_ms:5000,cue_end_ms:9000}]);
+ const save=async(box:string,jobs:number)=>{await page.getByRole('checkbox',{name:box}).check();await page.getByRole('button',{name:'Lưu âm thanh',exact:true}).click();await expect.poll(async()=>(await calls(page,'enqueue_job')).length).toBe(jobs);};
+ await (await formats(page)).selectOption('mp4');await save('Theo mốc phụ đề',1);
+ await formats(page);await page.getByRole('checkbox',{name:'Theo mốc phụ đề'}).uncheck();await save('Mỗi chương một tệp',3);
+ const [dub,one,two]=(await calls(page,'enqueue_job')).map((c:any)=>c.payload);
+ expect([dub.video,dub.timeline,dub.segments[1].dub_at_ms,dub.chapters.length]).toEqual(['9:16',true,5000,2]);
+ expect([one,two].map(p=>[p.video,p.name,p.title,p.chapters])).toEqual([['9:16','001-P1',undefined,[{index:0,title:'P1'}]],['9:16','002-P2',undefined,[{index:0,title:'P2'}]]]);
 });
 test('M4B holds at most 1,000 chapters: more is refused before the save dialog',async({page})=>{
  await open(page,Array.from({length:1001},(_,i)=>({chapter:'P'+i})));

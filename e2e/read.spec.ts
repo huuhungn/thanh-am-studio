@@ -3,17 +3,17 @@ test.use({storageState:{cookies:[],origins:[]}});
 // The main path of the app: paste text, press one button, hear it from top to bottom, save it as one file. Tauri is mocked by a small store that behaves like the
 // real one where it matters here: jobs run one after another, a finished one adds a take to the saved project, and only a segment's first take is selected by it.
 const wav=(ms:number)=>{const rate=8000,n=Math.round(rate*ms/1000),b=Buffer.alloc(44+n*2);b.write('RIFF',0);b.writeUInt32LE(36+n*2,4);b.write('WAVEfmt ',8);b.writeUInt32LE(16,16);b.writeUInt16LE(1,20);b.writeUInt16LE(1,22);b.writeUInt32LE(rate,24);b.writeUInt32LE(rate*2,28);b.writeUInt16LE(2,32);b.writeUInt16LE(16,34);b.write('data',36);b.writeUInt32LE(n*2,40);return b;};
-type Options={voice?:boolean;jobMs?:number;fail?:string;askMs?:number;full?:number;file?:string}; // `full`: so many jobs can be stored before the disk is full
-const mock=({voice=true,jobMs=60,fail,askMs=0,full=Infinity,file='C:/sách/Bến sông.epub'}:Options)=>{
+type Options={voice?:boolean;jobMs?:number;fail?:string;askMs?:number;full?:number;file?:string;oldFont?:boolean;len?:number}; // `full`: so many jobs can be stored before the disk is full
+const mock=({voice=true,jobMs=60,fail,askMs=0,full=Infinity,file='C:/sách/Bến sông.epub',oldFont=false,len=300}:Options)=>{
  const w=window as any;w.isTauri=true;w.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:()=>{}};
  const now=()=>new Date().toISOString(),copy=(v:any)=>JSON.parse(JSON.stringify(v)),stored=JSON.parse(sessionStorage.getItem('store')??'{}'),projects:any[]=stored.projects??[],jobs:any[]=stored.jobs??[],played:string[]=[];addEventListener('pagehide',()=>sessionStorage.setItem('store',JSON.stringify({projects,jobs}))); // what is stored outlives a restart of the app
  const model=(id:string,engine:string,installed:boolean)=>({id,name:id,engine,installed,revision:'r',license:'MIT',description:'',kind:'model'}),models=[model('vieneu-v3','tts',voice),model('whisper-small','stt',false),model('whisper-turbo','stt',false)];
- w.db={projects,jobs,models,played,saved:null as string|null};
- const play=AudioBufferSourceNode.prototype.start;AudioBufferSourceNode.prototype.start=function(...at:any[]){played.push(`j${Math.round((this.buffer!.duration*1000-300)/10)}`);return play.apply(this,at as any);}; // job n makes a take of 300+10n ms, so its length says which one sounds
+ w.db={projects,jobs,models,played,from:[] as number[],saved:null as string|null};
+ const play=AudioBufferSourceNode.prototype.start;AudioBufferSourceNode.prototype.start=function(...at:any[]){w.db.from.push(Math.round((at[1]??0)*1000));played.push(`j${Math.round((this.buffer!.duration*1000-len)/10)}`);return play.apply(this,at as any);}; // job n makes a take of 300+10n ms, so its length says which one sounds
  const pump=()=>{const j=jobs.findLast(x=>x.status==='queued'); // the oldest first, as the store does
   if(!j||jobs.some(x=>x.status==='running'))return;j.status='running';setTimeout(()=>{if(j.status!=='running')return pump();
   if(j.kind==='tts'){if(fail&&j.payload.text.includes(fail)||!/[\p{L}\p{N}]/u.test(j.payload.text.replace(/\[nghỉ[^\]]*\]/g,''))){j.status='failed';j.error='INVALID_AUDIO';}
-   else{j.status='succeeded';const p=projects.find(x=>x.id===j.project_id),s=p.segments.find((x:any)=>x.id===j.payload.segment_id),t={id:`take-${j.id}`,asset_id:`a-${j.id}`,path:`/tone-${j.id}.wav`,duration_ms:300+10*Number(j.id.slice(1)),sample_rate:8000,created_at:now()};
+   else{j.status='succeeded';const p=projects.find(x=>x.id===j.project_id),s=p.segments.find((x:any)=>x.id===j.payload.segment_id),t={id:`take-${j.id}`,asset_id:`a-${j.id}`,path:`/tone-${j.id}.wav`,duration_ms:len+10*Number(j.id.slice(1)),sample_rate:8000,created_at:now()};
     j.result={asset_id:t.asset_id};if(s){s.takes.push(t);s.selected_take_id??=t.id;p.revision++;}}}
   else if(j.kind==='model_download'){models.find(m=>m.id===j.payload.model_id)!.installed=true;j.status='succeeded';j.result={};}
   else{j.status='succeeded';j.result={asset_id:'mix',path:'/mix.mp3'};}
@@ -29,12 +29,12 @@ const mock=({voice=true,jobMs=60,fail,askMs=0,full=Infinity,file='C:/sách/Bến
    case 'list_jobs':return copy(jobs);case 'list_voices':return ['Trúc Ly','Bình An'].map(name=>({id:name,name,kind:'preset',reference_asset_id:null,consent:true,engine_voice_id:name}));
    case 'list_models':return copy(models);case 'get_settings':return {dictionary:{}};case 'get_asset':return {id:args.id,path:'/mix.mp3',duration_ms:1000,name:'mix.mp3'};
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
-   case 'plugin:dialog|open':return [file];case 'read_text_file':return '# Chương 1\nLan nói: Đi thôi.\nMinh đáp: Ừ.\n# Chương 2\nHết.';
+   case 'plugin:dialog|open':return [file];case 'read_text_file':{const text='# Chương 1\nLan nói: Đi thôi.\nMinh đáp: Ừ.\n# Chương 2\nHết.';return oldFont?{text,old_font:true}:text;}
    case 'plugin:dialog|save':return 'C:/ra/'+args.options.defaultPath;case 'export_asset':w.db.saved=args.path;return null;
    default:return null;}}};
 };
 test.describe.configure({mode:'parallel'});
-const start=async(page:Page,options:Options={})=>{await page.route('**/*.wav',r=>r.fulfill({body:wav(300+10*Number(/tone-j(\d+)/.exec(r.request().url())![1])),contentType:'audio/wav'}));await page.addInitScript(mock,options);await page.goto('/');};
+const start=async(page:Page,options:Options={})=>{await page.route('**/*.wav',r=>r.fulfill({body:wav((options.len??300)+10*Number(/tone-j(\d+)/.exec(r.request().url())![1])),contentType:'audio/wav'}));await page.addInitScript(mock,options);await page.goto('/');};
 const db=<T,>(page:Page,pick:(d:any)=>T)=>page.evaluate(`(${pick})(window.db)`) as Promise<T>;
 const box=(page:Page)=>page.getByRole('textbox',{name:'Nội dung cần đọc'}),row=(page:Page,n:number)=>page.locator('article.segment').nth(n-1);
 const TEXT='Câu thứ nhất của bài.\n\nCâu thứ hai của bài.\n\nCâu thứ ba của bài.';
@@ -107,9 +107,13 @@ test('a book opens with its chapters, and what people say in it is not taken for
  await expect(page.getByText('Đã mở sách, 2 chương. Khi lưu, chọn định dạng M4B để có sách nói chia chương.')).toBeVisible();await expect(page.locator('.chapter-map button')).toHaveText([/^Chương 1/,/^Chương 2/]);
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 2',exact:true})).toHaveValue('Lan nói: Đi thôi.');await expect(page.getByRole('textbox',{name:'Tên dự án'})).toHaveValue('Bến sông');
 });
-test('a Word file with chapters says how many it has',async({page})=>{
- await start(page,{file:'C:/sách/Bến sông.docx'});await page.getByRole('button',{name:'Mở tệp chữ'}).click();
- await expect(page.getByText('Đã mở tệp Word, 2 chương. Khi lưu, chọn định dạng M4B để có sách nói chia chương.')).toBeVisible();await expect(page.locator('.chapter-map button')).toHaveText([/^Chương 1/,/^Chương 2/]);
+for(const [ext,kind] of [['docx','Word'],['pdf','PDF']])test(`a ${kind} file with chapters says how many it has`,async({page})=>{
+ await start(page,{file:`C:/sách/Bến sông.${ext}`});await page.getByRole('button',{name:'Mở tệp chữ'}).click();
+ await expect(page.getByText(`Đã mở tệp ${kind}, 2 chương. Khi lưu, chọn định dạng M4B để có sách nói chia chương.`)).toBeVisible();await expect(page.locator('.chapter-map button')).toHaveText([/^Chương 1/,/^Chương 2/]);
+});
+test('a file typed for old fonts opens as any other and says it was converted',async({page})=>{
+ await start(page,{file:'C:/sách/Bến sông.docx',oldFont:true});await page.getByRole('button',{name:'Mở tệp chữ'}).click();
+ await expect(page.getByText('Đã mở tệp Word, 2 chương. Khi lưu, chọn định dạng M4B để có sách nói chia chương. Tệp dùng phông chữ cũ (.VnTime hoặc VNI) nên Vang đã chuyển lại cho đúng chữ.')).toBeVisible();await expect(page.locator('.chapter-map button')).toHaveText([/^Chương 1/,/^Chương 2/]);
 });
 for(const [was,shown] of [['Dự án mới','Bến sông'],['Truyện của tôi','Truyện của tôi']])test(`a file added to the project "${was}" leaves it named "${shown}"`,async({page})=>{
  await page.addInitScript(name=>{if(!sessionStorage.getItem('store'))sessionStorage.setItem('store',JSON.stringify({projects:[{id:'p1',name,updated_at:new Date().toISOString(),revision:1,segments:[{id:'s1',speaker:'Người dẫn',text:'Có sẵn.',voice_id:'Trúc Ly',speed:1,gap_ms:250,chapter:'Cũ',takes:[],selected_take_id:null}],transcript:[],dictionary:{},source_asset_id:null}]}));},was);
@@ -206,4 +210,53 @@ test('the first download may be watched on another page, and the reading starts 
  await page.getByRole('button',{name:'Cài đặt',exact:true}).click();await expect.poll(()=>db(page,d=>d.jobs.filter((j:any)=>j.kind==='tts'&&j.status==='succeeded').length),{timeout:15000}).toBe(1);
  await page.waitForTimeout(900);expect(await db(page,d=>d.played.length),'nothing sounds on a page without the stop button').toBe(0);
  await page.getByRole('navigation').getByRole('button',{name:'Đọc'}).click();await expect.poll(()=>db(page,d=>d.played.length),{timeout:15000}).toBe(1);
+});
+
+// Round 2.4.0: a pause is a pause, a project opens where it was left, one speed for the whole text, and how long a save still takes.
+const play=(page:Page)=>page.locator('.play-button');
+test('the play button goes on where the voice was stopped; a row still reads from its start',async({page})=>{
+ await start(page,{len:6000});await box(page).fill(TEXT);await page.locator('.composer').getByRole('button',{name:'Đọc'}).click();
+ await expect.poll(()=>db(page,d=>d.played.length),{timeout:15000}).toBe(1);await page.waitForTimeout(2200);await play(page).click();
+ await expect(play(page)).toHaveAttribute('aria-label','Nghe tiếp');await expect(play(page)).toHaveAttribute('title',/^Nghe tiếp từ \d,\d giây \(Space\)$/);await expect(page.locator('.waveform .played').first()).toBeAttached();
+ await play(page).click();await expect.poll(()=>db(page,d=>d.played)).toEqual(['j1','j1']);
+ const [first,again]=await db(page,d=>d.from);expect(first).toBe(0);expect(again).toBeGreaterThan(1500);expect(again).toBeLessThan(5000);
+ await play(page).click();await row(page,1).hover();await row(page,1).getByRole('button',{name:/^Nghe/}).first().click();await expect.poll(()=>db(page,d=>d.from.length)).toBe(3);expect((await db(page,d=>d.from))[2]).toBe(0);
+});
+
+test('a project opens at the segment that was being heard, and goes on inside it',async({page})=>{
+ await start(page,{len:9000});await box(page).fill(TEXT);await page.locator('.composer').getByRole('button',{name:'Đọc'}).click();await expect(row(page,3)).toBeVisible();
+ await row(page,2).click();await expect.poll(()=>db(page,d=>d.jobs.filter((j:any)=>j.status==='succeeded').length),{timeout:15000}).toBe(3);if(await play(page).getAttribute('aria-label')==='Dừng')await play(page).click();
+ const before=await db(page,d=>d.played.length);await row(page,2).click();await row(page,2).getByRole('button',{name:/^Nghe/}).first().click();await expect.poll(()=>db(page,d=>d.played.length)).toBe(before+1);await page.waitForTimeout(1900);await play(page).click();
+ await page.waitForTimeout(900);await page.reload();await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').first().click();
+ await expect(row(page,2)).toHaveClass(/selected/);await expect(play(page)).toHaveAttribute('aria-label','Nghe tiếp');await play(page).click();await expect.poll(()=>db(page,d=>d.from.length)).toBe(1);expect((await db(page,d=>d.from))[0]).toBeGreaterThan(1400);
+});
+
+test('the place is kept however the reading ends: another segment chosen, or the window gone without a stop',async({page})=>{
+ await start(page,{len:9000});await box(page).fill(TEXT);await page.locator('.composer').getByRole('button',{name:'Đọc'}).click();await expect.poll(()=>db(page,d=>d.jobs.filter((j:any)=>j.status==='succeeded').length),{timeout:15000}).toBe(3);await play(page).click();
+ const from=()=>db(page,d=>d.from),before=(await from()).length;await row(page,2).hover();await row(page,2).getByRole('button',{name:/^Nghe/}).first().click();await expect.poll(async()=>(await from()).length).toBe(before+1);await page.waitForTimeout(2000);
+ await row(page,1).click();await expect(play(page)).toHaveAttribute('aria-label','Nghe');await row(page,2).click();await expect(play(page)).toHaveAttribute('aria-label','Nghe tiếp');
+ await play(page).click();await expect.poll(async()=>(await from()).length).toBe(before+2);const again=(await from()).at(-1)!;expect(again).toBeGreaterThan(1500);await page.waitForTimeout(1500);
+ await page.reload();await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').first().click();
+ await expect(row(page,2)).toHaveClass(/selected/);await play(page).click();await expect.poll(async()=>(await from()).length).toBe(1);expect((await from())[0]).toBeGreaterThan(again);
+});
+
+test('a stop time lets the segment end, then rests at the next one',async({page})=>{
+ await start(page,{len:3000});await box(page).fill(TEXT);await page.locator('.composer').getByRole('button',{name:'Đọc'}).click();await expect.poll(()=>db(page,d=>d.played.length),{timeout:15000}).toBe(1);
+ await page.keyboard.press('Control+k');await page.getByRole('combobox').fill('hen gio 15');await page.keyboard.press('Enter');
+ await expect(page.getByText(/^Vang sẽ dừng đọc lúc \d\d:\d\d, khi hết đoạn đang đọc\.$/)).toBeVisible();await expect(page.locator('.dock-time')).toHaveText(/^Dừng lúc \d\d:\d\d$/);await expect(page.locator('.audio-dock').getByRole('status')).toHaveText(/^Dừng lúc \d\d:\d\d$/);
+ await page.evaluate(()=>{const now=Date.now;Date.now=()=>now()+16*60e3;});await expect(play(page)).toHaveAttribute('aria-label','Nghe',{timeout:10000});await expect(row(page,2)).toHaveClass(/selected/);await page.waitForTimeout(800);expect(await db(page,d=>d.played.length)).toBe(1);
+ await play(page).click();await expect.poll(()=>db(page,d=>d.played.length),{timeout:15000}).toBeGreaterThan(1);await expect(page.locator('.dock-time')).not.toHaveText(/Dừng lúc/);
+});
+
+test('a stop time that passes while the next segment is still being made stops the reading there',async({page})=>{
+ await start(page,{jobMs:8000});await box(page).fill(TEXT);await page.locator('.composer').getByRole('button',{name:'Đọc'}).click();await expect.poll(()=>db(page,d=>d.played.length),{timeout:20000}).toBe(1);await expect(row(page,2)).toHaveClass(/selected/);
+ await page.keyboard.press('Control+k');await page.getByRole('combobox').fill('hen gio 15');await page.keyboard.press('Enter');await expect(page.getByText(/^Vang sẽ dừng đọc lúc/)).toBeVisible();
+ await page.evaluate(()=>{const now=Date.now;Date.now=()=>now()+16*60e3;});await expect(play(page)).toHaveAttribute('aria-label',/^Nghe/,{timeout:20000});await page.waitForTimeout(800);expect(await db(page,d=>d.played.length)).toBe(1);await expect(row(page,2)).toHaveClass(/selected/);
+});
+
+test('one speed for everything a speaker says is one choice and one undo',async({page})=>{
+ await start(page);await box(page).fill(TEXT);await page.locator('.composer').getByRole('button',{name:'Đọc'}).click();await expect(row(page,3)).toBeVisible();await page.waitForTimeout(1500);
+ await page.getByRole('button',{name:/^Đổi giọng/}).click();const speed=page.getByRole('dialog').getByRole('combobox',{name:'Tốc độ đọc'});await expect(speed).toHaveValue('1');await speed.selectOption('1.1');await page.getByRole('button',{name:'Xong',exact:true}).click();
+ const speeds=()=>db(page,d=>d.projects[0].segments.map((s:any)=>s.speed??1));await expect.poll(speeds).toEqual([1.1,1.1,1.1]);
+ await page.getByRole('button',{name:/^Hoàn tác/}).click();await expect.poll(speeds).toEqual([1,1,1]);
 });

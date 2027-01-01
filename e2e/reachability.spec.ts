@@ -4,7 +4,8 @@ import type {Locator,Page} from '@playwright/test';
 // 1. Reachability: every control with the clicks that reach it from its page. A click is a trusted mouse click inside the page (typing, shortcuts and native dialogs
 //    do not count); the click that uses the control is at most the second one, and each page is at most 2 clicks from anywhere.
 //    "Chỉnh" (the panel beside the script) counts as open here: the app remembers it. With it closed, everything in it is one click further (own test below).
-//    A control that is seen on the way but has no row fails the row that saw it first. Not listed: what only an event brings (notices, a failed listening check, an update) has its own specs.
+//    A control that is seen on the way but has no row fails the row that saw it first. Not listed: what only an event brings (notices, a failed listening check, an update) has its own specs, and so has the open recorder,
+//    whose start button is a third click on purpose: the passage to read is seen before the microphone opens (record-voice.spec.ts).
 // 2. Page log: one scenario per way of changing the page in App.tsx. A MutationObserver on the top bar's aria-current records each page change and whether a trusted input preceded it.
 // 3. Shortcuts, each with its effect (Ctrl+Shift+F is in topbar.spec.ts).
 // Tauri is mocked as in the other desktop specs; every command is recorded in window.__calls.
@@ -146,6 +147,7 @@ const ROWS:Row[]=[
  ...dictionary('panel dictionary','tts',[WORDS],INSP,'Xóa TPHCM'),
  ['dock: Nghe','studio','tts',[],['button','Nghe',DOCK]],
  ['dock: Đổi giọng','studio','tts',[],VOICE],
+ ['voice picker: Tốc độ đọc','studio','tts',[VOICE],['combobox','Tốc độ đọc',DIALOG]],
  ...each(['Giọng thử','Thêm giọng của bạn…','Xong','Đóng chọn giọng'],n=>[`voice picker: ${n}`,'studio','tts',[VOICE],['button',n,DIALOG]]),
  ['dock: So sánh bản đọc','studio','tts',[],['toolbar','So sánh bản đọc',DOCK]],
  ['dock: Bản 1','studio','tts',[],['button',/^Bản 1 · /,DOCK]],
@@ -204,7 +206,7 @@ const ROWS:Row[]=[
  ['settings: Kiểm tra lại gói','studio','models',[],['button','Kiểm tra lại gói']],
  ['voice library: a voice','studio','models',[VOICES],['button','Giọng thử']],
  ['voice library: Tên giọng','studio','models',[VOICES],['textbox','Tên giọng']],
- ...each(['Chọn tệp mẫu','Nghe mẫu đã làm sạch','Thêm giọng'],n=>[`voice library: ${n}`,'studio','models',[VOICES],['button',n]]),
+ ...each(['Chọn tệp mẫu','Thu giọng','Nghe mẫu đã làm sạch','Thêm giọng'],n=>[`voice library: ${n}`,'studio','models',[VOICES],['button',n]]),
  ['voice library: consent','studio','models',[VOICES],['checkbox','Tôi có quyền dùng giọng trong tệp này.']],
  ...dictionary('shared dictionary','models',[SHARED],DICT,'Xóa UBND'),
  ...each(['Theo hệ thống','Sáng','Tối','Tương phản cao'],n=>[`settings: ${n}`,'fresh','models',[],['button',n]]),
@@ -215,7 +217,7 @@ const ROWS:Row[]=[
  ['settings: Kiểm tra ngay','studio','models',[],['button','Kiểm tra ngay']],
  ['settings: Có gì mới','studio','models',[],NEWS],
  ...each(['Đã hiểu','Đóng Có gì mới'],n=>[`news: ${n}`,'studio','models',[NEWS],['button',n,DIALOG]]),
- ...each(['Đọc','Chép lời','Lưu âm thanh','Tải gói','Làm sạch mẫu giọng'],n=>[`settings: engine for ${n}`,'studio','models',[ADV],['combobox',n]]),
+ ...each(['Đọc','Chép lời','Lưu tệp','Tải gói','Làm sạch mẫu giọng'],n=>[`settings: engine for ${n}`,'studio','models',[ADV],['combobox',n]]),
  ['settings: Lưu nhật ký chẩn đoán','studio','models',[ADV],['button','Lưu nhật ký chẩn đoán']],
 ];
 // The controls on screen that no row names. Numbers are read as one: the row for "Nội dung đoạn 1" stands for every segment.
@@ -280,6 +282,7 @@ const SCENARIOS:Scenario[]=[
  ['"Dự án mới" in the library','studio','projects',p=>act(p,['button','Dự án mới']),'tts',undefined,p=>expect(at(p,['textbox','Nội dung cần đọc'])).toBeFocused()],
  ['"Chép lời từ âm thanh" on the start page','fresh','start',p=>act(p,['button','Chép lời từ âm thanh']),'stt'],
  ['drop a script file','studio','models',drop('C:/x/kich-ban.txt'),'tts',true],
+ ['drop a PDF file','studio','models',drop('C:/x/kich-ban.pdf'),'tts',true],
  ['drop an audio file','studio','tts',drop('C:/x/phong-van.wav'),'stt',true],
  ['"Khôi phục" a version','studio','stt',async p=>{await act(p,VERSIONS);await act(p,['button',/^Khôi phục trạng thái lúc/,DIALOG]);},'tts'],
  ['"Dùng bản chép lời" in the queue drawer','studio','tts',async p=>{await act(p,QUEUE);await act(p,['button','Dùng bản chép lời',DRAWER]);},'stt'],

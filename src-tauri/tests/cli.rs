@@ -19,6 +19,7 @@ fn worker(exe:&Path){
     let f=out.join(item["output_name"].as_str().unwrap());fs::write(&f,format!("{}|{}|{}\n",item["voice_id"].as_str().unwrap_or(if item["reference_path"].is_string(){"own"}else{"-"}),item["speed"],text)).unwrap();emit(json!({"event":"item","index":i,"result":{"path":f,"duration_ms":1000,"sample_rate":48000}}));}
    emit(json!({"event":"result","result":{}}));}
   "render"=>{let f=out.join(format!("out.{}",p["format"].as_str().unwrap()));let mut text:String=p["clips"].as_array().unwrap().iter().map(|c|read(&c["path"])).collect();if p["format"]=="m4b"{text+=&json!({"title":p["title"],"chapters":p["chapters"]}).to_string();}
+   if p["format"]=="mp4"{text+=&json!({"title":p["title"],"chapters":p["chapters"],"video":p["video"],"words":p["clips"].as_array().unwrap().iter().map(|c|&c["words"]).collect::<Vec<_>>()}).to_string();}
    fs::write(&f,text).unwrap();emit(json!({"event":"result","result":{"path":f,"duration_ms":2500,"sample_rate":48000}}));}
   "stt"=>{let text=read(&p["input_path"]);if react(&text){refused("x")}
    let two=p["diarize_model_path"].is_string();emit(json!({"event":"result","result":{"segments":if text.is_empty(){json!([])}else{json!([{"start":0.0,"end":1.25,"text":text,"speaker":if two{json!(0)}else{Value::Null}},{"start":1.25,"end":2.0,"text":"Hết.","speaker":if two{json!(1)}else{Value::Null}}])}}}));}
@@ -103,6 +104,25 @@ fn documents_keep_their_chapters(){
  let made=e.read(&book("m4b"));let marks:Value=serde_json::from_str(made.lines().last().unwrap()).unwrap();assert_eq!((&marks["title"],&marks["chapters"][0]["title"],&marks["chapters"][1]["title"]),(&json!("sách"),&json!("Mở đầu"),&json!("Kết")),"{made}");assert!(made.contains("Lan: một.")&&made.contains("Nam: hai."),"{made}");
  fs::write(e.at("work/thư.docx"),common::zip_parts(&[("word/document.xml","<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:t>Kính gửi anh.</w:t></w:r></w:p></w:body></w:document>".as_bytes(),true)])).unwrap();
  e.json(&["speak","--file","thư.docx","-o","thư.flac"]);assert_eq!(e.read("thư.flac"),"-|1.0|Kính gửi anh.\n");
+ fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/book.pdf"),e.at("work/Truyện.pdf")).unwrap();
+ let r=e.json(&["speak","--file","Truyện.pdf","-o","Truyện.m4b"]);assert_eq!(r["chapters"],2,"{r}");let made=e.read("Truyện.m4b");let marks:Value=serde_json::from_str(made.lines().last().unwrap()).unwrap();assert_eq!((&marks["title"],&marks["chapters"][1]["title"]),(&json!("Truyện"),&json!("Chương 2")),"{made}");
+ // A video has the words with their times and a title: the chapters, else the name of the file, and none for a text of its own.
+ let video=|args:&[&str]|{e.json(&[args,&["-o","v.mp4","--force"]].concat());let made=e.read("v.mp4");serde_json::from_str::<Value>(made.lines().last().unwrap()).unwrap()};
+ let v=video(&["speak","--file",&book("epub")]);assert_eq!((&v["video"],v["chapters"].as_array().unwrap().len()),(&json!("9:16"),2),"{v}");
+ let v=video(&["speak","--file","thư.docx","--shape","1:1"]);assert_eq!((&v["video"],&v["title"],&v["chapters"]),(&json!("1:1"),&json!("thư"),&json!([])));
+ assert_eq!(v["words"],json!([[{"text":"Kính","start_ms":0},{"text":" "},{"text":"gửi","start_ms":333},{"text":" "},{"text":"anh","start_ms":667},{"text":"."}]]));
+ let v=video(&["speak","Đầu.\n[P1] Một."]);assert_eq!((&v["title"],&v["chapters"]),(&Value::Null,&json!([{"index":1,"title":"P1"}])));
+ for bad in [&["-o","x.mp4","--shape","4:3"][..],&["-o","x.wav","--shape","1:1"]]{let (code,_,err)=e.run(&[&["speak","a"],bad].concat());assert!(code==2&&err.contains("USAGE"),"{err}");}
+}
+/// 3 GB of spaces in a file of some kilobytes. The process that reads it is stopped at its limit; this one goes on and says why.
+fn a_pdf_that_asks_for_too_much_is_refused(){
+ use miniz_oxide::{deflate::{compress_to_vec_zlib,core::CompressorOxide,stream::deflate},MZFlush};
+ let e=setup(&["vieneu-v3"]);let (mut z,spaces)=(CompressorOxide::default(),vec![b' ';1<<20]);let mut pack=|flush|{let mut out=vec![0;1<<16];let r=deflate(&mut z,&spaces,&mut out,flush);r.status.unwrap();assert_eq!(r.bytes_consumed,spaces.len());out.truncate(r.bytes_written);out};
+ // From the second on, every block is the same, so one is enough.
+ let mut stream=pack(MZFlush::Sync);let block=pack(MZFlush::Sync);assert_eq!(block,pack(MZFlush::Sync));for _ in 0..3000{stream.extend(&block);}stream.extend(pack(MZFlush::Finish));
+ let stream=compress_to_vec_zlib(&stream,6);let mut pdf=format!("%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 9 9]/Contents 4 0 R/Resources<<>>>>endobj\n4 0 obj<</Length {}/Filter[/FlateDecode/FlateDecode]>>stream\n",stream.len()).into_bytes();
+ pdf.extend(&stream);pdf.extend(b"\nendstream endobj\ntrailer<</Size 5/Root 1 0 R>>\n%%EOF");assert!(pdf.len()<100_000,"{}",pdf.len());fs::write(e.at("work/a.pdf"),pdf).unwrap();
+ let (code,_,err)=e.run(&["speak","--file","a.pdf","-o","a.wav"]);assert!(code==5&&err.contains("PDF_TOO_HEAVY"),"{code} {err}");assert_eq!((e.files().len(),e.private()),(1,0));
 }
 fn a_recording_becomes_the_text_the_app_would_save(){
  let e=setup(&["whisper-small","diarization"]);fs::write(e.at("work/a.wav"),"Xin chào.").unwrap();
@@ -248,7 +268,7 @@ mod common;
 fn main(){
  let exe=std::env::current_exe().unwrap();if ["vang-worker","python"].iter().any(|n|exe.file_stem().unwrap()==*n){return worker(&exe)}
  let filter=std::env::args().skip(1).find(|a|!a.starts_with("--")).unwrap_or_default();
- let tests:&[(&str,fn())]=&[("wrong_arguments_exit_with_2_and_say_why",wrong_arguments_exit_with_2_and_say_why),("a_text_becomes_the_audio_the_app_would_make",a_text_becomes_the_audio_the_app_would_make),("documents_keep_their_chapters",documents_keep_their_chapters),("a_recording_becomes_the_text_the_app_would_save",a_recording_becomes_the_text_the_app_would_save),
+ let tests:&[(&str,fn())]=&[("wrong_arguments_exit_with_2_and_say_why",wrong_arguments_exit_with_2_and_say_why),("a_text_becomes_the_audio_the_app_would_make",a_text_becomes_the_audio_the_app_would_make),("documents_keep_their_chapters",documents_keep_their_chapters),("a_pdf_that_asks_for_too_much_is_refused",a_pdf_that_asks_for_too_much_is_refused),("a_recording_becomes_the_text_the_app_would_save",a_recording_becomes_the_text_the_app_would_save),
   ("an_existing_output_stays_and_a_failure_leaves_nothing",an_existing_output_stays_and_a_failure_leaves_nothing),#[cfg(windows)] ("an_output_that_cannot_be_written_is_refused_before_the_work",an_output_that_cannot_be_written_is_refused_before_the_work),("every_command_uses_the_engines_chosen_in_the_app",every_command_uses_the_engines_chosen_in_the_app),("a_model_the_app_is_downloading_is_left_to_it",a_model_the_app_is_downloading_is_left_to_it),
   ("mcp_answers_what_was_asked_before_its_input_ended",mcp_answers_what_was_asked_before_its_input_ended),("mcp_hears_a_cancel_whatever_it_is_doing",mcp_hears_a_cancel_whatever_it_is_doing),("mcp_ends_with_its_input_even_when_nobody_reads",mcp_ends_with_its_input_even_when_nobody_reads),("the_app_and_its_data_are_only_read",the_app_and_its_data_are_only_read),("two_at_once_do_not_disturb_each_other_and_a_killed_one_is_cleaned_up",two_at_once_do_not_disturb_each_other_and_a_killed_one_is_cleaned_up),
   #[cfg(windows)] ("ctrl_break_stops_cleanly",ctrl_break_stops_cleanly),("a_model_is_installed_only_with_its_licence_accepted",a_model_is_installed_only_with_its_licence_accepted),("mcp_speaks_both_revisions",mcp_speaks_both_revisions),("mcp_runs_the_tools",mcp_runs_the_tools),("mcp_cancels_a_call_and_stops_when_its_input_ends",mcp_cancels_a_call_and_stops_when_its_input_ends)];

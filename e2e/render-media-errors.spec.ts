@@ -40,7 +40,7 @@ for(const error of ['INVALID_MEDIA: Audio duration is unavailable.','NO_AUDIO: T
   await expect(alert.locator('p')).toHaveText(`Chưa lưu được âm thanh: ${MEDIA}`,{timeout:10000});
   await expect(alert).not.toContainText('INVALID_MEDIA');await expect(alert).not.toContainText('NO_AUDIO');await expect(alert).not.toContainText('ghép từ các phần khác tần số');
   await queue(page);
-  const row=page.locator('.job-row',{hasText:'Lưu âm thanh'}).locator('.job-error');
+  const row=page.locator('.job-row',{hasText:'Lưu tệp'}).locator('.job-error');
   await expect(row).toHaveText(MEDIA);await expect(row).toHaveAttribute('title',error);
   await expect(row).not.toContainText('INVALID_MEDIA');await expect(row).not.toContainText('NO_AUDIO');
  });
@@ -49,6 +49,6 @@ test('other render errors keep their text, and a failed transcription with INVAL
  await failRender(page,'WORKER_ERROR: disk full');
  await expect(page.getByRole('alert').locator('p')).toHaveText('Chưa lưu được âm thanh: WORKER_ERROR: disk full',{timeout:10000});
  await queue(page);
- await expect(page.locator('.job-row',{hasText:'Lưu âm thanh'}).locator('.job-error')).toHaveText('WORKER_ERROR: disk full');
+ await expect(page.locator('.job-row',{hasText:'Lưu tệp'}).locator('.job-error')).toHaveText('WORKER_ERROR: disk full');
  await expect(page.locator('.job-row',{hasText:'Chép lời'}).locator('.job-error')).toHaveText(STT);
 });

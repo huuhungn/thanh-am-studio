@@ -103,8 +103,8 @@ impl Store {
   let s = Self{db:Mutex::new(db),root:root.to_owned(),models:root.join("models")};
   let running:Vec<String>={let db=s.db.lock().map_err(err)?;let mut q=db.prepare("SELECT data FROM jobs WHERE status='running'").map_err(err)?;let r=q.query_map([],|r|r.get(0)).map_err(err)?;r.collect::<std::result::Result<_,_>>().map_err(err)?};
   for d in running { let mut j=parse(d)?; j["status"]=json!("interrupted"); j["error"]=json!("Phiên trước dừng giữa chừng. Chọn thử lại."); s.write_job(&j)?;
-   // A separation cut off by a crash leaves its partial stem; it restarts from zero anyway.
-   if let ("separate",Some(id))=(j["kind"].as_str().unwrap_or(""),j["id"].as_str()){crate::runtime::remove_stems(&root.join("jobs").join(id));} }
+   // A separation or a render cut off by a crash leaves its partial files; it restarts from zero anyway.
+   if let (true,Some(id))=(crate::runtime::leaves_partials(&j["kind"]),j["id"].as_str()){crate::runtime::remove_partials(&root.join("jobs").join(id));} }
   Ok(s)
  }
  pub fn create_project(&self, name: &str) -> Result<Value> {

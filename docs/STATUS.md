@@ -1546,3 +1546,18 @@ Published on 2026-12-31. The sections "In v2.0.0" and "After v1.0.32" above desc
 - Opened by hand it used to reach Tauri's page that uninstalls the old Vang before the new files are copied, and only then refused, so Vang was
   gone. It now refuses before the first page; `release.yml` opens it by hand over an install on every run.
 - An installed app takes the small package only from 2.3.0 on: the update that brings 2.3.0 is the full one.
+- v2.3.0 was published on 2027-01-01. The installed 2.2.1 found it, had it ready after 6 s and ran as 2.3.0 68 s after it closed, on a hidden
+  desktop; data and models were kept and the four programs are byte-identical to the release.
+
+## v2.4.0
+
+- Video with lit words (MP4, native worker only): in a test video every word lights within 80 ms of its sound; 2 minutes of sound take 17 s and
+  60 minutes 698 s on a busy PC, with 553 MB of memory at most in FFmpeg. Checked by eye in the three shapes, with stacked Vietnamese capitals.
+- PDF: 19 of 20 sample files give their exact text; 400 damaged files and a set of hostile ones end without a crash, read in a process of its own
+  with 1 GB and 90 s at most. A scan is refused with a reason; a picture book with one sentence a page is read.
+- Text typed for .VnTime (TCVN3) and VNI fonts becomes Unicode in Word, PDF and plain text files.
+- The packaged dry run of 2.4.0 with the real voice, on the maintainer's PC: a vertical and a wide video, a chaptered PDF of 200 s of sound as a
+  video in 113 s, and an old-font PDF. The first video transcribed back gives its date, amount and negative temperature right.
+- Own voice recorded in the app: tested with a synthetic device. A real microphone was not tried.
+- Reading rules for amounts, dates, scores and phone numbers: the application and `vang-cli` give the same answer on 40,000 random lines.
+- Not covered: Windows N (no Media Foundation), a PC without Segoe UI Semibold, old-font documents from the wild, tables in a PDF.

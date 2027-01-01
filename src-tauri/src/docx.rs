@@ -1,4 +1,5 @@
 //! Plain-text reader for Word (.docx) scripts: std zip walking plus miniz_oxide and quick-xml.
+use crate::oldfont::{self, Font, Stretch};
 use quick_xml::{events::{BytesStart, Event}, Reader};
 use std::collections::HashMap;
 
@@ -83,6 +84,14 @@ fn val(e: &BytesStart) -> Option<String> {
     e.try_get_attribute("w:val").ok().flatten().map(|a| a.value.into_owned())
 }
 
+/// The font a `w:rFonts` gives to letters: the outer None when it leaves that to the styles, the inner one for any font
+/// but the old Vietnamese ones, as all theme fonts are.
+fn font(e: &BytesStart) -> Option<Option<Font>> {
+    let attr = |name| e.try_get_attribute(name).ok().flatten().map(|a| oldfont::font(&a.value));
+    // letters outside ASCII take `w:hAnsi`; `w:ascii` alone counts when it names an old font, whose text it then is
+    attr("w:hAnsiTheme").map(|_| None).or_else(|| attr("w:hAnsi")).or_else(|| attr("w:ascii").filter(Option::is_some))
+}
+
 /// The outline level Word gives to body text; 0 to 8 are headings.
 const BODY: u8 = 9;
 
@@ -103,6 +112,7 @@ struct Style {
     based: Option<String>,
     vanish: Option<bool>,
     level: Option<u8>,
+    font: Option<Option<Font>>,
 }
 
 /// Hidden text set in `word/styles.xml`, resolved the way Word 16 shows it (each rule checked case by case in Word):
@@ -114,6 +124,7 @@ struct Style {
 #[derive(Default)]
 struct Styles {
     defaults: bool,
+    font: Option<Font>,
     all: HashMap<String, Style>,
     para: Option<String>,
     table: Option<String>,
@@ -141,7 +152,7 @@ impl Styles {
                                 _ => {}
                             }
                         }
-                        style = Some((id, Style { kind, based: None, vanish: None, level: None }));
+                        style = Some((id, Style { kind, based: None, vanish: None, level: None, font: None }));
                     }
                     "w:basedOn" => {
                         if let Some(s) = style.as_mut() {
@@ -164,6 +175,10 @@ impl Styles {
                     "w:vanish" => match style.as_mut() {
                         Some(s) => s.1.vanish = Some(on(&e)),
                         None => out.defaults = on(&e),
+                    },
+                    "w:rFonts" => match style.as_mut() {
+                        Some(s) => s.1.font = font(&e),
+                        None => out.font = font(&e).flatten(),
                     },
                     _ => {}
                 },
@@ -201,6 +216,12 @@ impl Styles {
         self.own(id, kind, |s| s.vanish)
     }
 
+    /// The font of a paragraph of style `id`, or None when there is no such style.
+    // shortcut: a table style's font is not looked at; do that if users have tables whose style sets an old font.
+    fn para_font(&self, id: Option<&str>) -> Option<Option<Font>> {
+        self.own(id, "paragraph", |s| s.font).map(|f| f.unwrap_or(self.font))
+    }
+
     /// The outline level of a paragraph of style `id`. An id the file does not describe may still be a built-in one.
     fn level(&self, id: Option<&str>) -> u8 {
         self.own(id, "paragraph", |s| s.level).unwrap_or_else(|| built_in(id?)).unwrap_or(BODY)
@@ -208,11 +229,11 @@ impl Styles {
 }
 
 /// A heading outside tables: where its line starts and ends in the text, and its outline level.
-type Heading = (usize, usize, u8);
+pub(crate) type Heading = (usize, usize, u8);
 
 /// `text` with the headings that open chapters as `# Title` lines: levels 1 and 2 or, in a document without those, its
 /// highest one. A lone top heading over two or more chapters, with no words of its own, is the document's title.
-fn with_chapters(text: String, heads: &[Heading]) -> Result<String, String> {
+pub(crate) fn with_chapters(text: String, heads: &[Heading]) -> Result<String, String> {
     let deepest = |heads: &[Heading]| heads.iter().map(|h| h.2).min().unwrap_or(0).max(1);
     let (mut from, mut depth) = (0, deepest(heads));
     if let [first, rest @ ..] = heads {
@@ -243,6 +264,11 @@ fn with_chapters(text: String, heads: &[Heading]) -> Result<String, String> {
 /// chapter as `# Title` (the import turns those into chapters).
 /// Stops with `TEXT_FILE_TOO_LARGE` once the text passes `MAX_TEXT` (same limit as TXT files).
 pub fn docx_text(zip: &[u8]) -> Result<String, String> {
+    read(zip).map(|r| r.0)
+}
+
+/// `docx_text`, and whether text in an old Vietnamese font was converted.
+pub fn read(zip: &[u8]) -> Result<(String, bool), String> {
     let utf8 = |b: Vec<u8>| String::from_utf8(b).map_err(|_| INVALID.to_string());
     let xml = utf8(part(zip, "word/document.xml")?.ok_or(INVALID)?)?;
     // shortcut: Word always names the styles part word/styles.xml; read document.xml.rels if another producer names it otherwise
@@ -251,6 +277,7 @@ pub fn docx_text(zip: &[u8]) -> Result<String, String> {
         None => Styles::default(),
     };
     let (para_style, table_style) = (styles.vanish(styles.para.as_deref(), "paragraph").flatten(), styles.vanish(styles.table.as_deref(), "table").flatten());
+    let para_font = styles.para_font(styles.para.as_deref()).unwrap_or(styles.font);
     let mut reader = Reader::from_str(&xml);
     reader.config_mut().expand_empty_elements = true;
     let (mut out, mut lines, mut row, mut row_len, mut cell, mut para) = (String::new(), 0usize, Vec::<String>::new(), 0usize, String::new(), String::new());
@@ -259,6 +286,12 @@ pub fn docx_text(zip: &[u8]) -> Result<String, String> {
     let flips = |v: Option<bool>| v.is_some_and(|v| v != styles.defaults);
     let (mut tables, mut pstyle, mut rstyle, mut direct) = (Vec::<Option<bool>>::new(), para_style, None::<bool>, None::<bool>);
     let (mut heads, mut heading, mut outline) = (Vec::<Heading>::new(), BODY, None::<u8>);
+    let (mut pfont, mut rfont, mut own_font, mut old) = (para_font, None::<Option<Font>>, None::<Option<Font>>, Stretch::default());
+    macro_rules! say {
+        ($s:expr) => {
+            old.push(&mut para, $s, own_font.or(rfont).unwrap_or(pfont))
+        };
+    }
     macro_rules! hidden {
         () => {
             direct.unwrap_or(styles.defaults ^ flips(tables.last().copied().flatten()) ^ flips(pstyle) ^ flips(rstyle))
@@ -266,7 +299,7 @@ pub fn docx_text(zip: &[u8]) -> Result<String, String> {
     }
     macro_rules! over {
         ($extra:expr) => {
-            if out.len() + para.len() + cell.len() + row_len + $extra > MAX_TEXT {
+            if out.len() + para.len() + old.len() + cell.len() + row_len + $extra > MAX_TEXT {
                 return Err("TEXT_FILE_TOO_LARGE".into());
             }
         };
@@ -295,11 +328,12 @@ pub fn docx_text(zip: &[u8]) -> Result<String, String> {
                 "w:del" | "w:moveFrom" => deleted += 1,
                 "w:p" => {
                     para.clear();
-                    (pstyle, heading, outline) = (para_style, BODY, None);
+                    (pstyle, pfont, heading, outline) = (para_style, para_font, BODY, None);
                 }
                 "w:pStyle" => {
                     let id = val(&e);
                     pstyle = styles.vanish(id.as_deref(), "paragraph").unwrap_or(para_style);
+                    pfont = styles.para_font(id.as_deref()).unwrap_or(para_font);
                     heading = styles.level(id.as_deref());
                 }
                 "w:outlineLvl" => outline = level(&e),
@@ -311,15 +345,20 @@ pub fn docx_text(zip: &[u8]) -> Result<String, String> {
                 }
                 "w:r" => {
                     runs += 1;
-                    (rstyle, direct) = (None, None);
+                    (rstyle, direct, rfont, own_font) = (None, None, None, None);
                 }
                 // a paragraph mark's own `w:rStyle` and `w:vanish` (in `w:pPr`, outside any run) only join lines in Word: its text stays
-                "w:rStyle" if runs > 0 => rstyle = styles.vanish(val(&e).as_deref(), "character").flatten(),
+                "w:rStyle" if runs > 0 => {
+                    let id = val(&e);
+                    rstyle = styles.vanish(id.as_deref(), "character").flatten();
+                    rfont = styles.own(id.as_deref(), "character", |s| s.font).flatten();
+                }
+                "w:rFonts" if runs > 0 => own_font = font(&e),
                 "w:vanish" if runs > 0 => direct = Some(on(&e)),
                 "w:t" => in_t = true,
-                "w:tab" | "w:ptab" if runs > 0 && deleted == 0 && !hidden!() => para.push(' '),
-                "w:noBreakHyphen" if runs > 0 && deleted == 0 && !hidden!() => para.push('-'),
-                "w:br" | "w:cr" if runs > 0 && deleted == 0 && !hidden!() => para.push(if cells > 0 { ' ' } else { '\n' }),
+                "w:tab" | "w:ptab" if runs > 0 && deleted == 0 && !hidden!() => say!(" "),
+                "w:noBreakHyphen" if runs > 0 && deleted == 0 && !hidden!() => say!("-"),
+                "w:br" | "w:cr" if runs > 0 && deleted == 0 && !hidden!() => say!(if cells > 0 { " " } else { "\n" }),
                 "w:tr" => {
                     rows += 1;
                     if rows == 1 {
@@ -341,13 +380,14 @@ pub fn docx_text(zip: &[u8]) -> Result<String, String> {
                 "w:del" | "w:moveFrom" => deleted = deleted.saturating_sub(1),
                 "w:r" => {
                     runs = runs.saturating_sub(1);
-                    (rstyle, direct) = (None, None);
+                    (rstyle, direct, rfont, own_font) = (None, None, None, None);
                 }
                 "w:tbl" => {
                     tables.pop();
                 }
                 "w:t" => in_t = false,
                 "w:p" if cells > 0 => {
+                    old.end(&mut para);
                     if !para.trim().is_empty() {
                         if !cell.is_empty() {
                             cell.push(' ');
@@ -356,6 +396,7 @@ pub fn docx_text(zip: &[u8]) -> Result<String, String> {
                     }
                 }
                 "w:p" => {
+                    old.end(&mut para);
                     line!(&para);
                     let level = outline.unwrap_or(heading);
                     if level < BODY && para.contains(char::is_alphanumeric) {
@@ -386,22 +427,22 @@ pub fn docx_text(zip: &[u8]) -> Result<String, String> {
             },
             Event::Text(t) if in_t && skip == 0 && deleted == 0 && !hidden!() => {
                 over!(t.len());
-                para.push_str(&t);
+                say!(&t);
             }
             Event::GeneralRef(r) if in_t && skip == 0 && deleted == 0 && !hidden!() => {
                 over!(4);
                 match (r.resolve_char_ref().map_err(|_| INVALID.to_string())?, &*r) {
-                    (Some(c), _) => para.push(c),
-                    (None, "lt") => para.push('<'),
-                    (None, "gt") => para.push('>'),
-                    (None, "amp") => para.push('&'),
-                    (None, "quot") => para.push('"'),
-                    (None, "apos") => para.push('\''),
+                    (Some(c), _) => say!(c.encode_utf8(&mut [0; 4])),
+                    (None, "lt") => say!("<"),
+                    (None, "gt") => say!(">"),
+                    (None, "amp") => say!("&"),
+                    (None, "quot") => say!("\""),
+                    (None, "apos") => say!("'"),
                     _ => {}
                 }
             }
             _ => {}
         }
     }
-    with_chapters(out, &heads)
+    Ok((with_chapters(out, &heads)?, old.changed))
 }

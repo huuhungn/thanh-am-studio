@@ -12,10 +12,15 @@ VENDORED_LICENSES = {
     'aws-lc-sys': ['aws-lc/third_party/fiat/LICENSE'],
     'ring': ['src/polyfill/once_cell/LICENSE-APACHE', 'src/polyfill/once_cell/LICENSE-MIT', 'third_party/fiat/LICENSE'],  # once_cell's race module, fiat-crypto
     'regex-syntax': ['src/unicode_tables/LICENSE-UNICODE'],  # tables generated from the Unicode Character Database
+    'hayro-font': ['assets/LICENSE_FOXIT'],  # PDFium's stand-ins for the 14 standard fonts, which the app reads PDF files with
+    # ICC colour profiles
+    'hayro-interpret': ['assets/CGATS_LICENSE.txt'],
+    'hayro-jpeg2000': ['assets/LICENSE.txt'],
     'libz-sys': ['src/zlib/LICENSE'],  # zlib, which libz-sys builds from these sources into the native worker
 }
 # SPDX ids of those texts that the crate's own licence leaves out (ring's and aws-lc-sys's already name theirs)
-VENDORED_SPDX = {'onig_sys': 'BSD-2-Clause', 'regex-syntax': 'Unicode-DFS-2016', 'libz-sys': 'Zlib'}
+VENDORED_SPDX = {'onig_sys': 'BSD-2-Clause', 'regex-syntax': 'Unicode-DFS-2016', 'libz-sys': 'Zlib',
+                 'hayro-font': 'BSD-3-Clause', 'hayro-interpret': 'CC0-1.0', 'hayro-jpeg2000': 'CC0-1.0'}
 CRATES_IO = ('registry+https://github.com/rust-lang/crates.io-index', 'sparse+https://index.crates.io/')
 
 def crate_licence(name, lic):

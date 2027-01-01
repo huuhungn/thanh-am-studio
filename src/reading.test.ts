@@ -1,5 +1,5 @@
-import {describe,expect,it} from 'vitest';
-import {batchEnd,readingParts} from './reading';
+import {describe,expect,it,vi} from 'vitest';
+import {batchEnd,keepPlace,minutesLeft,placeOf,readingParts,resumeAt} from './reading';
 describe('readingParts',()=>{
  it('starts with a short part and keeps every word in order',()=>{
   const text='Câu đầu ngắn thôi. '+'Câu này dài hơn một chút để đầy phần tiếp theo. '.repeat(12)+'\nĐoạn hai.',parts=readingParts(text);
@@ -16,3 +16,13 @@ describe('readingParts',()=>{
   expect(short.slice(0,batchEnd(short,0)).join('').length).toBeGreaterThanOrEqual(900);expect(batchEnd(long,0)).toBe(8);expect(batchEnd(long,16)).toBe(20);expect(batchEnd([],0)).toBe(0);
  });
 });
+
+describe('the place in a project',()=>{
+ it('is taken up again only in the take that was left, away from its two ends',()=>{const p={seg:'a',take:'t',ms:4000};
+  expect(resumeAt(p,'a','t',0,9000)).toBe(4000);expect(resumeAt(p,'b','t',0,9000)).toBe(0);expect(resumeAt(p,'a','u',0,9000)).toBe(0);expect(resumeAt(p,'a','t',0,4500)).toBe(0);expect(resumeAt({...p,ms:900},'a','t',0,9000)).toBe(0);expect(resumeAt({...p,take:null},'a',undefined,0,9000)).toBe(0);expect(resumeAt(null,'a','t',0,9000)).toBe(0);
+  expect(resumeAt(p,'a','t',2000,9000),'the start was trimmed since').toBe(2000);expect(resumeAt(p,'a','t',5000,9000)).toBe(0);});
+ it('is kept per project, newest first and at most 200, and survives a broken store',()=>{const store=new Map<string,string>();vi.stubGlobal('localStorage',{getItem:(k:string)=>store.get(k)??null,setItem:(k:string,v:string)=>void store.set(k,v)});
+  for(let i=0;i<205;i++)keepPlace(`p${i}`,{seg:'s',take:null,ms:i});expect(placeOf('p204')?.ms).toBe(204);expect(placeOf('p0')).toBeNull();expect(placeOf('p5')?.ms).toBe(5);keepPlace('p204',null);expect(placeOf('p204')).toBeNull();
+  for(const bad of ['{oops','[null,7,["p5"]]']){store.set('vang-places',bad);expect(placeOf('p5')).toBeNull();}keepPlace('p5',{seg:'s',take:null,ms:1});expect(placeOf('p5')?.ms).toBe(1);vi.unstubAllGlobals();});
+});
+it('says how long the rest takes only once the speed is known',()=>{expect(minutesLeft(1000,900,60e3)).toBe(9);expect(minutesLeft(1000,1000,60e3)).toBeNull();expect(minutesLeft(1000,995,60e3)).toBeNull();expect(minutesLeft(1000,500,5e3)).toBeNull();expect(minutesLeft(1000,0,60e3)).toBeNull();expect(minutesLeft(1000,10,60e3)).toBe(1);});

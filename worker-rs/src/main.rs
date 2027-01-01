@@ -14,6 +14,7 @@ mod paths;
 mod protocol;
 mod pyfmt;
 mod render;
+mod video;
 // Without the STT engine (feature `ct2`) the stt operation is not built and only the parity tests call into this module.
 #[cfg_attr(not(feature = "ct2"), allow(dead_code))]
 mod stt;

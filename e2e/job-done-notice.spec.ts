@@ -76,7 +76,7 @@ test('a long export that fails in the background raises a notification that poin
  await setJobs(page,[['a','render','running',60,{name:'Chương 1'}]]);await settle(page);
  await setJobs(page,[['a','render','failed',0,{name:'Chương 1'}]]);
  await expect.poll(()=>notified(page),{timeout:8000}).toHaveLength(1);
- expect((await notified(page))[0]).toEqual({title:'Lưu âm thanh không thành công',body:expect.stringMatching(/^Chương 1 · 1 phút · Mở Vang để xem lỗi\.$/)});
+ expect((await notified(page))[0]).toEqual({title:'Lưu tệp không thành công',body:expect.stringMatching(/^Chương 1 · 1 phút · Mở Vang để xem lỗi\.$/)});
 });
 
 test('two long jobs that finish in the same poll raise one notification that counts them',async({page})=>{
@@ -85,7 +85,7 @@ test('two long jobs that finish in the same poll raise one notification that cou
  await setJobs(page,[['a','separate','running',60,{name:'nhac.mp3'}],['b','render','running',60,{name:'Chương 2'}]]);await settle(page);
  await setJobs(page,[['a','separate','succeeded',0,{name:'nhac.mp3'}],['b','render','failed',0,{name:'Chương 2'}]]);
  await expect.poll(()=>notified(page),{timeout:8000}).toHaveLength(1);
- expect((await notified(page))[0]).toEqual({title:'Đã xong 2 công việc',body:'Tách nhạc nền: nhac.mp3; Lưu âm thanh: Chương 2'});
+ expect((await notified(page))[0]).toEqual({title:'Đã xong 2 công việc',body:'Tách nhạc nền: nhac.mp3; Lưu tệp: Chương 2'});
  await settle(page);expect(await notified(page)).toHaveLength(1);
 });
 
@@ -143,5 +143,5 @@ test('a plain export with no name of its own is named after its project',async({
  await setJobs(page,[['a','render','running',60,{},'p1']]);await settle(page);
  await setJobs(page,[['a','render','succeeded',0,{},'p1']]);
  await expect.poll(()=>notified(page),{timeout:8000}).toHaveLength(1);
- expect((await notified(page))[0]).toEqual({title:'Đã lưu âm thanh xong',body:expect.stringMatching(/^Dự án A · 1 phút$/)});
+ expect((await notified(page))[0]).toEqual({title:'Đã lưu tệp xong',body:expect.stringMatching(/^Dự án A · 1 phút$/)});
 });

@@ -116,7 +116,7 @@ export function insertAtCursor(text:string,start:number,end:number,tag:string):{
 }
 /** Dictionary and number rules apply to spoken text only; pause marks and cues pass through untouched. `codeSwitch` wraps English-only words in <en>…</en>. */
 export function normalizeText(text:string,dictionary:Record<string,string>,options:{codeSwitch?:boolean}={}):string {
- return text.normalize('NFC').split(new RegExp(`(${PAUSE_MARK.source}|${CUE_MARK.source})`,'iu')).map((part,i)=>i%2?part:normalizeSpoken(part,dictionary,options.codeSwitch)).join('');
+ return fixEth(text.normalize('NFC')).split(new RegExp(`(${PAUSE_MARK.source}|${CUE_MARK.source})`,'iu')).map((part,i)=>i%2?part:normalizeSpoken(part,dictionary,options.codeSwitch)).join('');
 }
 /** normalizeText's output cut into parts that join back to it byte for byte, for display: a word no longer in the input (by a longest
  * common subsequence of whitespace-separated words) is `changed`, and `rule` names the dictionary entries whose reading it holds.
@@ -131,12 +131,14 @@ export function normalizedParts(text:string,dictionary:Record<string,string>,opt
   for(let i=N-1;i>=0;i--)for(let j=M-1;j>=0;j--)L[ix(i,j)]=src[a+i]===word(a+j)?L[ix(i+1,j+1)]+1:Math.max(L[ix(i+1,j)],L[ix(i,j+1)]);
   for(let i=0,j=0;i<N&&j<M;)if(src[a+i]===word(a+j)){changed.delete(at[a+j]);i++;j++;}else if(L[ix(i+1,j)]>=L[ix(i,j+1)])i++;else j++;
  }else changed.clear();
- const {re,readings}=compileDictionary(dictionary),used=[...new Set(re?text.normalize('NFC').match(re):[])].filter(k=>readings.get(k)),parts:{text:string;changed:boolean;rule?:string}[]=[];
+ const {re,readings}=compileDictionary(dictionary),used=[...new Set(re?fixEth(text.normalize('NFC')).match(re):[])].filter(k=>readings.get(k)),parts:{text:string;changed:boolean;rule?:string}[]=[];
  // Spaces between two changed words belong to the same highlight.
  tokens.forEach((t,i)=>{if(!t)return;const c=i%2?changed.has(i-1)&&changed.has(i+1):changed.has(i),last=parts.at(-1);if(last?.changed===c)last.text+=t;else parts.push({text:t,changed:c});});
  for(const p of parts){const keys=p.changed?used.filter(k=>p.text.includes(readings.get(k)!)):[];if(keys.length)p.rule=keys.map(k=>`“${k}” → “${readings.get(k)}”`).join(', ');}
  return {parts,tooLong};
 }
+// Latin eth typed for Đ/đ, which the engine reads as "d" (idea of tuvienchonnhu/VieNeu-TTS 57e7d2f5, Apache-2.0): at the start of a word or in an acronym (HĐND, NĐ-CP). Icelandic never starts a word with it, so "Davíð" and "NORÐUR" stay.
+const fixEth=(s:string)=>s.replace(/(?<![\p{L}\p{M}])[B-DF-HJ-NP-TV-Z\u00d0]*\u00d0/gu,m=>m.replaceAll('\u00d0','Đ')).replace(/(?<![\p{L}\p{M}/])\u00f0(?=\p{L})/gu,'đ');
 const CURRENCY:Record<string,string>={'₿':'bitcoin','₹':'rupi','₽':'rúp','¢':'xu'};
 // Code-switching idea ported from nguyenan97/VieNeu-TTS commit c836e480 (src/vieneu_utils/codeswitch.py, Apache-2.0): pinned sea-g2p reads <en>…</en> with its English engine.
 // Its ALL-CAPS rule is left out: it needs sea-g2p's English word list, and without it UBND/THPT would be read as English.
@@ -162,14 +164,14 @@ const WORD='[\\p{L}\\p{M}\\p{N}]',bounded=(k:string)=>`${/^[\p{L}\p{M}\p{N}]/u.t
 const compiledDictionaries=new WeakMap<Record<string,string>,{re:RegExp|null;readings:Map<string,string>}>();
 function compileDictionary(dictionary:Record<string,string>){
  let c=compiledDictionaries.get(dictionary);if(c)return c;
- const readings=new Map(Object.entries(dictionary).filter(([k])=>k).sort(([a],[b])=>+(a===a.normalize('NFC'))-+(b===b.normalize('NFC'))).map(([k,v])=>[k.normalize('NFC'),v])),keys=[...readings.keys()].sort((a,b)=>b.length-a.length);
+ const readings=new Map(Object.entries(dictionary).filter(([k])=>k).sort(([a],[b])=>+(a===a.normalize('NFC'))-+(b===b.normalize('NFC'))).map(([k,v])=>[fixEth(k.normalize('NFC')),v])),keys=[...readings.keys()].sort((a,b)=>b.length-a.length);
  c={re:keys.length?new RegExp(keys.map(bounded).join('|'),'gu'):null,readings};compiledDictionaries.set(dictionary,c);return c;
 }
 // kg and km before these the engine reads right by itself, and spelled out it does not ("60 ki lô mét/h" → "trên hát").
 const UNIT_TAIL='(?:[²³]|\\/(?:h|s|l|ha|[cdkm]?m[23²³]?)(?![\\p{L}\\p{N}]))',KG=new RegExp(`\\b(\\d+(?:[.,]\\d+)?)\\s*kg\\b(?!${UNIT_TAIL})`,'giu'),KM=new RegExp(`\\b(\\d+(?:[.,]\\d+)?)\\s*km\\b(?!${UNIT_TAIL})`,'giu');
 // The dash of a range before an amount or such a unit: the engine drops it or reads "trừ" ("60 - 80km/h", "500.000-1.000.000đ").
 // A loose dash after a plain number is no range ("Combo 2 - 50.000đ"), and one glued to a code or size needs spaces ("SP01-250.000đ", "L-35.000đ").
-const PRICE='\\d{1,3}(?:[.,]\\d{3})+',DASH='[ \\t]*[-–][ \\t]*',MONEY='[ \\t]*[₫đ](?!\\p{L})';
+const PRICE='\\d{1,3}(?:[.,]\\d{3})+',DASH='[ \\t]*[-–][ \\t]*',MONEY='[ \\t]*(?:[₫đ]|đồng)(?!\\p{L})';
 const RANGE=new RegExp(`((?<![\\d.,])${PRICE}(?=${DASH}${PRICE}${MONEY})|(?<![\\p{L}\\d.,/])\\d{1,3}(?=[-–]${PRICE}${MONEY})|\\d(?=${DASH}\\d[\\d.,]*[ \\t]*k[gm]${UNIT_TAIL}))${DASH}`,'giu'),CODE_DASH=new RegExp(`(\\p{L}\\d*)(?:[-–_]|(?<!\\d)\\.)(?=${PRICE}${MONEY})`,'gu');
 // Dashes and slashes the pinned normaliser misreads: "3-5 ngày" as a date, "10%-20%" with "âm", "8h30-17h" with nothing, "anh/chị" with "trên". Rules, exceptions and the word list follow sea-g2p #27, #43 and #44 (Apache-2.0).
 const TO='(?:[-–—]|[ \\t]+[-–—][ \\t]+)',ALONE='(?<![\\p{L}\\p{M}\\d.,/:_–—-])',NUM='\\d+(?:[.,]\\d+)*',CLOCK='\\d{1,2}(?:h(?:\\d{2})?|:\\d{2})',ENDS='(?![\\p{L}\\p{M}\\d²³:])';
@@ -177,11 +179,42 @@ const UNIT_RANGE=new RegExp(`${ALONE}(-?${NUM}([ \\t]?(?:°[CF]?|%|km/h|m/s|km[2
 const DAYS=/(?<!(?:^|[^\p{L}\p{M}])(?:ngày|hôm|mùng|mồng|lễ|dịp|tết|tháng)[ \t]+)(?<![\p{L}\p{M}\d.,/:_–—-])(\d{1,3})[-–—](\d{1,3})(?=[ \t]+(?:ngày|tuần|tháng|năm)(?![\p{L}\p{M}])(?![ \t]+(?:nay|này|ngoái|xưa|đó|ấy|\d)))/giu;
 const CHOICE='(?:anh|chị|em|ông|bà|cô|chú|bác|cậu|mợ|dì|thím|cháu|con|bố|mẹ|ba|má|cha|bạn|thầy|vợ|chồng|nội|ngoại|nam|nữ|trai|gái|và|hoặc|hay|có|không|đúng|sai|được|chưa|rồi)',CHOICES=new RegExp(`(?<![\\p{L}\\p{M}\\d/._-])${CHOICE}(?:/${CHOICE})+(?![\\p{L}\\p{M}\\d/_]|\\.[\\p{L}\\d])`,'giu');
 const readRanges=(s:string)=>s.replace(/^[^=\n]+$/gmu,line=>line.replace(UNIT_RANGE,(_m,unit?:string,_u?:string,money?:string,_s?:string,clock?:string,hours?:string)=>`${unit??money??clock??hours} đến `)).replace(DAYS,(m,a:string,b:string)=>+a<+b?`${a} đến ${b}`:m).replace(CHOICES,m=>m.replaceAll('/',' ')).replace(/\+84(?:[.–-]\d{2,4}){2,4}(?!\d)/g,m=>m.replace(/[.–-]/g,' '));
+// Dates, scores, long amounts and phone numbers the pinned normaliser misreads. Rules follow sea-g2p e578b29 (two-digit years after a time word), 7d42053 (score words) and #46 (7+ digits before đồng), Apache-2.0.
+// Every rule only rewrites to a form that normaliser reads right: "28/4 đến 3/5", "0912 345 678", and "(0912) 345 678" after hotline, where it takes the first group for a short number.
+const isDay=(d:number,m:number)=>d>0&&d<=([31,29,31,30,31,30,31,31,30,31,30,31][m-1]??0),dayMonth=(d:number,m:number)=>`${d} tháng ${m===4?'tư':m}`,fullYear=(yy:number,born=false)=>!born&&yy>29&&yy<40?yy:yy+(yy<(born?new Date().getFullYear()%100+1:30)?2000:1900),dots=(n:string)=>n.replace(/\B(?=(?:\d{3})+$)/g,'.');
+const ISO='(?:1[5-9]|20)\\d{2}([/-])\\d{1,2}\\2\\d{1,2}(?!\\d)',ISO_RANGE=new RegExp(`(?<![\\p{L}\\p{M}\\d.,/:_-])(${ISO})${DASH}(?=${ISO})`,'gu');
+// Not a house number: "số 1979/2/12", "1979/2/12 Huỳnh Tấn Phát", "1806/12/17 đường Huỳnh Tấn Phát".
+const ISO_DATE=/((?:[Nn]gày|[Mm]ùng|[Mm]ồng)[ \t]+)?(?<![\p{L}\p{M}\d.,/:_-])((?:1[5-9]|20)\d{2})([/-])(\d{1,2})\3(\d{1,2})(?![\p{L}\p{M}\d]|[.,/:-]\d|\/)(?<!(?:[Ss]ố|[Nn]hà|chỉ|[Hh]ẻm|[Nn]gõ|[Kk]iệt|[Đđ]ường|(?<![\p{L}\p{M}])(?:[Ởở]|[Tt]ại))[ \t:]+[\d/-]+)(?!(?<=(?<!(?:[Nn]gày|[Mm]ùng|[Mm]ồng)[ \t]+)\b\d{4}\/[\d/]+)[ \t]+(?:đường|phố|hẻm|ngõ|ngách|kiệt|phường)(?![\p{L}\p{M}]))(?!(?<=(?<!(?:[Nn]gày|[Mm]ùng|[Mm]ồng)[ \t]+)\b\d{4}\/(?:[1-9]\/\d+|\d+\/[1-9]))[ \t]+\p{Lu})/gu;
+const SHORT_YEAR=/(?<![\p{L}\p{M}])((?:sinh(?:[ \t]+vào)?(?:[ \t]+ngày)?|ngày|hôm|sáng|trưa|chiều|tối|đêm|khuya)[ \t]+)(\d{1,2})([./-])(\d{1,2})\3(\d{2})(?:([ \t]*(?:đến|tới|[-–])[ \t]*)(\d{1,2})\3(\d{1,2})\3(\d{2}))?(?![\p{L}\p{M}\d]|[.,/-]\d)/giu;
+// "10-15/3" and "28/4-3/5" may be fractions or marks ("từ 3-5/10 điểm", "1/2-2/3 dân số"): without a word for a day before them one part must be too large for that,
+// and after such a cue or a week no counted noun may follow ("từ 25-30/1 lớp", "mỗi tuần 5-6/7 ngày").
+const DAY_CUE='(?<![\\p{L}\\p{M}])((?:ngày(?<!(?:mỗi|một|hàng|hằng)[ \\t]+ngày)|hôm|mùng|mồng|tết|dịp|tuần(?<!(?:mỗi|một|hàng|hằng)[ \\t]+tuần)|hạn|(?:lễ|lịch)(?:[ \\t]+\\p{L}+)?:?)[ \\t]+(?:từ[ \\t]+)?|(?<!(?:t[ỷỉ] lệ|sĩ số|trung bình)[ \\t]*:?[ \\t]+)(?:từ|nghỉ|trong|diễn ra)[ \\t]+)',DAY_SPAN=new RegExp(`${DAY_CUE}(\\d{1,2})${DASH}(\\d{1,2})/(\\d{1,2})(?![\\p{L}\\p{M}\\d²³]|[ \\t]*[/%]|[.,:-]\\d)(?=[ \\t]+((?:ngày|tuần|tháng)(?![ \\t]+(?:nào|này|nay|sau|tới|đó|trong)(?![\\p{L}\\p{M}]))|(?:giờ|phút|giây|tiếng|buổi|tiết|điểm|câu|lớp|trường hợp|dân số)|(?<=/1[ \\t]+)(?:người|em|bạn|học sinh|sinh viên|học viên|giáo viên|nhân viên|ca|phòng|nhóm|tổ|đội|bàn|hộ|suất|phần|lần|trận|bài|bộ|hộp|gói))(?![\\p{L}\\p{M}])|)`,'giu');
+const DATE_SPAN=new RegExp(`${DAY_CUE.replace(/\)$/,')?')}(?<![\\p{L}\\p{M}\\d.,/:_–-])(\\d{1,2})/(\\d{1,2})(/\\d{4})?${DASH}(\\d{1,2})/(\\d{1,2})(/\\d{4})?(?![\\p{L}\\p{M}\\d]|[.,/:-]\\d|/)`,'giu');
+const MONTH_SPAN=new RegExp(`(?<![\\p{L}\\p{M}])(tháng[ \\t]+)(\\d{1,2})${DASH}(\\d{1,2})(?:/|[ \\t]+năm[ \\t]+)(\\d{4})(?![\\d/-])`,'giu'),MONTHS=new RegExp(`(?<![\\p{L}\\p{M}\\d.,/:_–-])(\\d{1,2}/\\d{4})${DASH}(?=(?:tháng[ \\t]+)?\\d{1,2}/\\d{4}(?![\\d/-]))`,'giu');
+const SCORE=/(?<![\p{L}\p{M}])(t[ỉỷ] số(?![ \t]+\d)(?:[ \t]+(?:của|trận đấu|trận|chung cuộc|chung kết|cuối cùng|hiện tại|hiệp (?:một|hai|[12])))*(?:(?:[ \t]+(?:đang|hiện|vẫn|tạm))?[ \t]+là|[ \t]*:)?[ \t]+)(\d{1,2})[ \t]*[-–—][ \t]*(\d{1,2})(?![\p{L}\p{M}\d]|[ \t]*(?:%|phần trăm|lần)|[/.,:]\d|[ \t]*[-–—][ \t]*\d)/giu;
+const MILLIONS=new RegExp(`(?<![\\p{L}\\p{M}\\d.,])([1-9]\\d{6,14})(${DASH}|[ \\t]+(?:đến|tới|hoặc)[ \\t]+)([1-9]\\d{6,14})(?=[ \\t]*(?:[₫đĐ]|[đĐ]ồng|ĐỒNG)(?!\\p{L}))|(?<![\\p{L}\\p{M}\\d.,])([1-9]\\d{6,14})(?=[ \\t]*(?:(?:đồng|ĐỒNG|Đồng(?![ \\t]+(?!Việt Nam)\\p{Lu}))(?![ \\t]+(?:ý|thời|loạt|hồ|nghiệp|bộ|tình|hành|đội|sở hữu|chí|kiểm(?![ \\t]+tra)|giá(?![ \\t]+trị)))|[đĐ]ô [lL]a)(?!\\p{L}))`,'gu');
+const SEP='\\)?[ \\u00a0.–-]?',PHONE=new RegExp(`(?<![\\p{L}\\p{M}\\d+]|\\d[.,])((?:hotline|tổng đài|đầu số)[ \\t]+)?(?<![\\p{L}\\p{M}\\d+])(?:\\((?=0\\d{2,3}\\)))?(0(?:[35789]\\d(?:${SEP}\\d){7}|2\\d(?:${SEP}\\d){8}))(?![.,:]?\\d|/[1-9]|[–-]\\d{1,2}(?!\\d)|[ \\u00a0][1-9]\\d{2})`,'giu');
+const PHONE84=new RegExp(`(?:\\(\\+84\\)|\\+84)[ \\u00a0.–-]?(?:\\(0\\)[ \\u00a0]?)?\\(?((?:[35789](?:${SEP}\\d){8}|2(?:${SEP}\\d){9}))(?![.,]?\\d)`,'gu'),SHORT_PHONE=/(?<![\p{L}\p{M}])((?:hotline|tổng đài|đầu số|gọi|điện thoại|liên hệ|s?đt|cskh)[ \t]*:?[ \t]+(?:số[ \t]+)?)(1[89]00(?:[ .–-]?\d){4}(?:(?:[ .–-]?\d){2})?)(?![.,]?\d|[ .–-]\d)/giu;
+/** Digits of a phone number without its 0 or 84, in groups the engine reads one by one; groups typed that way already are kept. */
+const phoneGroups=(n:string)=>n[0]!=='2'?[n.slice(0,3),n.slice(3,6),n.slice(6)]:/^2[48]/.test(n)?[n.slice(0,2),n.slice(2,6),n.slice(6)]:[n.slice(0,3),n.slice(3,6),n.slice(6)];
+const readNumbers=(s:string)=>!/\d/.test(s)?s:s
+ .replace(PHONE,(m,cue:string|undefined,n:string)=>{const d=n.replace(/\D/g,'');if(d===m.slice((cue??'').length))return m;const typed=n.match(/\d+/g)!.join(' '),[a,b,c]=(/^\d{3,4}(?: \d{3,4}){2}$/.test(typed)?typed:'0'+phoneGroups(d.slice(1)).join(' ')).split(' ');return cue?`${cue}(${a}) ${b} ${c}`:`${a} ${b} ${c}`;})
+ .replace(/(?<=\d{3})\/(?=0\d{2,3} \d{3,4} \d{3,4}(?!\d))/g,', ').replace(PHONE84,(m,n:string)=>/^\+(?:\d+|84(?: \d{2,4}){2,4}|84(?:[.–-]\d{2,4}){2,4})$/.test(m)?m:`+84 ${phoneGroups(n.replace(/\D/g,'')).join(' ')}`).replace(SHORT_PHONE,(_,cue:string,n:string)=>cue+n.replace(/\D/g,''))
+ .replace(ISO_RANGE,'$1 đến ').replace(ISO_DATE,(m,cue:string|undefined,y:string,_s,mo:string,d:string)=>isDay(+d,+mo)?`${cue??'ngày '}${dayMonth(+d,+mo)} năm ${y}`:m)
+ .replace(SHORT_YEAR,(m,cue:string,d:string,_s,mo:string,y:string,to?:string,d2='',mo2='',y2='')=>isDay(+d,+mo)&&(!to||isDay(+d2,+mo2))?`${cue}${/(?:ngày|hôm)[ \t]+$/iu.test(cue)?'':'ngày '}${dayMonth(+d,+mo)} năm ${fullYear(+y,/^sinh/iu.test(cue))}${to?` đến ngày ${dayMonth(+d2,+mo2)} năm ${fullYear(+y2)}`:''}`:m)
+ .replace(DAY_SPAN,(m,cue:string,a:string,b:string,mo:string,noun?:string)=>+a>0&&+a<+b&&isDay(+b,+mo)&&(+b>+mo||!WEAK_CUE.test(cue))&&!(noun&&/^(?:từ|nghỉ|trong|diễn ra|tuần)[ \t]+$/iu.test(cue))?`${cue}${+a} đến ${dayMonth(+b,+mo)}`:m)
+ .replace(DATE_SPAN,(m,cue:string|undefined,d:string,mo:string,y='',d2='',mo2='',y2='')=>isDay(+d,+mo)&&isDay(+d2,+mo2)&&(y||y2||+d>+mo||+d2>+mo2||cue&&!WEAK_CUE.test(cue))&&(y||+mo<+mo2||mo===mo2&&+d<+d2||+mo-+mo2>5)?cue||y||y2?`${cue??''}${/(?:ngày|hôm|mùng|mồng)[ \t]+$/iu.test(cue??'')?'':'ngày '}${dayMonth(+d,+mo)}${y&&' năm '+y.slice(1)} đến ngày ${dayMonth(+d2,+mo2)}${y2&&' năm '+y2.slice(1)}`:`${d}/${mo} đến ${d2}/${mo2}`:m)
+ .replace(MONTH_SPAN,(m,cue:string,a:string,b:string,y:string)=>+a>0&&+a<+b&&+b<=12?`${cue}${+a} đến tháng ${+b} năm ${y}`:m).replace(MONTHS,'$1 đến ')
+ .replace(SCORE,'$1$2 $3').replace(MILLIONS,(_,a?:string,to?:string,b?:string,n?:string)=>n?dots(n):`${dots(a!)}${/\p{L}/u.test(to!)?to:' đến '}${dots(b!)}`);
+const WEAK_CUE=/^(?:từ|nghỉ|trong|diễn ra)[ \t]+$/iu;
+// A minus typed as U+2212 is a sign wherever a number follows and is a plain dash between two values. A hyphen is one before a currency sign or a level, where the engine drops it, and before other money or a length after a word for a value that can be negative, before money after a mark such as ":" too; elsewhere it is as often the dash of a label ("Nước mắm -500ml", "Phụ kiện gồm: -2m cáp"), so it stays.
+// After a number, with or without its unit, it is a loose range ("5 -10 m", "10 USD -20 USD"), and at the start of a line before a length a list mark. After sea-g2p 20b0720 and df626df (Apache-2.0).
+const BELOW='(?:(?<![\\p{L}\\p{M}])(?:(?:lệch|lỗ|độ sâu|độ cao|mực nước|biển|số dư|nhuận)(?:[ \\t]+|[ \\t]*[:(][ \\t]*)|(?:từ|đến|tới|và|hay|là|còn|xuống|bằng)[ \\t]+))',LOOSE='(?<![\\p{L}\\p{M}\\d.,/_–—)%°²³-])(?<!\\d[ \\t]?(?!(?:đến|tới|và|hay|là|còn)[ \\t])[\\p{L}°%²³$€]{0,4}[ \\t])',SIGN=new RegExp(`(?=[-\\u2212])${LOOSE}(?:\\u2212(?=[$€¥£₩₫₿₹₽]?\\d)|-(?=[$€¥£₩₫₿₹₽]\\d)|(?<=${BELOW}|[([:=,;][ \\t]*)-(?=\\d[\\d.,]*[ \\t]?(?:USD|EUR|euro|VND|VNĐ|JPY|GBP|CNY)(?![\\p{L}\\p{M}\\d²³]))|(?<=${BELOW})-(?=\\d[\\d.,]*[ \\t]?[cdmn]?m(?![\\p{L}\\p{M}\\d²³]))|(?<!^[ \\t]*)-(?=\\d[\\d.,]*[ \\t]?(?:km/h|m/s|dB)(?![\\p{L}\\p{M}\\d²³])))`,'gimu');
 function normalizeSpoken(text:string,dictionary:Record<string,string>,codeSwitch=false):string {
  const {re,readings}=compileDictionary(dictionary);
  let out=stripMarkup(text.normalize('NFC'));
  if(re)out=out.replace(re,m=>readings.get(m)!);
- out=readRanges(out).replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g,(_,d,m,y)=>`${Number(d)} tháng ${Number(m)} năm ${y}`).replace(RANGE,'$1 đến ').replace(CODE_DASH,'$1 - ').replace(/(\d[\d.,]*)\s*[₫đ](?=\s|[.,;!?]|$)/g,(_,n)=>/\d{7}/.test(n)?`${n}đ`:`${n} đồng`).replace(/(\d\s*)₫/g,'$1đ').replace(KG,'$1 ki lô gam').replace(KM,'$1 ki lô mét')
+ out=readRanges(readNumbers(out.replace(/\u2212(?<=(?:[\d)%°²³][ \t]*|[\p{L}\p{M}])\u2212|[\p{L}\p{M}][ \t]+\u2212(?=[ \t]))/gu,'-'))).replace(SIGN,'âm ').replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g,(_,d,m,y)=>`${dayMonth(+d,+m)} năm ${y}`).replace(RANGE,'$1 đến ').replace(CODE_DASH,'$1 - ').replace(/(\d[\d.,]*)\s*[₫đ](?=\s|[.,;!?]|$)/g,(_,n)=>/\d{7}/.test(n)?`${n}đ`:`${n} đồng`).replace(/(\d\s*)₫/g,'$1đ').replace(KG,'$1 ki lô gam').replace(KM,'$1 ki lô mét')
   // An amount keeps its dots: the engine reads "1500000 đồng" digit by digit (but "1500000đ" right), and a negative amount only with "đồng" or "âm".
   // Readings pinned sea-g2p 0.10.0 gets wrong (its issues #20, #21, #22, #25): đ/cp → "địa chỉp", -2,5 loses the sign, 50k → "năm mươi ca", 1.2B → "bê", rate 1.1200 → a date, ₿₹₽¢ dropped.
   .replace(/(?<!\p{L})(\d?)\s*đ\/(c\p{L}+)/gu,(_,d,u)=>`${d&&d+' '}đồng trên ${u==='cp'?'cổ phiếu':u}`).replace(/(?<![\p{L}\d])[-\u2212](?=\d+,\d|\d[\d.,]*\s*đ(?!\p{L}))/gu,'âm ').replace(/(?<![\p{L}\d.,])(\d[\d.,]*)k(?![\p{L}\d])/gu,'$1 nghìn').replace(/(?<![\p{L}\d.,])(\d+)[.,](\d+)B(?![\p{L}\d])/gu,'$1,$2 tỷ')
@@ -243,12 +276,19 @@ export function chapterGroups(segments:Segment[]):{label:string;segments:Segment
  return groups;
 }
 /** Title and chapters of an M4B export: the first segment and label of each chapter, titles cut to the 512 UTF-8 bytes the backend accepts. */
-export function audiobook(name:string,segments:Segment[]):{title?:string;chapters:{index:number;title:string}[]}{
+export function audiobook(name:string,segments:Segment[],format='M4B'):{title?:string;chapters:{index:number;title:string}[]}{
  const cut=(text:string)=>{let out='',size=0;for(const c of text.trim()){size+=new TextEncoder().encode(c).length;if(size>512)break;out+=c;}return out.trimEnd();};
  let index=0;const chapters=chapterGroups(segments).map(g=>{const c={index,title:cut(g.label)};index+=g.segments.length;return c;});
- if(chapters.length>1000)throw Error(`M4B chứa tối đa 1.000 chương, dự án này có ${chapters.length.toLocaleString('vi-VN')}. Gộp bớt chương hoặc chọn định dạng khác.`);
+ if(chapters.length>1000)throw Error(`${format} chứa tối đa 1.000 chương, dự án này có ${chapters.length.toLocaleString('vi-VN')}. Gộp bớt chương hoặc chọn định dạng khác.`);
  return {title:cut(name)||undefined,chapters};
 }
+/** What an MP4 shows above its words: the chapter being read, else the project's name. No name that only repeats the first words, and none for what stands before the first chapter. */
+export function videoTitles(name:string,segments:Segment[]):{title?:string;chapters:{index:number;title:string}[]}{
+ const {title,chapters}=audiobook(name,segments,'MP4'),head=title?.replace(/…$/,'')??'',opening=spokenText(segments.slice(0,3).map(s=>s.text).join(' ').replace(/<\/?en>/g,''));
+ return {title:!head||AUTO_NAMES.includes(head)||opening.startsWith(head)?undefined:title,chapters:chapters.filter(c=>c.index>0||chapterOf(segments[0]))};
+}
+/** Names a project gets by itself. */
+export const AUTO_NAMES=['Dự án mới','Dự án đầu tiên'];
 /** Job and file name of the n-th chapter (1-based): `001-P1`. The label is NFC-normalized and keeps letters, digits, `-` and `_` (spaces become `_`), at most 80 characters. */
 /** The name a project gets from its first words: at most 40 characters, cut at a word. */
 export function titleFrom(text:string):string{
