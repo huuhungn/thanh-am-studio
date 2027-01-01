@@ -18,7 +18,7 @@ const mock=(o:Required<Setup>)=>{
    case 'list_models':return o.model?[{id:'vieneu-v3',name:'Giọng đọc tiếng Việt',engine:'tts',installed:true,revision:'r',license:'Apache-2.0',description:''}]:[];
    case 'list_jobs':return JSON.parse(JSON.stringify(jobs));
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
-   case 'save_project':project={...args.project,revision:args.project.revision+1};return project;
+   case 'save_project':project=JSON.parse(JSON.stringify({...args.project,revision:args.project.revision+1}));return JSON.parse(JSON.stringify(project));
    case 'enqueue_job':return {id:'j2',kind:args.kind,project_id:args.projectId,payload:args.payload,status:'queued',progress:0,error:null,result:null,created_at:'2026-11-22T00:00:02Z',updated_at:'2026-11-22T00:00:02Z'};
    default:return null;}}};
 };
@@ -235,6 +235,15 @@ test('a take the engine doubts asks to be read again, and the mark itself does i
  await page.evaluate(()=>(window as any).__finish(['Không, không, không!']));await expect(page.getByText('Bản đọc mới của đoạn 1 vẫn có chỗ nghi.').first()).toBeVisible({timeout:15000});await expect(mark).toHaveCount(1);
  await mark.click();await expect.poll(()=>page.evaluate(()=>(window as any).__calls.filter((c:any)=>c.cmd==='enqueue_job').length)).toBe(2);
  await page.evaluate(()=>(window as any).__finish([]));await expect(page.getByText('Đoạn 1 đã dùng bản đọc mới.').first()).toBeVisible({timeout:15000});await expect(mark).toHaveCount(0);
+});
+test('a second reading that comes after the words changed is not taken for the new words',async({page})=>{
+ await open(page,{text:'Không, không, không!',sent:'Không, không, không!',noCheck:true,twoSegments:true,doubtful:['Không, không, không!']},760);
+ const jobs=()=>page.evaluate(()=>(window as any).__calls.filter((c:any)=>c.cmd==='enqueue_job').map((c:any)=>c.args.payload.text));
+ await page.getByRole('button',{name:'Có thể lặp chữ: đọc lại'}).click();await expect.poll(jobs).toHaveLength(1);
+ await page.getByRole('textbox',{name:'Nội dung đoạn 1'}).fill('Câu này khác hẳn.');await expect.poll(()=>page.evaluate(()=>(window as any).__calls.some((c:any)=>c.cmd==='save_project'&&c.args.project.segments[0].text==='Câu này khác hẳn.'))).toBe(true);
+ await page.evaluate(()=>(window as any).__finish([]));await expect(page.getByText(/^Bản 2 · /).first()).toBeAttached({timeout:15000});
+ await expect(page.getByText('Đoạn 1 đã dùng bản đọc mới.')).toHaveCount(0);
+ await page.locator('.play-button').first().click();await expect.poll(async()=>(await jobs())[1]).toContain('Câu này khác hẳn.');
 });
 test('a take the engine doubts cannot be read again without the voice model, and says why',async({page})=>{
  await open(page,{noCheck:true,doubtful:['Ký tên vào đây.'],model:false});
