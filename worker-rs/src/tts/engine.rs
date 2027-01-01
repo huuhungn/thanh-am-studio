@@ -159,6 +159,17 @@ fn codec_states(meta: &Json) -> Result<(Vec<CodecState>, Vec<String>)> {
     Ok((states, outs))
 }
 
+/// What [`Engine::infer`] read.
+#[derive(Default)]
+pub struct Reading {
+    /// The audio.
+    pub audio: Vec<f32>,
+    /// How many times a piece was read again because of sound the text does not have (`audio::surplus`).
+    pub reread: usize,
+    /// The pieces of the text whose best reading may still hold a repeat or other sound that is not in the text.
+    pub doubtful: Vec<String>,
+}
+
 /// The loaded engine.
 pub struct Engine {
     blas: OpenBlas,
@@ -533,7 +544,9 @@ impl Engine {
         Ok(wav)
     }
 
-    /// `OnnxV3LiteEngine.infer(phonemes=..., speaker_emb, ref_codes, temperature, ...)` for one chunk.
+    /// `OnnxV3LiteEngine.infer(phonemes=..., speaker_emb, ref_codes, temperature, ...)` for one chunk. The engine reads a chunk of up to
+    /// three syllables again when it babbles. A reading that still has sound the text does not is read again here, and what is left is cut
+    /// off, which Python does not do: also returns how often it was read again, and whether the best reading is still doubtful.
     fn infer_phonemes(
         &self,
         phonemes: &str,
@@ -541,7 +554,7 @@ impl Engine {
         temperature: f64,
         rng: &mut Mt19937,
         trace: &mut Option<Trace>,
-    ) -> Result<(Vec<i64>, Vec<f32>)> {
+    ) -> Result<(Vec<i64>, Vec<f32>, usize, bool)> {
         let max_frames = MAX_NEW_FRAMES.min(audio::max_expected_frames(phonemes));
         let anchor = self.anchor(&voice.speaker_emb)?;
         let ph_ids = self.front.ids(phonemes)?;
@@ -550,7 +563,7 @@ impl Engine {
         let p = Params { temperature, top_k: TOP_K, top_p: TOP_P, rep_pen: REP_PEN };
         let frames = self.gen_once(&prompt, &anchor, &p, max_frames, rng, trace)?;
         if frames.is_empty() {
-            return Ok((ph_ids, Vec::new()));
+            return Ok((ph_ids, Vec::new(), 0, false));
         }
         let mut wav = self.decode_codes(&frames, trace)?;
         let mut best: Babble = audio::babble_suspect(&wav, phonemes, max_frames, frames.len());
@@ -568,7 +581,25 @@ impl Engine {
                 best = cand;
             }
         }
-        Ok((ph_ids, wav))
+        let (mut surplus, mut reread) = (audio::surplus(&wav, phonemes), 0);
+        while surplus > 0 && reread < audio::BABBLE_MAX_RETRIES {
+            let again = self.gen_once(&prompt, &anchor, &p, max_frames, rng, trace)?;
+            reread += 1;
+            if again.is_empty() {
+                continue;
+            }
+            let w2 = self.decode_codes(&again, trace)?;
+            let left = audio::surplus(&w2, phonemes);
+            if left < surplus {
+                wav = w2;
+                surplus = left;
+            }
+        }
+        if let Some(w2) = (surplus > 0).then(|| audio::without_surplus(&wav, phonemes)).flatten() {
+            surplus = audio::surplus(&w2, phonemes);
+            wav = w2;
+        }
+        Ok((ph_ids, wav, reread, surplus > 0))
     }
 
     /// The wrapper's `infer(text, voice=..., temperature=...)`: chunk the text, phonemise every chunk, one engine call per chunk (the
@@ -581,14 +612,12 @@ impl Engine {
         draws: &mut Draws,
         output_name: &str,
         call: &mut usize,
-    ) -> Result<Vec<f32>> {
+    ) -> Result<Reading> {
         let (chunks, gaps) = text::chunks_with_gaps(text, self.front.normalizer());
-        if chunks.is_empty() {
-            return Ok(Vec::new());
-        }
+        let mut reading = Reading::default();
         let phs: Vec<String> = chunks.iter().map(|c| self.front.phonemes(c)).collect();
         let mut wavs = Vec::new();
-        for ph in &phs {
+        for (chunk, ph) in chunks.into_iter().zip(&phs) {
             *call += 1;
             let mut seeded = match draws {
                 Draws::Seeded(seed) => Some(Mt19937::seed(crc32(format!("{seed}|{output_name}|{call}").as_bytes()))),
@@ -601,7 +630,7 @@ impl Engine {
             };
             let mut trace =
                 self.trace.as_ref().map(|_| Trace { logits: Sha256::new(), gens: Vec::new(), pcm: Vec::new() });
-            let (ph_ids, wav) = self.infer_phonemes(ph, voice, temperature, rng, &mut trace)?;
+            let (ph_ids, wav, reread, doubtful) = self.infer_phonemes(ph, voice, temperature, rng, &mut trace)?;
             if let (Some(path), Some(t)) = (&self.trace, trace) {
                 let line = serde_json::json!({"item": output_name, "call": *call, "phonemes": ph, "ids": ph_ids, "gens": t.gens,
                     "logits": hex(t.logits.finalize()), "pcm": t.pcm});
@@ -613,8 +642,11 @@ impl Engine {
                 writeln!(f, "{line}").map_err(|e| WorkerError::py("OSError", e))?;
             }
             wavs.push(wav);
+            reading.reread += reread;
+            reading.doubtful.extend(doubtful.then_some(chunk));
         }
-        Ok(audio::join_audio_chunks(&wavs, &gaps))
+        reading.audio = audio::join_audio_chunks(&wavs, &gaps);
+        Ok(reading)
     }
 }
 
