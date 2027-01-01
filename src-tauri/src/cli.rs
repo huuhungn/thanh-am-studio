@@ -1,7 +1,7 @@
 //! `vang-cli`: the app's voice and transcription for scripts and agents, without a window, a port or (but for `models install`) the network.
 //! It runs the app's own jobs on a store of its own in a temporary folder, uses the installed models where they are, and only ever reads the
 //! app's database, so the app may be open or closed and any number of these may run at once. `mcp` is the same behind a stdio MCP server.
-use crate::{docx,mcp,models,pack,pdf,read_text,runtime::{total_memory_mb,Runtime,MODELS},save_over,script::{self,Chunk},store::{Result,Store},with_presets};
+use crate::{cover,docx,mcp,models,pack,pdf,read_text,runtime::{total_memory_mb,Runtime,MODELS},save_over,script::{self,Chunk},store::{Result,Store},with_presets,Document};
 use rusqlite::{config::DbConfig,Connection,OpenFlags,OptionalExtension};
 use serde_json::{json,Value};
 use std::{cell::Cell,collections::HashMap,fs::{self,File},io::{Read,Write},path::{Path,PathBuf},sync::{atomic::{AtomicBool,Ordering},mpsc},time::Duration};
@@ -14,6 +14,7 @@ Vang on the command line: Vietnamese text to speech and speech to text, offline.
   vang-cli speak - -o OUT            read the UTF-8 text on standard input
       --voice ID                     a voice from `vang-cli voices`; the app's default otherwise
       --speed N                      0.5 to 2, 1 otherwise
+      --author A, --cover F          of an .m4b: who wrote it, and its picture (.jpg or .png); those of an .epub otherwise
       --shape S                      of an .mp4, a video of the words, each lit as it is read: 9:16 (default), 16:9 or 1:1
   vang-cli transcribe AUDIO -o OUT   write what is said in a recording or video to OUT (.txt .srt .vtt)
       --speakers                     tell the speakers apart
@@ -40,7 +41,7 @@ fn exit_code(e:&str)->i32{match code(e){
  "USAGE"|"INVALID_MODEL"|"LICENSE_NOT_ACCEPTED"|"VOICE_NOT_FOUND"=>2,
  "OUTPUT_EXISTS"=>3,
  "MODEL_MISSING"|"MODEL_NOT_READY"|"RUNTIME_MISSING"=>4,
- "INPUT_MISSING"|"NO_TEXT"|"UNSUPPORTED_TEXT"|"UNSUPPORTED_MEDIA"|"TEXT_FILE_TOO_LARGE"|"UTF8_REQUIRED"|"DOCX_TOO_LARGE"|"INVALID_DOCX"|"INVALID_EPUB"|"EPUB_LOCKED"|"INVALID_PDF"|"PDF_LOCKED"|"PDF_NO_TEXT"|"PDF_TOO_HEAVY"|"INVALID_MEDIA"|"INVALID_AUDIO"|"NO_AUDIO"|"INVALID_CHAPTERS"=>5,
+ "INPUT_MISSING"|"NO_TEXT"|"UNSUPPORTED_TEXT"|"UNSUPPORTED_MEDIA"|"TEXT_FILE_TOO_LARGE"|"UTF8_REQUIRED"|"DOCX_TOO_LARGE"|"INVALID_DOCX"|"INVALID_EPUB"|"EPUB_LOCKED"|"INVALID_PDF"|"PDF_LOCKED"|"PDF_NO_TEXT"|"PDF_TOO_HEAVY"|"INVALID_MEDIA"|"INVALID_AUDIO"|"NO_AUDIO"|"INVALID_COVER"|"INVALID_CHAPTERS"=>5,
  "CANCELLED"=>130,_=>1}}
 fn code(e:&str)->&str{let c=e.split(':').next().unwrap_or("");if !c.is_empty()&&c.bytes().all(|b|b.is_ascii_uppercase()||b.is_ascii_digit()||b==b'_'){c}else{"FAILED"}}
 
@@ -153,10 +154,10 @@ fn copy_unless(from:&Path,to:&Path,stopped:&dyn Fn()->bool)->std::io::Result<()>
 
 /// What to read: a text, or a document by its path.
 #[derive(Clone)] pub enum Source{Text(String),File(PathBuf)}
-pub struct Speak{pub source:Source,pub output:PathBuf,pub voice:Option<String>,pub speed:f64,pub shape:Option<String>,pub force:bool}
-fn document(path:&Path)->Result<String>{
+pub struct Speak{pub source:Source,pub output:PathBuf,pub voice:Option<String>,pub speed:f64,pub shape:Option<String>,pub author:Option<String>,pub cover:Option<PathBuf>,pub force:bool}
+fn document(path:&Path)->Result<Document>{
  if !["txt","docx","epub","pdf"].contains(&path.extension().and_then(|e|e.to_str()).unwrap_or("").to_lowercase().as_str()){return Err("UNSUPPORTED_TEXT: only .txt, .docx, .epub and .pdf files can be read".into())}
- if !path.is_file(){return Err(format!("INPUT_MISSING: {}",path.display()))}read_text(path.to_string_lossy().into_owned()).map(|t|t.0)
+ if !path.is_file(){return Err(format!("INPUT_MISSING: {}",path.display()))}read_text(path.to_string_lossy().into_owned())
 }
 /// A voice for each speaker as in the app (castVoices in src/voices.ts): `first` for the first one, then presets nobody has yet, a man's after a woman's.
 fn cast(chunks:&[Chunk],first:Option<&str>,voices:&[Value],catalog:&Value,ctl:&Control)->Result<Vec<(String,Option<String>)>>{
@@ -172,13 +173,18 @@ fn cast(chunks:&[Chunk],first:Option<&str>,voices:&[Value],catalog:&Value,ctl:&C
 pub fn speak(host:&Host,a:&Speak,ctl:&Control)->Result<Value>{
  let format=check_output(&a.output,AUDIO,a.force)?;if !(0.5..=2.0).contains(&a.speed){return Err("USAGE: the speed is a number from 0.5 to 2".into())}
  if let Some(s)=&a.shape{if format!="mp4"{return Err("USAGE: only an .mp4 has a shape".into())}if !SHAPES.contains(&s.as_str()){return Err(format!("USAGE: the shape is {}",SHAPES.join(", ")))}}
+ if format!="m4b"&&(a.author.is_some()||a.cover.is_some()){return Err("USAGE: only an .m4b has an author and a cover".into())}
+ let author=a.author.as_ref().map(|t|cover::author(t).filter(|_|t.len()<=cover::MAX_AUTHOR).ok_or_else(||format!("USAGE: the author is a name of at most {} bytes",cover::MAX_AUTHOR))).transpose()?;
+ if let Some(f)=a.cover.as_ref().filter(|f|!f.is_file()){return Err(format!("INPUT_MISSING: {}",f.display()))}
  let voices=with_presets(host.own_voices()?,&host.runtime());let catalog=host.catalog();
  let voice=a.voice.as_ref().map(|wanted|{let key=|s:&str|script::nfc(s).to_lowercase();voices.iter().find(|v|v["id"]==wanted.as_str()).or_else(||voices.iter().find(|v|["id","name"].iter().any(|k|v[k].as_str().is_some_and(|n|key(n)==key(wanted))))).ok_or_else(||format!("VOICE_NOT_FOUND: {wanted}; `vang-cli voices` (list_voices in MCP) lists them"))}).transpose()?;
- let source=a.source.clone();let (chunks,name)=ctl.wait(move||{
-  let (text,name,book)=match source{Source::Text(t)=>(t,None,false),Source::File(f)=>(document(&f)?,f.file_stem().map(|s|s.to_string_lossy().into_owned()),f.extension().is_some_and(|e|e.eq_ignore_ascii_case("epub")))};
+ let (source,picture,ffmpeg,is_book)=(a.source.clone(),a.cover.clone(),host.runtime().ffmpeg(),format=="m4b");let (chunks,name,written_by,picture)=ctl.wait(move||{
+  let given=picture.map(|f|cover::read(&f,ffmpeg.as_deref()).map_err(|e|if e=="INVALID_COVER"{format!("{e}: {} is not a JPEG or PNG picture that can be read",f.display())}else{e})).transpose()?;
+  let (d,name,book)=match source{Source::Text(text)=>(Document{text,..Document::default()},None,false),Source::File(f)=>(document(&f)?,f.file_stem().map(|s|s.to_string_lossy().into_owned()),f.extension().is_some_and(|e|e.eq_ignore_ascii_case("epub")))};
   // A piece without words is not read; the chapter it starts moves to the next one.
-  let (mut chunks,mut pending)=(Vec::new(),None);for mut c in script::chunks(&text,book){pending=c.chapter.take().or(pending);if script::has_words(&c.text){c.chapter=pending.take();chunks.push(c);}}
-  Ok((chunks,name))})?;
+  let (mut chunks,mut pending)=(Vec::new(),None);for mut c in script::chunks(&d.text,book){pending=c.chapter.take().or(pending);if script::has_words(&c.text){c.chapter=pending.take();chunks.push(c);}}
+  // The book's own cover only when there is no other; one that cannot be read is no reason to refuse the book.
+  let picture=given.or_else(||cover::jpeg(d.cover.filter(|_|is_book)?,ffmpeg.as_deref()).ok());Ok((chunks,name,d.author,picture))})?;
  if chunks.is_empty(){return Err("NO_TEXT: there are no words to read".into())}
  let starts=||chunks.iter().map(|c|c.chapter.clone()).collect::<Vec<_>>();
  let book=match format.as_str(){
@@ -195,6 +201,7 @@ pub fn speak(host:&Host,a:&Speak,ctl:&Control)->Result<Value>{
  let ids=chunks.iter().enumerate().map(|(i,c)|{ctl.go_on()?;session.enqueue("tts",Some(&pid),json!({"segment_id":i.to_string(),"text":script::normalize(&c.text,&dictionary),"voice_id":voice_of(&c.speaker),"speed":a.speed}))}).collect::<Result<Vec<_>>>()?;
  session.run(&ids,(0.0,0.95),ctl)?;
  let mut render=json!({"segments":store.load_project(&pid)?["segments"],"normalize":true,"format":format,"video":a.shape});let mut marks=0;
+ if format=="m4b"{if let Some(a)=author.or(written_by){render["author"]=json!(a);}if let Some(p)=picture{render["cover_asset_id"]=store.keep_cover(&p,"cover.jpg")?["id"].clone();}}
  if let Some((title,list))=book{marks=list.len();if let Some(t)=title{render["title"]=json!(t);}render["chapters"]=list.into_iter().map(|(index,title)|json!({"index":index,"title":title})).collect();}
  let done=session.run(&[session.enqueue("render",None,render)?],(0.95,1.0),ctl)?.remove(0);let from=done["result"]["path"].as_str().ok_or("WORKER_PROTOCOL: no output")?;
  save(&a.output,a.force,|part|copy_unless(Path::new(from),part,ctl.stopped)).map_err(|e|ctl.go_on().err().unwrap_or(e))?;
@@ -263,11 +270,11 @@ fn run(args:&[String])->Result<(Value,String)>{
  let ctl=Control{stopped:&||STOP.load(Ordering::Relaxed),progress:&progress};let output=|o:&HashMap<String,String>|absolute(o.get("--output").ok_or("USAGE: say where to write with -o OUT")?);
  let none=|plain:&[String]|plain.first().map_or(Ok(()),|p|Err(format!("USAGE: unexpected argument {p:?}")));let yes=|b:bool|if b{"ready"}else{"not ready"};
  match args[0].as_str(){
-  "speak"=>{let (plain,o)=options(&args[1..],&["--file","--output","--voice","--speed","--shape"],&["--force"])?;let output=output(&o)?;
+  "speak"=>{let (plain,o)=options(&args[1..],&["--file","--output","--voice","--speed","--shape","--author","--cover"],&["--force"])?;let output=output(&o)?;
    check_output(&output,AUDIO,o.contains_key("--force"))?; // before waiting for standard input
    let source=match (plain.as_slice(),o.get("--file")){([],Some(f))=>Source::File(absolute(f)?),([t],None)=>if t=="-"{Source::Text(stdin_text()?)}else{Source::Text(t.clone())},_=>return Err("USAGE: give one TEXT (in quotes), --file F, or - for standard input".into())};
    let speed=o.get("--speed").map_or(Ok(1.0),|s|s.parse().map_err(|_|"USAGE: the speed is a number from 0.5 to 2".to_string()))?;catch_ctrl_c();
-   let r=speak(&host,&Speak{source,output,voice:o.get("--voice").cloned(),speed,shape:o.get("--shape").cloned(),force:o.contains_key("--force")},&ctl)?;let line=format!("{} ({:.1} s)",r["output"].as_str().unwrap_or(""),r["duration_ms"].as_f64().unwrap_or(0.0)/1000.0);Ok((r,line))},
+   let r=speak(&host,&Speak{source,output,voice:o.get("--voice").cloned(),speed,shape:o.get("--shape").cloned(),author:o.get("--author").cloned(),cover:o.get("--cover").map(|f|absolute(f)).transpose()?,force:o.contains_key("--force")},&ctl)?;let line=format!("{} ({:.1} s)",r["output"].as_str().unwrap_or(""),r["duration_ms"].as_f64().unwrap_or(0.0)/1000.0);Ok((r,line))},
   "transcribe"=>{let (plain,o)=options(&args[1..],&["--output"],&["--speakers","--force"])?;let [input]=plain.as_slice() else{return Err("USAGE: give one recording to transcribe".into())};catch_ctrl_c();
    let r=transcribe(&host,&Transcribe{input:absolute(input)?,output:output(&o)?,speakers:o.contains_key("--speakers"),force:o.contains_key("--force")},&ctl)?;if let Some(w)=r["warning"].as_str(){let _=writeln!(std::io::stderr(),"warning: {w}");}let line=r["output"].as_str().unwrap_or("").to_string();Ok((r,line))},
   "voices"=>{let (plain,_)=options(&args[1..],&[],&[])?;none(&plain)?;let v=voices(&host)?;let lines=v["voices"].as_array().into_iter().flatten().map(|x|format!("{}{}{}",x["id"].as_str().unwrap_or(""),if x["name"]==x["id"]{String::new()}else{format!("  {}",x["name"].as_str().unwrap_or(""))},if x["kind"]=="own"{"  (your own)".into()}else{format!("  {}{}",x["description"].as_str().unwrap_or(""),if x["id"]==v["default"]{"  (default)"}else{""})})).collect::<Vec<_>>().join("\n");Ok((v,lines))},

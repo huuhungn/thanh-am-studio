@@ -184,7 +184,7 @@ fn text_files_in_an_old_encoding_are_read() {
     let read = |name: &str, bytes: &[u8]| {
         let path = dir.path().join(name);
         std::fs::write(&path, bytes).unwrap();
-        vang::read_text(path.to_string_lossy().into_owned())
+        vang::read_text(path.to_string_lossy().into_owned()).map(|d| (d.text, d.old_font))
     };
     for tcvn in [true, false] {
         let typed = typed(TEXT, tcvn);
