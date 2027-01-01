@@ -43,8 +43,8 @@ check off or checks on request. Versions
 
 Models are downloaded from their original publishers and keep their licences (VieNeu v3 Turbo and
 the MOSS audio tokenizer: Apache-2.0; faster-whisper conversions: MIT; pyannote segmentation-3.0:
-MIT; 3D-Speaker CAM++: Apache-2.0). The preset voices come with the VieNeu model. Its model card
-at the revision the app pins
+MIT; 3D-Speaker CAM++: Apache-2.0; VietASR zipformer: Apache-2.0). The preset voices come with the
+VieNeu model. Its model card at the revision the app pins
 ([pnnbao-ump/VieNeu-TTS-v3-Turbo@61b85e3](https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/blob/61b85e3d937fbbacb387714180e8182823512523/README.md),
 "Usage Rights & Licensing FAQ") states that Apache-2.0 also covers the preset voices, that audio made
 with them may be used commercially, and that the speakers consented; the training data is not
