@@ -453,8 +453,8 @@ mod tests {
         for line in lines {
             let want: Value = serde_json::from_str(line).unwrap();
             let text = want["text"].as_str().unwrap();
-            if matches!(text::keep_signs(text), std::borrow::Cow::Owned(_)) {
-                kept += 1; // the worker's own rule, tested in text.rs: Python reads these dashes and stars otherwise
+            if text::keep_signs(text) != text {
+                kept += 1; // the worker's own rule, tested in text.rs: Python reads these signs otherwise
                 continue;
             }
             let got = record(text, &front);
