@@ -1,16 +1,16 @@
 //! Plain-text reader for PDF files that hold text (no OCR): hayro-interpret runs the pages and hands over every glyph with
 //! its place, and the lines, paragraphs and chapters are put together again here.
-use crate::{docx::{with_chapters, Heading, MAX_TEXT}, oldfont::{self, Font, Stretch}, runtime::Job, script::nfc};
+use crate::{cover, docx::{with_chapters, Heading, MAX_TEXT}, oldfont::{self, Font, Stretch}, runtime::Job, script::nfc, Document};
 use hayro_interpret::{
     font::{Glyph, GlyphRun},
     hayro_cmap::BfString,
-    hayro_syntax::{object::{Dict, Name, String as PdfString}, LoadPdfError, Pdf},
+    hayro_syntax::{object::{Dict, Name, String as PdfString}, LoadPdfError, Pdf, PdfData},
     interpret_page,
     kurbo::{Affine, BezPath, Point, Rect},
     BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageDrawProps, InterpreterCache, InterpreterSettings, SoftMask,
 };
 use serde_json::{json, Value};
-use std::{collections::HashMap, io::Read, path::Path, process::{Command, Stdio}, time::{Duration, Instant}};
+use std::{collections::HashMap, io::Read, path::Path, process::{Command, Stdio}, sync::Arc, time::{Duration, Instant}};
 
 const INVALID: &str = "INVALID_PDF";
 const NO_TEXT: &str = "PDF_NO_TEXT";
@@ -20,20 +20,20 @@ const TOO_HEAVY: &str = "PDF_TOO_HEAVY";
 const MEMORY: usize = 1 << 30;
 const TIME: Duration = Duration::from_secs(90);
 
-/// The text of a PDF file, and whether text in an old Vietnamese font was converted.
-pub fn read(path: &Path) -> Result<(String, bool), String> {
+/// The text of a PDF file, whether text in an old Vietnamese font was converted, and its author.
+pub fn read(path: &Path) -> Result<Document, String> {
     let mut command = Command::new(std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("vang-cli.exe"));
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut command, 0x08000000);
     run(command.arg("read-pdf").arg(path), MEMORY, TIME)
 }
 
-fn run(command: &mut Command, memory: usize, time: Duration) -> Result<(String, bool), String> {
+fn run(command: &mut Command, memory: usize, time: Duration) -> Result<Document, String> {
     let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| format!("RUNTIME_MISSING: vang-cli: {e}"))?;
     let job = Job::new(memory);
     job.adopt(&child);
     // JSON writes a control character as six bytes, and nothing longer
-    let out = child.stdout.take().map(|out| std::thread::spawn(move || { let mut b = Vec::new(); out.take(6 * MAX_TEXT as u64 + 1000).read_to_end(&mut b).map(|_| b) }));
+    let out = child.stdout.take().map(|out| std::thread::spawn(move || { let mut b = Vec::new(); out.take(6 * (MAX_TEXT + cover::MAX_AUTHOR) as u64 + 1000).read_to_end(&mut b).map(|_| b) }));
     let start = Instant::now();
     while child.try_wait().map_err(|e| e.to_string())?.is_none() {
         if start.elapsed() > time {
@@ -44,7 +44,7 @@ fn run(command: &mut Command, memory: usize, time: Duration) -> Result<(String, 
     // a reader that was stopped, or ran out of memory, leaves nothing or half an answer
     let answer: Value = out.and_then(|o| o.join().ok()?.ok()).and_then(|b| serde_json::from_slice(&b).ok()).ok_or(TOO_HEAVY)?;
     match (answer["text"].as_str(), answer["error"].as_str()) {
-        (Some(text), _) => Ok((text.into(), answer["old_font"] == true)),
+        (Some(text), _) => Ok(Document { text: text.into(), old_font: answer["old_font"] == true, author: answer["author"].as_str().map(str::to_string), cover: None }),
         (_, error) => Err(error.unwrap_or(INVALID).into()),
     }
 }
@@ -52,9 +52,12 @@ fn run(command: &mut Command, memory: usize, time: Duration) -> Result<(String, 
 /// `vang-cli read-pdf FILE`: the other side of `run`.
 pub fn answer(path: &str) -> Value {
     std::panic::set_hook(Box::new(|_| {}));
-    let read = || pdf_text(std::fs::read(path).map_err(|e| e.to_string())?);
+    let read = || {
+        let data = Arc::new(std::fs::read(path).map_err(|e| e.to_string())?);
+        pdf_text(data.clone()).map(|(text, old)| (text, old, pdf_author(data)))
+    };
     match std::panic::catch_unwind(read).unwrap_or_else(|_| Err(INVALID.into())) {
-        Ok((text, old)) => json!({"text": text, "old_font": old}),
+        Ok((text, old, author)) => json!({"text": text, "old_font": old, "author": author}),
         Err(e) => json!({"error": e}),
     }
 }
@@ -230,9 +233,14 @@ fn pdf_string(b: &[u8]) -> String {
     }
 }
 
+/// Who the document information of a PDF names as its author.
+pub fn pdf_author(data: impl Into<PdfData>) -> Option<String> {
+    cover::author(&nfc(&pdf_string(Pdf::new(data).ok()?.metadata().author.as_deref()?)))
+}
+
 /// The text of a PDF: one line per paragraph, a heading that opens a chapter as `# Title`, and whether text in an old
 /// Vietnamese font was converted.
-pub fn pdf_text(data: Vec<u8>) -> Result<(String, bool), String> {
+pub fn pdf_text(data: impl Into<PdfData>) -> Result<(String, bool), String> {
     let pdf = Pdf::new(data).map_err(|e| if matches!(e, LoadPdfError::Decryption(_)) { "PDF_LOCKED" } else { INVALID })?;
     let cache = InterpreterCache::new();
     let mut reader = Reader {
