@@ -220,11 +220,11 @@ impl SndFile {
         let frames = if f.seekable() { f.info.frames - f.seek(0, SEEK_CUR)? } else { f.info.frames };
         let channels = f.info.channels.max(1) as usize;
         // The header may claim any length. One that the size of the file can hold gets its room at once; else memory is asked for as the
-        // sound comes, which takes twice as much while it moves. The room is not written to, so what stays empty costs nothing.
+        // sound comes, which takes twice as much while it moves. A machine without that much room reads it the second way too.
         let mut samples: Vec<f32> = Vec::new();
         let claimed = (frames.max(0) as usize).saturating_mul(channels);
         if std::fs::metadata(path).is_ok_and(|m| claimed as u64 / DENSEST <= m.len()) {
-            samples.try_reserve_exact(claimed).map_err(|e| WorkerError::py("MemoryError", e))?;
+            let _ = samples.try_reserve_exact(claimed);
         }
         loop {
             let wanted = (claimed - samples.len()).min(samples.len().max(STEP)) / channels;
