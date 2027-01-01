@@ -1563,3 +1563,20 @@ Published on 2026-12-31. The sections "In v2.0.0" and "After v1.0.32" above desc
 - Not covered: Windows N (no Media Foundation), a PC without Segoe UI Semibold, old-font documents from the wild, tables in a PDF.
 - v2.4.0 was published on 2027-01-01. The installed 2.3.0 took the small update package (21.5 MB) and ran as 2.4.0 10 s later, on a hidden
   desktop; data and models were kept and the four programs are byte-identical to the release.
+
+## v2.5.0
+
+- Author and cover of an M4B (native worker and FFmpeg): a real export with three chapters carries both, and without them the file is
+  byte-identical to the one 2.4.0 makes. An EPUB fills them in by itself, a PDF its author. Checked with FFprobe, not in Apple Books or on a phone.
+- A voice from up to five recordings reads from one of them, the one most like the others (from three on). Averaging them was measured and is not
+  better: on recordings of mixed quality the chosen one scores 0.703 in similarity and 0.103 in word errors, the average 0.600 and 0.131. The
+  warning about another person had no false alarm in 90 comparisons and missed 2 of 90 strangers. A voice of one recording reads as in 2.4.0.
+- Repeated reading: a text that ends by repeating itself was read once or twice too often in 91 of 319 takes of 2.4.0. The worker finds 85 of
+  these by counting syllables and reads the piece again up to twice, which repaired 42 of the 85; the others are marked as doubtful. It never
+  cuts a word: in the review the count took "fire" for two syllables, and 7 of 13 cuts had removed real words. So the mark is also wrong at
+  times, mostly for English words said twice. A take that is not read again is byte-identical to 2.4.0, also in 80 takes of the final worker
+  (a click of at most 80 ms at the end aside). The counts come from spectrograms and Whisper, not from a listener.
+- Reading rules for ranges of days, months and weeks, negative numbers after a colon, a weight after the name of a product, and sets of a
+  match: the application and `vang-cli` give the same answer on 14,000 random lines.
+- Not covered: a real microphone on different days, a screen reader on the new controls, the new voice check in the Python fallback, a minus that
+  looks like a dash in a stock list, and recordings in M4A or AAC, which still cannot make a voice.

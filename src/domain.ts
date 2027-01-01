@@ -79,12 +79,22 @@ export function checkSummary(check:TakeCheck|undefined):{tone:'ok'|'warn';label:
  if(!check||check.error||!check.mismatches)return null;
  const hard=check.mismatches.filter(m=>!m.soft);const detail=`Nghe lại thấy: “${check.heard??''}”`;
  if(!hard.length)return {tone:'ok',label:'Khớp với bài',detail};
- // The engine sometimes loops at the end: Whisper then hears the sentence's last words again, once or more, as one extra span at the
- // very end. That span is a loop when it continues the p words before it (1 <= p <= its length), i.e. the heard text ends periodically.
- const last=hard.at(-1)!,extra=wordTokens(last.heard),heard=wordTokens(check.heard??''),n=extra.length,L=heard.length;
- const looped=!last.expected&&n>0&&L>n&&extra.every((w,i)=>w===heard[L-n+i])&&extra.some((_,k)=>L>=n+k+1&&extra.every((_,i)=>heard[L-n+i]===heard[L-n+i-k-1]));
- if(looped)return {tone:'warn',label:'Giọng lặp lại cuối câu: nên tạo lại',detail:`${detail} Cuối bản đọc, giọng lặp lại “${last.heard}”. Bấm “Tạo bản đọc mới” để đọc lại đoạn này.`};
+ // The engine sometimes says words again. Whisper then hears them once or more as an extra span that continues the words beside it.
+ const heard=wordTokens(check.heard??''),again=hard.find(m=>!m.expected&&saidAgain(heard,wordTokens(m.heard)));
+ if(again)return {tone:'warn',label:`Giọng lặp lại “${again.heard}”: nên tạo lại`,detail:`${detail} Bấm “Tạo bản đọc mới” để đọc lại đoạn này.`};
  return {tone:'warn',label:`Có thể đọc sai: ${hard.slice(0,2).map(m=>`“${m.expected||'…'}” → “${m.heard||'…'}”`).join(', ')}${hard.length>2?` +${hard.length-2}`:''}`,detail};
+}
+/** Whether `extra` stands in `heard` as a repeat of the 1 to `extra.length` words before or after it. */
+function saidAgain(heard:string[],extra:string[]):boolean{
+ const n=extra.length;
+ return n>0&&heard.some((_,p)=>extra.every((w,i)=>w===heard[p+i])&&extra.some((_,k)=>[-k-1,k+1].some(by=>extra.every((w,i)=>w===heard[p+i+by]))));
+}
+/** Badge for a take: what the self-check heard, or else, without one, the engine's own doubt (`again`: there is nothing to compare, the badge of a row reads
+ * the segment again). Nobody says 10 words a second (before the reading was sped up): a check that heard so many made them up, as Whisper does with very short takes. */
+export function takeSummary(take:Take|undefined):{tone:'ok'|'warn';label:string;detail:string;again?:boolean}|null{
+ const madeUp=!!take&&wordTokens(take.check?.heard??'').length>take.duration_ms*(take.speed??1)/100,check=madeUp?null:checkSummary(take?.check),places=take?.doubtful??[];
+ if(!places.length||check)return check;
+ return {tone:'warn',label:'Có thể lặp chữ',detail:`Nghe như có tiếng thừa ở: ${places.map(p=>`“${p}”`).join(', ')}.`,again:true};
 }
 /** Speaker choices for a row: every speaker in the transcript plus one new one. */
 export function speakerSlots(rows:TranscriptSegment[]):number{let top=-1;for(const r of rows)top=Math.max(top,r.speaker??-1);return top+2;} // a loop: spreading 200k rows into Math.max overflows the stack
@@ -214,7 +224,7 @@ const WEAK_CUE=/^(?:từ|nghỉ|trong|diễn ra)[ \t]+$/iu;
 // After a number, with or without its unit, it is a loose range ("5 -10 m", "10 USD -20 USD"), and at the start of a line before a length a list mark. After sea-g2p 20b0720 and df626df (Apache-2.0).
 const MEASURE='(?:(?:lỗ|biển|thay đổi|biến động)(?:[ \\t]+|[ \\t]*[:(][ \\t]*)|(?:lệch|độ sâu|độ cao|mực nước|số dư|nhuận|sai số|cân bằng dịch)(?:[ \\t]+|(?:[ \\t]+\\p{L}+){0,4}[ \\t]*[:(][ \\t]*))',BELOW=`(?:(?<![\\p{L}\\p{M}])(?:${MEASURE}|(?:từ|đến|tới|và|hay|là|còn|xuống|bằng)[ \\t]+))`,LOOSE='(?<![\\p{L}\\p{M}\\d.,/_–—)%°²³-])(?<!\\d[ \\t]?(?!(?:đến|tới|và|hay|là|còn)[ \\t])[\\p{L}°%²³$€]{0,4}[ \\t])',SIGN=new RegExp(`(?=[-\\u2212])${LOOSE}(?:\\u2212(?=[$€¥£₩₫₿₹₽]?\\d)|-(?=[$€¥£₩₫₿₹₽]\\d)|(?<=${BELOW}|[([:=,;][ \\t]*)-(?=\\d[\\d.,]*[ \\t]?(?:USD|EUR|euro|VND|VNĐ|JPY|GBP|CNY)(?![\\p{L}\\p{M}\\d²³]))|(?<=${BELOW})-(?=\\d[\\d.,]*[ \\t]?[cdmn]?m(?![\\p{L}\\p{M}\\d²³]))|(?<=(?<![\\p{L}\\p{M}])(?:${MEASURE}|(?:là|xuống|bằng)[ \\t]+))-(?=\\d[\\d.,]*[ \\t]?(?:[km]?g|ml|l|lít)(?![\\p{L}\\p{M}\\d²³]))|(?<!^[ \\t]*)-(?=\\d[\\d.,]*[ \\t]?(?:km/h|m/s|dB)(?![\\p{L}\\p{M}\\d²³])))`,'gimu');
 // Spelled out after it, the engine reads the hyphen of a label as a minus ("Gạo -5kg" is right, "Gạo -5 ki lô gam" is "âm năm"). After a mark, a linking word or a value it may be one and stays ("Kết quả: -3kg", "từ -5 kg").
-const LABEL_DASH=new RegExp(`(?<=\\p{L}[\\p{L}\\p{M}\\d]*[ \\t]+)(?<!(?<![\\p{L}\\p{M}])(?:${MEASURE}|(?:từ|đến|tới|là|còn|xuống|bằng)[ \\t]+))-(?=\\d+\\s*kg\\b(?!${UNIT_TAIL}))`,'giu');
+const LABEL_DASH=new RegExp(`(?=-\\d)(?<=\\p{L}[\\p{L}\\p{M}\\d]*[ \\t]+)(?<!(?<![\\p{L}\\p{M}])(?:${MEASURE}|(?:từ|đến|tới|là|còn|xuống|bằng)[ \\t]+))-(?=\\d+\\s*kg\\b(?!${UNIT_TAIL}))`,'giu');
 function normalizeSpoken(text:string,dictionary:Record<string,string>,codeSwitch=false):string {
  const {re,readings}=compileDictionary(dictionary);
  let out=stripMarkup(text.normalize('NFC'));

@@ -259,7 +259,8 @@ impl Runtime{
  /// native worker can, whatever engine the settings name for reading.
  pub fn match_recordings(&self,s:&Store,ids:&[String])->Result<Value>{
   let mine=self.matching.fetch_add(1,Ordering::SeqCst)+1;
-  if !(1..=crate::store::MAX_RECORDINGS).contains(&ids.len()){return Err("INVALID_VOICE: 1 to 5 recordings".into())}
+  if ids.is_empty(){return Ok(Value::Null)}
+  if ids.len()>crate::store::MAX_RECORDINGS{return Err("INVALID_VOICE: 1 to 5 recordings".into())}
   // A recording without a sound goes as it is: the worker then names it as the one it cannot read.
   let ffmpeg=self.ffmpeg();let paths=ids.iter().map(|id|s.asset(id).map(|a|sample_path(s,id,ffmpeg.as_deref()).unwrap_or(a["path"].clone()))).collect::<Result<Vec<_>>>()?;
   let model=model_path(s,"vieneu-v3")?;if !model.join("installed.json").is_file(){return Err("MODEL_MISSING".into())}

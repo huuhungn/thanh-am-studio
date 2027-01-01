@@ -144,6 +144,114 @@ pub fn babble_prefer(new: Babble, old: Babble) -> bool {
     n_b < o_b || (n_b == o_b && n_len < o_len)
 }
 
+/// Root mean square of every 10 ms.
+fn envelope(wav: &[f64]) -> Vec<f64> {
+    wav.chunks_exact(SR / 100).map(|c| (c.iter().map(|x| x * x).sum::<f64>() / c.len() as f64).sqrt()).collect()
+}
+
+/// Second-order Butterworth low-pass or high-pass at `hz`, in place.
+fn butterworth(wav: &mut [f64], hz: f64, high: bool) {
+    let (sin, cos) = (std::f64::consts::TAU * hz / SR as f64).sin_cos();
+    let alpha = sin / std::f64::consts::SQRT_2;
+    let b1 = if high { -1.0 - cos } else { 1.0 - cos };
+    let (mut x1, mut x2, mut y1, mut y2) = (0.0, 0.0, 0.0, 0.0);
+    for s in wav {
+        let y = (b1.abs() / 2.0 * (*s + x2) + b1 * x1 + 2.0 * cos * y1 - (1.0 - alpha) * y2) / (1.0 + alpha);
+        (x2, x1, y2, y1) = (x1, *s, y1, y);
+        *s = y;
+    }
+}
+
+/// How deep the dip between two syllables is, of the peak beside it.
+const DIP: f64 = 0.7;
+
+/// The syllables that can be heard: the peaks of the vowel band (300-2500 Hz) with a dip to 0.7 of their level between them.
+fn heard_syllables(wav: &[f64]) -> usize {
+    let mut band = wav.to_vec();
+    for _ in 0..2 {
+        butterworth(&mut band, 300.0, true);
+        butterworth(&mut band, 2500.0, false);
+    }
+    let env = envelope(&band);
+    // A Hann window of 70 ms.
+    let smooth: Vec<f64> = (0..env.len() as isize)
+        .map(|i| {
+            [0.146, 0.5, 0.854, 1.0, 0.854, 0.5, 0.146]
+                .iter()
+                .zip(i - 3..)
+                .map(|(w, k)| w * usize::try_from(k).ok().and_then(|k| env.get(k)).unwrap_or(&0.0))
+                .sum()
+        })
+        .collect();
+    let floor = 0.1 * smooth.iter().copied().fold(0.0, f64::max);
+    let (mut heard, mut peak, mut valley) = (0, 0.0, 0.0);
+    for x in smooth {
+        if heard == 0 || valley < DIP * peak {
+            valley = x.min(valley);
+            if x > floor && x >= valley / DIP {
+                heard += 1;
+                (peak, valley) = (x, x);
+            }
+        } else if x > peak {
+            (peak, valley) = (x, x);
+        } else {
+            valley = x.min(valley);
+        }
+    }
+    heard
+}
+
+/// The number of words that `phonemes` say at least twice in a row at their end ("xa xa" 1, "come on, come on!" 2), or 0.
+fn repeated_end(phonemes: &str) -> usize {
+    let stripped = strip_markup(phonemes);
+    let words: Vec<String> = pyuni::split(&stripped)
+        .map(|w| w.chars().filter(|c| !c.is_ascii_punctuation() && *c != '…').collect::<String>())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let n = words.len();
+    (1..=n / 2).find(|unit| words[n - 2 * unit..n - unit] == words[n - unit..]).unwrap_or(0)
+}
+
+/// Whether `env` ends in sound: the model sometimes stops inside a further word, which leaves a click at the end.
+fn clicks(env: &[f64]) -> bool {
+    let max = |e: &[f64]| e.iter().copied().fold(0.0, f64::max);
+    max(&env[env.len().saturating_sub(3)..]) > 0.1 * max(env)
+}
+
+/// How much sound a reading has that `phonemes` do not, 0 when it is right. The model loses count in a text that ends by repeating itself
+/// (a third of such readings say it once or twice too often), so there the syllables are counted; no other text is ever repeated, and the
+/// count is too rough to judge it. It is also too rough to cut by: "fire" and a broken tone can be heard as two. A cue (a sigh, a laugh)
+/// is sound without words, so a text with one is not judged.
+pub fn surplus(wav: &[f32], phonemes: &str) -> usize {
+    if phonemes.contains("<|emotion_") {
+        return 0;
+    }
+    let wav: Vec<f64> = wav.iter().map(|&x| f64::from(x)).collect();
+    let unit = repeated_end(phonemes);
+    let more = if unit > 0 { heard_syllables(&wav).saturating_sub(syllable_count(phonemes)) } else { 0 };
+    // Less than half of what is repeated is an error of the count.
+    usize::from(clicks(&envelope(&wav))) + if 2 * more >= unit { more } else { 0 }
+}
+
+/// `wav` without the click at its end, or None when there is none or no silence right before it (at most 80 ms go, which is no syllable).
+pub fn without_click(wav: &[f32]) -> Option<Vec<f32>> {
+    let env = envelope(&wav.iter().map(|&x| f64::from(x)).collect::<Vec<_>>());
+    if !clicks(&env) {
+        return None;
+    }
+    let quiet = 0.05 * env.iter().copied().fold(0.0, f64::max);
+    let cut = (env.len().saturating_sub(8)..env.len()).rev().find(|&i| env[i] < quiet)?;
+    if cut < 4 || env[cut - 4..cut].iter().any(|&e| e >= quiet) {
+        return None;
+    }
+    let hop = SR / 100;
+    let mut out = wav[..cut * hop].to_vec();
+    for (i, x) in out[(cut - 1) * hop..].iter_mut().enumerate() {
+        *x *= 1.0 - i as f32 / hop as f32;
+    }
+    Some(out)
+}
+
 /// `edge_silence(wav, sr)`: `(lead, tail)` samples of silence.
 pub fn edge_silence(wav: &[f32]) -> (usize, usize) {
     let n_samp = wav.len();
@@ -272,4 +380,83 @@ pub fn save_wav(path: &Path, samples: &[f32]) -> io::Result<()> {
     let result = std::fs::write(&partial, wav_pcm24(samples)).and_then(|()| replace_with_retry(&partial, path));
     let _ = std::fs::remove_file(&partial);
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `n` syllables of 120 ms 200 ms apart over a hum the voice band does not hold, then `tail_ms` of the hum going silent.
+    fn said(n: usize, end: f32) -> Vec<f32> {
+        let sr = SR;
+        let mut wav: Vec<f32> = (0..(n + 1) * sr / 5)
+            .map(|i| {
+                let t = i as f32 / sr as f32;
+                let (voice, at) = ((t * 5000.0).sin(), t % 0.2);
+                let syllable =
+                    if t < n as f32 * 0.2 && at < 0.12 { (at / 0.12 * std::f32::consts::PI).sin() } else { 0.0 };
+                0.5 * voice * syllable + 0.02 * (t * 400.0).sin()
+            })
+            .collect();
+        let last = wav.len() - sr / 50;
+        for (i, x) in wav[last..].iter_mut().enumerate() {
+            *x += end * (i as f32 * 0.1).sin();
+        }
+        wav
+    }
+
+    #[test]
+    fn the_repeat_at_the_end_of_a_text_is_found() {
+        for (ph, unit) in [
+            ("sˈaː sˈaː, sˈaː sˈaː.", 1),
+            ("ɲˈe-ɲ lˈen, ɲˈe-ɲ lˈen!", 2),
+            ("ˈe-ɲ ˈəːj, ɗˈy2ŋ ɗˈi, ɗˈy2ŋ ɗˈi!", 2),
+            ("t̪ˈoj ɗˈi", 0),
+            ("xˌoŋ, xˌoŋ! t̪ˈoj ɗˈi.", 0),
+            ("", 0),
+        ] {
+            assert_eq!(repeated_end(ph), unit, "{ph}");
+        }
+    }
+
+    #[test]
+    fn a_reading_with_more_syllables_than_its_repeating_text_has_a_surplus() {
+        let four = "sˈaː sˈaː, sˈaː sˈaː.";
+        assert_eq!(
+            (3..7)
+                .map(|n| heard_syllables(&said(n, 0.0).iter().map(|&x| x.into()).collect::<Vec<_>>()))
+                .collect::<Vec<_>>(),
+            [3, 4, 5, 6]
+        );
+        assert_eq!((3..7).map(|n| surplus(&said(n, 0.0), four)).collect::<Vec<_>>(), [0, 0, 1, 2]);
+        // A text that does not repeat itself is not counted, and one syllable more than three said twice is an error of the count.
+        assert_eq!(surplus(&said(6, 0.0), "mˈo6t̪ hˈaːj bˈaː bˈoɜn."), 0);
+        assert_eq!(surplus(&said(7, 0.0), "mˈo6t̪ hˈaːj bˈaː mˈo6t̪ hˈaːj bˈaː."), 0);
+        assert_eq!(surplus(&said(8, 0.0), "mˈo6t̪ hˈaːj bˈaː mˈo6t̪ hˈaːj bˈaː."), 2);
+    }
+
+    #[test]
+    fn a_reading_that_stops_inside_a_word_has_a_surplus() {
+        assert_eq!(surplus(&said(2, 0.3), "sˈin tʃˈaː2w."), 1);
+        assert_eq!(surplus(&[], "sˈin tʃˈaː2w."), 0);
+        assert_eq!(surplus(&[0.0; 4800], "sˈin tʃˈaː2w."), 0);
+    }
+
+    #[test]
+    fn a_text_with_a_cue_is_not_judged() {
+        assert_eq!(surplus(&said(4, 0.3), "ɗˈi, ɗˈi! <|emotion_3|>"), 0);
+        assert_eq!(surplus(&said(4, 0.0), "ɗˈi, ɗˈi!"), 2);
+    }
+
+    #[test]
+    fn only_a_click_is_cut_off_and_never_a_word() {
+        let click = without_click(&said(2, 0.3)).unwrap();
+        assert_eq!(surplus(&click, "sˈin tʃˈaː2w."), 0);
+        assert!(click.len() > SR / 2);
+        // "Fire, fire!" can be heard as four syllables: all of them stay.
+        assert_eq!(without_click(&said(4, 0.0)), None);
+        // A last word that breaks off has no silence before its end: cutting there would take the word.
+        assert_eq!(without_click(&said(3, 0.0)[..SR / 2]), None);
+        assert_eq!(without_click(&[]), None);
+    }
 }

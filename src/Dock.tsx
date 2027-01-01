@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {ChevronUp,LoaderCircle,Play,Square} from 'lucide-react';
 import {clampTrim} from './audio';
-import {barState,checkSummary,seconds} from './domain';
+import {barState,seconds,takeSummary} from './domain';
 import {VoiceMark} from './mark';
 import {MenuButton,ReasonButton,rovingKeyDown} from './ui';
 import type {Segment,Take} from './types';
@@ -32,7 +32,7 @@ export function Dock({active,shown,peaks,from,resume,trimmed,sounding,waiting,pl
  // The ring around the button swells with the voice; written straight to the element, so the dock does not re-render for it.
  useEffect(()=>{if(!from||!peaks.length||!length)return;const level=(v:number)=>play.current?.style.setProperty('--level',v.toFixed(2)),timer=setInterval(()=>level(peaks[Math.floor((from.ms+performance.now()-from.t0)/length*peaks.length)]??0),90);return()=>{clearInterval(timer);level(0);};},[from,peaks,length]);
  return <section id="audio-dock" className="audio-dock" tabIndex={-1} aria-label="Nghe và lưu">
-  {takes.length>1&&<div className="take-strip"><div role="toolbar" aria-label="So sánh bản đọc" onKeyDown={e=>rovingKeyDown(e,e.currentTarget)}>{takes.map((t,i)=>{const c=checkSummary(t.check);return <button key={t.id} type="button" className="take-pick" aria-pressed={t.id===shown?.id} tabIndex={t.id===stop?0:-1} onFocus={()=>setRove(t.id)} onClick={()=>onAudition(t)}>Bản {i+1} · {seconds(t.duration_ms)}{c&&<span className={`pick-check ${c.tone}`} title={c.detail}>{c.label}</span>}{t.id===active!.selected_take_id&&<span className="take-using">Đang dùng</span>}</button>;})}</div>{shown&&shown.id!==active!.selected_take_id&&<button type="button" className="take-use" onClick={e=>{const bar=e.currentTarget.parentElement!;onUse(shown);requestAnimationFrame(()=>bar.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus());}}>Dùng bản này</button>}</div>}
+  {takes.length>1&&<div className="take-strip"><div role="toolbar" aria-label="So sánh bản đọc" onKeyDown={e=>rovingKeyDown(e,e.currentTarget)}>{takes.map((t,i)=>{const c=takeSummary(t);return <button key={t.id} type="button" className="take-pick" aria-pressed={t.id===shown?.id} tabIndex={t.id===stop?0:-1} onFocus={()=>setRove(t.id)} onClick={()=>onAudition(t)}>Bản {i+1} · {seconds(t.duration_ms)}{c&&<span className={`pick-check ${c.tone}`} title={c.detail}>{c.label}</span>}{t.id===active!.selected_take_id&&<span className="take-using">Đang dùng</span>}</button>;})}</div>{shown&&shown.id!==active!.selected_take_id&&<button type="button" className="take-use" onClick={e=>{const bar=e.currentTarget.parentElement!;onUse(shown);requestAnimationFrame(()=>bar.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus());}}>Dùng bản này</button>}</div>}
   <div className="dock-row">
    <ReasonButton ref={play} className={`play-button${waiting?' is-waiting':''}`} aria-label={sounding?'Dừng':resume?'Nghe tiếp':'Nghe'} title={sounding?'Dừng (Space)':resume?`Nghe tiếp từ ${seconds(resume)} (Space)`:'Nghe (Space)'} blocked={sounding?null:playBlock} onClick={onToggle}>{waiting?<LoaderCircle size={24}/>:sounding?<Square size={20} fill="currentColor"/>:<Play size={24} fill="currentColor"/>}</ReasonButton>
    {active&&<button type="button" className="voice-chip" aria-haspopup="dialog" aria-label={`Đổi giọng: ${voice}`} title="Đổi giọng" disabled={!canPick} onClick={onVoice}><VoiceMark name={voice} size={28}/><span>{voice}</span></button>}

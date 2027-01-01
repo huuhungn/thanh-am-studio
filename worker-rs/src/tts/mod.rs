@@ -223,10 +223,13 @@ fn synth(engine: &Engine, draws: &mut Draws, clones: &mut Clones, item: &Value, 
         None => (engine.voice(item.get("voice_id").filter(|v| truthy(v)))?, PRESET_TEMPERATURE),
     };
     let (mut pieces, mut unstretched): (Vec<Vec<f32>>, Vec<Vec<f32>>) = (Vec::new(), Vec::new());
-    let mut call = 0;
+    let (mut call, mut reread, mut doubtful) = (0, 0, Vec::new());
     for (chunk, before) in &parts {
         pieces.push(silence(audio::py_round(before * 48000.0)));
-        let reading = engine.infer(chunk, voice, temperature, draws, &name, &mut call)?;
+        let engine::Reading { audio: reading, reread: again, doubtful: doubts } =
+            engine.infer(chunk, voice, temperature, draws, &name, &mut call)?;
+        reread += again;
+        doubtful.extend(doubts);
         if let Some(ff) = &ffmpeg {
             unstretched.push(silence(audio::py_round(total(&pieces) as f64 * speed) - total(&unstretched)));
             pieces.push(stretch(&reading, &speed_value, ff)?);
@@ -260,6 +263,12 @@ fn synth(engine: &Engine, draws: &mut Draws, clones: &mut Clones, item: &Value, 
     if ffmpeg.is_some() {
         result["raw_path"] = json!(raw_path.to_string_lossy());
         result["speed"] = speed_value;
+    }
+    if reread > 0 {
+        result["reread"] = json!(reread);
+    }
+    if !doubtful.is_empty() {
+        result["doubtful"] = json!(doubtful);
     }
     Ok(result)
 }

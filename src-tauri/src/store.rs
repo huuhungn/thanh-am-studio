@@ -25,7 +25,7 @@ const MAX_VERSION_BYTES:i64=32*1024*1024;
 const MAX_INFLATED:usize=256*1024*1024;
 /// A persistent version-write failure logs once per save; past this size the log stops growing.
 const MAX_VERSION_LOG:u64=256*1024;
-/// The most recordings one voice holds (`RECORDINGS` in src/voices.ts, `MAX_RECORDINGS` in the worker's clone.rs).
+/// The most recordings one voice holds (`RECORDINGS` in src/Recordings.tsx, `MAX_RECORDINGS` in the worker's clone.rs).
 pub const MAX_RECORDINGS:usize=5;
 /// What the worker made of a recording so that it can read with it, kept in `samples`. The version is in the name: another worker may make other numbers of the same sound.
 pub fn enrolled_name(asset:&str)->String{format!("{asset}.{}.voice",env!("CARGO_PKG_VERSION"))}
