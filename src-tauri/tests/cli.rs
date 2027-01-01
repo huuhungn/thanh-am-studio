@@ -120,11 +120,14 @@ fn an_audiobook_gets_its_author_and_cover(){
  let e=setup(&["vieneu-v3"]);let real=std::env::var_os("VANG_FFMPEG").filter(|f|Path::new(f).is_file());let png=e.at("work/bìa.png");
  if let Some(f)=&real{for d in fs::read_dir(Path::new(f).parent().unwrap()).unwrap().map(|d|d.unwrap()){fs::copy(d.path(),e.at("res/runtime/ffmpeg").join(d.file_name())).unwrap();}assert!(Command::new(f).args(["-v","error","-f","lavfi","-i","testsrc=s=90x120","-frames:v","1"]).arg(&png).output().unwrap().status.success());}else{println!("  no FFmpeg, covers skipped");fs::write(&png,"").unwrap();}
  let picture=fs::read(&png).unwrap();let epub=|cover:&[u8]|fs::write(e.at("work/a.epub"),common::zip_parts(&[("META-INF/container.xml",br#"<container><rootfiles><rootfile full-path="b.opf"/></rootfiles></container>"#,true),
-  ("b.opf","<package xmlns:dc=\"d\"><metadata><dc:creator>Tô Hoài</dc:creator></metadata><manifest><item id=\"a\" href=\"a.xhtml\" media-type=\"application/xhtml+xml\"/><item id=\"c\" href=\"c.png\" media-type=\"image/png\" properties=\"cover-image\"/></manifest><spine><itemref idref=\"a\"/></spine></package>".as_bytes(),true),
+  ("b.opf","<package xmlns:dc=\"d\"><metadata><dc:title>Dế Mèn: phiêu lưu ký</dc:title><dc:creator>Tô Hoài</dc:creator></metadata><manifest><item id=\"a\" href=\"a.xhtml\" media-type=\"application/xhtml+xml\"/><item id=\"c\" href=\"c.png\" media-type=\"image/png\" properties=\"cover-image\"/></manifest><spine><itemref idref=\"a\"/></spine></package>".as_bytes(),true),
   ("a.xhtml","<html><body><p>Một.</p></body></html>".as_bytes(),true),("c.png",cover,false)])).unwrap();epub(&picture);
  let made=|args:&[&str]|{e.json(&[&["speak"],args,&["-o","a.m4b","--force"]].concat());let made=e.read("a.m4b");let v:Value=serde_json::from_str(made.lines().last().unwrap()).unwrap();(v["author"].clone(),v["cover"].is_u64())};let has=real.is_some();
  assert_eq!(made(&["Một."]),(Value::Null,false));assert_eq!(made(&["Một.","--author"," Nam  Cao; #1 "]),(json!("Nam Cao; #1"),false));
  assert_eq!(made(&["--file","a.epub"]),(json!("Tô Hoài"),has));assert_eq!(made(&["--file","a.epub","--author","Nam Cao"]),(json!("Nam Cao"),has));
+ // The book is called what it calls itself; a text file, by its own name.
+ let title=|args:&[&str]|{e.json(&[&["speak"],args,&["-o","a.m4b","--force"]].concat());let made=e.read("a.m4b");let v:Value=serde_json::from_str(made.lines().last().unwrap()).unwrap();v["title"].clone()};
+ fs::write(e.at("work/Bến sông.txt"),"Một.").unwrap();assert_eq!((title(&["--file","a.epub"]),title(&["--file","Bến sông.txt"])),(json!("Dế Mèn: phiêu lưu ký"),json!("Bến sông")));
  // A picture in the book that cannot be read is left out; one that is asked for is an error before any work.
  epub(b"no picture");assert_eq!(made(&["--file","a.epub"]),(json!("Tô Hoài"),false));if has{assert_eq!(made(&["--file","a.epub","--cover","bìa.png"]),(json!("Tô Hoài"),true));}
  let calls=e.calls().len();fs::write(e.at("work/chữ.jpg"),"chữ").unwrap();let long="x".repeat(513);

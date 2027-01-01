@@ -625,17 +625,24 @@ fn package(zip: &[u8]) -> Result<String, String> {
     Ok(package.ok_or(INVALID)?)
 }
 
-/// The author of a book and the picture of its cover, as far as it names them. The picture is as it is in the book, not checked.
-pub fn epub_about(zip: &[u8]) -> (Option<String>, Option<Vec<u8>>) {
-    let Some((xml, package)) = package(zip).ok().and_then(|p| Some((file(zip, &p).ok()??, p))) else { return (None, None) };
+/// The title and the author of a book and the picture of its cover, as far as it names them. The picture is as it is in the book, not checked.
+pub fn epub_about(zip: &[u8]) -> (Option<String>, Option<String>, Option<Vec<u8>>) {
+    let Some((xml, package)) = package(zip).ok().and_then(|p| Some((file(zip, &p).ok()??, p))) else { return (None, None, None) };
     let (mut people, mut name, mut named, mut cover, mut pictures) = (Vec::<(Option<String>, String)>::new(), None::<(Option<String>, String)>, None, None, HashMap::new());
+    // the first title is the main one; a book may add its subtitle or its series as more of them
+    let (mut title, mut heading) = (None, None::<String>);
     // EPUB 3 gives a role in an element of its own, which names the person by id: whether one of theirs is that of an author
     let (mut role, mut roles) = (None::<(String, String)>, HashMap::<String, bool>::new());
     let mut reader = lenient(&xml);
     while let Ok(event) = reader.read_event() {
+        // a title that is never closed ends where the next thing about the book begins
+        if matches!(&event, Event::End(e) if e.local_name().as_ref() == "title") || matches!(&event, Event::Start(e) if ["title", "creator", "meta"].contains(&e.local_name().as_ref())) {
+            title = title.or(heading.take().and_then(|t| credited(&t)).filter(|t| t.chars().any(char::is_alphanumeric)));
+        }
         match &event {
             Event::Eof => break,
             Event::Start(e) => match e.local_name().as_ref() {
+                "title" if title.is_none() => heading = Some(String::new()),
                 // EPUB 2 says here who else worked on the book: its translator, its illustrator
                 "creator" if attr(e, "opf:role").is_none_or(|r| r.trim().eq_ignore_ascii_case("aut")) => name = Some((attr(e, "id"), String::new())),
                 "meta" if attr(e, "property").as_deref() == Some("role") && attr(e, "scheme").is_none_or(|s| s == "marc:relators") => {
@@ -663,7 +670,7 @@ pub fn epub_about(zip: &[u8]) -> (Option<String>, Option<Vec<u8>>) {
                 }
             }
             _ => {
-                if let (Some(said), Some(text)) = (name.as_mut().map(|n| &mut n.1).or(role.as_mut().map(|r| &mut r.1)), chars(&event)) {
+                if let (Some(said), Some(text)) = (heading.as_mut().or(name.as_mut().map(|n| &mut n.1)).or(role.as_mut().map(|r| &mut r.1)), chars(&event)) {
                     said.push_str(&text);
                 }
             }
@@ -676,7 +683,7 @@ pub fn epub_about(zip: &[u8]) -> (Option<String>, Option<Vec<u8>>) {
             authors.push(name);
         }
     }
-    (author(&authors.join(", ")), picture)
+    (title, author(&authors.join(", ")), picture)
 }
 
 /// The text of an EPUB 2 or 3 book. `EPUB_LOCKED` when its text is encrypted (DRM), `INVALID_EPUB` when it is no EPUB.
