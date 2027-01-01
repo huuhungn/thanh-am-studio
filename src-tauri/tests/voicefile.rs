@@ -1,7 +1,7 @@
 //! A voice as a file: what goes in comes out on another computer, and a bad file leaves nothing behind.
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::{fs, io::{Read, Write}, path::{Path, PathBuf}};
+use std::{os::windows::fs::OpenOptionsExt, fs, io::{Read, Write}, path::{Path, PathBuf}};
 use vang::{store::Store, voicefile::{export, import, MAX_BYTES}};
 use zip::{write::SimpleFileOptions, ZipArchive, ZipWriter};
 
@@ -253,14 +253,27 @@ fn a_voice_gets_a_lost_or_damaged_recording_back_from_its_file() {
     let to = a.file("v.vangvoice");
     export(&a.store, "Mẹ", &to).unwrap();
     let (first, second) = (Path::new(one["path"].as_str().unwrap()), Path::new(two["path"].as_str().unwrap()));
+    let mut left = 1;
+    // What the worker made of the recordings: that of a damaged one is as damaged, that of the others stays.
+    let made = |sha: &str| a.dir.path().join("data/samples").join(format!("{sha}.wav"));
+    fs::create_dir_all(made("x").parent().unwrap()).unwrap();
+    [ONE, TWO].iter().for_each(|b| fs::write(made(&sha(b)), "worked out").unwrap());
     for spoil in [&(|| fs::remove_file(first).unwrap()) as &dyn Fn(), &|| fs::write(second, "damaged since").unwrap()] {
         spoil();
         assert_eq!(export(&a.store, "Mẹ", &a.file("again.vangvoice")).unwrap_err(), "ASSET_NOT_FOUND");
         assert_eq!(import(&a.store, &to).unwrap(), json!({"voice": mine, "restored": true}));
+        assert!(!made(&sha(ONE)).exists() && made(&sha(TWO)).exists() == (left == 1));
+        left = 0;
         assert_eq!((fs::read(first).unwrap(), fs::read(second).unwrap()), (ONE.to_vec(), TWO.to_vec()));
         export(&a.store, "Mẹ", &a.file("again.vangvoice")).unwrap();
         assert_eq!(import(&a.store, &to).unwrap(), json!({"voice": mine, "restored": false}));
     }
+    // One that another program holds cannot be put back, and that is said.
+    fs::write(first, "damaged").unwrap();
+    let held = fs::OpenOptions::new().read(true).share_mode(1).open(first).unwrap();
+    assert_eq!(import(&a.store, &to).unwrap_err(), "FILE_IN_USE");
+    drop(held);
+    assert_eq!(import(&a.store, &to).unwrap()["restored"], true);
     assert_eq!(a.store.list_voices().unwrap(), [mine], "no second voice of the same person");
     assert_eq!([a.store.asset(&sha(ONE)).unwrap(), a.store.asset(&sha(TWO)).unwrap()], [one.clone(), two.clone()]);
     assert_eq!(a.left().len(), 2);

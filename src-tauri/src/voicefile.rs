@@ -1,6 +1,6 @@
 //! One of the user's own voices as a file (`.vangvoice`), to take it to another computer; docs/CONTRACT.md has the format.
 //! Such a file can come from anywhere: nothing in it is trusted, no name in it is used as a path, and it never brings a consent along.
-use crate::store::{recordings, Result, Store, MAX_RECORDINGS, MEDIA};
+use crate::store::{kept_samples, recordings, Result, Store, MAX_RECORDINGS, MEDIA};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{fs, io::{self, BufReader, Read, Write}, path::{Path, PathBuf}};
@@ -82,7 +82,15 @@ pub fn import(store: &Store, path: &Path) -> Result<Value> {
         parts.0.push(part);
         pour(&mut entry, &mut out, &mut left, &r.sha, INVALID).and_then(|()| out.sync_all()).map_err(|e| e.to_string())?;
     }
+    let broken: Vec<String> = listed.iter().filter(|r| !whole(store, &r.sha)).map(|r| r.sha.clone()).collect();
     let kept = store.keep_parts(&parts.0.iter().zip(listed).map(|(p, r)| (p.clone(), r.sha, r.ext, r.name)).collect::<Vec<_>>())?;
+    for sha in &broken {
+        // What was worked out from the damaged recording would go on being read from.
+        kept_samples(sha).iter().for_each(|n| drop(fs::remove_file(store.root.join("samples").join(n))));
+        if !whole(store, sha) {
+            return Err("FILE_IN_USE".into());
+        }
+    }
     Ok(if voice.is_some() { json!({"voice": voice, "restored": true}) } else { json!({"name": name, "recordings": kept}) })
 }
 
