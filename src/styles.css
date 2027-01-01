@@ -448,7 +448,7 @@ html:has(.transcript-panel .search input:not(:placeholder-shown)){scroll-padding
 .voice-source{display:flex;flex-wrap:wrap;gap:8px}
 .voice-source>button{max-width:100%}
 .voice-source>button>span{padding-right:2px;overflow:hidden;text-overflow:ellipsis}
-.recordings ul{display:grid;gap:2px;margin:0;padding:0;list-style:none}
+.recordings ul{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;margin:0;padding:0;list-style:none}
 .recordings li{display:flex;align-items:center;gap:8px;min-height:52px}
 .recordings li>span{flex:1;min-width:0}
 .recordings strong{display:block;overflow:hidden;font-size:14px;font-weight:600;text-overflow:ellipsis;white-space:nowrap}
@@ -493,9 +493,9 @@ html:has(.transcript-panel .search input:not(:placeholder-shown)){scroll-padding
 .voice-new.is-first{grid-column:1/-1;gap:20px;min-height:116px;padding:16px 20px;background:var(--surface)}.voice-new.is-first strong{font-size:18px}.voice-new.is-first small{max-width:46ch;font-size:14px}
 @media(hover:hover) and (pointer:fine){.voice-new:hover circle{transform:rotate(60deg)}}
 .voice-none{display:grid;justify-items:start;gap:8px;padding:32px 0}.voice-none p{margin:0}
-.voice-maker{display:grid;justify-items:start;gap:24px;max-width:560px}.voice-maker>.page-title{margin:0}.voice-maker>.page-title:focus{outline:0}
+.voice-maker{display:grid;grid-template-columns:minmax(0,1fr);justify-items:start;gap:24px;max-width:560px}.voice-maker>.page-title{margin:0}.voice-maker>.page-title:focus{outline:0}
 .voice-maker .back{margin:0 0 -12px -12px}
-.sample{display:grid;gap:14px;width:100%;padding:22px;border-radius:18px;background:var(--surface)}
+.sample{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;width:100%;padding:22px;border-radius:18px;background:var(--surface)}
 .sample.is-empty{background:transparent;box-shadow:none;border:1.5px dashed var(--input-border)}
 .sample h2{margin:0;font-size:16px;font-weight:600}.sample p{margin:0;font-size:14px}.sample p.hint{font-size:13px}
 .sample p.is-problem{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px}.sample p.is-problem>svg{flex:none;margin-top:3px}.sample p.is-problem>span{flex:1;min-width:200px}

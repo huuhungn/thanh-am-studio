@@ -17,7 +17,7 @@ const mock=({o,presets,project}:{o:World;presets:any[];project:any})=>{
    case 'list_voices':return structuredClone(voices);case 'get_settings':return {dictionary:{VN:'Việt Nam'}};
    case 'list_models':return [{id:'vieneu-v3',name:'Giọng đọc tiếng Việt',engine:'tts',installed:o.ready!==false,revision:'r',license:'Apache-2.0',description:''}];
    case 'list_jobs':return structuredClone([...jobs].reverse());case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
-   case 'get_asset':return {id:args.id,path:`C:\\assets\\${args.id}.m4a`,name:'',duration_ms:null,sample_rate:null};case 'import_asset':if(args.path.includes('hỏng'))throw 'FILE_IN_USE';return {id:args.path.includes('mẹ')?'a9':'dropped',path:'C:\\assets\\d.m4a',name:args.path.split('\\').pop(),duration_ms:null,sample_rate:null};
+   case 'get_asset':return {id:args.id,path:`C:\\assets\\${args.id}.m4a`,name:'',duration_ms:null,sample_rate:null};case 'import_asset':if(args.path.includes('hỏng'))throw 'FILE_IN_USE';return {id:args.path.includes('mẹ')?'a9':args.path,path:'C:\\assets\\d.m4a',name:args.path.split('\\').pop(),duration_ms:null,sample_rate:null};
    case 'enqueue_job':{const job={id:'j'+(jobs.length+1),kind:args.kind,project_id:args.projectId,payload:args.payload,status:'queued',progress:0,error:null,result:null,created_at:new Date().toISOString(),updated_at:new Date().toISOString()};jobs.push(job);return job;}
    case 'save_voice':voices=voices.map(v=>v.id===args.voice.id?args.voice:v);return args.voice;
    case 'delete_voice':if(o.refuse)throw o.refuse;voices=voices.filter(v=>v.id!==args.id);return null;
@@ -75,6 +75,14 @@ test('a file dropped on this page becomes a sample; on the other pages it is sti
 const drop=(page:Page,...paths:string[])=>page.evaluate(paths=>(window as any).__listeners['tauri://drag-drop']({event:'tauri://drag-drop',id:1,payload:{type:'drop',paths,position:{x:1,y:1}}}),paths);
 test('of several files the one that cannot be taken is named, and the others are in',async({page})=>{
  await voices(page);await drop(page,'C:\\hỏng.m4a','C:\\AN222.m4a');await expect(page.getByLabel('Tên giọng')).toHaveValue('AN222');await expect(page.getByRole('alert')).toContainText('tệp đang mở trong chương trình khác');
+});
+test('recordings with long names without a space stay inside the page',async({page})=>{
+ const inside=()=>page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);
+ await voices(page);await drop(page,...['a','b','c'].map(x=>`C:\\${'668ec9bd-949f-42bb-9fa2-'.repeat(5)}${x}.m4a`));await expect(page.getByRole('list',{name:'Các bản thu'}).getByRole('listitem')).toHaveCount(3);
+ for(const width of [1280,360]){await page.setViewportSize({width,height:800});expect(await inside(),`${width} px`).toBeLessThanOrEqual(0);}
+});
+test('a file that arrives while the name is about to be typed leaves the field alone',async({page})=>{
+ await voices(page);await page.locator('.voice-new').click();const name=page.getByLabel('Tên giọng');await name.focus();await drop(page,'C:\\AN222.m4a');await expect(page.getByText('AN222.m4a')).toBeVisible();await expect(name).toHaveValue('');
 });
 test('a voice being made waits while another page is open, without the recordings that were deleted meanwhile',async({page})=>{
  await voices(page);const again=()=>page.locator('.voice-new').click(),name=page.getByLabel('Tên giọng');
