@@ -212,6 +212,29 @@ impl Store {
  pub fn asset(&self,id:&str)->Result<Value>{let d=self.db.lock().map_err(err)?.query_row("SELECT data FROM assets WHERE id=?1",[id],|r|r.get::<_,String>(0)).map_err(|_|"ASSET_NOT_FOUND".to_string())?;parse(d)}
  pub fn list_voices(&self)->Result<Vec<Value>>{let db=self.db.lock().map_err(err)?;let mut q=db.prepare("SELECT data FROM voices ORDER BY id").map_err(err)?;let r=q.query_map([],|r|r.get::<_,String>(0)).map_err(err)?;r.map(|v|parse(v.map_err(err)?)).collect()}
  pub fn save_voice(&self,mut v:Value)->Result<Value>{if v["id"].as_str().unwrap_or("").is_empty(){v["id"]=json!(Uuid::new_v4().to_string())}ident(&v,"name")?;if v["kind"]=="reference"{if v["consent"]!=true{return Err("VOICE_CONSENT_REQUIRED".into())}self.asset(&ident(&v,"reference_asset_id")?)?;}else if v["kind"]!="preset"{return Err("INVALID_VOICE_KIND".into())}self.db.lock().map_err(err)?.execute("INSERT INTO voices VALUES(?1,?2) ON CONFLICT(id) DO UPDATE SET data=excluded.data",params![v["id"].as_str(),v.to_string()]).map_err(err)?;Ok(v)}
+ /// Removes one of the user's own voices with its recordings: the file, the WAV made of it and its cleaned previews, each unless
+ /// something else needs it. The takes read with it stay; a segment that still names it has to be given another voice.
+ pub fn delete_voice(&self,id:&str)->Result<()>{
+  let mut db=self.db.lock().map_err(err)?;let tx=db.transaction().map_err(err)?;let mut gone:Vec<PathBuf>=Vec::new();
+  let v=parse(tx.query_row("SELECT data FROM voices WHERE id=?1",[id],|r|r.get::<_,String>(0)).optional().map_err(err)?.ok_or("VOICE_NOT_FOUND")?)?;
+  let recordings:Vec<String>=std::iter::once(&v["reference_asset_id"]).chain(v["more_asset_ids"].as_array().into_iter().flatten()).filter_map(|a|a.as_str().map(str::to_string)).collect();
+  let yes=|sql:&str,p:&str|tx.query_row(sql,[p],|r|r.get::<_,bool>(0)).map_err(err);
+  for key in std::iter::once(id).chain(recordings.iter().map(String::as_str)){if yes("SELECT EXISTS(SELECT 1 FROM jobs WHERE status IN ('queued','running') AND instr(data,?1))",key)?{return Err("VOICE_BUSY".into())}}
+  tx.execute("DELETE FROM voices WHERE id=?1",[id]).map_err(err)?;
+  for asset in &recordings{
+   // A tts job only names the recording it was read from, and a preview goes with the recording. A transcript's source is named by its project
+   // and its stt job, so an older version of the project (deflated, not searched) finds it too.
+   if yes("SELECT EXISTS(SELECT 1 FROM voices WHERE instr(data,?1)) OR EXISTS(SELECT 1 FROM projects WHERE instr(data,?1)) OR EXISTS(SELECT 1 FROM jobs WHERE kind NOT IN ('tts','clone_preview') AND instr(data,?1))",asset)?{continue}
+   let mut assets=vec![asset.clone()];
+   {let mut q=tx.prepare("SELECT json_extract(data,'$.result.asset_id') FROM jobs WHERE kind='clone_preview' AND json_extract(data,'$.payload.asset_id')=?1").map_err(err)?;let r=q.query_map([asset],|r|r.get::<_,Option<String>>(0)).map_err(err)?;for a in r{assets.extend(a.map_err(err)?);}}
+   tx.execute("DELETE FROM jobs WHERE kind='clone_preview' AND json_extract(data,'$.payload.asset_id')=?1",[asset]).map_err(err)?;
+   for a in assets{if let Some(d)=tx.query_row("SELECT data FROM assets WHERE id=?1",[&a],|r|r.get::<_,String>(0)).optional().map_err(err)?{gone.extend(parse(d)?["path"].as_str().map(PathBuf::from));tx.execute("DELETE FROM assets WHERE id=?1",[&a]).map_err(err)?;}gone.push(self.root.join("samples").join(format!("{a}.wav")));}
+  }
+  tx.commit().map_err(err)?;drop(db);
+  // The window may still have just played one: a short wait lets go of it. A file that stays is only a file nobody lists.
+  for p in gone.iter().filter(|p|p.starts_with(&self.root)){for _ in 0..10{match fs::remove_file(p){Err(e) if e.kind()!=std::io::ErrorKind::NotFound=>std::thread::sleep(std::time::Duration::from_millis(50)),_=>break}}}
+  Ok(())
+ }
  pub fn settings(&self)->Result<Value>{let d=self.db.lock().map_err(err)?.query_row("SELECT data FROM settings WHERE key='app'",[],|r|r.get::<_,String>(0)).optional().map_err(err)?;d.map_or(Ok(json!({"dictionary":{}})),parse)}
  pub fn save_settings(&self,v:Value)->Result<Value>{
   let d=v["dictionary"].as_object().ok_or("INVALID_SETTINGS: dictionary")?;

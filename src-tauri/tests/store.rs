@@ -956,3 +956,44 @@ fn cancel_queued_cancels_every_waiting_job_and_no_other() {
     assert!(s.claim_next().unwrap().is_none());
     assert_eq!(s.cancel_queued().unwrap(), 0);
 }
+
+#[test]
+fn a_deleted_voice_takes_its_recordings_along_but_not_what_something_else_uses() {
+    let t = tempfile::tempdir().unwrap();
+    let s = Store::open(t.path()).unwrap();
+    let file = |name: &str| {
+        let p = t.path().join(name);
+        std::fs::write(&p, name).unwrap();
+        s.import_asset(&p).unwrap()
+    };
+    let there = |a: &serde_json::Value| std::path::Path::new(a["path"].as_str().unwrap()).is_file();
+    let voice = |id: &str, a: &serde_json::Value| s.save_voice(json!({"id":id,"name":id,"kind":"reference","reference_asset_id":a["id"],"consent":true})).unwrap();
+    let (mine, shared, source, clean) = (file("mine.m4a"), file("shared.m4a"), file("source.m4a"), file("clean.wav"));
+    for (id, a) in [("one", &mine), ("two", &shared), ("three", &shared), ("four", &source)] {
+        voice(id, a);
+    }
+    let sample = t.path().join("samples").join(format!("{}.wav", mine["id"].as_str().unwrap()));
+    std::fs::create_dir_all(sample.parent().unwrap()).unwrap();
+    std::fs::write(&sample, "made of it").unwrap();
+    let mut p = s.create_project("P").unwrap();
+    p["source_asset_id"] = source["id"].clone();
+    s.save_project(p).unwrap();
+
+    let job = s.enqueue("clone_preview", None, json!({"asset_id": mine["id"]})).unwrap();
+    assert_eq!(s.delete_voice("one").unwrap_err(), "VOICE_BUSY");
+    s.claim_next().unwrap().unwrap();
+    s.finish(job["id"].as_str().unwrap(), json!({"asset_id": clean["id"], "path": clean["path"]})).unwrap();
+    s.delete_voice("one").unwrap();
+    assert!(!there(&mine) && !sample.exists() && !there(&clean), "the recording, the WAV of it and its cleaned preview are gone");
+    assert!(s.asset(mine["id"].as_str().unwrap()).is_err());
+    assert!(s.list_jobs().unwrap().is_empty());
+
+    s.delete_voice("two").unwrap();
+    assert!(there(&shared), "another voice reads from it");
+    s.delete_voice("three").unwrap();
+    assert!(!there(&shared));
+    s.delete_voice("four").unwrap();
+    assert!(there(&source), "a transcript was made from it");
+    assert!(s.list_voices().unwrap().is_empty());
+    assert_eq!(s.delete_voice("four").unwrap_err(), "VOICE_NOT_FOUND");
+}
