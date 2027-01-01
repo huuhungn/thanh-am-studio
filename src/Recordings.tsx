@@ -5,25 +5,31 @@ import {IconButton} from './ui';
 import type {Asset} from './types';
 /** The most recordings one voice takes; keep it equal to MAX_RECORDINGS in src-tauri/src/store.rs and worker-rs/src/tts/clone.rs. */
 export const RECORDINGS=5;
-/** The answer of `match_recordings`, in the order asked: which recordings do not sound like the same person or cannot be read, and the one most like all the others. */
-export type Match={recordings:{odd:boolean;error:string|null}[];best:number|null};
-/** Compares the recordings again whenever the list changes, and ends a running comparison that nobody waits for. A comparison that fails gives no match: the first recording leads and nothing is flagged. */
+/** The answer of `match_recordings`, in the order asked: which recordings do not sound like the same person, cannot be read or make a worse voice, and the one to read from. */
+export type Match={recordings:{odd:boolean;error:string|null;problem:string|null}[];best:number|null};
+/** What is wrong with a recording and what to do: beside it, and short for the line about all of them. */
+const PROBLEMS:Record<string,[string,string]>={
+ quiet:['Bản thu này rất nhỏ nên giọng có thể kém giống. Hãy nói gần micrô hơn rồi thu lại.','rất nhỏ'],
+ clipped:['Bản thu này bị rè vì tiếng quá to. Hãy ngồi xa micrô hơn hoặc giảm mức micrô rồi thu lại.','bị rè'],
+ short:['Bản thu này có dưới 3 giây tiếng nói nên giọng có thể không giống. Nên thu từ 5 giây.','quá ngắn']};
+export const problemText=(match:Match|null,i:number)=>PROBLEMS[match?.recordings[i]?.problem??'']?.[0]??'';
+/** Looks at the recordings again whenever the list changes, and ends a running comparison that nobody waits for. One alone is only checked, which needs no voice pack and is waited for by nothing. A comparison that fails gives no match: the first recording leads and nothing is flagged. */
 export function useMatch(refs:Asset[],ready:boolean):{match:Match|null;comparing:boolean}{
- const key=ready&&refs.length>1?refs.map(r=>r.id).join():'',[found,setFound]=useState<{key:string;match:Match|null}|null>(null),running=useRef(false);
+ const key=ready||refs.length===1?refs.map(r=>r.id).join():'',[found,setFound]=useState<{key:string;match:Match|null}|null>(null),running=useRef(false);
  useEffect(()=>{if(!key){if(running.current)void call('match_recordings',{assetIds:[]}).catch(()=>{});running.current=false;return;}running.current=true;let live=true;const done=(match:Match|null)=>{if(live){running.current=false;setFound({key,match});}};void call<Match>('match_recordings',{assetIds:key.split(',')}).then(done,()=>done(null));return()=>{live=false;};},[key]);
  const current=key&&found?.key===key?found:null;
- return {match:current?.match??null,comparing:!!key&&!current};
+ return {match:current?.match??null,comparing:refs.length>1&&!!key&&!current};
 }
-/** What the comparison of `n` recordings says in one line, for the eye and the screen reader. */
+/** What the check of `n` recordings says in one line, for the eye and the screen reader. */
 export function matchNote(n:number,match:Match|null,comparing:boolean):string{
- if(comparing)return 'Đang so các bản thu…';if(n<2)return '';if(!match)return 'Chưa so được các bản thu. Vang đọc theo bản đầu.';
- const bad=match.recordings.filter(r=>r.error).length,odd=match.recordings.filter(r=>!r.error&&r.odd).length;
- return [bad&&`${bad} bản thu không đọc được.`,odd&&`${odd} bản thu nghe không giống ${n-bad>2?'các ':''}bản kia.`].filter(Boolean).join(' ')||'Các bản thu nghe giống nhau.';
+ if(comparing)return 'Đang so các bản thu…';if(n>1&&!match)return 'Chưa so được các bản thu. Vang đọc theo bản đầu.';
+ const rows=match?.recordings??[],bad=rows.filter(r=>r.error).length,odd=rows.filter(r=>!r.error&&r.odd).length,poor=Object.entries(PROBLEMS).map(([p,[,word]])=>[rows.filter(r=>!r.error&&r.problem===p).length,word] as const);
+ return [bad&&`${bad} bản thu không đọc được.`,odd&&`${odd} bản thu nghe không giống ${n-bad>2?'các ':''}bản kia.`,...poor.map(([k,word])=>k&&`${k} bản thu ${word}.`)].filter(Boolean).join(' ')||(n>1?'Các bản thu nghe giống nhau.':'');
 }
 /** The recordings of one voice: each can be heard and removed. */
 export function Recordings({refs,match,comparing,playing,onPlay,onRemove}:{refs:Asset[];match:Match|null;comparing:boolean;playing:string|null;onPlay:(a:Asset)=>void;onRemove:(a:Asset)=>void}){
- return <div className="recordings">{refs.length>0&&<ul aria-label="Các bản thu">{refs.map((a,i)=>{const row=match?.recordings[i],on=playing===a.id;return <li key={a.id}><IconButton label={`${on?'Dừng':'Nghe'} ${a.name}`} icon={on?Square:Play} onClick={()=>onPlay(a)}/>
-   <span><strong>{a.name}</strong>{row?.error?<small className="is-problem">Không đọc được bản thu này. Hãy bỏ nó ra.</small>:row?.odd?<small className="is-problem">Nghe không giống người trong {refs.length>2?'các ':''}bản thu kia.</small>:match?.best===i&&<small>Vang đọc theo bản này.</small>}</span>
+ return <div className="recordings">{refs.length>0&&<ul aria-label="Các bản thu">{refs.map((a,i)=>{const row=match?.recordings[i],problem=problemText(match,i),on=playing===a.id;return <li key={a.id}><IconButton label={`${on?'Dừng':'Nghe'} ${a.name}`} icon={on?Square:Play} onClick={()=>onPlay(a)}/>
+   <span><strong>{a.name}</strong>{row?.error?<small className="is-problem">Không đọc được bản thu này. Hãy bỏ nó ra.</small>:<>{row?.odd?<small className="is-problem">Nghe không giống người trong {refs.length>2?'các ':''}bản thu kia.</small>:refs.length>1&&match?.best===i&&<small>Vang đọc theo bản này.</small>}{problem&&<small className="is-problem">{problem}</small>}</>}</span>
    <IconButton label={`Bỏ ${a.name}`} icon={X} onClick={()=>onRemove(a)}/></li>;})}</ul>}
   <p className="hint" role="status">{matchNote(refs.length,match,comparing)}</p></div>;
 }

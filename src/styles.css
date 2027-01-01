@@ -500,7 +500,7 @@ html:has(.transcript-panel .search input:not(:placeholder-shown)){scroll-padding
 .sample h2{margin:0;font-size:16px;font-weight:600}.sample p{margin:0;font-size:14px}.sample p.hint{font-size:13px}
 .sample p.is-problem{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px}.sample p.is-problem>svg{flex:none;margin-top:3px}.sample p.is-problem>span{flex:1;min-width:200px}
 .sample-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}.sample-row>div:not(.waveform){flex:1 1 180px;min-width:0}
-.sample-row strong{display:block;overflow:hidden;font-size:15px;font-weight:600;text-overflow:ellipsis;white-space:nowrap}.sample-row p{min-height:22px;color:var(--muted);font-size:13px}
+.sample-row strong{display:block;overflow:hidden;font-size:15px;font-weight:600;text-overflow:ellipsis;white-space:nowrap}.sample-row p{min-height:22px;color:var(--muted);font-size:13px}.sample-row p .is-problem{display:block}
 .sample-row .icon-button{width:48px;height:48px;background:var(--sound);color:var(--on-sound)}
 .sample-row .waveform{flex:1 1 100%;padding:0}.sample-row .waveform i{transform-origin:center;animation:bar-up .5s var(--ease-out) backwards}
 @keyframes bar-up{from{transform:scaleY(.1)}}

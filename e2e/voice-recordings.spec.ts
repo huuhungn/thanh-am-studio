@@ -11,14 +11,15 @@ const mock=()=>{
    case 'plugin:dialog|open':return w.__files??'C:\\mẫu.wav';
    case 'import_asset':return asset('a'+(w.__again??++picked)); // the id comes from the content, so the same file has the same one
    case 'get_asset':return asset(args.id);
-   case 'match_recordings':return new Promise((ok,no)=>{w.__match=(odd:number[],best:number|null,bad:number[]=[])=>ok({recordings:args.assetIds.map((_:string,i:number)=>({odd:odd.includes(i),error:bad.includes(i)?'INVALID_AUDIO':null})),best});w.__matchFails=()=>no('WORKER_ERROR: x');});
+   case 'match_recordings':return new Promise((ok,no)=>{w.__match=(odd:number[],best:number|null,bad:number[]=[],problems:(string|null)[]=[])=>ok({recordings:args.assetIds.map((_:string,i:number)=>({odd:odd.includes(i),error:bad.includes(i)?'INVALID_AUDIO':null,problem:problems[i]??null})),best});w.__matchFails=()=>no('WORKER_ERROR: x');});
+   case 'record_start':return {duration_ms:11000,problem:null,code:null};case 'record_keep':return asset('mic');
    case 'save_voice':return args.voice;
    default:return null;}}};
 };
 const calls=(page:Page,cmd:string)=>page.evaluate(c=>(window as any).__calls.filter((x:any)=>x.cmd===c).map((x:any)=>x.args),cmd);
 const button=(page:Page,name:string)=>page.getByRole('button',{name,exact:true});
 const rows=(page:Page)=>page.getByRole('list',{name:'Các bản thu'}).getByRole('listitem');
-const answer=(page:Page,odd:number[],best:number|null,bad:number[]=[])=>page.evaluate(([o,b,x])=>(window as any).__match(o,b,x),[odd,best,bad] as const);
+const answer=(page:Page,odd:number[],best:number|null,bad:number[]=[],problems:(string|null)[]=[])=>page.evaluate(([o,b,x,p])=>(window as any).__match(o,b,x,p),[odd,best,bad,problems] as const);
 const open=async(page:Page)=>{await page.addInitScript(mock);await page.goto('/');await button(page,'Giọng').click();await page.getByRole('button',{name:/^Tạo giọng/}).click();};
 const agree=(page:Page)=>page.getByRole('checkbox',{name:'Tôi có quyền dùng giọng trong các bản thu này.'});
 const add=async(page:Page,n:number)=>{await button(page,'Thêm tệp').click();await expect(rows(page)).toHaveCount(n);};
@@ -31,14 +32,14 @@ test('one recording stays the plain form and is saved without the new field',asy
  await button(page,'Chọn tệp khác').click();await expect(page.getByText('bản a2.wav'),'another file replaces the one').toBeVisible();await expect(one,'the agreement was for the other file').not.toBeChecked();await expect(page.getByText('bản a1.wav')).toHaveCount(0);
  await page.getByLabel('Tên giọng').fill('Một');await page.getByRole('checkbox',{name:'Tôi có quyền dùng giọng trong mẫu này.'}).check();await button(page,'Thêm giọng').click();
  await expect.poll(()=>calls(page,'save_voice')).toEqual([{voice:{id:expect.any(String),name:'Một',kind:'reference',engine_voice_id:null,reference_asset_id:'a2',consent:true}}]);
- expect(await calls(page,'match_recordings')).toEqual([]);
+ expect((await calls(page,'match_recordings')).slice(0,2),'each is checked by itself').toEqual([{assetIds:['a1']},{assetIds:['a2']}]);
 });
 
 test('the recording most like the others leads the voice, a stranger is named, and neither stops the saving',async({page})=>{
  await open(page);await button(page,'Chọn tệp có sẵn').click();await page.getByRole('checkbox',{name:'Tôi có quyền dùng giọng trong mẫu này.'}).check();
  await button(page,'Thêm bản thu').click();await expect(rows(page)).toHaveCount(1);await expect(button(page,'Thêm tệp')).toBeFocused();
  await add(page,2);await expect(agree(page),'the agreement covered one file').not.toBeChecked();
- await add(page,3);expect(await calls(page,'match_recordings')).toEqual([{assetIds:['a1','a2']},{assetIds:['a1','a2','a3']}]);
+ await add(page,3);expect(await calls(page,'match_recordings')).toEqual([{assetIds:['a1']},{assetIds:['a1','a2']},{assetIds:['a1','a2','a3']}]);
  await page.getByLabel('Tên giọng').fill('Ba');await agree(page).check();
  await expect(page.locator('.recordings [role=status]')).toHaveText('Đang so các bản thu…');await expect(button(page,'Thêm giọng')).toHaveAccessibleDescription('Đang so các bản thu…');
  await answer(page,[0],2);
@@ -57,7 +58,7 @@ test('five recordings are the most; taking all but one away brings the plain for
  await page.evaluate(()=>{(window as any).__again=2;});await button(page,'Thêm tệp').click();await expect(page.getByText('Bản thu này đã có trong danh sách.').first()).toBeVisible();await expect(rows(page)).toHaveCount(4);
  for(const n of [4,3,2])await button(page,`Bỏ bản a${n}.wav`).click();
  await expect(rows(page)).toHaveCount(0);await expect(page.getByText('bản a1.wav')).toBeVisible();await expect(button(page,'Chọn tệp khác')).toBeFocused();
- await expect.poll(async()=>(await calls(page,'match_recordings')).at(-1),'nobody waits for the comparison any more').toEqual({assetIds:[]});
+ await expect.poll(async()=>(await calls(page,'match_recordings')).at(-1),'the one that is left is checked, which ends the comparison').toEqual({assetIds:['a1']});
 });
 
 test('a recording that cannot be read has to go; a comparison that fails only leaves the first one leading',async({page})=>{
@@ -71,7 +72,7 @@ test('a recording that cannot be read has to go; a comparison that fails only le
 test('without the voice pack recordings are kept in the order given',async({page})=>{
  await page.addInitScript(()=>{addEventListener('DOMContentLoaded',()=>{(window as any).__models=[];});});
  await open(page);await two(page);await page.getByLabel('Tên giọng').fill('Hai');await agree(page).check();await button(page,'Thêm giọng').click();
- await expect.poll(async()=>(await calls(page,'save_voice')).map((a:any)=>[a.voice.reference_asset_id,a.voice.more_asset_ids])).toEqual([['a1',['a2']]]);expect(await calls(page,'match_recordings')).toEqual([]);
+ await expect.poll(async()=>(await calls(page,'save_voice')).map((a:any)=>[a.voice.reference_asset_id,a.voice.more_asset_ids])).toEqual([['a1',['a2']]]);expect((await calls(page,'match_recordings')).filter((a:any)=>a.assetIds.length>1),'comparing needs the pack').toEqual([]);
 });
 
 test('several files picked at once are the recordings of one voice, and the cleaned sample is that of the one it reads from',async({page})=>{
@@ -79,4 +80,37 @@ test('several files picked at once are the recordings of one voice, and the clea
  await expect(rows(page)).toHaveCount(5);await expect(page.getByText('Một giọng nhận nhiều nhất 5 bản thu, phần còn lại được bỏ qua.').first()).toBeVisible();await expect(page.getByLabel('Tên giọng')).toHaveValue('bản a1');
  expect(await calls(page,'enqueue_job'),'nothing is cleaned before the comparison has named the one').toEqual([]);await answer(page,[],3);
  await expect.poll(async()=>(await calls(page,'enqueue_job')).map((a:any)=>[a.kind,a.payload.asset_id])).toEqual([['clone_preview','a4']]);
+});
+
+const QUIET='Bản thu này rất nhỏ nên giọng có thể kém giống. Hãy nói gần micrô hơn rồi thu lại.',CLIPPED='Bản thu này bị rè vì tiếng quá to. Hãy ngồi xa micrô hơn hoặc giảm mức micrô rồi thu lại.',SHORT='Bản thu này có dưới 3 giây tiếng nói nên giọng có thể không giống. Nên thu từ 5 giây.';
+const said=(page:Page)=>page.locator('.sample-row [role=status]');
+for(const pack of [true,false])test(`one bad file is named beside it, ${pack?'with':'without'} the voice pack, and can be saved all the same`,async({page})=>{
+ if(!pack)await page.addInitScript(()=>{addEventListener('DOMContentLoaded',()=>{(window as any).__models=[];});});
+ await open(page);await button(page,'Chọn tệp có sẵn').click();await expect(page.getByText('bản a1.wav')).toBeVisible();await expect(said(page)).not.toContainText('Bản thu này');
+ await answer(page,[],0,[],['quiet']);await expect(said(page)).toContainText(QUIET);await expect(said(page).locator('.is-problem')).toBeVisible();
+ await button(page,'Chọn tệp khác').click();await expect(page.getByText('bản a2.wav')).toBeVisible();await expect(said(page),'that was the other file').not.toContainText('Bản thu này');
+ await answer(page,[],0,[],['short']);await expect(said(page)).toContainText(SHORT);
+ await page.getByLabel('Tên giọng').fill('Một');await page.getByRole('checkbox',{name:'Tôi có quyền dùng giọng trong mẫu này.'}).check();await button(page,'Thêm giọng').click();
+ await expect.poll(async()=>(await calls(page,'save_voice')).map((a:any)=>a.voice.reference_asset_id)).toEqual(['a2']);
+});
+
+test('a good file says nothing, and neither does a check that fails or a file the cleaning has to refuse',async({page})=>{
+ await open(page);await button(page,'Chọn tệp có sẵn').click();await answer(page,[],0);await expect(said(page)).not.toContainText('Bản thu này');
+ await button(page,'Chọn tệp khác').click();await expect.poll(async()=>(await calls(page,'match_recordings')).length).toBe(2);await page.evaluate(()=>(window as any).__matchFails());
+ await button(page,'Chọn tệp khác').click();await expect.poll(async()=>(await calls(page,'match_recordings')).length).toBe(3);await answer(page,[],null,[0]);
+ await expect(said(page)).not.toContainText('Bản thu này');await expect(page.locator('.sample .is-problem')).toHaveCount(0);await expect(button(page,'Thêm giọng')).toHaveAccessibleDescription('Hãy xác nhận bạn có quyền dùng giọng này');
+});
+
+test('a recording from the microphone is checked without another press',async({page})=>{
+ await open(page);await button(page,'Thu giọng').click();await button(page,'Bắt đầu thu').click();await button(page,'Dùng bản thu này').click();
+ await expect.poll(()=>calls(page,'match_recordings')).toEqual([{assetIds:['mic']}]);await answer(page,[],0,[],['clipped']);await expect(said(page)).toContainText(CLIPPED);
+});
+
+test('of several recordings the bad ones are named, in the list and in the line that is read out',async({page})=>{
+ await open(page);await two(page);const line=page.locator('.recordings [role=status]');
+ await answer(page,[],1,[],['clipped']);await expect(rows(page).nth(0)).toContainText(CLIPPED);await expect(rows(page).nth(1)).toContainText('Vang đọc theo bản này.');await expect(line).toHaveText('1 bản thu bị rè.');
+ await expect(said(page),'once is enough').not.toContainText('Bản thu này');
+ await add(page,3);await answer(page,[1],0,[],['quiet','quiet',null]);
+ await expect(rows(page).nth(0),'the one it reads from can be a bad one').toContainText(QUIET);await expect(rows(page).nth(0)).toContainText('Vang đọc theo bản này.');
+ await expect(rows(page).nth(1)).toContainText('Nghe không giống');await expect(rows(page).nth(1)).toContainText(QUIET);await expect(line).toHaveText('1 bản thu nghe không giống các bản kia. 2 bản thu rất nhỏ.');
 });
