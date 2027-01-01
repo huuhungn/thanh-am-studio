@@ -1,0 +1,6 @@
+reviewed 50a17b6fb87a577988435c232eebfca10cb4582e
+src-tauri/src/cover.rs aae3f73851d66c7aa08363f18e58c02fe8fe92e8
+src-tauri/src/epub.rs 4013ebc23dad35b550c39a278cc542978747c367
+src-tauri/src/lib.rs 8da40d2ed9659f0c8f6c2f5108df19174e7c75ff
+src-tauri/src/pdf.rs d2995c39fc4c95e0618885d2d26f6820fe6a43e1
+worker-rs/src/tts/sndfile.rs 10c7df111a476edc33f1d2de623037b8952bf887

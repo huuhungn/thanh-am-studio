@@ -27,9 +27,28 @@ fn reads_the_chapters_in_spine_order_with_their_titles() {
 }
 
 /// A book whose package file has this inside, next to two pictures.
-fn about(package: &str) -> (Option<String>, Option<Vec<u8>>) {
+fn named(package: &str) -> (Option<String>, Option<String>, Option<Vec<u8>>) {
     let opf = format!(r#"<package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf">{package}</package>"#);
     epub_about(&zip_parts(&[("META-INF/container.xml", CONTAINER, true), ("OEBPS/content.opf", opf.as_bytes(), true), ("OEBPS/Images/bìa 1.jpg", b"one", false), ("OEBPS/two.png", b"two", true)]))
+}
+
+/// Its author and its cover.
+fn about(package: &str) -> (Option<String>, Option<Vec<u8>>) {
+    let (_, author, cover) = named(package);
+    (author, cover)
+}
+
+#[test]
+fn names_its_title() {
+    let title = |inside: &str| named(&format!("<metadata>{inside}</metadata>")).0;
+    assert_eq!(title("<dc:creator>Tô Hoài</dc:creator><dc:title id=\"t\">\n Dế Mèn  &amp; <b>bạn</b>\n</dc:title><dc:title>Một cuốn phụ</dc:title>"), Some("Dế Mèn & bạn".into()));
+    // one that says nothing leaves the place to the next
+    assert_eq!(title("<dc:title/><dc:title> </dc:title><dc:title>Unknown</dc:title><dc:title>\u{200b}</dc:title><dc:title>1984</dc:title>"), Some("1984".into()));
+    // one that is never closed takes nothing from what follows it
+    assert_eq!(named("<metadata><dc:title>Sách<dc:creator>Tô Hoài</dc:creator></metadata>"), (Some("Sách".into()), Some("Tô Hoài".into()), None));
+    assert_eq!(title("<dc:creator>Tô Hoài</dc:creator>"), None);
+    // as long as a project's name may be
+    assert_eq!(title(&format!("<dc:title>{}</dc:title>", "ế".repeat(600))).map(|t| t.len()), Some(510));
 }
 
 #[test]
@@ -56,7 +75,7 @@ fn names_its_author_and_its_cover() {
         assert_eq!(about(&format!("<metadata>{none}</metadata>{epub2}")), (None, None), "{none}");
     }
     assert_eq!(about(r#"<manifest><item id="c" href="../../../gone.jpg" media-type="image/jpeg" properties="cover-image"/></manifest>"#), (None, None));
-    assert_eq!(epub_about(b"PK no zip"), (None, None));
+    assert_eq!(epub_about(b"PK no zip"), (None, None, None));
 }
 
 #[test]

@@ -31,6 +31,10 @@ const SF_FORMAT_WAV: c_int = 0x01_0000;
 const SEEK_SET: c_int = 0;
 const SEEK_CUR: c_int = 1;
 const SEEK_END: c_int = 2;
+/// Floats read in one turn: 23 minutes of mono sound at 48 kHz.
+const STEP: usize = 1 << 26;
+/// Samples that one byte of a file may stand for: speech in Opus at 6 kbit/s.
+const DENSEST: u64 = 64;
 
 /// WAV subtypes the clone path writes.
 #[derive(Clone, Copy)]
@@ -209,25 +213,33 @@ impl SndFile {
     /// `sf.read(path, dtype='float32', always_2d=True)`.
     pub fn read(&self, path: &str) -> Result<Audio> {
         let f = self.open(path, SFM_READ, SfInfo::default())?;
-        // _prepare_read: seek to the start; read(): _check_frames (tell), _array_io -> _cdata_io (tell, readf, check, seek)
+        // _prepare_read: seek to the start; read(): _check_frames (tell), _array_io -> _cdata_io (readf, check)
         if f.seekable() {
             f.seek(0, SEEK_SET)?;
         }
         let frames = if f.seekable() { f.info.frames - f.seek(0, SEEK_CUR)? } else { f.info.frames };
         let channels = f.info.channels.max(1) as usize;
-        // The header may claim any length: a file that lies must fail alone, not end the worker.
+        // The header may claim any length. One that the size of the file can hold gets its room at once; else memory is asked for as the
+        // sound comes, which takes twice as much while it moves. A machine without that much room reads it the second way too.
         let mut samples: Vec<f32> = Vec::new();
         let claimed = (frames.max(0) as usize).saturating_mul(channels);
-        samples.try_reserve_exact(claimed).map_err(|e| WorkerError::py("MemoryError", e))?;
-        samples.resize(claimed, 0.0);
-        let curr = if f.seekable() { f.seek(0, SEEK_CUR)? } else { 0 };
-        // SAFETY: `samples` holds `frames * channels` floats.
-        let read = unsafe { (self.readf_float)(f.file, samples.as_mut_ptr(), frames) };
-        f.check()?;
-        if f.seekable() {
-            f.seek(curr + read, SEEK_SET)?;
+        if std::fs::metadata(path).is_ok_and(|m| claimed as u64 / DENSEST <= m.len()) {
+            let _ = samples.try_reserve_exact(claimed);
         }
-        samples.truncate(read.clamp(0, frames) as usize * channels);
+        loop {
+            let wanted = (claimed - samples.len()).min(samples.len().max(STEP)) / channels;
+            samples.try_reserve_exact(wanted * channels).map_err(|e| WorkerError::py("MemoryError", e))?;
+            // SAFETY: `samples` has room for `wanted * channels` more floats.
+            let read = unsafe { (self.readf_float)(f.file, samples.as_mut_ptr().add(samples.len()), wanted as i64) };
+            f.check()?;
+            let read = read.clamp(0, wanted as i64) as usize;
+            // SAFETY: libsndfile wrote `read * channels` floats there.
+            unsafe { samples.set_len(samples.len() + read * channels) };
+            if read < wanted || samples.len() >= claimed {
+                break;
+            }
+        }
+        // soundfile seeks to where the sound ended here. There is no next read, and a file shorter than it claims fails on that seek.
         let (rate, channels) = (f.info.samplerate as u32, f.info.channels as usize);
         f.close()?;
         Ok(Audio { rate, channels, samples })
@@ -259,5 +271,40 @@ impl SndFile {
             f.seek(here, SEEK_SET)?;
         }
         f.close()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Needs the runtime's libsndfile (`VANG_PYTHON`).
+    #[test]
+    fn a_header_that_lies_about_its_length_costs_what_the_sound_costs() {
+        if std::env::var_os("VANG_PYTHON").is_none() {
+            return;
+        }
+        let dll = crate::tts::site_packages().join("_soundfile_data").join("libsndfile_x64.dll");
+        let snd = SndFile::load_pinned(&dll).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.flac").to_string_lossy().into_owned();
+        let sound: Vec<f32> = (0..96_000).map(|i| (i as f32 * 0.05).sin() * 0.5).collect();
+        let info = SfInfo { samplerate: 48_000, channels: 2, format: 0x17_0002, ..SfInfo::default() };
+        let f = snd.open(&path, SFM_WRITE, info).unwrap();
+        // SAFETY: `sound` holds 48,000 frames of two channels.
+        assert_eq!(unsafe { (snd.writef_float)(f.file, sound.as_ptr(), 48_000) }, 48_000);
+        f.close().unwrap();
+        let honest = snd.read(&path).unwrap();
+        assert_eq!((honest.rate, honest.channels, honest.samples.len()), (48_000, 2, 96_000));
+        // The last 36 bits of STREAMINFO's numbers: how many frames there are. Eleven hours here (16 GB), then all that fit, then "unknown".
+        let mut bytes = std::fs::read(&path).unwrap();
+        for claim in [2_000_000_000u64, (1 << 36) - 1, 0] {
+            bytes[21] = bytes[21] & 0xF0 | (claim >> 32) as u8;
+            bytes[22..26].copy_from_slice(&(claim as u32).to_be_bytes());
+            std::fs::write(&path, &bytes).unwrap();
+            let read = snd.read(&path).unwrap();
+            assert!(read.samples == honest.samples, "{claim}: {}", read.samples.len());
+            assert!(read.samples.capacity() <= 2 * STEP, "{claim}: {}", read.samples.capacity());
+        }
     }
 }
