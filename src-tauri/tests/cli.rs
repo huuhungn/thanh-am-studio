@@ -157,8 +157,8 @@ fn every_command_uses_the_engines_chosen_in_the_app(){
  let on_python:Vec<String>=fs::read_to_string(python.with_file_name("calls.jsonl")).unwrap().lines().map(|l|serde_json::from_str::<Value>(l).unwrap()["operation"].as_str().unwrap().into()).collect();assert_eq!(on_python,["tts","stt","download"]);
 }
 fn the_app_and_its_data_are_only_read(){
- let e=setup(&["vieneu-v3"]);let own=e.at("mẫu.wav");fs::write(&own,"giọng").unwrap();
- let app=Store::open(&e.data()).unwrap();let asset=app.import_asset(&own).unwrap();app.save_voice(json!({"id":"v1","name":"Giọng tôi","kind":"reference","reference_asset_id":asset["id"],"consent":true})).unwrap();
+ let e=setup(&["vieneu-v3"]);let own=e.at("mẫu.wav");fs::write(&own,"giọng").unwrap();let second=e.at("mẫu 2.wav");fs::write(&second,"giọng 2").unwrap();
+ let app=Store::open(&e.data()).unwrap();let asset=app.import_asset(&own).unwrap();app.save_voice(json!({"id":"v1","name":"Giọng tôi","kind":"reference","reference_asset_id":asset["id"],"more_asset_ids":[app.import_asset(&second).unwrap()["id"]],"consent":true})).unwrap(); // the second recording is the app's business: the CLI reads from the first
  app.save_settings(json!({"dictionary":{"ERP":"i a pi"}})).unwrap();let running=app.enqueue("render",None,json!({})).unwrap();app.claim_next().unwrap();
  // Open, with a running job and changes only in the log. `-shm` is the lock table every reader shares, not data.
  let data=||tree(&e.data()).into_iter().filter(|(p,_)|!p.to_string_lossy().ends_with("-shm")).collect::<Vec<_>>();let speak=|out:&str|{e.json(&["speak","Hệ ERP.","-o",out,"--voice","giọng tôi"]);assert_eq!(e.read(out),"own|1.0|Hệ i a pi.\n");};
