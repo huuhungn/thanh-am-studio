@@ -4,6 +4,8 @@
 
 use super::audio::{self, Babble};
 use super::blas::OpenBlas;
+use super::check;
+use super::ear::Ear;
 use super::front::Front;
 use super::head::{sample, ChannelWindow, Params, Weights, AUDIO_VOCAB, HIDDEN, N_VQ};
 use super::mt19937::Mt19937;
@@ -24,6 +26,14 @@ const TOP_P: f64 = 0.95;
 const REP_PEN: f64 = 1.2;
 const REP_WINDOW: usize = 64;
 const MAX_NEW_FRAMES: usize = 300;
+/// The most often a careful reading reads one piece.
+pub const MOST_READINGS: usize = 5;
+/// A reading whose every word is likelier than this (log-probability) is clean: no other is made.
+const CLEAR: f64 = -1.0;
+/// A word less likely than this in the best reading is named as perhaps misread.
+const MISREAD: f64 = -6.0;
+/// What one word can take off a reading's score: a word the ear does not know must not outweigh the others.
+const WORST_WORD: f64 = -4.0;
 
 /// Files the engine needs.
 pub struct Paths {
@@ -168,6 +178,15 @@ pub struct Reading {
     pub reread: usize,
     /// The pieces of the text whose best reading may still hold a repeat or other sound that is not in the text.
     pub doubtful: Vec<String>,
+    /// The words that no reading said clearly; a careful reading with an ear only.
+    pub misread: Vec<String>,
+}
+
+/// A careful reading: the ear that compares the readings of a piece (none when its model is not installed), and where to tell which
+/// part of the text is done.
+pub struct Care<'a> {
+    pub ear: Option<&'a Ear>,
+    pub done: &'a dyn Fn(f64),
 }
 
 /// The loaded engine.
@@ -610,14 +629,14 @@ impl Engine {
         voice: &Voice,
         temperature: f64,
         draws: &mut Draws,
-        output_name: &str,
-        call: &mut usize,
+        (output_name, call): (&str, &mut usize),
+        care: Option<&Care>,
     ) -> Result<Reading> {
         let (chunks, gaps) = text::chunks_with_gaps(text, self.front.normalizer());
         let mut reading = Reading::default();
         let phs: Vec<String> = chunks.iter().map(|c| self.front.phonemes(c)).collect();
         let mut wavs = Vec::new();
-        for (chunk, ph) in chunks.into_iter().zip(&phs) {
+        for (at, (chunk, ph)) in chunks.into_iter().zip(&phs).enumerate() {
             *call += 1;
             let mut seeded = match draws {
                 Draws::Seeded(seed) => Some(Mt19937::seed(crc32(format!("{seed}|{output_name}|{call}").as_bytes()))),
@@ -630,7 +649,21 @@ impl Engine {
             };
             let mut trace =
                 self.trace.as_ref().map(|_| Trace { logits: Sha256::new(), gens: Vec::new(), pcm: Vec::new() });
-            let (ph_ids, wav, reread, doubtful) = self.infer_phonemes(ph, voice, temperature, rng, &mut trace)?;
+            let mut read = || self.infer_phonemes(ph, voice, temperature, rng, &mut trace);
+            let (ph_ids, wav, reread, doubtful) = match care {
+                Some(care) => {
+                    let words = check::words(&text::strip_frame_markup(&chunk), None);
+                    let done = |readings: usize| at as f64 + readings as f64 / MOST_READINGS as f64;
+                    let (best, verdict) = best_of(
+                        read,
+                        |(_, wav, _, doubtful)| judge(wav, *doubtful, &words, care.ear),
+                        |readings| (care.done)(done(readings) / phs.len() as f64),
+                    )?;
+                    reading.misread.extend(verdict.misread);
+                    best
+                }
+                None => read()?,
+            };
             if let (Some(path), Some(t)) = (&self.trace, trace) {
                 let line = serde_json::json!({"item": output_name, "call": *call, "phonemes": ph, "ids": ph_ids, "gens": t.gens,
                     "logits": hex(t.logits.finalize()), "pcm": t.pcm});
@@ -648,6 +681,53 @@ impl Engine {
         reading.audio = audio::join_audio_chunks(&wavs, &gaps);
         Ok(reading)
     }
+}
+
+/// What a reading of a piece is worth: its score, whether it needs no other try, and the words it does not say clearly.
+struct Verdict {
+    score: f64,
+    clean: bool,
+    misread: Vec<String>,
+}
+
+/// Judges a reading of `words` by its sound and, with an ear, by how likely it is that they were said.
+fn judge(wav: &[f32], doubtful: bool, words: &[String], ear: Option<&Ear>) -> Result<Verdict> {
+    let sound = !doubtful && !wav.is_empty();
+    let fault = if sound { 0.0 } else { 1.0 };
+    let Some(ear) = ear.filter(|_| !words.is_empty() && !wav.is_empty()) else {
+        return Ok(Verdict { score: -fault, clean: sound, misread: Vec::new() });
+    };
+    let heard = ear.listen(wav, words)?;
+    let score = heard.iter().map(|p| p.max(WORST_WORD)).sum::<f64>() / words.len() as f64;
+    // A word the ear writes in pieces is a name or a foreign word: it is never sure of those.
+    let below = |least: f64| {
+        let known = words.iter().zip(&heard).filter(|(w, _)| ear.knows(w));
+        known.filter(|(_, &p)| p < least).map(|(w, _)| w.clone()).collect::<Vec<_>>()
+    };
+    Ok(Verdict { score: score - fault, clean: sound && below(CLEAR).is_empty(), misread: below(MISREAD) })
+}
+
+/// Reads until a reading is clean, at most [`MOST_READINGS`] times, and returns the best reading with its verdict. `again` hears how
+/// many readings are done before each further one.
+fn best_of<R>(
+    mut read: impl FnMut() -> Result<R>,
+    judge: impl Fn(&R) -> Result<Verdict>,
+    again: impl Fn(usize),
+) -> Result<(R, Verdict)> {
+    let mut best = read()?;
+    let mut verdict = judge(&best)?;
+    for done in 1..MOST_READINGS {
+        if verdict.clean {
+            break;
+        }
+        again(done);
+        let next = read()?;
+        let heard = judge(&next)?;
+        if heard.clean || heard.score > verdict.score {
+            (best, verdict) = (next, heard);
+        }
+    }
+    Ok((best, verdict))
 }
 
 /// `_load_v3_voices` (`repo = false`) and `_load_repo_voices` (`repo = true`, which skips presets without an embedding and takes the
@@ -712,6 +792,34 @@ pub(super) fn describe_voices(data: &Json) -> (serde_json::Map<String, Json>, Op
 
 #[cfg(test)]
 mod tests {
+    use super::{best_of, judge, Verdict};
+
+    /// The readings `scores` (score, clean) one after the other: which is kept, and after how many.
+    fn kept(scores: &[(f64, bool)]) -> (usize, usize) {
+        let (made, told) = (std::cell::Cell::new(0), std::cell::RefCell::new(Vec::new()));
+        let read = || Ok(made.replace(made.get() + 1));
+        let judge = |&i: &usize| Ok(Verdict { score: scores[i].0, clean: scores[i].1, misread: Vec::new() });
+        let (best, _) = best_of(read, judge, |done| told.borrow_mut().push(done)).unwrap();
+        assert_eq!(told.take(), (1..made.get()).collect::<Vec<_>>());
+        (best, made.get())
+    }
+
+    #[test]
+    fn a_careful_reading_stops_at_a_clean_one_and_else_keeps_the_best() {
+        assert_eq!(kept(&[(-0.1, true)]), (0, 1));
+        assert_eq!(kept(&[(-0.9, false), (-0.2, true)]), (1, 2));
+        assert_eq!(kept(&[(-0.9, false), (-0.3, false), (-1.5, false), (-0.3, false), (-0.8, false)]), (1, 5));
+    }
+
+    #[test]
+    fn without_an_ear_only_the_sound_counts() {
+        let words = ["xin".to_string()];
+        let verdict = |wav: &[f32], doubtful| judge(wav, doubtful, &words, None).unwrap();
+        assert!(verdict(&[0.1], false).clean);
+        assert!(!verdict(&[0.1], true).clean && !verdict(&[], false).clean);
+        assert!(verdict(&[0.1], false).score > verdict(&[0.1], true).score);
+    }
+
     #[test]
     fn crc32_is_zlib_crc32() {
         assert_eq!(super::crc32(b"123456789"), 0xCBF4_3926);

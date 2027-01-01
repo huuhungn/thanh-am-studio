@@ -232,6 +232,48 @@
       ]
     },
     {
+      "id": "viet-asr",
+      "name": "viet-asr (Zipformer)",
+      "engine": "onnxruntime",
+      "revision": "49150f8afd7d27527420fd172ae84d965e1b55d4",
+      "license": "Apache-2.0",
+      "description": "Local CPU model that compares the readings of a careful voice job. Download verified artifacts before offline use.",
+      "artifacts": [
+        {
+          "path": "decoder.int8.onnx",
+          "repo": "coflar-ai/viet-asr",
+          "revision": "49150f8afd7d27527420fd172ae84d965e1b55d4",
+          "filename": "int8/decoder.int8.onnx",
+          "size": 4478997,
+          "sha256": "7158b5a057fc56a03df5a95ebc5307d5a58bd67c3180b80c4068056104a9d41c"
+        },
+        {
+          "path": "encoder.int8.onnx",
+          "repo": "coflar-ai/viet-asr",
+          "revision": "49150f8afd7d27527420fd172ae84d965e1b55d4",
+          "filename": "int8/encoder.int8.onnx",
+          "size": 72828389,
+          "sha256": "571b7801b887b1ec65630ef3adcf6c3fed610ccdaf4b8c4f8af9d2bbe558331d"
+        },
+        {
+          "path": "joiner.int8.onnx",
+          "repo": "coflar-ai/viet-asr",
+          "revision": "49150f8afd7d27527420fd172ae84d965e1b55d4",
+          "filename": "int8/joiner.int8.onnx",
+          "size": 4228494,
+          "sha256": "857ed7495ac0d7b109fe881a45ed56e0b54de279adc35c9364bfc721358f599a"
+        },
+        {
+          "path": "tokens.txt",
+          "repo": "coflar-ai/viet-asr",
+          "revision": "49150f8afd7d27527420fd172ae84d965e1b55d4",
+          "filename": "int8/tokens.txt",
+          "size": 106912,
+          "git_blob_sha1": "d804ed574bfc2e81c6e5c75a75824ee8b1f1cd37"
+        }
+      ]
+    },
+    {
       "id": "diarization",
       "name": "Speaker separation (pyannote segmentation 3.0 + 3D-Speaker CAM++)",
       "engine": "sherpa-onnx",

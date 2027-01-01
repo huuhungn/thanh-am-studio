@@ -37,7 +37,7 @@ const SAME_ENDING: [(&str, &str); 15] = [
 type Speak<'a> = Option<&'a dyn Fn(&str) -> String>;
 
 /// `words`: the words of a text in lower case, without pause marks, `CUE_MARK`s and `<en>` tags; with `speak`, as they are read.
-fn words(text: &str, speak: Speak) -> Vec<String> {
+pub fn words(text: &str, speak: Speak) -> Vec<String> {
     static P: OnceLock<[Regex; 8]> = OnceLock::new();
     let [pause, cue, word, kmh, doubled @ ..] = P.get_or_init(|| {
         let s = py_s();

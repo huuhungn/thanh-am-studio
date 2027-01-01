@@ -4,9 +4,10 @@
 
 mod audio;
 mod blas;
-#[cfg(any(feature = "ct2", test))]
+#[cfg_attr(not(any(feature = "ct2", test)), allow(dead_code))]
 mod check;
 mod clone;
+mod ear;
 mod engine;
 mod exp;
 mod front;
@@ -28,9 +29,10 @@ use crate::render::number;
 pub(crate) use blas::OpenBlas;
 #[cfg(feature = "ct2")]
 pub(crate) use clone::py_path;
+use ear::Ear;
 #[cfg(feature = "ct2")]
 pub(crate) use engine::cpu_count;
-use engine::{Draws, Engine, Paths, Voice, CLONED_TEMPERATURE, PRESET_TEMPERATURE};
+use engine::{Care, Draws, Engine, Paths, Voice, CLONED_TEMPERATURE, PRESET_TEMPERATURE};
 pub(crate) use exp::{isa, ucrt_log10f, Isa};
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
@@ -190,8 +192,25 @@ impl Checkers {
     }
 }
 
-/// `synth(item)`: one take, or the error to report for it.
-fn synth(engine: &Engine, draws: &mut Draws, clones: &mut Clones, item: &Value, output_dir: &Path) -> Result<Value> {
+/// Loads the recogniser that careful readings are compared with, when an item names it. The batch of one request names one model.
+fn load_ear(engine: &Engine, items: &[Value]) -> Result<Option<Ear>> {
+    let named = items.iter().filter(|i| asks(i, "careful")).find_map(|i| i["ear_model_path"].as_str());
+    let Some(dir) = named.map(Path::new) else { return Ok(None) };
+    verify_model(dir, Some("viet-asr"))?;
+    let (env, options) = engine.sessions();
+    Ear::load(env, options, dir).map(Some)
+}
+
+/// `synth(item)`: one take, or the error to report for it. `done` hears which part of a careful reading is over.
+fn synth(
+    engine: &Engine,
+    draws: &mut Draws,
+    clones: &mut Clones,
+    item: &Value,
+    output_dir: &Path,
+    ear: Option<&Ear>,
+    done: &dyn Fn(f64),
+) -> Result<Value> {
     // voice_kwargs(item): a cloned voice's reference must exist; VieNeu gets it as str(Path(reference_path))
     let reference = match item.get("reference_path").filter(|v| truthy(v)) {
         None => None,
@@ -229,11 +248,14 @@ fn synth(engine: &Engine, draws: &mut Draws, clones: &mut Clones, item: &Value, 
         None => (engine.voice(item.get("voice_id").filter(|v| truthy(v)))?, PRESET_TEMPERATURE),
     };
     let (mut pieces, mut unstretched): (Vec<Vec<f32>>, Vec<Vec<f32>>) = (Vec::new(), Vec::new());
-    let (mut call, mut reread, mut doubtful) = (0, 0, Vec::new());
-    for (chunk, before) in &parts {
+    let (mut call, mut reread, mut doubtful, mut misread) = (0, 0, Vec::new(), Vec::new());
+    let careful = asks(item, "careful");
+    for (at, (chunk, before)) in parts.iter().enumerate() {
         pieces.push(silence(audio::py_round(before * 48000.0)));
-        let engine::Reading { audio: reading, reread: again, doubtful: doubts } =
-            engine.infer(chunk, voice, temperature, draws, &name, &mut call)?;
+        let care = Care { ear, done: &|part| done((at as f64 + part) / parts.len() as f64) };
+        let engine::Reading { audio: reading, reread: again, doubtful: doubts, misread: unclear } =
+            engine.infer(chunk, voice, temperature, draws, (&name, &mut call), careful.then_some(&care))?;
+        misread.extend(unclear);
         reread += again;
         doubtful.extend(doubts);
         if let Some(ff) = &ffmpeg {
@@ -275,6 +297,12 @@ fn synth(engine: &Engine, draws: &mut Draws, clones: &mut Clones, item: &Value, 
     }
     if !doubtful.is_empty() {
         result["doubtful"] = json!(doubtful);
+    }
+    if careful {
+        result["careful"] = json!(true);
+    }
+    if !misread.is_empty() {
+        result["misread"] = json!(misread);
     }
     Ok(result)
 }
@@ -336,13 +364,14 @@ pub fn tts(
         sea_g2p_bin: sp.join("sea_g2p").join("sea_g2p.bin"),
         voices_json: sp.join("vieneu").join("assets").join("voices_v3_turbo.json"),
     })?;
+    let ear = load_ear(&engine, items)?;
     #[cfg(feature = "ct2")]
     let mut checkers =
         Checkers::load(items.iter().zip(&refused).filter(|(_, refused)| !**refused).map(|(item, _)| item))?;
     #[cfg_attr(not(feature = "ct2"), allow(unused_mut))]
-    let mut take = |draws: &mut Draws, clones: &mut Clones, item: &Value| {
+    let mut take = |draws: &mut Draws, clones: &mut Clones, item: &Value, done: &dyn Fn(f64)| {
         #[cfg_attr(not(feature = "ct2"), allow(unused_mut))]
-        let mut result = synth(&engine, draws, clones, item, output_dir)?;
+        let mut result = synth(&engine, draws, clones, item, output_dir, ear.as_ref(), done)?;
         #[cfg(feature = "ct2")]
         if asks(item, "check_model_path") {
             let [path, text, model] =
@@ -356,14 +385,19 @@ pub fn tts(
     let mut clones = Clones { model_dir, io: None, enroller: None, crops: Vec::new(), voices: Vec::new() };
     if !batch {
         progress(0.3, "Synthesizing speech");
-        return take(&mut draws, &mut clones, &items[0]);
+        let done = |part: f64| progress(0.3 + 0.7 * part, "Synthesizing speech");
+        return take(&mut draws, &mut clones, &items[0], &done);
     }
     for (i, item) in items.iter().enumerate() {
         if refused[i] {
             continue;
         }
-        progress(0.1 + 0.9 * i as f64 / items.len() as f64, &format!("Synthesizing {}/{}", i + 1, items.len()));
-        match take(&mut draws, &mut clones, item) {
+        let done = |part: f64| {
+            let all = items.len();
+            progress(0.1 + 0.9 * (i as f64 + part) / all as f64, &format!("Synthesizing {}/{all}", i + 1));
+        };
+        done(0.0);
+        match take(&mut draws, &mut clones, item, &done) {
             Ok(result) => emit_item(i, "result", result),
             Err(e) => emit_item(i, "error", json!({"code": e.code, "message": e.message})),
         }

@@ -925,6 +925,8 @@ def tts(payload, output_dir: Path, progress, emit_item=None):
             result.update(raw_path=str(raw), speed=speed)
         if item.get('check_model_path'):
             result['check'] = check_take(final, item['text'], Path(item['check_model_path']))
+        if item.get('careful'):
+            result['careful'] = False  # only the native worker compares several readings: the take says it was read once
         return result
 
     try:
