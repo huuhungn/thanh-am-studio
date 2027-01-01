@@ -132,10 +132,10 @@ const scenarios:Record<string,(page:Page)=>Promise<void>>={
  },
  'stt: the defaults, without diarization':async page=>{await go(page,'Chép lời');await transcribe(page);},
  'voice library: clone_preview of a picked sample, then save it as a voice':async page=>{
-  await go(page,'Cài đặt');await page.getByText('Thư viện giọng',{exact:true}).click();await page.getByRole('button',{name:'Chọn tệp mẫu'}).click();await expect(page.getByRole('button',{name:'phỏng vấn.wav'})).toBeVisible();
-  await page.getByRole('button',{name:'Nghe mẫu đã làm sạch'}).click();await expect(page.getByRole('button',{name:'Đang chờ hàng đợi…'})).toBeVisible();
-  await page.getByRole('textbox',{name:'Tên giọng'}).fill('Giọng phỏng vấn');await check(page,'Tôi có quyền dùng giọng trong tệp này.');
-  await page.getByRole('button',{name:'Thêm giọng'}).click();await expect(page.getByRole('status').filter({hasText:'Đã thêm giọng của bạn.'})).toBeVisible();
+  await go(page,'Giọng');await page.getByRole('button',{name:/^Tạo giọng/}).click();await page.getByRole('button',{name:'Chọn tệp có sẵn'}).click();await expect(page.getByText('phỏng vấn.wav')).toBeVisible();
+  await expect(page.getByText('Đang chờ đến lượt làm sạch…')).toBeVisible();
+  await page.getByRole('textbox',{name:'Tên giọng'}).fill('Giọng phỏng vấn');await check(page,'Tôi có quyền dùng giọng trong mẫu này.');
+  await page.getByRole('button',{name:'Thêm giọng'}).click();await expect(page.getByRole('status').filter({hasText:'Đã thêm giọng Giọng phỏng vấn.'})).toBeVisible();
  },
  'models: the app dictionary gets two entries, then generate all':async page=>{
   // TP.HCM is in the project dictionary too, which wins.

@@ -30,6 +30,15 @@ export async function takePeaks(path:string):Promise<number[]>{
  const response=await fetch(mediaUrl(path));if(!response.ok)throw Error('Không đọc được tệp âm thanh.');
  return keepPeaks(path,peaksOf(await new OfflineAudioContext(1,1,8000).decodeAudioData(await response.arrayBuffer())));
 }
+/** How many levels a second loudness() gives. */
+export const LEVELS=30;
+/** How loud a short sound is at every thirtieth of a second, 0 to 1 against its own loudest moment. */
+export async function loudness(url:string):Promise<number[]>{
+ const response=await fetch(url);if(!response.ok)throw Error('Không đọc được tệp âm thanh.');
+ const data=(await new OfflineAudioContext(1,1,8000).decodeAudioData(await response.arrayBuffer())).getChannelData(0);
+ const step=8000/LEVELS,levels=Array.from({length:Math.ceil(data.length/step)},(_,i)=>{const part=data.subarray(Math.floor(i*step),Math.floor((i+1)*step));let sum=0;for(const v of part)sum+=v*v;return Math.sqrt(sum/Math.max(1,part.length));}),top=Math.max(...levels)||1;
+ return levels.map(v=>v/top);
+}
 /** A trim edge moved to `ms`: kept inside the take, with the fades plus 50 ms between the edges (the store and validateRecipe reject less); an end at the take's end is stored as null. A take without a usable length, or an `ms` that is NaN, changes nothing. */
 export function clampTrim(segment:Pick<Segment,'trim_start_ms'|'trim_end_ms'|'fade_in_ms'|'fade_out_ms'>,take:Pick<Take,'duration_ms'>,which:'start'|'end',ms:number):Pick<Partial<Segment>,'trim_start_ms'|'trim_end_ms'>{
  if(!(take.duration_ms>0)||Number.isNaN(ms))return {};

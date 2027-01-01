@@ -18,17 +18,13 @@ const mock=()=>{
    case 'save_project':project={...args.project,revision:args.project.revision+1};return project;
    default:return null;}}};
 };
-const pages:[string,string][]=[['Đọc','.segment'],['Chép lời','.transcript-row'],['Thư viện giọng','.voice-card'],['Hàng đợi','.job-row'],['Thư viện','.rows .row'],['Cài đặt','.model-card']];
+const pages:[string,string][]=[['Đọc','.segment'],['Chép lời','.transcript-row'],['Giọng','.voice-card'],['Hàng đợi','.job-row'],['Thư viện','.rows .row'],['Cài đặt','.model-card']];
 const open=async(page:Page,width:number,height:number)=>{
  await page.setViewportSize({width,height});await page.addInitScript(mock);await page.goto('/');
  await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await expect(page.getByRole('textbox',{name:/^Nội dung đoạn/})).toHaveCount(12);await page.getByText('Chỉnh âm',{exact:true}).click(); // the tuning group stays open, so its fields keep the size, border and ellipsis checks they had
 };
-// "Thư viện giọng" is a section of the settings page (opened once).
-const nav=async(page:Page,name:string)=>{
- if(name!=='Thư viện giọng')return page.locator('.topbar').getByRole('button',{name:new RegExp('^'+name)}).click();
- await nav(page,'Cài đặt');const section=page.locator('details.mc-voices');if(!await section.evaluate(d=>(d as HTMLDetailsElement).open))await section.locator('summary').click();
-};
+const nav=(page:Page,name:string)=>page.locator('.topbar').getByRole('button',{name:new RegExp('^'+name)}).click();
 test('the export action stays on screen and the page is the only scroller',async({page})=>{
  await open(page,1280,800);
  const exportAudio=page.getByRole('button',{name:'Lưu âm thanh',exact:true}),onScreen=()=>exportAudio.evaluate(b=>{const r=b.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight;});

@@ -108,7 +108,7 @@ for(const width of [641,700,800])test(`at ${width}x800 the busy indicator stays 
 // The bar's controls on the page that has the most of them: whole, inside the window, not squeezed and not under anything. A blocked one (Undo with nothing to undo) counts too.
 const barProblems=(page:Page)=>page.locator('.topbar button:visible').evaluateAll(list=>list.flatMap(b=>{const r=b.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
  return r.width>=24&&r.height>=24&&r.left>=0&&r.right<=innerWidth&&r.top>=0&&hit&&(hit===b||b.contains(hit))?[]:[`${b.getAttribute('aria-label')??b.textContent} ${Math.round(r.left)}-${Math.round(r.right)}`];}));
-const PAGES=['Đọc','Chép lời','Thư viện giọng','Hàng đợi','Thư viện','Cài đặt'];
+const PAGES=['Đọc','Chép lời','Giọng','Hàng đợi','Thư viện','Cài đặt'];
 for(const [width,height,scale,n] of [[441,320,' (225 %)',2],[668,481,' (150 %)',2],[806,576,' (125 %)',2],[800,720,'',2],[800,720,' with a segment of 14 takes',14],[640,720,'',2],[1024,720,'',2],[1440,960,'',2]] as const)test(`at ${width}x${height}${scale} every top-bar control can be reached, no page scrolls sideways, and neither the dock nor the top bar covers a focused segment text`,async({page})=>{
  await open(page,width,height,takes(n));
  // Tab through the script. Focus scrolls a text field only as far as its caret, which Tab leaves on the first line: that line, once focused
@@ -126,8 +126,7 @@ for(const [width,height,scale,n] of [[441,320,' (225 %)',2],[668,481,' (150 %)',
  expect(seen.size).toBe(12);
  const nav=page.locator('.topbar');
  for(const name of PAGES){
-  await nav.getByRole('button',{name:name==='Thư viện giọng'?'Cài đặt':name,exact:true}).click({timeout:5000}); // the voice library is a section of the settings page
-  if(name==='Thư viện giọng')await page.getByText(name,{exact:true}).click({timeout:5000});
+  await nav.getByRole('button',{name,exact:true}).click({timeout:5000});
   await settle(page);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth),`${name} scrolls sideways by`).toBeLessThanOrEqual(0);
  }

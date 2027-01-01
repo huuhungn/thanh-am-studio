@@ -40,7 +40,7 @@ test('the browser preview rejects a dictionary word over 512 bytes the way the h
 });
 test('the inputs whose text becomes a project name, a voice name or a dictionary entry stop at 170 characters',async({page})=>{
  await page.setViewportSize({width:1440,height:900});await page.goto('/');
- const app=await dictionary(page);await page.getByText('Thư viện giọng',{exact:true}).click();await expect(page.getByLabel('Tên giọng')).toHaveAttribute('maxlength','170');
+ const app=await dictionary(page);await page.getByRole('button',{name:'Giọng',exact:true}).click();await page.getByRole('button',{name:/^Tạo giọng/}).click();await expect(page.getByLabel('Tên giọng')).toHaveAttribute('maxlength','170');
  for(const name of ['Từ gốc','Cách đọc'])await expect(app.getByRole('textbox',{name})).toHaveAttribute('maxlength','170');
  await page.getByRole('button',{name:'Đọc',exact:true}).click();
  await page.getByRole('textbox',{name:'Nội dung cần đọc'}).fill('Một câu.');await page.getByRole('button',{name:'Thêm vào bài'}).click();await expect(page.getByRole('textbox',{name:'Tên dự án'})).toHaveAttribute('maxlength','170');

@@ -5,11 +5,13 @@ const AUDIO='Đoạn này đọc ra toàn im lặng. Hãy sửa chữ của đo�
 const VOICE='Không tìm thấy tệp âm thanh mẫu của giọng nhân bản này: tệp đã bị chuyển hoặc xóa. Hãy thêm lại giọng từ một tệp mẫu.';
 const MEDIA='Không tìm thấy tệp âm thanh hoặc video đã chọn: tệp đã bị chuyển hoặc xóa. Hãy chọn lại tệp rồi thử lại.';
 const SAMPLE='Không đọc được tiếng trong tệp mẫu của giọng này: tệp bị hỏng hoặc không có âm thanh. Hãy thêm lại giọng từ một tệp khác.';
+const GONE='Giọng của đoạn này đã bị xóa. Hãy chọn giọng khác rồi tạo lại.';
 const TEXT='Đoạn này trống hoặc dài quá 100.000 ký tự. Hãy nhập nội dung hoặc chia đoạn ngắn hơn rồi tạo lại.';
 const CASES:[string,string][]=[
  ['INVALID_AUDIO: Engine returned empty, silent or non-finite audio.',AUDIO],['INVALID_AUDIO',AUDIO],
  ['INPUT_MISSING: Reference voice file is missing.',VOICE],
  ['SAMPLE_UNREADABLE: no sound could be read from the voice sample',SAMPLE],["WORKER_ERROR: LibsndfileError: Error opening 'C:\\\\data\\\\assets\\\\ab.m4a': Format not recognised.",SAMPLE],
+ ["ValueError: Voice 'aa1-2' not found. Available: ['Adam', 'Trúc Ly']",GONE],
  ['INPUT_MISSING: Input audio/video is missing.',MEDIA],['INPUT_MISSING: The selected media file no longer exists.',MEDIA],
  ['INVALID_TEXT: Supply non-empty text, at most 100,000 characters per segment.',TEXT]];
 describe('worker error messages',()=>{

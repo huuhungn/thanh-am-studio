@@ -10,12 +10,12 @@ import type {Locator,Page} from '@playwright/test';
 // 3. Shortcuts, each with its effect (Ctrl+Shift+F is in topbar.spec.ts).
 // Tauri is mocked as in the other desktop specs; every command is recorded in window.__calls.
 test.describe.configure({mode:'parallel'});
-type At='start'|'tts'|'stt'|'projects'|'models'; // 'start' is the reading page with nothing in it yet
-type Dest=Exclude<At,'start'>|'voices'|'jobs'; // the voice library is a section of the settings page and the queue is a drawer beside or over the page: neither is a page of its own
+type At='start'|'tts'|'stt'|'voices'|'projects'|'models'; // 'start' is the reading page with nothing in it yet
+type Dest=Exclude<At,'start'>|'jobs'; // the queue is a drawer beside or over the page, not a page of its own
 type W={models:boolean;projects:boolean;jobs:'none'|'done'|'all'};
 const WORLDS={fresh:{models:false,projects:false,jobs:'none'},bare:{models:false,projects:true,jobs:'none'},studio:{models:true,projects:true,jobs:'done'},busy:{models:true,projects:true,jobs:'all'}} satisfies Record<string,W>;
 type WK=keyof typeof WORLDS;
-const LABEL:Record<At,string>={start:'Đọc',tts:'Đọc',stt:'Chép lời',projects:'Thư viện',models:'Cài đặt'};
+const LABEL:Record<At,string>={start:'Đọc',tts:'Đọc',stt:'Chép lời',voices:'Giọng',projects:'Thư viện',models:'Cài đặt'};
 
 const tone=(()=>{const rate=8000,n=rate*4,b=Buffer.alloc(44+n*2);b.write('RIFF',0);b.writeUInt32LE(36+n*2,4);b.write('WAVEfmt ',8);b.writeUInt32LE(16,16);b.writeUInt16LE(1,20);b.writeUInt16LE(1,22);b.writeUInt32LE(rate,24);b.writeUInt32LE(rate*2,28);b.writeUInt16LE(2,32);b.writeUInt16LE(16,34);b.write('data',36);b.writeUInt32LE(n*2,40);for(let i=0;i<n;i++)b.writeInt16LE(Math.round(Math.sin(i/rate*2*Math.PI*440)*9000),44+i*2);return b;})();
 const mock=(o:W)=>{
@@ -48,7 +48,7 @@ const mock=(o:W)=>{
    case 'save_project':{const next={...ipc(args.project),revision:args.project.revision+1},i=store.findIndex(p=>p.id===next.id);if(i<0)store.unshift(next);else store[i]=next;return ipc(next);}
    case 'delete_project':store.splice(store.findIndex(p=>p.id===args.id),1);return null;
    case 'list_jobs':w.__polls++;return ipc(jobs);
-   case 'list_voices':return o.models?[{id:'v1',name:'Giọng thử',kind:'preset',reference_asset_id:null,consent:true,engine_voice_id:'v1'}]:[];
+   case 'list_voices':return o.models?[{id:'v1',name:'Giọng thử',kind:'reference',reference_asset_id:'ref1',consent:true,engine_voice_id:null}]:[];
    case 'list_models':return MODELS.map(([id,name,engine,kind])=>({id,name,engine,kind,installed:o.models,revision:'r1abcdef0123456',license:'Apache-2.0',description:''}));
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,native_worker_ready:true,python_path:null,ffmpeg_path:null,native_worker_path:null,fallback_count:0,total_memory_mb:null,message:''};
    case 'get_settings':return {dictionary:o.projects?{UBND:'ủy ban nhân dân'}:{}};
@@ -92,14 +92,14 @@ const open=async(page:Page,world:WK,to:At='tts')=>{
 const SEG='.segment',INSP='.inspector',DOCK='#audio-dock',FOOT='.script-footer',STT='.transcript-panel',ROW='.transcript-row',SPK='.speaker-panel',DICT='.app-dictionary',DIALOG='[role=dialog]',CARD='.row';
 const TIME=F(['css','.transcript-row .tr-time']),FOUND:Step=[['textbox','Tìm trong bản chép lời'],'Xin chào'],DASH='Bà Tư - Xin chào.\nÔng Ba - Chào bà.';
 // The folds and menus, each one opening click.
-const MORE:L=['text','Thêm gói'],PACK:L=F(['button','Tải gói','details:has(>summary:text-is("Thêm gói"))']),ADV:L=['text','Nâng cao'],VOICES:L=['text','Thư viện giọng'],SHARED:L=['text','Từ điển phát âm chung'],TUNE:L=['text','Chỉnh âm',INSP],WORDS:L=['text','Từ điển phát âm',INSP],SAVE:L=['button','Tùy chọn lưu',DOCK],STT_OPTIONS:L=['button','Tùy chọn'],SAVE_TEXT:L=['button','Lưu…',STT],MENU:L=['button','Thao tác khác cho đoạn 1',SEG],PASTE:L=['button','Dán nhiều đoạn',FOOT],VOICE:L=['button',/^Đổi giọng/,DOCK],VERSIONS:L=['button','Lịch sử phiên bản',TB],NEWS:L=['button','Có gì mới'];
+const MORE:L=['text','Thêm gói'],PACK:L=F(['button','Tải gói','details:has(>summary:text-is("Thêm gói"))']),ADV:L=['text','Nâng cao'],MAKE:L=['button','Tạo giọng mới Từ tệp có sẵn hoặc thu 10 giây'],SHARED:L=['text','Từ điển phát âm chung'],TUNE:L=['text','Chỉnh âm',INSP],WORDS:L=['text','Từ điển phát âm',INSP],SAVE:L=['button','Tùy chọn lưu',DOCK],STT_OPTIONS:L=['button','Tùy chọn'],SAVE_TEXT:L=['button','Lưu…',STT],MENU:L=['button','Thao tác khác cho đoạn 1',SEG],PASTE:L=['button','Dán nhiều đoạn',FOOT],VOICE:L=['button',/^Đổi giọng/,DOCK],VERSIONS:L=['button','Lịch sử phiên bản',TB],NEWS:L=['button','Có gì mới'];
 type Row=[id:string,world:WK,page:At,path:Step[],target:L,state?:Step[]];
 const each=<T extends string>(names:readonly T[],row:(n:T)=>Row)=>names.map(row);
 const dictionary=(what:string,page:At,path:Step[],scope:string,entry:string):Row[]=>[...each(['textbox:Từ gốc','textbox:Cách đọc','button:Thêm cách đọc','button:Nhập CSV','button:Lưu CSV'],s=>{const [role,name]=s.split(':');return [`${what}: ${name}`,'studio',page,path,[role as Role,name,scope]];}),[`${what}: ${entry}`,'studio',page,path,['button',entry,scope]]];
 // [id, world, page, clicks before the control is there, the control, steps that put the page in the state where the control applies (set up like open(): not counted)]
 const ROWS:Row[]=[
  // Top bar: on every page.
- ...each(['projects','tts','stt','models'],to=>[`top bar: ${LABEL[to]}`,'fresh','start',[],NAV(to)]),
+ ...each(['projects','tts','stt','voices','models'],to=>[`top bar: ${LABEL[to]}`,'fresh','start',[],NAV(to)]),
  ['top bar: Hàng đợi','fresh','start',[],QUEUE],
  ['top bar: Tên dự án','studio','tts',[],['textbox','Tên dự án','.topbar']],
  ['top bar: save state','studio','tts',[],['button',/^(Đã|Chưa|Đang) lưu/,'.topbar']],
@@ -204,10 +204,12 @@ const ROWS:Row[]=[
  ['settings: Chi tiết','fresh','models',[],F(['text','Chi tiết'])],
  ['settings: Tải gói in Thêm gói','fresh','models',[MORE],PACK],
  ['settings: Kiểm tra lại gói','studio','models',[],['button','Kiểm tra lại gói']],
- ['voice library: a voice','studio','models',[VOICES],['button','Giọng thử']],
- ['voice library: Tên giọng','studio','models',[VOICES],['textbox','Tên giọng']],
- ...each(['Chọn tệp mẫu','Thu giọng','Nghe mẫu đã làm sạch','Thêm giọng'],n=>[`voice library: ${n}`,'studio','models',[VOICES],['button',n]]),
- ['voice library: consent','studio','models',[VOICES],['checkbox','Tôi có quyền dùng giọng trong tệp này.']],
+ ...each(['Giọng thử Giọng của bạn','Nghe','Dùng cho bài đang mở','Đọc bài mới','Đọc thử','Đổi tên giọng Giọng thử','Xóa giọng Giọng thử','Nữ','Nam'],n=>[`voices: ${n}`,'studio','voices',[],['button',n,'main']]),
+ ['voices: the sentence to try','studio','voices',[],['textbox','Cho giọng này đọc thử câu của bạn']],
+ ['voices: the search','studio','voices',[],['searchbox','Tìm giọng']],
+ ['making a voice: Tên giọng','studio','voices',[MAKE],['textbox','Tên giọng']],
+ ...each(['Tất cả giọng','Chọn tệp có sẵn','Thu giọng','Thêm giọng'],n=>[`making a voice: ${n}`,'studio','voices',[MAKE],['button',n,'main']]),
+ ['making a voice: consent','studio','voices',[MAKE],['checkbox','Tôi có quyền dùng giọng trong mẫu này.']],
  ...dictionary('shared dictionary','models',[SHARED],DICT,'Xóa UBND'),
  ...each(['Theo hệ thống','Sáng','Tối','Tương phản cao'],n=>[`settings: ${n}`,'fresh','models',[],['button',n]]),
  ['settings: the reading key','fresh','models',[],['checkbox','Bôi đen chữ ở bất kỳ ứng dụng nào rồi bấm phím để nghe']],
@@ -253,13 +255,12 @@ test('reach tts | error: Tải lại',async({page:p})=>{
  expect(await read(p,()=>(window as any).__clicks as number),'trusted clicks on the path').toBe(0);
 });
 // Each page at most 2 clicks from anywhere: the pages and the queue are in the top bar (1), the voice library is the settings page, then its section (2).
-const PAGE_PATH:Record<Dest,Step[]>={tts:[NAV('tts')],stt:[NAV('stt')],voices:[NAV('models'),VOICES],jobs:[QUEUE],projects:[NAV('projects')],models:[NAV('models')]};
+const PAGE_PATH:Record<Dest,Step[]>={tts:[NAV('tts')],stt:[NAV('stt')],voices:[NAV('voices')],jobs:[QUEUE],projects:[NAV('projects')],models:[NAV('models')]};
 for(const from of ['tts','models'] as const)for(const to of Object.keys(PAGE_PATH) as Dest[])if(to!==from)test(`page ${to} from ${from}`,async({page})=>{
  await open(page,'studio',from);
  for(const s of PAGE_PATH[to])await act(page,s);
  if(to==='jobs')await expect(page.locator(DRAWER)).toBeVisible(); // the queue opens on the page the user is on, which stays
- await expect.poll(()=>openPage(page)).toBe(LABEL[to==='jobs'?from:to==='voices'?'models':to]);
- if(to==='voices')await expect(at(page,['textbox','Tên giọng'])).toBeVisible();
+ await expect.poll(()=>openPage(page)).toBe(LABEL[to==='jobs'?from:to]);
  const n=await read(page,()=>(window as any).__clicks as number);
  expect(n).toBe(clicks(PAGE_PATH[to]));expect(n).toBeLessThanOrEqual(2);
 });
@@ -290,7 +291,7 @@ const SCENARIOS:Scenario[]=[
  ['"Đọc bản này"','studio','stt',p=>act(p,['button','Đọc bản này',STT]),'tts'],
  ['"Lưu âm thanh"','studio','tts',p=>act(p,['button','Lưu âm thanh',DOCK]),'tts',undefined,queued('render')],
  ['"Mỗi chương một tệp", "Lưu âm thanh"','studio','tts',async p=>{await act(p,SAVE);await act(p,['checkbox','Mỗi chương một tệp',DOCK]);await act(p,['button','Lưu âm thanh',DOCK]);},'tts',undefined,queued('render')],
- ['"Thêm giọng…" next to the voice select, which opens the voice library with the focus on it','studio','tts',p=>act(p,['button','Thêm giọng…',INSP]),'models',undefined,async p=>{await expect(at(p,['textbox','Tên giọng'])).toBeVisible();await expect(p.locator('summary',{has:p.getByText('Thư viện giọng',{exact:true})})).toBeFocused();}],
+ ['"Thêm giọng…" next to the voice select, which opens the making of a voice with the focus on it','studio','tts',p=>act(p,['button','Thêm giọng…',INSP]),'voices',undefined,async p=>{await expect(at(p,['textbox','Tên giọng'])).toBeVisible();await expect(p.getByRole('heading',{name:'Tạo giọng',exact:true})).toBeFocused();}],
  ['the arrow keys through every voice of the voice select','studio','tts',async p=>{await at(p,['combobox','Giọng đoạn 1',INSP]).focus();for(const k of ['ArrowDown','ArrowDown','ArrowUp','ArrowUp'])await p.keyboard.press(k);},'tts',undefined,p=>expect(at(p,['combobox','Giọng đoạn 1',INSP])).toBeFocused()],
  ['"Thêm giọng của bạn…" in the voice picker','studio','tts',async p=>{await act(p,VOICE);await act(p,['button','Thêm giọng của bạn…',DIALOG]);},'models',undefined,p=>expect(at(p,['textbox','Tên giọng'])).toBeVisible()],
  ['"Tải" of the missing voice pack','bare','tts',p=>act(p,['button',/^Tải \(\d+ MB\)$/]),'tts',undefined,downloads([{id:'vieneu-v3'}])],

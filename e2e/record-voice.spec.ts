@@ -1,7 +1,7 @@
 import {test,expect,type Page} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 const version=JSON.parse(readFileSync('package.json','utf8')).version;
-// "Thu giọng" in the add-voice form. Tauri is mocked as in clone-preview.spec.ts and no microphone is involved: `record_start` stays open until the test
+// "Thu giọng" where a voice is made. Tauri is mocked as in clone-preview.spec.ts and no microphone is involved: `record_start` stays open until the test
 // answers it, and levels are sent over its channel by hand.
 const mock=()=>{
  const w=window as any,calls:any[]=[],jobs:any[]=[],callbacks:any[]=[];let sent=0;w.isTauri=true;w.__calls=calls;w.__jobs=jobs;w.__played=[];w.__paused=0;
@@ -27,7 +27,8 @@ const level=(page:Page,value:number,ms:number)=>page.evaluate(([v,m])=>(window a
 const answer=(page:Page,problem:string|null,ms=11000,code:string|null=null)=>page.evaluate(([p,m,c])=>(window as any).__answer(p,m,c),[problem,ms,code] as const);
 const button=(page:Page,name:string)=>page.getByRole('button',{name,exact:true});
 const panel=(page:Page)=>page.getByRole('group',{name:'Thu giọng'});
-const open=async(page:Page)=>{await page.addInitScript(mock);await page.goto('/');await button(page,'Cài đặt').click();await page.getByText('Thư viện giọng',{exact:true}).click();await button(page,'Thu giọng').click();await expect(panel(page)).toBeVisible();};
+const maker=async(page:Page)=>{await button(page,'Giọng').click();await page.getByRole('button',{name:/^Tạo giọng/}).click();};
+const open=async(page:Page)=>{await page.addInitScript(mock);await page.goto('/');await maker(page);await button(page,'Thu giọng').click();await expect(panel(page)).toBeVisible();};
 const start=async(page:Page)=>{await button(page,'Bắt đầu thu').click();await level(page,0.3,100);await expect(button(page,'Dừng thu')).toBeVisible();};
 
 test('a recording becomes the sample and goes the way of a picked file: cleaned, agreed to, named, saved',async({page})=>{
@@ -43,11 +44,10 @@ test('a recording becomes the sample and goes the way of a picked file: cleaned,
  await button(page,'Nghe lại').click();await expect.poll(()=>page.evaluate(()=>(window as any).__played)).toEqual([expect.stringMatching(/^blob:/)]);
  await button(page,'Dừng nghe').click();await expect(button(page,'Nghe lại')).toBeVisible();
  await button(page,'Dùng bản thu này').click();
- await expect(panel(page)).toHaveCount(0);await expect(button(page,'Giọng thu 01-01 14h05.wav')).toBeVisible();await expect(button(page,'Thu giọng')).toBeFocused();
- await button(page,'Nghe mẫu đã làm sạch').click();
+ await expect(panel(page)).toHaveCount(0);await expect(page.getByText('Giọng thu 01-01 14h05.wav')).toBeVisible();await expect(button(page,'Thu giọng')).toBeFocused();
  await expect.poll(()=>calls(page,'enqueue_job')).toEqual([{kind:'clone_preview',projectId:null,payload:{asset_id:'rec1',name:'Giọng thu 01-01 14h05.wav',version}}]);
  const add=button(page,'Thêm giọng');await page.getByLabel('Tên giọng').fill('Giọng của tôi');await expect(add).toBeDisabled();
- await page.getByRole('checkbox',{name:'Tôi có quyền dùng giọng trong tệp này.'}).check();await add.click();
+ await page.getByRole('checkbox',{name:'Tôi có quyền dùng giọng trong mẫu này.'}).check();await add.click();
  await expect.poll(async()=>(await calls(page,'save_voice')).map((a:any)=>[a.voice.name,a.voice.kind,a.voice.reference_asset_id,a.voice.consent])).toEqual([['Giọng của tôi','reference','rec1',true]]);
  expect(await calls(page,'import_asset')).toEqual([]);
 });
@@ -69,7 +69,7 @@ test('a form closed while the recording is being saved does not take it',async({
  await open(page);await start(page);await button(page,'Dừng thu').click();await answer(page,null);
  await page.evaluate(()=>{const t=(window as any).__TAURI_INTERNALS__,invoke=t.invoke;t.invoke=(cmd:string,args:any)=>cmd==='record_keep'?new Promise(r=>{(window as any).__kept=async()=>r(await invoke(cmd,args));}):invoke(cmd,args);});
  await button(page,'Dùng bản thu này').click();await button(page,'Đóng').click();await expect(panel(page)).toHaveCount(0);
- await page.evaluate(()=>(window as any).__kept());await page.waitForTimeout(200);await expect(button(page,'Chọn tệp mẫu')).toBeVisible();await expect(button(page,'Giọng thu 01-01 14h05.wav')).toHaveCount(0);
+ await page.evaluate(()=>(window as any).__kept());await page.waitForTimeout(200);await expect(button(page,'Chọn tệp có sẵn')).toBeVisible();await expect(page.getByText('Giọng thu 01-01 14h05.wav')).toHaveCount(0);
 });
 test('a quiet or a broken recording says so and can still be used; the limit is told',async({page})=>{
  await open(page);await start(page);await answer(page,'quiet');
@@ -89,8 +89,8 @@ test('while nothing is heard the form says so before the user has read it all',a
 
 test('closing the form, the section or the page ends the recording and drops it',async({page})=>{
  await open(page);
- for(const leave of [async()=>{await button(page,'Đóng').click();await expect(button(page,'Thu giọng')).toBeFocused();},async()=>{await button(page,'Thu giọng').click();},async()=>{await page.getByText('Thư viện giọng',{exact:true}).click();},async()=>{await button(page,'Chép lời').click();}]){
-  if(!await panel(page).isVisible()){if(!await button(page,'Thu giọng').isVisible()){await button(page,'Cài đặt').click();if(!await button(page,'Thu giọng').isVisible())await page.getByText('Thư viện giọng',{exact:true}).click();}await button(page,'Thu giọng').click();}
+ for(const leave of [async()=>{await button(page,'Đóng').click();await expect(button(page,'Thu giọng')).toBeFocused();},async()=>{await button(page,'Thu giọng').click();},async()=>{await button(page,'Tất cả giọng').click();},async()=>{await button(page,'Chép lời').click();}]){
+  if(!await panel(page).isVisible()){if(!await button(page,'Thu giọng').isVisible())await maker(page);await button(page,'Thu giọng').click();}
   await start(page);const before=(await calls(page,'record_drop')).length;
   await leave();await expect(panel(page)).toHaveCount(0);await expect.poll(async()=>(await calls(page,'record_drop')).length).toBe(before+1);
  }
@@ -138,5 +138,5 @@ test('the form fits 420 px and its parts stay visible in forced colours',async({
 });
 
 test('the browser preview has no recorder',async({page})=>{
- await page.goto('/');await button(page,'Cài đặt').click();await page.getByText('Thư viện giọng',{exact:true}).click();await expect(button(page,'Thu giọng')).toBeDisabled();
+ await page.goto('/');await button(page,'Giọng').click();await expect(page.getByText('Các giọng chỉ có trong bản cài trên Windows.')).toBeVisible();await expect(page.getByRole('button',{name:/^Tạo giọng/})).toHaveCount(0);
 });

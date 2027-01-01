@@ -1,14 +1,14 @@
 import {describe,it,expect} from 'vitest';
 // CI never runs the packaged-app harness (e2e/desktop/*.mjs), so a renamed or removed page label would only show on a Sandbox run. This reads both sides as text:
-// every nav('…') name and every PAGES/pages array in the harness must be a page label of App.tsx: a title of the `pages` table, the "Thư viện giọng" section of
-// settings, or the queue button (`queueLabel`). The harness `nav()` helper clicks the "Điều hướng chính" landmark for its two pages (reading and transcribing) and
-// the top bar for the library and settings; "Thư viện giọng" is settings, then that section; "Hàng đợi" opens the queue drawer from `.topbar-actions` and any
+// every nav('…') name and every PAGES/pages array in the harness must be a page label of App.tsx: a title of the `pages` table
+// or the queue button (`queueLabel`). The harness `nav()` helper clicks the "Điều hướng chính" landmark for its three pages (reading, transcribing and the voices) and
+// the top bar for the library and settings; "Hàng đợi" opens the queue drawer from `.topbar-actions` and any
 // other name closes it first. The structure those helpers rely on is checked below too.
 // src is type-checked without Node's types, so fs is imported untyped.
 const {readFileSync,readdirSync}=await import(/* @vite-ignore */ 'node:'+'fs') as {readFileSync:(path:URL,encoding:'utf8')=>string;readdirSync:(path:URL)=>string[]};
 const dir=new URL('../e2e/desktop/',import.meta.url);
 const app=readFileSync(new URL('./App.tsx',import.meta.url),'utf8');
-const labels=[...[...app.match(/const pages:[^\n]*/)![0].matchAll(/label:'([^']+)'/g)].map(m=>m[1]),...[...app.matchAll(/<summary>(Thư viện giọng)<\/summary>/g)].map(m=>m[1]),...[...app.matchAll(/const queueLabel='([^']+)'/g)].map(m=>m[1])];
+const labels=[...[...app.match(/const pages:[^\n]*/)![0].matchAll(/label:'([^']+)'/g)].map(m=>m[1]),...[...app.matchAll(/const queueLabel='([^']+)'/g)].map(m=>m[1])];
 const topbar=app.match(/<header className="topbar">([\s\S]*?)<\/header>/)![1],actions=topbar.match(/<div className="topbar-actions">([\s\S]*?)\n   <\/div>/)![1];
 const landmark=/<nav [^>]*aria-label="Điều hướng chính">\{navigation\.map\(/.test(topbar),queueButton=/<button ref=\{queueButton\}[^\n]*aria-controls="queue-drawer"/.test(actions);
 const opens=(page:string)=>new RegExp(`<button [^\\n]*aria-label=\\{pages\\.${page}\\.label\\}[^\\n]*setPage\\('${page}'\\)`).test(topbar);
@@ -23,7 +23,7 @@ const harness=readdirSync(dir).filter(f=>f.endsWith('.mjs')).map(f=>({file:f,...
 
 describe('desktop harness page labels',()=>{
  it('finds the navigation labels and the harness calls (so the checks below are not vacuous)',()=>{
-  expect(labels.length).toBeGreaterThanOrEqual(6);expect(navigation).toEqual(['tts','stt']);expect(landmark,'the "Điều hướng chính" landmark in the top bar lists those two pages').toBe(true);
+  expect(labels.length).toBeGreaterThanOrEqual(6);expect(navigation).toEqual(['tts','stt','voices']);expect(landmark,'the "Điều hướng chính" landmark in the top bar lists those three pages').toBe(true);
   for(const page of ['projects','models'])expect(opens(page),`a top-bar button named by pages.${page}.label opens that page`).toBe(true);
   expect(labels).toContain('Hàng đợi');expect(queueButton,'the queue button, in .topbar-actions, controls the drawer').toBe(true);
   expect(harness.map(h=>h.file)).toEqual(expect.arrayContaining(['gate.mjs','packaged.mjs','textscale.mjs']));

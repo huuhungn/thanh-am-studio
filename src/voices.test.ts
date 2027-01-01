@@ -1,7 +1,8 @@
 import {describe,it,expect} from 'vitest';
 import catalog from '../worker/voices.json';
 import {makeSegment} from './domain';
-import {DEFAULT_VOICE,castVoices,voiceAbout,voiceGroups,voiceName,voiceSample} from './voices';
+import {backdropRings} from './figure';
+import {DEFAULT_VOICE,castVoices,railVoices,searchVoices,voiceAbout,voiceGroups,voiceName,voiceSample} from './voices';
 import type {Job,Voice} from './types';
 const {existsSync}=await import(/* @vite-ignore */ 'node:'+'fs') as {existsSync:(path:string)=>boolean};
 
@@ -25,6 +26,21 @@ describe('voices',()=>{
   expect(groups.map(g=>g.label)).toEqual(['Giọng của bạn','Miền Bắc','Miền Trung','Miền Nam']);
   expect(groups.flatMap(g=>g.voices.map(v=>v.id)).sort()).toEqual(voices.map(v=>v.id).sort());
   expect(voiceGroups([{...mine,id:'x',kind:'preset'}])).toMatchObject([{label:'Giọng khác'}]);
+ });
+ it('finds a voice by name, region or style, with or without accents, and by who speaks',()=>{
+  const ids=(q:string,kind:'Nữ'|'Nam'|null=null)=>searchVoices(voices,q,kind).map(v=>v.id);
+  expect(ids('')).toEqual(voices.map(v=>v.id));expect(ids('truc ly')).toEqual(['Trúc Ly']);expect(ids('TRÚC')).toEqual(['Trúc Ly']);expect(ids('giong cua ban')).toEqual(['v-ref']);expect(ids('zzz')).toEqual([]);
+  const south=ids('mien nam');expect(south.length).toBeGreaterThan(1);expect(south.every(id=>/ · Nam · /.test(catalog.voices.find(v=>v.id===id)!.description))).toBe(true);
+  const women=ids('','Nữ');expect([...women,...ids('','Nam')].sort()).toEqual(presets.map(v=>v.id).sort());expect(women.every(id=>/^Nữ/.test(voiceAbout(presets.find(v=>v.id===id)!)))).toBe(true);
+ });
+ it('offers a few varied voices, yours and the chosen one always among them, and none moves when one of them is chosen',()=>{
+  const few=railVoices(voices,DEFAULT_VOICE),ids=few.map(v=>v.id);
+  expect(ids.slice(0,2)).toEqual(['v-ref',DEFAULT_VOICE]);expect(new Set(ids).size).toBe(6);expect(railVoices(voices,ids[4])).toEqual(few);
+  const other=presets.find(v=>!ids.includes(v.id))!;expect(railVoices(voices,other.id).map(v=>v.id)).toEqual([...ids.slice(0,5),other.id]);
+  expect(railVoices([...Array.from({length:5},(_,i)=>({...mine,id:`m${i}`})),...presets],DEFAULT_VOICE).filter(v=>v.kind==='reference').length).toBe(3);expect(railVoices([],DEFAULT_VOICE)).toEqual([]);
+ });
+ it('turns every voice\'s background figure towards the page',()=>{
+  for(const v of presets){const r=backdropRings(v.id),core=r.at(-1)!;expect(r[0]).toEqual({x:50,y:50,r:50});expect(core.x).toBeLessThanOrEqual(50.001);expect(core.y).toBeGreaterThanOrEqual(49.999);}
  });
  it('names and describes a voice in plain words',()=>{
   expect([voiceName(null,voices),voiceName('v-ref',voices),voiceName('gone',voices),voiceName('gone',[]),voiceName('Trúc Ly',[])]).toEqual([DEFAULT_VOICE,'Giọng thu','Giọng đã gỡ','','Trúc Ly']);

@@ -79,14 +79,12 @@ const sweep=(page:Page)=>page.evaluate(SWEEP) as Promise<{text:Measure[];edges:M
 const below=(rows:Measure[],min:number)=>rows.filter(r=>ratio(r.fg,r.bg)<min).map(r=>`${r.el} ${ratio(r.fg,r.bg).toFixed(2)} (${r.fg} on ${r.bg})`);
 // A computed colour as RGB: one-pixel canvas, so system colours and color-mix() resolve the same way as in the sweep.
 const colourOf=(page:Page,css:string)=>page.evaluate(c=>{const x=document.createElement('canvas').getContext('2d')!;x.fillStyle=c;x.fillRect(0,0,1,1);return [...x.getImageData(0,0,1,1).data.slice(0,3)] as [number,number,number];},css);
-const PAGES=['Đọc','Chép lời','Thư viện giọng','Hàng đợi','Thư viện','Cài đặt'];
-// "Thư viện giọng" is a section of the settings page and "Hàng đợi" a drawer beside the page; both are opened here.
+const PAGES=['Đọc','Chép lời','Giọng','Hàng đợi','Thư viện','Cài đặt'];
+// "Hàng đợi" is a drawer beside the page.
 const goto=async(page:Page,name:string)=>{
- const target=name==='Thư viện giọng'?'Cài đặt':name;
- await page.locator('.topbar').getByRole('button',name==='Hàng đợi'?{name:/^Hàng đợi/}:{name:target,exact:true}).click();
- if(name==='Thư viện giọng')await page.getByText(name,{exact:true}).click();
+ await page.locator('.topbar').getByRole('button',name==='Hàng đợi'?{name:/^Hàng đợi/}:{name,exact:true}).click();
  if(name==='Hàng đợi')await expect(page.getByRole('complementary',{name})).toBeVisible();
- else await expect(page.locator('.topbar [aria-current=page]')).toHaveAccessibleName(target);
+ else await expect(page.locator('.topbar [aria-current=page]')).toHaveAccessibleName(name);
 };
 
 test('a stored contrast choice is dark plus data-contrast on the root before the first frame',async({page})=>{

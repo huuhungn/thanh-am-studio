@@ -1,5 +1,6 @@
 import catalog from '../worker/voices.json';
 import clips from './voice-clips.json';
+import {foldVi} from './domain';
 import type {Job,Segment,Voice} from './types';
 /** The voice the engine reads with when a segment names none. */
 export const DEFAULT_VOICE=catalog.default_voice;
@@ -8,11 +9,24 @@ const presets=new Map(catalog.voices.map(v=>[v.id,v.description.split(' · ')] a
 export const voiceName=(id:string|null|undefined,voices:Voice[])=>!id?DEFAULT_VOICE:voices.find(v=>v.id===id)?.name??(presets.has(id)?id:voices.length?'Giọng đã gỡ':'');
 /** "Nữ · kể chuyện", or whose voice it is. */
 export const voiceAbout=(v:Voice)=>{const d=presets.get(v.id);return d?`${d[0]} · ${d[2].replace(/^(Phong cách|Giọng đọc) /,'')}`:v.kind==='reference'?'Giọng của bạn':'';};
+export const OWN='Giọng của bạn';
 const REGIONS=[['Bắc','Miền Bắc'],['Trung','Miền Trung'],['Nam','Miền Nam']];
+const region=(v:Voice)=>v.kind==='reference'?'own':presets.get(v.id)?.[1]??'other';
+export type VoiceKind='Nữ'|'Nam';
+/** The voices whose name, region or style has `query`, accents or not: as it stands, or every word of it where nobody has it as it stands. `kind` leaves the women's or the men's (of your own voices nobody said which they are). */
+export function searchVoices(voices:Voice[],query:string,kind:VoiceKind|null):Voice[]{
+ const wanted=foldVi(query).trim().replace(/\s+/g,' '),all=voices.map(v=>({v,d:presets.get(v.id)})).filter(x=>!kind||x.d?.[0]===kind).map(({v,d})=>({v,text:foldVi([v.name,...d??[],REGIONS.find(r=>r[0]===d?.[1])?.[1],v.kind==='reference'?OWN:''].join(' · '))}));
+ const whole=all.filter(x=>x.text.includes(wanted));return (whole.length?whole:all.filter(x=>wanted.split(' ').every(w=>x.text.includes(w)))).map(x=>x.v);
+}
+/** A few voices to choose from at once: three of your own, then a woman and a man of every region. A `current` voice that is not among them takes the last place. */
+export function railVoices(voices:Voice[],current:string,most=6):Voice[]{
+ const presetOf=(where:string,kind:VoiceKind)=>voices.find(v=>region(v)===where&&presets.get(v.id)?.[0]===kind&&v.id!==DEFAULT_VOICE);
+ const few=[...new Set([...voices.filter(v=>v.kind==='reference').slice(0,3),voices.find(v=>v.id===DEFAULT_VOICE),...['Bắc','Nam','Trung'].flatMap(w=>[presetOf(w,'Nữ'),presetOf(w,'Nam')])])].filter(v=>!!v).slice(0,most),now=voices.find(v=>v.id===current);
+ return !now||few.includes(now)?few:[...few.slice(0,most-1),now];
+}
 /** The voices as the picker lists them: your own, then by region, then any preset the catalog does not know. */
 export function voiceGroups(voices:Voice[]):{label:string;voices:Voice[]}[]{
- const region=(v:Voice)=>v.kind==='reference'?'own':presets.get(v.id)?.[1]??'other';
- return [['own','Giọng của bạn'],...REGIONS,['other','Giọng khác']].map(([key,label])=>({label,voices:voices.filter(v=>region(v)===key)})).filter(g=>g.voices.length);
+ return [['own',OWN],...REGIONS,['other','Giọng khác']].map(([key,label])=>({label,voices:voices.filter(v=>region(v)===key)})).filter(g=>g.voices.length);
 }
 /** `added` with a voice for each speaker. One who already speaks in the project keeps that voice and speed; the first speaker of an empty project gets `last`, the voice picked last; any other gets a built-in voice nobody has yet, a man's after a woman's and the other way round while there is one. */
 export function castVoices(added:Segment[],existing:Segment[],voices:Voice[],last:string|null):Segment[]{

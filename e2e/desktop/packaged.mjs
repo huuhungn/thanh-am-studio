@@ -31,17 +31,14 @@ const shot = async (name) => { try { await page?.screenshot({path: join(out, `${
 const domSnippet = () => !page ? Promise.resolve('(no page yet)') : Promise.race([page.evaluate(() => (document.querySelector('[role=dialog]') ?? document.querySelector('main') ?? document.body).outerHTML.replace(/\s+/g, ' ').slice(0, 900)), new Promise((r) => setTimeout(() => r('(the page did not answer within 3 s)'), 3000))]).catch((e) => `(no snippet: ${String(e).split('\n')[0].slice(0, 120)})`);
 const invoke = (cmd, args = {}) => page.evaluate(([c, a]) => window.__TAURI_INTERNALS__.invoke(c, a), [cmd, args]);
 const dialog = (path) => log('dialog ' + execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(here, 'file-dialog.ps1'), '-Path', path], {encoding: 'utf8'}).trim());
-// The nav landmark holds the two work pages; "Thư viện" and "Cài đặt" are top-bar buttons, and so is the queue button (its name carries the number of jobs, and it opens the queue drawer, not a page); "Thư viện giọng" is a section of the settings page, opened here.
+// The nav landmark holds the three work pages; "Thư viện" and "Cài đặt" are top-bar buttons, and so is the queue button (its name carries the number of jobs, and it opens the queue drawer, not a page).
 // "Hàng đợi" opens the drawer when it is closed; any other name closes it first.
 const nav = async (name) => {
   const queue = page.locator('.topbar-actions').getByRole('button', {name: /^Hàng đợi/});
   if ((await queue.getAttribute('aria-expanded', {timeout: 5000}) === 'true') !== (name === 'Hàng đợi')) await queue.click();
   if (name === 'Hàng đợi') return;
   if (name === 'Thư viện' || name === 'Cài đặt') return page.locator('.topbar').getByRole('button', {name, exact: true}).click();
-  if (name !== 'Thư viện giọng') return page.getByRole('navigation', {name: 'Điều hướng chính'}).getByRole('button', {name, exact: true}).click();
-  await nav('Cài đặt');
-  const group = page.locator('details.mc-voices');
-  if (await group.getAttribute('open', {timeout: 5000}) === null) await group.locator('> summary').click();
+  return page.getByRole('navigation', {name: 'Điều hướng chính'}).getByRole('button', {name, exact: true}).click();
 };
 // "Chỉnh" holds the selected segment's voice, speed and takes, the reading switches and "Tạo giọng tất cả"; the app remembers whether it is open: open it when it is closed.
 const panelButton = () => page.locator('.topbar-actions').getByRole('button', {name: 'Chỉnh', exact: true});
@@ -543,15 +540,17 @@ try {
     });
     let voiceId;
     await step('register reference voice via UI with consent', async () => {
-      await nav('Thư viện giọng');
+      await nav('Giọng');
+      await page.getByRole('button', {name: /^Tạo giọng/}).click();
       await page.getByRole('textbox', {name: 'Tên giọng'}).fill(voiceName);
-      await page.getByRole('button', {name: 'Chọn tệp mẫu'}).click();
+      await page.getByRole('button', {name: 'Chọn tệp có sẵn'}).click();
       dialog(ref);
-      await page.getByRole('button', {name: 'Chọn tệp mẫu'}).waitFor({state: 'detached', timeout: 30000}); // shows the file name once imported
+      await page.getByRole('button', {name: 'Chọn tệp khác'}).waitFor({timeout: 30000}); // says so once a file is imported
       const save = page.getByRole('button', {name: 'Thêm giọng', exact: true});
-      if (await save.isEnabled()) throw Error('save enabled before consent');
+      if (await save.getAttribute('aria-disabled') !== 'true') throw Error('save enabled before consent');
       await page.getByRole('checkbox', {name: /quyền dùng giọng/}).check();
       await save.click();
+      await page.getByRole('heading', {name: voiceName}).waitFor();
       const v = (await invoke('list_voices')).find((x) => x.name === voiceName);
       if (v?.kind !== 'reference' || !v.consent || !v.reference_asset_id) throw Error(JSON.stringify(v));
       voiceId = v.id;
@@ -564,22 +563,23 @@ try {
       const lead = Float32Array.from({length: 6 * rate}, (_, i) => (i % (0.6 * rate) < 0.08 * rate ? peak * Math.sin(2 * Math.PI * 440 * i / rate) : 0));
       const padded = join(saves, `mẫu có tiếng bíp ${Date.now()}.wav`);
       writeWav(padded, rate, [...lead, ...samples]); copyFileSync(padded, join(clip, 'reference-padded.wav'));
-      await nav('Thư viện giọng');
-      await page.getByRole('button', {name: 'Chọn tệp mẫu'}).click();
-      dialog(padded);
-      await page.getByRole('button', {name: 'Chọn tệp mẫu'}).waitFor({state: 'detached', timeout: 30000});
-      if (!await page.getByText('Vang chọn 8 giây to và liền mạch nhất rồi lọc ồn.').isVisible()) throw Error('hint not visible');
+      await nav('Giọng');
+      await page.getByRole('button', {name: /^Tạo giọng/}).click();
       const before = await done('clone_preview');
-      await page.getByRole('button', {name: 'Nghe mẫu đã làm sạch'}).click();
-      const [job] = await waitJobs('clone_preview', before + 1, 10 * 60000);
+      await page.getByRole('button', {name: 'Chọn tệp có sẵn'}).click();
+      dialog(padded);
+      await page.getByRole('button', {name: 'Chọn tệp khác'}).waitFor({timeout: 30000});
+      if (!await page.getByText('Vang tự chọn 8 giây to và liền mạch nhất rồi lọc ồn.').isVisible()) throw Error('hint not visible');
+      const [job] = await waitJobs('clone_preview', before + 1, 10 * 60000); // cleaned without being asked
       copyFileSync(job.result.path, join(clip, 'preview.wav'));
       const preview = readWav(job.result.path), ms = Math.round(1000 * preview.samples.length / preview.rate);
       if (preview.rate !== 44100 || ms > 8000) throw Error(`preview is ${preview.rate} Hz, ${ms} ms`);
       const at = bestMatch(framePeaks(padded), framePeaks(job.result.path));
       if (at < 6000 - 50) throw Error(`preview fits the padded reference at ${at} ms, inside the bursts`);
-      await page.waitForFunction(() => document.querySelector('audio[aria-label="Mẫu đã làm sạch"]')?.currentTime > 0.3, null, {timeout: 15000});
+      await page.getByRole('button', {name: 'Nghe mẫu đã làm sạch'}).click();
+      await page.waitForFunction(() => Number(document.querySelector('.voice-figure')?.style.getPropertyValue('--loud')) > 0.05, null, {timeout: 15000}); // the figure moves with the sound
       await shot('clone-preview');
-      return `${ms} ms at 44.1 kHz, fits the padded reference at ${at} ms; playback advanced`;
+      return `${ms} ms at 44.1 kHz, fits the padded reference at ${at} ms; it was heard`;
     });
     await step('clone 5 sentences and the same with the default voice', async () => {
       const pid = await project('Nhân bản giọng', lines, null);
@@ -645,7 +645,7 @@ try {
     // before 2.0.0) and the 720x560 minimum window at 125 %, 4K at 200 %, and a 1366x768 laptop at 125 %.
     const cdp = await page.context().newCDPSession(page);
     const views = [['1080p-150', 1280, 680, 1.5], ['1024-125', 1024, 720, 1.25], ['min-125', 720, 560, 1.25], ['4k-200', 1920, 1040, 2], ['768p-125', 1093, 574, 1.25]];
-    const pages = ['Đọc', 'Chép lời', 'Thư viện giọng', 'Hàng đợi', 'Thư viện', 'Cài đặt'];
+    const pages = ['Đọc', 'Chép lời', 'Giọng', 'Hàng đợi', 'Thư viện', 'Cài đặt'];
     await openNewest();
     // The test names end in a timestamp; at 720 px the top bar has room for about 20 characters and ends a longer name with an ellipsis, on purpose.
     const name = page.getByRole('textbox', {name: 'Tên dự án'});
