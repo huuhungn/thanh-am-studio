@@ -63,7 +63,8 @@ fn sample_path(s:&Store,id:&str,ffmpeg:Option<&Path>)->Result<Value>{
  fs::create_dir_all(&dir).map_err(|e|e.to_string())?;let part=dir.join(format!("{}.part",uuid::Uuid::new_v4()));
  let mut c=Command::new(ffmpeg);#[cfg(windows)] c.creation_flags(0x08000000);
  // A voice is made of 8 s: ten minutes are plenty to choose them from, and a whole film would fill the disk.
- let done=c.args(["-nostdin","-v","error","-i"]).arg(&src).args(["-map","0:a:0","-t","600","-c:a","pcm_s16le","-f","wav"]).arg(&part).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+ // `file` alone: a playlist under a sample's name must not make FFmpeg fetch what it names.
+ let done=c.args(["-nostdin","-v","error","-protocol_whitelist","file","-i"]).arg(&src).args(["-map","0:a:0","-t","600","-c:a","pcm_s16le","-f","wav"]).arg(&part).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
  // Another reading may have made the same file meanwhile and have it open: then this copy goes.
  let made=done.is_ok_and(|c|c.success())&&part.is_file()&&(fs::rename(&part,&wav).is_ok()||wav.is_file());let _=fs::remove_file(&part);
  if made{Ok(json!(wav))}else{Err("SAMPLE_UNREADABLE: no sound could be read from the voice sample".into())}
