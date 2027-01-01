@@ -235,7 +235,7 @@ fn pdf_string(b: &[u8]) -> String {
 
 /// Who the document information of a PDF names as its author.
 pub fn pdf_author(data: impl Into<PdfData>) -> Option<String> {
-    cover::author(&nfc(&pdf_string(Pdf::new(data).ok()?.metadata().author.as_deref()?)))
+    cover::credited(&nfc(&pdf_string(Pdf::new(data).ok()?.metadata().author.as_deref()?)))
 }
 
 /// The text of a PDF: one line per paragraph, a heading that opens a chapter as `# Title`, and whether text in an old

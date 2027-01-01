@@ -77,6 +77,11 @@ fn any_picture_becomes_an_upright_jpeg_of_a_size_players_take() {
     ] {
         assert_eq!(seen(&cover::read(&path, Some(&ffmpeg)).unwrap()), (size, [colour; 4]), "{path:?}");
     }
+    // what some programs leave after the picture does no harm
+    for name in ["interlaced.png", "big.jpg"] {
+        std::fs::write(file("more"), [std::fs::read(file(name)).unwrap(), b"\n<!-- more -->".to_vec()].concat()).unwrap();
+        assert!(cover::read(Path::new(&file("more")), Some(&ffmpeg)).is_ok(), "{name}");
+    }
     // the bytes say what it is, not the name
     std::fs::copy(file("big.jpg"), file("thật ra là jpeg.png")).unwrap();
     assert!(cover::read(Path::new(&file("thật ra là jpeg.png")), Some(&ffmpeg)).is_ok());
@@ -144,8 +149,9 @@ fn an_author_is_one_short_line() {
     let author = |s: &str| cover::author(s);
     assert_eq!(author("  Nguyễn\n Nhật\u{0}\tÁnh \r"), Some("Nguyễn Nhật Ánh".into()));
     assert_eq!(author("A = B; #1 \\ \"x\""), Some("A = B; #1 \\ \"x\"".into()));
-    for nobody in ["", " \n\u{7}", "Unknown", "unknown "] {
+    for nobody in ["", " \n\u{7}"] {
         assert_eq!(author(nobody), None);
     }
+    assert_eq!((author("Unknown"), cover::credited("unknown "), cover::credited("Lan")), (Some("Unknown".into()), None, Some("Lan".into())), "typed it is a name, in a file it is nobody");
     assert_eq!(author(&"ạ".repeat(171)), Some("ạ".repeat(170)), "no letter is cut in two");
 }

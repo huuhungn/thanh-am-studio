@@ -1,23 +1,23 @@
 import {test,expect,type Page} from '@playwright/test';
 // The author and the cover of an audiobook (M4B): both optional, asked only for that format, remembered with the project and filled in by a book that brings them.
 // Tauri is mocked by a store of one project that outlives a reload. Assets are small SVG pictures of one colour, so the page shows which cover is in use.
-type Options={project?:Record<string,unknown>;segments?:string[];file?:string;read?:unknown;bad?:string};
-const mock=({project={},segments=['Câu một.'],file='C:/sách/Bến sông.epub',read,bad}:Options)=>{
+type Options={project?:Record<string,unknown>;segments?:string[];file?:string;read?:unknown;bad?:string;hold?:boolean};
+const mock=({project={},segments=['Câu một.'],file='C:/sách/Bến sông.epub',read,bad,hold}:Options)=>{
  const w=window as any,calls:any[]=[];w.isTauri=true;w.__calls=calls;
  const now=()=>new Date().toISOString(),copy=(v:any)=>JSON.parse(JSON.stringify(v)),picture=(c:string)=>`data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='30' height='45'><rect width='30' height='45' fill='${c}'/></svg>`;
  const seg=(text:string,i:number)=>({id:`s${i}`,text,normalized_text:text,voice_id:null,speaker:'Người dẫn',gap_ms:300,takes:text?[{id:`t${i}`,asset_id:`a${i}`,path:`${i}.wav`,duration_ms:3000,sample_rate:48000,created_at:now()}]:[],selected_take_id:text?`t${i}`:null,trim_start_ms:0,trim_end_ms:null,fade_in_ms:0,fade_out_ms:0,gain_db:0,chapter:null});
  let saved=JSON.parse(sessionStorage.getItem('project')??'null')??{id:'p1',name:'Sách',updated_at:now(),revision:1,segments:segments.map(seg),transcript:[],dictionary:{},source_asset_id:null,...project};
- const keep=(p:any)=>{saved=p;sessionStorage.setItem('project',JSON.stringify(p));return copy(p);},jobs:any[]=[];w.pick=null;
+ const keep=(p:any)=>{saved=p;sessionStorage.setItem('project',JSON.stringify(p));return copy(p);},jobs:any[]=[],other={...copy(saved),id:'p2',name:'Sách khác',cover_asset_id:'blue',author:null};w.pick=null;
  w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:()=>1,unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},
   invoke:async(cmd:string,args:any)=>{calls.push({cmd,args});switch(cmd){
-   case 'list_projects':return [copy(saved)];case 'load_project':return copy(saved);case 'list_voices':case 'list_models':return [];case 'get_settings':return {dictionary:{}};
+   case 'list_projects':return [copy(saved),...(hold?[other]:[])];case 'load_project':return copy(hold&&args.id===other.id?other:saved);case 'list_voices':case 'list_models':return [];case 'get_settings':return {dictionary:{}};
    case 'create_project':return keep({...saved,name:args.name,segments:[],author:undefined,cover_asset_id:undefined});
-   case 'save_project':return keep({...args.project,revision:args.project.revision+1});
+   case 'save_project':if(args.project.id===other.id)return {...args.project,revision:args.project.revision+1};return keep({...args.project,revision:args.project.revision+1});
    case 'list_jobs':return [...jobs].reverse();
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
    case 'plugin:dialog|open':return w.pick??[file];case 'plugin:dialog|save':return 'C:\\Sách\\x.m4b';
-   case 'read_text_file':return read;
-   case 'import_cover':if(args.path===bad)throw 'INVALID_COVER';return {id:args.path.replace(/^.*\/|\.\w+$/g,''),kind:'cover',path:'',name:'x'};
+   case 'read_text_file':if(hold)await new Promise(r=>{w.release=r;});return read;
+   case 'import_cover':if(hold)await new Promise(r=>{w.release=r;});if(args.path===bad)throw 'INVALID_COVER';return {id:args.path.replace(/^.*\/|\.\w+$/g,''),kind:'cover',path:'',name:'x'};
    case 'get_asset':return {id:args.id,path:picture(args.id),name:'x'};
    case 'enqueue_job':{const job={id:'j'+(jobs.length+1),kind:args.kind,project_id:args.projectId,payload:args.payload,status:'succeeded',progress:1,error:null,result:{asset_id:'r'},created_at:now(),updated_at:now()};jobs.push(job);return job;}
    default:return null;}}};
@@ -59,6 +59,15 @@ test('a picture that cannot be read says so and keeps the cover there was',async
  await start(page,{project:{cover_asset_id:'red'},bad:'D:/text.jpg'});await show(page);await format(page,'m4b');
  await pick(page,'D:/text.jpg');await change(page).click();
  await expect(page.getByRole('alert')).toContainText('Không đọc được ảnh bìa này. Hãy chọn một ảnh JPEG hoặc PNG khác.');await expect(cover(page)).toHaveAttribute('src',/fill='red'/);
+});
+test('a cover or a book that comes back after another project was opened stays out of it',async({page})=>{
+ await start(page,{project:{name:'Bến sông'},hold:true,read:{text:'Chữ của sách.',author:'Đoàn Giỏi'}});
+ const open=async(name:string)=>{await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').filter({hasText:name}).click();};
+ const leave=async()=>{await expect.poll(()=>page.evaluate(()=>!!(window as any).release)).toBe(true);await open('Sách khác');await page.evaluate(()=>{const w=window as any,go=w.release;w.release=null;go();});};
+ await open('Bến sông');await format(page,'m4b');await pick(page,'D:/red.jpg');await choose(page).click();await leave();
+ await format(page,'m4b');await expect(cover(page)).toHaveAttribute('src',/fill='blue'/);await page.keyboard.press('Escape');
+ await open('Bến sông');await pick(page,'D:/a.epub');await page.getByRole('button',{name:'Mở tệp chữ'}).click();await leave();
+ await expect(page.getByRole('alert')).toContainText('Bạn vừa mở dự án khác nên Vang chưa thêm tệp này.');await expect(page.getByText('Chữ của sách.')).toHaveCount(0);
 });
 const book={text:'# Chương 1\nMột.\n# Chương 2\nHai.',author:'Đoàn Giỏi',cover_asset_id:'green'};
 test('opening a book fills in its author and cover',async({page})=>{

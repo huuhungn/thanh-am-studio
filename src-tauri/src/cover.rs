@@ -36,7 +36,7 @@ pub fn jpeg(picture: Vec<u8>, ffmpeg: Option<&Path>) -> Result<Vec<u8>> {
          [a]drawbox=c=white:replace=1:t=fill[w];[w][b]overlay=format=gbrp,format=yuvj420p"
     );
     let mut command = Command::new(ffmpeg.ok_or("RUNTIME_MISSING: FFmpeg")?);
-    command.args(["-nostdin", "-hide_banner", "-v", "error", "-protocol_whitelist", "pipe", "-threads", "1", "-max_pixels", "110000000", "-err_detect", "explode", "-xerror", "-f", format, "-i", "pipe:0"]);
+    command.args(["-nostdin", "-hide_banner", "-v", "error", "-protocol_whitelist", "pipe", "-threads", "1", "-max_pixels", "110000000", "-err_detect", "explode", "-f", format, "-i", "pipe:0"]);
     command.args(["-frames:v", "1", "-an", "-vf", &filters, "-c:v", "mjpeg", "-q:v", "3", "-f", "mjpeg", "pipe:1"]);
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut command, 0x08000000);
@@ -62,7 +62,7 @@ pub fn jpeg(picture: Vec<u8>, ffmpeg: Option<&Path>) -> Result<Vec<u8>> {
 }
 
 /// A name as it is shown and written into a file: on one line, without control characters and no longer than `MAX_AUTHOR`.
-/// None when nothing is left, or only what programs write for "nobody".
+/// None when nothing is left.
 pub fn author(name: &str) -> Option<String> {
     let name = name.split(|c: char| c.is_whitespace() || c.is_control()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
     let mut end = name.len().min(MAX_AUTHOR);
@@ -70,5 +70,10 @@ pub fn author(name: &str) -> Option<String> {
         end -= 1;
     }
     let name = name[..end].trim_end();
-    (!name.is_empty() && !name.eq_ignore_ascii_case("unknown")).then(|| name.to_string())
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+/// The author a file names, unless that is only what programs write for "nobody".
+pub fn credited(name: &str) -> Option<String> {
+    author(name).filter(|n| !n.eq_ignore_ascii_case("unknown"))
 }

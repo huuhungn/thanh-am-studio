@@ -39,8 +39,15 @@ fn names_its_author_and_its_cover() {
     let one = (Some("Tô Hoài & bạn".to_string()), Some(b"one".to_vec()));
     assert_eq!(about(&format!("<metadata><dc:title>Dế Mèn</dc:title><dc:creator>\n Tô  Hoài &amp; bạn\n</dc:creator></metadata>{epub3}")), one);
     // EPUB 2: the picture by its id, and the people by what they did
-    let people = r#"<dc:creator opf:role="aut">Một</dc:creator><dc:creator opf:role="trl">Dịch</dc:creator><dc:creator>Hai</dc:creator><dc:creator>Một</dc:creator>"#;
+    let people = r#"<dc:creator opf:role="Aut">Một</dc:creator><dc:creator opf:role="trl">Dịch</dc:creator><dc:creator>Hai</dc:creator><dc:creator>Một</dc:creator>"#;
     assert_eq!(about(&format!(r#"<metadata>{people}<meta name="cover" content="c"/></metadata>{epub2}"#)), (Some("Một, Hai".into()), Some(b"one".to_vec())));
+    // EPUB 3: a role stands in an element of its own, before or after the person; a code of another list says nothing
+    let role = |id: &str, code: &str| format!(r##"<meta refines="#{id}" property="role" scheme="marc:relators">{code}</meta>"##);
+    let people = format!(
+        r##"{}<dc:creator id="t">Dịch</dc:creator><dc:creator id="a">Một</dc:creator>{}<dc:creator id="b">Hai</dc:creator>{}{}<dc:creator id="o">Ba</dc:creator><meta refines="#o" property="role" scheme="onix:codelist17">A01</meta><dc:creator id="n">Bốn</dc:creator>"##,
+        role("t", "trl"), role("a", " aut "), role("b", "ill"), role("b", "aut")
+    );
+    assert_eq!(about(&format!("<metadata>{people}</metadata>{epub3}")).0, Some("Một, Hai, Ba, Bốn".into()));
     // what the newer one says counts, wherever the other stands
     assert_eq!(about(&format!(r#"<metadata><meta name="cover" content="two"/></metadata>{epub3}"#)), (None, Some(b"one".to_vec())));
     assert_eq!(about(&format!(r#"<metadata><meta content="two" name="cover"/><dc:creator>Unknown</dc:creator></metadata>{epub2}"#)), (None, Some(b"two".to_vec())));

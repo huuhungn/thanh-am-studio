@@ -21,7 +21,7 @@ fn tools()->Value{
    "text":{"type":"string","description":"The text to read. [nghỉ 0.5s] makes a pause."},"input_path":path("Absolute path of a .txt, .docx, .epub or .pdf file to read instead of text."),
    "output_path":path("Absolute path of the file to write: .wav, .mp3, .m4a, .m4b, .flac, .opus, or .mp4 for a video."),
    "shape":{"type":"string","enum":cli::SHAPES,"description":"Only for an .mp4: 9:16 for a phone (the default), 16:9 or 1:1."},
-   "author":{"type":"string","maxLength":cover::MAX_AUTHOR,"description":"Only for an .m4b: who wrote it. An .epub or .pdf brings its own."},
+   "author":{"type":"string","maxLength":cover::MAX_AUTHOR,"description":"Only for an .m4b: who wrote it, at most 512 bytes of UTF-8. An .epub or .pdf brings its own."},
    "cover_path":path("Only for an .m4b: absolute path of a .jpg or .png picture. An .epub brings its own."),
    "voice":{"type":"string","description":"A voice id from list_voices; the default voice without it."},"speed":{"type":"number","minimum":0.5,"maximum":2,"default":1},"overwrite":overwrite}),false),
   tool("transcribe_file","Write down what is said in a Vietnamese audio or video file.",json!(["input_path","output_path"]),json!({
