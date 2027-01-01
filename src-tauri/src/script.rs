@@ -23,7 +23,7 @@ const DAY_CUE:&str=r"(?<![\p{L}\p{M}])((?:ngày(?<!(?:mỗi|một|hàng|hằng)[
 const SEP:&str=r"\)?[ \u00a0.–-]?";
 const WHOLE:&str=r"(?:(?<![\p{L}\p{M}])(?:";
 const LINKED:&str=r"|(?:từ|đến|tới|và|hay|là|còn|xuống|bằng)[ \t]+))";
-const MEASURE:&str=r"(?:(?:lỗ|biển)(?:[ \t]+|[ \t]*[:(][ \t]*)|(?:lệch|độ sâu|độ cao|mực nước|số dư|nhuận|thay đổi|biến động|sai số|cân bằng dịch)(?:[ \t]+|(?:[ \t]+\p{L}+){0,4}[ \t]*[:(][ \t]*))";
+const MEASURE:&str=r"(?:(?:lỗ|biển|thay đổi|biến động)(?:[ \t]+|[ \t]*[:(][ \t]*)|(?:lệch|độ sâu|độ cao|mực nước|số dư|nhuận|sai số|cân bằng dịch)(?:[ \t]+|(?:[ \t]+\p{L}+){0,4}[ \t]*[:(][ \t]*))";
 const LOOSE:&str=r"(?<![\p{L}\p{M}\d.,/_–—)%°²³-])(?<!\d[ \t]?(?!(?:đến|tới|và|hay|là|còn)[ \t])[\p{L}°%²³$€]{0,4}[ \t])";
 const MARK_AHEAD:&str=r"(?=\[[^\]]{0,60}\])";
 pub const NARRATOR:&str="Người dẫn";
@@ -127,15 +127,15 @@ fn read_numbers(s:&str)->String{
   format!("{cue}{}{}{} đến ngày {}{}",if has(re!("iu",r"(?:ngày|hôm|mùng|mồng)[ \t]+$"),&cue){""}else{"ngày "},day_month(d,m),year(&y),day_month(d2,m2),year(&y2))});
  let s=sub(re!("iu",r"(?<![\p{L}\p{M}])(tháng[ \t]+)(\d{1,2})",DASH,r"(\d{1,2})(?:/|[ \t]+năm[ \t]+)(\d{4})(?![\d/-])"),&s,|g|{let (a,b)=(int(g(2)),int(g(3)));if a>0&&a<b&&b<=12{format!("{}{a} đến tháng {b} năm {}",g(1),g(4))}else{g(0)}});
  let s=sub(re!("iu",r"(?<![\p{L}\p{M}\d.,/:_–-])(\d{1,2}/\d{4})",DASH,r"(?=(?:tháng[ \t]+)?\d{1,2}/\d{4}(?![\d/-]))"),&s,|g|format!("{} đến ",g(1)));
- let s=sub(re!("iu",r"(?<![\p{L}\p{M}])(t[ỉỷ] số(?![ \t]+\d(?!\d?[-–—]\d{1,2}(?:[ \t]*[,;(]|[ \t]+và)[ \t]*\d{1,2}[-–—]\d))(?:[ \t]+(?:của|trận đấu|trận|chung cuộc|chung kết|cuối cùng|hiện tại|hiệp (?:một|hai|[12])))*(?:(?:[ \t]+(?:đang|hiện|vẫn|tạm))?[ \t]+là|[ \t]*:)?[ \t]+)(\d{1,2})[ \t]*[-–—][ \t]*(\d{1,2})(?![\p{L}\p{M}\d]|[ \t]*(?:%|phần trăm|lần)|[/.,:]\d|[ \t]*[-–—][ \t]*\d)((?:(?:[ \t]*[,;(]|[ \t]+và)[ \t]*\d{1,2}[-–—]\d{1,2}(?![\p{L}\p{M}\d]|[ \t]*(?:%|phần trăm|lần)|[/.,:]\d|[ \t]*[-–—][ \t]*\d|[ \t]+(?:ngày|tuần|tháng|năm|giờ|phút|người)(?![\p{L}\p{M}])))*)"),&s,|g|format!("{}{} {}{}",g(1),g(2),g(3),g(4).replace(['-','–','—']," ")));
+ let s=sub(re!("iu",r"(?<![\p{L}\p{M}])(t[ỉỷ] số(?![ \t]+\d(?!\d?[-–—]\d{1,2}(?:[ \t]*[,;(]|[ \t]+và)[ \t]*\d{1,2}[-–—]\d))(?:[ \t]+(?:của|trận đấu|trận|chung cuộc|chung kết|cuối cùng|hiện tại|hiệp (?:một|hai|[12])))*(?:(?:[ \t]+(?:đang|hiện|vẫn|tạm))?[ \t]+là|[ \t]*:)?[ \t]+)(\d{1,2})[ \t]*[-–—][ \t]*(\d{1,2})(?![\p{L}\p{M}\d]|[ \t]*(?:%|phần trăm|lần)|[/.,:]\d|[ \t]*[-–—][ \t]*\d)((?:(?:[ \t]*[,;(]|[ \t]+và)[ \t]*\d{1,2}[-–—]\d{1,2}(?![\p{L}\p{M}\d]|[ \t]*(?:%|phần trăm|lần)|[/.,:]\d|[ \t]*[-–—][ \t]*\d|[ \t]+(?!(?:và|sau|ở|trong|nghiêng|hiệp|rồi|cho|đã|giúp|đưa|thì|là)(?![\p{L}\p{M}]))\p{L}))*)"),&s,|g|format!("{}{} {}{}",g(1),g(2),g(3),g(4).replace(['-','–','—']," ")));
  sub(re!("u",r"(?<![\p{L}\p{M}\d.,])([1-9]\d{6,14})(",DASH,r"|[ \t]+(?:đến|tới|hoặc)[ \t]+)([1-9]\d{6,14})(?=[ \t]*(?:[₫đĐ]|[đĐ]ồng|ĐỒNG)(?!\p{L}))|(?<![\p{L}\p{M}\d.,])([1-9]\d{6,14})(?=[ \t]*(?:(?:đồng|ĐỒNG|Đồng(?![ \t]+(?!Việt Nam)\p{Lu}))(?![ \t]+(?:ý|thời|loạt|hồ|nghiệp|bộ|tình|hành|đội|sở hữu|chí|kiểm(?![ \t]+tra)|giá(?![ \t]+trị)))|[đĐ]ô [lL]a)(?!\p{L}))"),&s,|g|if g(4).is_empty(){format!("{}{}{}",dots(&g(1)),if g(2).contains(char::is_alphabetic){g(2)}else{" đến ".into()},dots(&g(3)))}else{dots(&g(4))})
 }
 fn read_ranges(s:&str)->String{
  let units=re!("u",ALONE,"(-?",NUM,r"([ \t]?(?:°[CF]?|%|km/h|m/s|km[2²]|m[23²³]|kWh|km|cm|mm|kg|mg|ml|tr|GB|MB|TB|m|g|l|L|k|nghìn|ngàn|triệu|tỷ|tỉ)))",TO,"(?=-?",NUM,r"\2",ENDS,")|",ALONE,"(([$€¥£₩₫])",NUM,"[KMB]?)",TO,r"(?=\4\d)|",ALONE,"(",CLOCK,")",TO,"(?=",CLOCK,ENDS,")|",ALONE,r"(\d{1,2})[-–—](?=\d{1,2}h(?:\d{2})?",ENDS,")");
  let s=sub(re!("mu",r"^[^=\n]+$"),s,|line|sub(units,&line(0),|g|format!("{}{}{}{} đến ",g(1),g(3),g(5),g(6))));
- let s=sub(re!("iu",r"(?<!(?:^|[^\p{L}\p{M}])(?:ngày|hôm|mùng|mồng|lễ|dịp|tết|tháng)[ \t]+)(?<![\p{L}\p{M}\d.,/:_–—-])(\d{1,3})[-–—](\d{1,3})(?=[ \t]+(?:ngày|tuần|năm)(?![\p{L}\p{M}])(?![ \t]+(?:nay|này|ngoái|xưa|đó|ấy|\d)))"),&s,|g|if int(g(1))<int(g(2)){format!("{} đến {}",g(1),g(2))}else{g(0)});
- let s=sub(re!("iu",r"(?<![\p{L}\p{M}\d.,/:_–—-])(\d{1,3})[-–—](\d{1,3})(?=[ \t]+tháng(?![\p{L}\p{M}])|(?<=(?:mùng|mồng|ngày)[ \t]+[\d–—-]+)[ \t]+tết(?![\p{L}\p{M}])|(?<=tết[ \t]+[\d–—-]+)[ \t]+ngày(?![\p{L}\p{M}]))"),&s,|g|if int(g(1))<int(g(2)){format!("{} đến {}",g(1),g(2))}else{g(0)});
- let s=sub(re!("iu",r"(?<![\p{L}\p{M}])((tháng|tuần)[ \t]+)(\d{1,2})[-–—](\d{1,2})(?![\p{L}\p{M}\d/%]|[ \t]*[-–—][ \t]*\d|[.,:]\d)"),&s,|g|{let (a,b)=(int(g(3)),int(g(4)));if a<b{format!("{}{} đến {}",g(1),g(3),g(4))}else if g(2).to_lowercase()=="tháng"&&a<=12&&b>0&&b<a{format!("{}{} đến tháng {}",g(1),g(3),g(4))}else{g(0)}});
+ let s=sub(re!("iu",r"(?<!(?:^|[^\p{L}\p{M}])(?:ngày|hôm|mùng|mồng|lễ|dịp|tết|tháng)[ \t]+)(?<![\p{L}\p{M}\d.,/:_–—-])(\d{1,3})[-–—](\d{1,3})(?=[ \t]+(?:ngày|tuần|năm)(?![\p{L}\p{M}])(?![ \t]+(?:nay|này|ngoái|xưa|đó|ấy|\d)))"),&s,|g|if int(g(1))<int(g(2)){format!("{} đến {}",int(g(1)),int(g(2)))}else{g(0)});
+ let s=sub(re!("iu",r"(?<![\p{L}\p{M}\d.,/:_–—-])(\d{1,3})[-–—](\d{1,3})(?=[ \t]+tháng(?![\p{L}\p{M}])|(?<=(?:mùng|mồng|ngày)[ \t]+[\d–—-]+)[ \t]+tết(?![\p{L}\p{M}]|[ \t]+(?:thiếu nhi|độc lập|lao động|cơm mới|trông trăng|của)(?![\p{L}\p{M}]))|(?<=tết[ \t]+[\d–—-]+)[ \t]+ngày(?![\p{L}\p{M}]))"),&s,|g|if int(g(1))<int(g(2)){format!("{} đến {}",int(g(1)),int(g(2)))}else{g(0)});
+ let s=sub(re!("iu",r"(?<![\p{L}\p{M}])((tháng|tuần)[ \t]+)(?!2[-–—]9(?!\d))(\d{1,2})[-–—](\d{1,2})(?![\p{L}\p{M}\d/%]|[ \t]*[-–—][ \t]*\d|[.,:]\d)"),&s,|g|{let (a,b)=(int(g(3)),int(g(4)));if a<b{format!("{}{a} đến {b}",g(1))}else if g(2).to_lowercase()=="tháng"&&a<=12&&b>0&&b<a{format!("{}{a} đến tháng {b}",g(1))}else{g(0)}});
  let s=sub(re!("iu",r"(?<![\p{L}\p{M}\d/._-])",CHOICE,"(?:/",CHOICE,r")+(?![\p{L}\p{M}\d/_]|\.[\p{L}\d])"),&s,|g|g(0).replace('/'," "));
  sub(re!("",r"\+84(?:[.–-]\d{2,4}){2,4}(?!\d)"),&s,|g|g(0).replace(['.','–','-']," "))
 }
@@ -147,7 +147,7 @@ fn normalize_spoken(s:&str,dictionary:&Dictionary)->String{
  let s=sub(re!("u",r"(\p{L}\d*)(?:[-–_]|(?<!\d)\.)(?=",PRICE,MONEY,")"),&s,|g|format!("{} - ",g(1)));
  let s=sub(re!("",r"(\d[\d.,]*)\s*[₫đ](?=\s|[.,;!?]|$)"),&s,|g|if has(re!("",r"\d{7}"),&g(1)){format!("{}đ",g(1))}else{format!("{} đồng",g(1))});
  let s=sub(re!("",r"(\d\s*)₫"),&s,|g|format!("{}đ",g(1)));
- let s=if s.contains('-'){put(re!("iu",r"(?<![\p{L}\p{M}\d.,/_–—)%°²³-])(?<!(?<![\p{L}\p{M}\d.,])\d[\d.,]*[ \t]+)-(?=\d+\s*k[gm]\b(?!",UNIT_TAIL,"))"),&s,"")}else{s};
+ let s=if s.contains('-'){put(re!("iu",r"(?<=\p{L}[\p{L}\p{M}\d]*[ \t]+)(?<!(?<![\p{L}\p{M}])(?:",MEASURE,r"|(?:từ|đến|tới|là|còn|xuống|bằng)[ \t]+))-(?=\d+\s*kg\b(?!",UNIT_TAIL,"))"),&s,"")}else{s};
  let s=sub(re!("iu",r"\b(\d+(?:[.,]\d+)?)\s*kg\b(?!",UNIT_TAIL,")"),&s,|g|format!("{} ki lô gam",g(1)));
  let s=sub(re!("iu",r"\b(\d+(?:[.,]\d+)?)\s*km\b(?!",UNIT_TAIL,")"),&s,|g|format!("{} ki lô mét",g(1)));
  let s=sub(re!("u",r"(?<!\p{L})(\d?)\s*đ\/(c\p{L}+)"),&s,|g|format!("{}{}đồng trên {}",g(1),if g(1).is_empty(){""}else{" "},if g(2)=="cp"{"cổ phiếu".into()}else{g(2)}));
