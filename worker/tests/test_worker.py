@@ -371,6 +371,37 @@ class WorkerTests(unittest.TestCase):
                 self.assertFalse(Path(path).exists())
             self.assertTrue(Path(long).exists())  # the user's sample stays
 
+    @unittest.skipUnless(importlib.util.find_spec('soundfile'), 'soundfile required')
+    def test_a_voice_made_by_the_native_worker_is_read_with_instead_of_the_recording(self):
+        import numpy as np
+        from types import SimpleNamespace
+        from unittest import mock
+        seen = []
+        def infer(text, **kw):
+            seen.append(kw)
+            return np.full(4800, 0.3, dtype=np.float32)
+        fakes = {'vieneu': SimpleNamespace(Vieneu=lambda **k: SimpleNamespace(infer=infer)),
+                 'vieneu.v3turbo': SimpleNamespace(phonemize_text_with_emotions=lambda text: text),
+                 'vieneu._v3_turbo_engine': mock.Mock(),
+                 'vieneu._v3_turbo_engine.onnx_runtime_lite': SimpleNamespace(OnnxV3LiteEngine=mock.Mock())}
+        emb, codes = np.arange(192, dtype='<f4'), np.arange(5 * 16, dtype='<i8').reshape(5, 16)
+        body = (192).to_bytes(4, 'little') + emb.tobytes() + codes.tobytes()
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(worker, 'verify_model'), \
+                mock.patch.object(worker, 'offline_mode'), mock.patch.dict(sys.modules, fakes):
+            td = Path(td)
+            (td / 'installed.json').write_bytes(b'this pack')
+            (td / 'me.wav').write_bytes(b'not read when the voice is there')
+            (td / 'made.voice').write_bytes(hashlib.sha256(b'this pack' + body).digest() + body)
+            (td / 'other.voice').write_bytes(hashlib.sha256(b'another pack' + body).digest() + body)
+            items = [{'text': 'Xin chào.', 'reference_path': str(td / 'me.wav'), 'voice_cache': str(td / f'{name}.voice'), 'output_name': f'{name}.wav'}
+                     for name in ('made', 'other', 'gone')]
+            worker.tts({'model_path': str(td), 'items': items}, td / 'out', lambda *a: None, lambda i, **k: self.assertIn('result', k))
+        self.assertNotIn('ref_audio', seen[0])
+        np.testing.assert_array_equal(seen[0]['voice']['speaker_emb'], emb)
+        np.testing.assert_array_equal(seen[0]['voice']['codes'], codes)
+        # Of another model pack or missing: the recording, as before.
+        self.assertTrue(len(seen) == 3 and all('voice' not in kw and kw['ref_audio'] == str(td / 'me.wav') for kw in seen[1:]))
+
     @unittest.skipUnless(importlib.util.find_spec('soundfile'), 'soundfile required')  # CI has numpy only; runtime.yml runs it
     def test_preview_and_synthesis_hand_vieneu_the_same_crop(self):
         import numpy as np
