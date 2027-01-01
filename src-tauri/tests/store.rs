@@ -976,6 +976,8 @@ fn a_deleted_voice_takes_its_recordings_along_but_not_what_something_else_uses()
     let sample = t.path().join("samples").join(format!("{}.wav", mine["id"].as_str().unwrap()));
     std::fs::create_dir_all(sample.parent().unwrap()).unwrap();
     std::fs::write(&sample, "made of it").unwrap();
+    let enrolled = sample.with_file_name(vang::store::enrolled_name(mine["id"].as_str().unwrap()));
+    std::fs::write(&enrolled, "worked out from it").unwrap();
     let mut p = s.create_project("P").unwrap();
     p["source_asset_id"] = source["id"].clone();
     s.save_project(p).unwrap();
@@ -985,7 +987,7 @@ fn a_deleted_voice_takes_its_recordings_along_but_not_what_something_else_uses()
     s.claim_next().unwrap().unwrap();
     s.finish(job["id"].as_str().unwrap(), json!({"asset_id": clean["id"], "path": clean["path"]})).unwrap();
     s.delete_voice("one").unwrap();
-    assert!(!there(&mine) && !sample.exists() && !there(&clean), "the recording, the WAV of it and its cleaned preview are gone");
+    assert!(!there(&mine) && !sample.exists() && !enrolled.exists() && !there(&clean), "the recording, what was made of it and its cleaned preview are gone");
     assert!(s.asset(mine["id"].as_str().unwrap()).is_err());
     assert!(s.list_jobs().unwrap().is_empty());
 
@@ -1027,13 +1029,16 @@ fn a_start_removes_the_converted_samples_no_voice_reads_from() {
     std::fs::create_dir_all(t.path().join("samples")).unwrap();
     let wav = |id: &str| t.path().join("samples").join(format!("{id}.wav"));
     let half = t.path().join("samples").join("half.part");
-    for p in [wav(&first), wav(&second), wav(&tried), half.clone()] {
+    let enrolled = |id: &str| t.path().join("samples").join(vang::store::enrolled_name(id));
+    let older = t.path().join("samples").join(format!("{first}.0.0.1.voice"));
+    for p in [wav(&first), wav(&second), wav(&tried), half.clone(), enrolled(&first), enrolled(&tried), older.clone()] {
         std::fs::write(p, "x").unwrap();
     }
     s.save_voice(json!({"id":"v","name":"v","kind":"reference","reference_asset_id":first,"more_asset_ids":[second],"consent":true})).unwrap();
     s.sweep_samples().unwrap();
-    assert!(wav(&first).is_file() && wav(&second).is_file());
-    assert!(!wav(&tried).exists() && !half.exists());
+    assert!(wav(&first).is_file() && wav(&second).is_file() && enrolled(&first).is_file());
+    assert!(!wav(&tried).exists() && !half.exists() && !enrolled(&tried).exists());
+    assert!(!older.exists(), "another version of the app worked it out");
 }
 
 #[test]

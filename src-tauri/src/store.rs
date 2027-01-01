@@ -27,6 +27,10 @@ const MAX_INFLATED:usize=256*1024*1024;
 const MAX_VERSION_LOG:u64=256*1024;
 /// The most recordings one voice holds (`RECORDINGS` in src/voices.ts, `MAX_RECORDINGS` in the worker's clone.rs).
 pub const MAX_RECORDINGS:usize=5;
+/// What the worker made of a recording so that it can read with it, kept in `samples`. The version is in the name: another worker may make other numbers of the same sound.
+pub fn enrolled_name(asset:&str)->String{format!("{asset}.{}.voice",env!("CARGO_PKG_VERSION"))}
+/// The files `samples` may hold for a recording.
+fn kept_samples(asset:&str)->[String;2]{[format!("{asset}.wav"),enrolled_name(asset)]}
 /// The rules a project must meet to be stored: what a client save and a restored version both pass.
 fn check(p:&Value)->Result<()>{
  ident(p,"id")?; let name=ident(p,"name")?;
@@ -233,7 +237,7 @@ impl Store {
    if !path.is_file(){return Err("ASSET_NOT_FOUND".into())}}
   Ok(())
  }
- /// Removes one of the user's own voices with its recordings: the file, the WAV made of it and its cleaned previews, each unless
+ /// Removes one of the user's own voices with its recordings: the file, what `samples` holds of it and its cleaned previews, each unless
  /// something else needs it. The takes read with it stay; a segment that still names it has to be given another voice.
  pub fn delete_voice(&self,id:&str)->Result<()>{
   let mut db=self.db.lock().map_err(err)?;let tx=db.transaction().map_err(err)?;let mut gone:Vec<PathBuf>=Vec::new();
@@ -251,18 +255,18 @@ impl Store {
    tx.execute("DELETE FROM jobs WHERE kind='clone_preview' AND json_extract(data,'$.payload.asset_id')=?1",[asset]).map_err(err)?;
    // Two recordings can sound the same to the byte once cleaned: then another preview has the same file.
    for a in assets{if a!=*asset&&yes("SELECT EXISTS(SELECT 1 FROM jobs WHERE instr(data,?1)) OR EXISTS(SELECT 1 FROM projects WHERE instr(data,?1)) OR EXISTS(SELECT 1 FROM voices WHERE instr(data,?1))",&a)?{continue}
-    if let Some(d)=tx.query_row("SELECT data FROM assets WHERE id=?1",[&a],|r|r.get::<_,String>(0)).optional().map_err(err)?{gone.extend(parse(d)?["path"].as_str().map(PathBuf::from));tx.execute("DELETE FROM assets WHERE id=?1",[&a]).map_err(err)?;}gone.push(self.root.join("samples").join(format!("{a}.wav")));}
+    if let Some(d)=tx.query_row("SELECT data FROM assets WHERE id=?1",[&a],|r|r.get::<_,String>(0)).optional().map_err(err)?{gone.extend(parse(d)?["path"].as_str().map(PathBuf::from));tx.execute("DELETE FROM assets WHERE id=?1",[&a]).map_err(err)?;}gone.extend(kept_samples(&a).iter().map(|n|self.root.join("samples").join(n)));}
   }
   tx.commit().map_err(err)?;drop(db);
   // The window may still have just played one: a short wait lets go of it. A file that stays is only a file nobody lists.
   for p in gone.iter().filter(|p|p.starts_with(&self.root)){for _ in 0..10{match fs::remove_file(p){Err(e) if e.kind()!=std::io::ErrorKind::NotFound=>std::thread::sleep(std::time::Duration::from_millis(50)),_=>break}}}
   Ok(())
  }
- /// Removes the WAVs in `samples` that no voice reads from: those of a recording that was only tried, and one that was still being made or
- /// read when its voice was deleted. A WAV that is needed after all is made again.
+ /// Removes the files in `samples` that no voice reads from: those of a recording that was only tried, of one that was still being made or
+ /// read when its voice was deleted, and what another version of the app worked out. A file that is needed after all is made again.
  pub fn sweep_samples(&self)->Result<()>{
-  let voices=self.list_voices()?;let used=|n:&str|voices.iter().any(|v|std::iter::once(&v["reference_asset_id"]).chain(v["more_asset_ids"].as_array().into_iter().flatten()).any(|a|a==n));
-  for f in fs::read_dir(self.root.join("samples")).into_iter().flatten().flatten(){let p=f.path();if !(p.extension().is_some_and(|e|e=="wav")&&p.file_stem().and_then(|n|n.to_str()).is_some_and(used)){let _=fs::remove_file(p);}}
+  let voices=self.list_voices()?;let used=|n:&str|voices.iter().any(|v|std::iter::once(&v["reference_asset_id"]).chain(v["more_asset_ids"].as_array().into_iter().flatten()).filter_map(Value::as_str).any(|a|kept_samples(a).iter().any(|k|k==n)));
+  for f in fs::read_dir(self.root.join("samples")).into_iter().flatten().flatten(){if !f.file_name().to_str().is_some_and(used){let _=fs::remove_file(f.path());}}
   Ok(())
  }
  pub fn settings(&self)->Result<Value>{let d=self.db.lock().map_err(err)?.query_row("SELECT data FROM settings WHERE key='app'",[],|r|r.get::<_,String>(0)).optional().map_err(err)?;d.map_or(Ok(json!({"dictionary":{}})),parse)}

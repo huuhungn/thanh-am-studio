@@ -32,6 +32,14 @@ fn a_voice_sample_no_worker_can_read_is_made_a_wav_once_whatever_its_name_says()
   assert!(before.contains("-protocol_whitelist file ")&&formats.contains("mov")&&!["hls","dash","concat"].iter().any(|f|formats.contains(f)),"a playlist may not send FFmpeg to other files: {line}");
  }
 }
+#[test]
+fn a_reading_with_an_own_voice_says_where_the_worker_keeps_what_it_made_of_it(){
+ let t=tempfile::tempdir().unwrap();let s=Store::open(t.path()).unwrap();let p=t.path().join("mẫu.wav");std::fs::write(&p,b"RIFF0000WAVE").unwrap();let a=s.import_asset(&p).unwrap();
+ s.save_voice(json!({"id":"own","name":"own","kind":"reference","reference_asset_id":a["id"],"consent":true})).unwrap();
+ let asked=|voice:&str|{let j=s.enqueue("tts",None,json!({"text":"câu","voice_id":voice,"voice_cache":"C:/elsewhere"})).unwrap();prepare_request(&s,&j,None).unwrap()["payload"]["voice_cache"].clone()};
+ assert_eq!(asked("own"),json!(t.path().join("samples").join(format!("{}.{}.voice",a["id"].as_str().unwrap(),env!("CARGO_PKG_VERSION")))));
+ assert!(asked("Hải Đăng").is_null(),"a built-in voice has nothing to work out");
+}
 #[cfg(windows)] #[test]
 fn a_voice_sample_without_sound_says_so_and_leaves_nothing_behind(){
  let t=tempfile::tempdir().unwrap();let s=Store::open(&t.path().join("data")).unwrap();let ffmpeg=stand_in(t.path());
