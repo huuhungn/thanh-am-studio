@@ -1,6 +1,6 @@
 import {describe,it,expect} from 'vitest';
 import {fileName,titleFrom,jsonEqual,matchWords,audiobook,videoTitles,chapterFileName,chapterGroups,dubPlan,dubSummary,dubOverruns,takeTrim,progressLabel,jobProgressLabel,taskbarProgress,parseSubtitles,exportSubtitles,normalizeText,splitText,splitTranscript,mergeTranscript,clipDuration,validateRecipe,ttsTranscript,makeSegment,splitSegment,mergeSegments,restoreSnapshot,addTranscriptRow,validRange,replaceInTranscript,searchParts,suspiciousRows,rowAt,spokenText,insertAtCursor,checkSummary,normalizedParts,transcriptToScript,barState,speakerSlots,scriptChunks,seconds,timestamp} from './domain';
-import {fuzzyRank,hasWords} from './domain';
+import {fuzzyRank,hasWords,takeSummary} from './domain';
 import type {Project,Take} from './types';
 describe('subtitle and text contracts',()=>{
  it('reads BOM SRT and multiline Vietnamese',()=>{expect(parseSubtitles('\uFEFF1\r\n00:00:01,250 --> 00:00:03,500\r\nXin chào\r\nViệt Nam\r\n')).toMatchObject([{start_ms:1250,end_ms:3500,text:'Xin chào\nViệt Nam'}]);});
@@ -260,20 +260,25 @@ describe('transcript rows',()=>{
  it('inserts a tag at the cursor with spaces only where it would touch a word',()=>{expect(insertAtCursor('chào bạn',4,4,'[cười]')).toEqual({text:'chào [cười] bạn',caret:11});expect(insertAtCursor('chào bạn',8,8,'[cười]')).toEqual({text:'chào bạn [cười] ',caret:16});expect(insertAtCursor('chào bạn',0,0,'[cười]')).toEqual({text:'[cười] chào bạn',caret:7});expect(insertAtCursor('chào hay bạn',5,8,'[thở dài]')).toEqual({text:'chào [thở dài] bạn',caret:14});expect(insertAtCursor('chào bạn',3,3,'[cười]')).toEqual({text:'chà [cười] o bạn',caret:11});expect(insertAtCursor('',0,0,'[cười]')).toEqual({text:'[cười] ',caret:7});expect(insertAtCursor('ab',9,1,'[x]').text).toBe('ab [x] ');});
  it('keeps pause marks out of dictionary rules and out of subtitles',()=>{expect(normalizeText('Nghỉ ngơi [nghỉ 0,5s] rồi đi',{'nghỉ':'NGHỈ','Nghỉ':'Ngơi'})).toBe('Ngơi ngơi [nghỉ 0,5s] rồi đi');expect(spokenText('A [nghỉ 1s]  B [NGHỈ 200ms]')).toBe('A B');expect(spokenText('giữ [ghi chú]')).toBe('giữ [ghi chú]');});
  it('summarizes a Whisper take check and ignores soft mismatches',()=>{expect(checkSummary(undefined)).toBeNull();expect(checkSummary({model:'whisper-small',error:'x'})).toBeNull();expect(checkSummary({model:'whisper-small',heard:'chợ',mismatches:[{expected:'chợ',heard:'trợ',soft:true}]})?.tone).toBe('ok');const w=checkSummary({model:'whisper-small',heard:'h',mismatches:[{expected:'bến',heard:'biến',soft:false},{expected:'a',heard:'',soft:false},{expected:'b',heard:'c',soft:false}]})!;expect(w.tone).toBe('warn');expect(w.label).toBe('Có thể đọc sai: “bến” → “biến”, “a” → “…” +1');});
- it('says the voice looped when Whisper heard the end of the sentence again, and asks for a new take',()=>{
-  const loop=checkSummary({model:'whisper-small',heard:'Hãy chủ động thay đổi. Chủ động thay đổi.',mismatches:[{expected:'',heard:'chủ động thay đổi',soft:false}]})!;
-  expect(loop).toEqual({tone:'warn',label:'Giọng lặp lại cuối câu: nên tạo lại',detail:'Nghe lại thấy: “Hãy chủ động thay đổi. Chủ động thay đổi.” Cuối bản đọc, giọng lặp lại “chủ động thay đổi”. Bấm “Tạo bản đọc mới” để đọc lại đoạn này.'});
-  // Extra words that are not the sentence's tail, or a loop followed by other errors, keep the general wording.
-  expect(checkSummary({model:'whisper-small',heard:'Hãy chủ động nhé',mismatches:[{expected:'',heard:'nhé',soft:false}]})!.label).toBe('Có thể đọc sai: “…” → “nhé”');
-  expect(checkSummary({model:'whisper-small',heard:'a b c b c d',mismatches:[{expected:'',heard:'b c',soft:false},{expected:'',heard:'d',soft:false}]})!.label).toMatch(/^Có thể đọc sai/);
+ it('names the words the voice said again, wherever they are, and keeps other extra words apart',()=>{
+  // Mismatches as worker/main.py compare_words (difflib) reports them.
+  const sum=(heard:string,...extra:string[])=>checkSummary({model:'whisper-small',heard,mismatches:extra.map(e=>({expected:'',heard:e,soft:false}))})!;
+  expect(sum('Hãy chủ động thay đổi. Chủ động thay đổi.','chủ động thay đổi')).toEqual({tone:'warn',label:'Giọng lặp lại “chủ động thay đổi”: nên tạo lại',detail:'Nghe lại thấy: “Hãy chủ động thay đổi. Chủ động thay đổi.” Bấm “Tạo bản đọc mới” để đọc lại đoạn này.'});
+  for(const [heard,extra] of [['Hãy chủ động thay đổi. Chủ động thay đổi. Chủ động thay đổi.','chủ động thay đổi chủ động thay đổi'],['Hãy chủ động thay đổi. Thay đổi. Thay đổi. Thay đổi.','thay đổi thay đổi thay đổi'],['Ta đi thôi thôi thôi.','thôi thôi'],['Hôm nay trời rất rất đẹp.','rất'],['Đi, đi, đi, đi, đi.','đi']])expect(sum(heard,extra).label).toBe(`Giọng lặp lại “${extra}”: nên tạo lại`);
+  expect(sum('a b c b c d','b c','d').label).toBe('Giọng lặp lại “b c”: nên tạo lại');
+  expect(sum('Hãy chủ động nhé','nhé').label).toBe('Có thể đọc sai: “…” → “nhé”');
+  // The same words far from each other are not a repeat.
+  expect(sum('Anh đi chợ rồi anh về','anh').label).toBe('Có thể đọc sai: “…” → “anh”');
  });
- it('also names a loop that repeats the end two or more times, as the worker aligns it',()=>{
-  // Mismatches as worker/main.py compare_words (difflib) reports them for "Hãy chủ động thay đổi." and "Ta đi thôi." / "Hôm nay trời rất đẹp.".
-  const label=(heard:string,extra:string)=>checkSummary({model:'whisper-small',heard,mismatches:[{expected:'',heard:extra,soft:false}]})!.label;
-  expect(label('Hãy chủ động thay đổi. Chủ động thay đổi. Chủ động thay đổi.','chủ động thay đổi chủ động thay đổi')).toBe('Giọng lặp lại cuối câu: nên tạo lại');
-  expect(label('Hãy chủ động thay đổi. Thay đổi. Thay đổi. Thay đổi.','thay đổi thay đổi thay đổi')).toBe('Giọng lặp lại cuối câu: nên tạo lại');
-  expect(label('Ta đi thôi thôi thôi.','thôi thôi')).toBe('Giọng lặp lại cuối câu: nên tạo lại');
-  expect(label('Hôm nay trời rất rất đẹp.','rất')).toMatch(/^Có thể đọc sai/); // a stutter inside the sentence is not a loop at the end
+ it('shows the doubt of the engine when the check has no warning, and ignores a check that heard more words than anyone can say',()=>{
+  const take=(t:object)=>takeSummary({id:'t',asset_id:'a',path:'a.wav',duration_ms:600,created_at:'',...t} as Take),ok={model:'whisper-small',heard:'Thật sao',mismatches:[]};
+  expect(takeSummary(undefined)).toBeNull();expect(take({})).toBeNull();expect(take({reread:1})).toBeNull();expect(take({check:ok})?.tone).toBe('ok');
+  const doubt={tone:'warn',label:'Có thể lặp chữ: đọc lại',detail:'Nghe như có tiếng thừa ở: “Xa xa, xa xa.”. Bấm để tạo bản đọc mới.',again:true};
+  expect(take({doubtful:['Xa xa, xa xa.']})).toEqual(doubt);expect(take({doubtful:['Xa xa, xa xa.'],check:ok})).toEqual(doubt);
+  const wrong={...ok,heard:'Xa xa xa',mismatches:[{expected:'',heard:'xa',soft:false}]};expect(take({doubtful:['Xa xa.'],check:wrong})?.label).toBe('Giọng lặp lại “xa”: nên tạo lại');
+  // What whisper-small heard in a 0.6 s take of "Thật sao?".
+  const heard='Hãy subscribe cho kênh Ghiền Mì Gõ Để không bỏ lỡ những video hấp dẫn',madeUp={...ok,heard,mismatches:[{expected:'thật sao',heard:heard.toLowerCase(),soft:false}]};
+  expect(take({check:madeUp})).toBeNull();expect(take({duration_ms:6000,check:madeUp})?.tone).toBe('warn');
  });
  it('a script made from the transcript keeps the time span of the rows it joins',()=>{const r=(text:string,start_ms:number,end_ms:number,speaker:number)=>({id:text,start_ms,end_ms,text,speaker});expect(transcriptToScript([r('Chào.',1000,2000,0),r('Khỏe không?',2100,3500,0),r('Khỏe.',3600,4200,1)])).toEqual([{speaker:'Người 1',text:'Chào. Khỏe không?',cue_start_ms:1000,cue_end_ms:3500},{speaker:'Người 2',text:'Khỏe.',cue_start_ms:3600,cue_end_ms:4200}]);});
  it('split shares a cue by text length and merge spans both cues',()=>{const s={...makeSegment('Một hai ba. Bốn năm sáu bảy tám.'),cue_start_ms:1000,cue_end_ms:4200};const [a,b]=splitSegment(s);expect([a.cue_start_ms,a.cue_end_ms,b.cue_start_ms,b.cue_end_ms]).toEqual([1000,2135,2135,4200]);expect(mergeSegments(a,b)).toMatchObject({cue_start_ms:1000,cue_end_ms:4200});expect(mergeSegments({...a,cue_start_ms:5000,cue_end_ms:6000},b)).toMatchObject({cue_start_ms:2135,cue_end_ms:6000});const [c,d]=splitSegment(makeSegment('Một hai ba. Bốn năm.'));expect([c.cue_start_ms,d.cue_start_ms,mergeSegments(c,d).cue_end_ms]).toEqual([undefined,undefined,undefined]);});

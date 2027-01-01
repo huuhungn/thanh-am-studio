@@ -79,12 +79,22 @@ export function checkSummary(check:TakeCheck|undefined):{tone:'ok'|'warn';label:
  if(!check||check.error||!check.mismatches)return null;
  const hard=check.mismatches.filter(m=>!m.soft);const detail=`Nghe lại thấy: “${check.heard??''}”`;
  if(!hard.length)return {tone:'ok',label:'Khớp với bài',detail};
- // The engine sometimes loops at the end: Whisper then hears the sentence's last words again, once or more, as one extra span at the
- // very end. That span is a loop when it continues the p words before it (1 <= p <= its length), i.e. the heard text ends periodically.
- const last=hard.at(-1)!,extra=wordTokens(last.heard),heard=wordTokens(check.heard??''),n=extra.length,L=heard.length;
- const looped=!last.expected&&n>0&&L>n&&extra.every((w,i)=>w===heard[L-n+i])&&extra.some((_,k)=>L>=n+k+1&&extra.every((_,i)=>heard[L-n+i]===heard[L-n+i-k-1]));
- if(looped)return {tone:'warn',label:'Giọng lặp lại cuối câu: nên tạo lại',detail:`${detail} Cuối bản đọc, giọng lặp lại “${last.heard}”. Bấm “Tạo bản đọc mới” để đọc lại đoạn này.`};
+ // The engine sometimes says words again. Whisper then hears them once or more as an extra span that continues the words beside it.
+ const heard=wordTokens(check.heard??''),again=hard.find(m=>!m.expected&&saidAgain(heard,wordTokens(m.heard)));
+ if(again)return {tone:'warn',label:`Giọng lặp lại “${again.heard}”: nên tạo lại`,detail:`${detail} Bấm “Tạo bản đọc mới” để đọc lại đoạn này.`};
  return {tone:'warn',label:`Có thể đọc sai: ${hard.slice(0,2).map(m=>`“${m.expected||'…'}” → “${m.heard||'…'}”`).join(', ')}${hard.length>2?` +${hard.length-2}`:''}`,detail};
+}
+/** Whether `extra` stands in `heard` as a repeat of the 1 to `extra.length` words before or after it. */
+function saidAgain(heard:string[],extra:string[]):boolean{
+ const n=extra.length;
+ return n>0&&heard.some((_,p)=>extra.every((w,i)=>w===heard[p+i])&&extra.some((_,k)=>[-k-1,k+1].some(by=>extra.every((w,i)=>w===heard[p+i+by]))));
+}
+/** Badge for a take: what the self-check heard, or else the engine's own doubt (`again`: there is nothing to compare, the badge itself reads
+ * the segment again). Nobody says 10 words a second: a check that heard so many made them up, as Whisper does with very short takes. */
+export function takeSummary(take:Take|undefined):{tone:'ok'|'warn';label:string;detail:string;again?:boolean}|null{
+ const madeUp=!!take&&wordTokens(take.check?.heard??'').length>take.duration_ms/100,check=madeUp?null:checkSummary(take?.check),places=take?.doubtful??[];
+ if(!places.length||check?.tone==='warn')return check;
+ return {tone:'warn',label:'Có thể lặp chữ: đọc lại',detail:`Nghe như có tiếng thừa ở: ${places.map(p=>`“${p}”`).join(', ')}. Bấm để tạo bản đọc mới.`,again:true};
 }
 /** Speaker choices for a row: every speaker in the transcript plus one new one. */
 export function speakerSlots(rows:TranscriptSegment[]):number{let top=-1;for(const r of rows)top=Math.max(top,r.speaker??-1);return top+2;} // a loop: spreading 200k rows into Math.max overflows the stack

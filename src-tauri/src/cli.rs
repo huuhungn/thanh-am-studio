@@ -199,13 +199,21 @@ pub fn speak(host:&Host,a:&Speak,ctl:&Control)->Result<Value>{
  let mut project=store.create_project("vang-cli")?;let pid=project["id"].as_str().unwrap_or("").to_string();
  project["segments"]=chunks.iter().enumerate().map(|(i,c)|json!({"id":i.to_string(),"text":c.text,"speaker":c.speaker,"voice_id":voice_of(&c.speaker),"gap_ms":300,"takes":[],"selected_take_id":null,"trim_start_ms":0,"trim_end_ms":null,"fade_in_ms":0,"fade_out_ms":0,"gain_db":0})).collect();store.save_project(project)?;
  let ids=chunks.iter().enumerate().map(|(i,c)|{ctl.go_on()?;session.enqueue("tts",Some(&pid),json!({"segment_id":i.to_string(),"text":script::normalize(&c.text,&dictionary),"voice_id":voice_of(&c.speaker),"speed":a.speed}))}).collect::<Result<Vec<_>>>()?;
- session.run(&ids,(0.0,0.95),ctl)?;
- let mut render=json!({"segments":store.load_project(&pid)?["segments"],"normalize":true,"format":format,"video":a.shape});let mut marks=0;
+ let takes=session.run(&ids,(0.0,0.95),ctl)?;let project=store.load_project(&pid)?;
+ let mut render=json!({"segments":project["segments"],"normalize":true,"format":format,"video":a.shape});let mut marks=0;
  if format=="m4b"{if let Some(a)=author.or(written_by){render["author"]=json!(a);}if let Some(p)=picture{render["cover_asset_id"]=store.keep_cover(&p,"cover.jpg")?["id"].clone();}}
  if let Some((title,list))=book{marks=list.len();if let Some(t)=title{render["title"]=json!(t);}render["chapters"]=list.into_iter().map(|(index,title)|json!({"index":index,"title":title})).collect();}
  let done=session.run(&[session.enqueue("render",None,render)?],(0.95,1.0),ctl)?.remove(0);let from=done["result"]["path"].as_str().ok_or("WORKER_PROTOCOL: no output")?;
  save(&a.output,a.force,|part|copy_unless(Path::new(from),part,ctl.stopped)).map_err(|e|ctl.go_on().err().unwrap_or(e))?;
- Ok(json!({"output":a.output,"duration_ms":done["result"]["duration_ms"],"segments":chunks.len(),"chapters":marks,"voices":cast.into_iter().map(|(s,v)|json!({"speaker":s,"voice":v.or_else(||catalog["default_voice"].as_str().map(str::to_string))})).collect::<Vec<_>>()}))
+ Ok(json!({"output":a.output,"duration_ms":done["result"]["duration_ms"],"segments":chunks.len(),"chapters":marks,"voices":cast.into_iter().map(|(s,v)|json!({"speaker":s,"voice":v.or_else(||catalog["default_voice"].as_str().map(str::to_string))})).collect::<Vec<_>>(),"warning":doubts(&project["segments"],&takes)}))
+}
+/// Where the engine may have said words too often even after it read the piece again, for a person or an agent to listen to; null when nowhere. Times only: words of a document do not belong in a terminal or in what an agent is told.
+fn doubts(segments:&Value,jobs:&[Value])->Value{
+ let (mut at,mut places)=(0.0,Vec::new());
+ for (s,j) in segments.as_array().into_iter().flatten().zip(jobs){let r=&j["result"];
+  if r["doubtful"].as_array().is_some_and(|d|!d.is_empty()){let s=(at/1000.0) as u64;places.push(format!("{}:{:02}",s/60,s%60));}
+  at+=s["trim_end_ms"].as_f64().or(r["duration_ms"].as_f64()).unwrap_or(0.0)-s["trim_start_ms"].as_f64().unwrap_or(0.0)+s["gap_ms"].as_f64().unwrap_or(0.0);}
+ if places.is_empty(){Value::Null}else{json!(format!("words may be repeated in the passage from {}; listen to it, and read it again if so",places.join(", ")))}
 }
 
 pub struct Transcribe{pub input:PathBuf,pub output:PathBuf,pub speakers:bool,pub force:bool}
@@ -274,7 +282,7 @@ fn run(args:&[String])->Result<(Value,String)>{
    check_output(&output,AUDIO,o.contains_key("--force"))?; // before waiting for standard input
    let source=match (plain.as_slice(),o.get("--file")){([],Some(f))=>Source::File(absolute(f)?),([t],None)=>if t=="-"{Source::Text(stdin_text()?)}else{Source::Text(t.clone())},_=>return Err("USAGE: give one TEXT (in quotes), --file F, or - for standard input".into())};
    let speed=o.get("--speed").map_or(Ok(1.0),|s|s.parse().map_err(|_|"USAGE: the speed is a number from 0.5 to 2".to_string()))?;catch_ctrl_c();
-   let r=speak(&host,&Speak{source,output,voice:o.get("--voice").cloned(),speed,shape:o.get("--shape").cloned(),author:o.get("--author").cloned(),cover:o.get("--cover").map(|f|absolute(f)).transpose()?,force:o.contains_key("--force")},&ctl)?;let line=format!("{} ({:.1} s)",r["output"].as_str().unwrap_or(""),r["duration_ms"].as_f64().unwrap_or(0.0)/1000.0);Ok((r,line))},
+   let r=speak(&host,&Speak{source,output,voice:o.get("--voice").cloned(),speed,shape:o.get("--shape").cloned(),author:o.get("--author").cloned(),cover:o.get("--cover").map(|f|absolute(f)).transpose()?,force:o.contains_key("--force")},&ctl)?;if let Some(w)=r["warning"].as_str(){let _=writeln!(std::io::stderr(),"warning: {w}");}let line=format!("{} ({:.1} s)",r["output"].as_str().unwrap_or(""),r["duration_ms"].as_f64().unwrap_or(0.0)/1000.0);Ok((r,line))},
   "transcribe"=>{let (plain,o)=options(&args[1..],&["--output"],&["--speakers","--force"])?;let [input]=plain.as_slice() else{return Err("USAGE: give one recording to transcribe".into())};catch_ctrl_c();
    let r=transcribe(&host,&Transcribe{input:absolute(input)?,output:output(&o)?,speakers:o.contains_key("--speakers"),force:o.contains_key("--force")},&ctl)?;if let Some(w)=r["warning"].as_str(){let _=writeln!(std::io::stderr(),"warning: {w}");}let line=r["output"].as_str().unwrap_or("").to_string();Ok((r,line))},
   "voices"=>{let (plain,_)=options(&args[1..],&[],&[])?;none(&plain)?;let v=voices(&host)?;let lines=v["voices"].as_array().into_iter().flatten().map(|x|format!("{}{}{}",x["id"].as_str().unwrap_or(""),if x["name"]==x["id"]{String::new()}else{format!("  {}",x["name"].as_str().unwrap_or(""))},if x["kind"]=="own"{"  (your own)".into()}else{format!("  {}{}",x["description"].as_str().unwrap_or(""),if x["id"]==v["default"]{"  (default)"}else{""})})).collect::<Vec<_>>().join("\n");Ok((v,lines))},
@@ -306,6 +314,11 @@ pub fn main()->i32{
   let o=|a:&[&str]|options(&a.iter().map(|s|s.to_string()).collect::<Vec<_>>(),&["--output","--speed"],&["--force"]);
   let (plain,found)=o(&["xin chào","-o","a.wav","--speed=1.5","--force","--","--force","-"]).unwrap();assert_eq!(plain,["xin chào","--force","-"]);assert_eq!((found["--output"].as_str(),found["--speed"].as_str(),found.len()),("a.wav","1.5",3));
   for bad in [&["-o"][..],&["--nope"],&["--force=1"],&["-x"],&["--force","--force"]]{assert!(o(bad).unwrap_err().starts_with("USAGE: "),"{bad:?}");}
+ }
+ #[test] fn a_doubtful_reading_is_named_with_its_place(){
+  let seg=|end:Value|json!({"trim_start_ms":100.0,"trim_end_ms":end,"gap_ms":300});let segments=json!([seg(json!(60_100.0)),seg(Value::Null),seg(Value::Null)]);let job=|d:Value|json!({"result":{"duration_ms":2000,"doubtful":d}});
+  assert_eq!(doubts(&segments,&[job(Value::Null),job(Value::Null),job(Value::Null)]),Value::Null);
+  assert_eq!(doubts(&segments,&[job(Value::Null),job(json!(["Xin chào."])),job(json!(["Đi, đi."]))]),"words may be repeated in the passage from 1:00, 1:02; listen to it, and read it again if so");
  }
  #[test] fn a_name_that_appears_during_the_work_is_not_replaced(){
   let dir=tempfile::tempdir().unwrap();let out=dir.path().join("a.txt");let left=||fs::read_dir(dir.path()).unwrap().count();
