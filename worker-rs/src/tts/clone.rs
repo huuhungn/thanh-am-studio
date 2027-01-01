@@ -654,65 +654,138 @@ const MAX_RECORDINGS: usize = 5;
 /// clean, noisy, echoing and clipped: 1 of 486 pairs of one person is under it, 2.7 % of 6,400 pairs of two persons are not.
 const SAME_PERSON: f32 = 0.5;
 
-/// The recording most like all the others together, the first one of equals. `like[i][j]` is the cosine of recordings i and j; an unreadable
-/// one has no row. Of recordings of unequal quality it is the clearest: noise, echo and clipping each move an embedding their own way.
-fn middle(like: &[Option<Vec<f32>>]) -> Option<usize> {
+/// Speech under this level (dB of full scale) makes a voice less like its owner.
+const QUIET_DB: f32 = -50.0;
+/// The share of samples at the top from which a recording is distorted enough to hear it in the voice.
+const CLIPPED: f32 = 0.05;
+/// Less speech than this is too little for a voice.
+const SHORT_SECONDS: f64 = 3.0;
+
+/// How loud speech is in `x`, in dB of full scale: the level 5 % of its 20 ms stretches are over, without a constant offset, which is no sound.
+fn speech_level(x: &[f32], rate: u32) -> f32 {
+    let mut power: Vec<f32> = x
+        .chunks_exact(std::cmp::max(1, rate as usize / 50))
+        .map(|f| {
+            let mean = f.iter().sum::<f32>() / f.len() as f32;
+            f.iter().map(|v| (v - mean).powi(2)).sum::<f32>() / f.len() as f32
+        })
+        .collect();
+    power.sort_by(f32::total_cmp);
+    10.0 * power.get(power.len() * 95 / 100).map_or(1e-12, |p| p.max(1e-12)).log10()
+}
+
+/// The share of one channel within a tenth of its top. Speech only touches the top, a cut wave stays there: also after MP3 or AAC, which leave it
+/// uneven, and when the level was turned down afterwards. The top is what 1 sample in 200 is over, so that neither a click nor the peaks a codec
+/// puts on a cut wave count as one, and both are measured from the middle of the wave, as a microphone may add a constant offset. Peaks over full
+/// scale do not fit into the 16 bits the voice is cloned from.
+fn at_the_top(mut x: Vec<f32>) -> f32 {
+    let n = x.len();
+    if n == 0 {
+        return 0.0;
+    }
+    x.iter_mut().for_each(|v| *v = v.clamp(-1.0, 1.0));
+    let mean = x.iter().sum::<f32>() / n as f32;
+    x.iter_mut().for_each(|v| *v = (*v - mean).abs());
+    let top = *x.select_nth_unstable_by(n - 1 - n / 200, f32::total_cmp).1;
+    x.iter().filter(|&&v| v > 0.0 && v >= 0.9 * top).count() as f32 / n as f32
+}
+
+impl Crop {
+    /// What makes a voice of this recording worse, in the seconds the voice is cloned from and before the denoiser: `quiet`, `clipped`, `short` or
+    /// nothing worth a word. An unreadable recording has an error instead.
+    fn problem(&self) -> Option<&'static str> {
+        let (audio, start, end) = self.0.as_ref().ok()?;
+        let channels = audio.channels;
+        let heard = &audio.samples[start * channels..end * channels];
+        let mono = mean_channels(heard, channels);
+        // First, as the last bits of a silent file look like a cut wave.
+        if speech_level(&mono, audio.rate) < QUIET_DB {
+            return Some("quiet");
+        }
+        // Each channel by itself: the mean of two that are cut at different moments has no flat top.
+        if (0..channels).any(|c| at_the_top(heard.iter().skip(c).step_by(channels).copied().collect()) > CLIPPED) {
+            return Some("clipped");
+        }
+        let (from, to) = trim(&mono);
+        (((to - from) as f64) < SHORT_SECONDS * f64::from(audio.rate)).then_some("short")
+    }
+}
+
+/// The recording most like all the others together, the first one of equals, among those `fit` to lead. `like[i][j]` is the cosine of recordings
+/// i and j; an unreadable one has no row. Of recordings of unequal quality it is the clearest: noise, echo and clipping each move an embedding
+/// their own way.
+fn middle(like: &[Option<Vec<f32>>], fit: impl Fn(usize) -> bool) -> Option<usize> {
     let total = |i: usize| like[i].as_ref().map(|row| row.iter().sum::<f32>());
-    (0..like.len()).filter(|&i| like[i].is_some()).fold(None, |best, i| match best {
+    (0..like.len()).filter(|&i| like[i].is_some() && fit(i)).fold(None, |best, i| match best {
         Some(b) if total(i) <= total(b).map(|t| t + 1e-4) => best,
         _ => Some(i),
     })
 }
 
-/// Which recordings do not sound like the person of the `middle` one (so of two that differ it is the second).
-fn odd_ones(like: &[Option<Vec<f32>>]) -> Vec<bool> {
-    let middle = middle(like);
-    like.iter().map(|row| row.as_ref().zip(middle).is_some_and(|(r, m)| r[m] < SAME_PERSON)).collect()
+/// The recording to read from: the `middle` one of those without a problem, or of all when each has one.
+fn leader(like: &[Option<Vec<f32>>], problems: &[Option<&str>]) -> Option<usize> {
+    middle(like, |i| problems[i].is_none()).or_else(|| middle(like, |_| true))
 }
 
-/// `voice_match`: whether the recordings of one voice sound like one person, by the speaker embedding of the seconds each would be enrolled with. Without
-/// the denoiser, which takes most of an enrollment: measured, the comparison is no worse without it.
-/// `{"recordings": [{"odd": bool, "error": null | str}], "best": index | null, "similarity": [[cosine]]}`, in the order of
-/// `reference_paths`; `best` is the `middle` one.
+/// Which recordings do not sound like the person of the one that leads (so of two that differ it is the second).
+fn odd_ones(like: &[Option<Vec<f32>>], lead: Option<usize>) -> Vec<bool> {
+    like.iter().map(|row| row.as_ref().zip(lead).is_some_and(|(r, m)| r[m] < SAME_PERSON)).collect()
+}
+
+/// `voice_match`: whether the recordings of one voice are good enough (`Crop::problem`) and sound like one person, by the speaker embedding of the
+/// seconds each would be enrolled with. Without the denoiser, which takes most of an enrollment: measured, the comparison is no worse without it.
+/// One recording alone is compared with nothing and needs no model.
+/// `{"recordings": [{"odd": bool, "error": null | str, "problem": null | "quiet" | "clipped" | "short"}], "best": index | null, "similarity": [[cosine]]}`,
+/// in the order of `reference_paths`; `best` is the `leader`.
 pub fn voice_match(payload: &Map<String, Json>, progress: &dyn Fn(f64, &str), site_packages: &Path) -> Result<Json> {
     let model_dir = PathBuf::from(payload.get("model_path").and_then(Json::as_str).unwrap_or_default());
-    crate::download::verify_model(&model_dir, Some("vieneu-v3"))?;
     let listed = payload.get("reference_paths").and_then(Json::as_array).map(Vec::as_slice).unwrap_or_default();
     let paths: Vec<&str> = listed.iter().filter_map(Json::as_str).collect();
     if paths.len() != listed.len() || !(1..=MAX_RECORDINGS).contains(&paths.len()) {
         return Err(WorkerError::new("INVALID_REQUEST", "reference_paths must list 1..5 recordings."));
     }
+    let encoder = if paths.len() > 1 {
+        crate::download::verify_model(&model_dir, Some("vieneu-v3"))?;
+        let env = Env::load(&crate::health::ort_dll_path(), "vang-clone")?;
+        let file = model_dir.join("backbone").join("speaker_encoder.onnx");
+        Some((Session::from_file(&env, &file, &SessionOptions::new(&env)?)?, env))
+    } else {
+        None
+    };
     let io = Io::load(site_packages, None)?;
-    let env = Env::load(&crate::health::ort_dll_path(), "vang-clone")?;
-    let backbone = model_dir.join("backbone");
-    let speaker = Session::from_file(&env, &backbone.join("speaker_encoder.onnx"), &SessionOptions::new(&env)?)?;
     let trace = Trace(None);
-    let heard: Vec<Result<Vec<f32>>> = paths
+    let (problems, heard): (Vec<Option<&str>>, Vec<Result<Vec<f32>>>) = paths
         .iter()
         .enumerate()
         .map(|(i, path)| {
             progress(0.1 + 0.9 * i as f64 / paths.len() as f64, "Comparing the recordings");
-            let (mut wav, sr) = io.cleaned(&io.crop(&py_path(path), &trace), &trace)?;
-            wav.truncate((CLONE_SECONDS * f64::from(sr)) as usize);
-            // Silence would be a person of its own, and lead a voice of two recordings.
-            if wav.iter().all(|v| v.abs() < 1e-3) {
-                return Err(WorkerError::new("INVALID_AUDIO", "The recording is silent."));
-            }
-            let emb = embed(&env, &speaker, &io, &wav, sr, &trace)?;
-            let norm = emb.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-9);
-            Ok(emb.iter().map(|v| v / norm).collect())
+            let crop = io.crop(&py_path(path), &trace);
+            let voice = || {
+                let (mut wav, sr) = io.cleaned(&crop, &trace)?;
+                wav.truncate((CLONE_SECONDS * f64::from(sr)) as usize);
+                // Silence would be a person of its own, and lead a voice of two recordings.
+                if wav.iter().all(|v| v.abs() < 1e-3) {
+                    return Err(WorkerError::new("INVALID_AUDIO", "The recording is silent."));
+                }
+                let Some((speaker, env)) = &encoder else { return Ok(vec![1.0]) };
+                let emb = embed(env, speaker, &io, &wav, sr, &trace)?;
+                let norm = emb.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-9);
+                Ok(emb.iter().map(|v| v / norm).collect())
+            };
+            (crop.problem(), voice())
         })
-        .collect();
+        .unzip();
     let cosine =
         |a: &[f32], b: &Result<Vec<f32>>| b.as_ref().map_or(0.0, |b| a.iter().zip(b).map(|(x, y)| x * y).sum());
     let like: Vec<Option<Vec<f32>>> =
         heard.iter().map(|a| a.as_ref().ok().map(|a| heard.iter().map(|b| cosine(a, b)).collect())).collect();
-    let recordings: Vec<Json> = odd_ones(&like)
+    let lead = leader(&like, &problems);
+    let recordings: Vec<Json> = odd_ones(&like, lead)
         .into_iter()
-        .zip(&heard)
-        .map(|(odd, h)| json!({"odd": odd, "error": h.as_ref().err().map(|e| e.message.clone())}))
+        .zip(heard.iter().zip(&problems))
+        .map(|(odd, (h, problem))| json!({"odd": odd, "error": h.as_ref().err().map(|e| e.message.clone()), "problem": problem}))
         .collect();
-    Ok(json!({"recordings": recordings, "best": middle(&like), "similarity": like}))
+    Ok(json!({"recordings": recordings, "best": lead, "similarity": like}))
 }
 
 #[cfg(test)]
@@ -780,6 +853,7 @@ mod tests {
     #[test]
     fn the_recording_of_another_person_is_the_odd_one() {
         let rows = |m: &[&[f32]]| m.iter().map(|r| Some(r.to_vec())).collect::<Vec<_>>();
+        let odd_ones = |like: &[Option<Vec<f32>>]| odd_ones(like, leader(like, &vec![None; like.len()]));
         assert_eq!(odd_ones(&rows(&[&[1.0]])), [false]);
         assert_eq!(odd_ones(&rows(&[&[1.0, 0.9], &[0.9, 1.0]])), [false, false]);
         // of two it is the second, as the first one is there already
@@ -794,10 +868,110 @@ mod tests {
     #[test]
     fn the_recording_most_like_the_others_is_the_middle_one() {
         let rows = |m: &[&[f32]]| m.iter().map(|r| Some(r.to_vec())).collect::<Vec<_>>();
+        let middle = |like: &[Option<Vec<f32>>]| leader(like, &vec![None; like.len()]);
         assert_eq!(middle(&rows(&[&[1.0, 0.8, 0.6], &[0.8, 1.0, 0.7], &[0.6, 0.7, 1.0]])), Some(1));
         // two recordings are equally like each other, whatever their own cosine was rounded to
         assert_eq!(middle(&rows(&[&[0.999_999_6, 0.8], &[0.8, 1.0]])), Some(0));
         assert_eq!(middle(&[None, Some(vec![0.0, 1.0])]), Some(1));
         assert_eq!(middle(&[None]), None);
+    }
+
+    #[test]
+    fn a_recording_with_a_problem_leads_only_when_all_have_one() {
+        let like: Vec<_> =
+            [[1.0f32, 0.8, 0.6], [0.8, 1.0, 0.7], [0.6, 0.7, 1.0]].iter().map(|r| Some(r.to_vec())).collect();
+        assert_eq!(leader(&like, &[None, None, None]), Some(1));
+        assert_eq!(leader(&like, &[None, Some("clipped"), None]), Some(0));
+        assert_eq!(leader(&like, &[Some("quiet"), Some("clipped"), None]), Some(2));
+        assert_eq!(leader(&like, &[Some("quiet"), Some("clipped"), Some("quiet")]), Some(1));
+        // of two that differ the good one leads, and the bad one is the stranger
+        let two = [Some(vec![1.0f32, 0.1]), Some(vec![0.1, 1.0])];
+        let lead = leader(&two, &[Some("clipped"), None]);
+        assert_eq!((lead, odd_ones(&two, lead)), (Some(1), vec![true, false]));
+        // a good recording that cannot be read does not lead
+        assert_eq!(leader(&[None, Some(vec![0.0, 1.0])], &[None, Some("quiet")]), Some(1));
+    }
+
+    /// Eight seconds like speech: harmonics whose phases drift, in syllables, with the highest value `peak`.
+    fn speech(rate: u32, peak: f32) -> Vec<f32> {
+        let x: Vec<f64> = (0..8 * rate)
+            .map(|i| {
+                let t = f64::from(i) / f64::from(rate) * std::f64::consts::TAU;
+                let syllable = (3.1 * t).sin().max(0.0) * (0.6 + 0.4 * (0.37 * t).sin());
+                syllable
+                    * (1..=6)
+                        .map(|k| ((171.0 + 1.3 * f64::from(k)) * f64::from(k) * t).sin() / f64::from(k))
+                        .sum::<f64>()
+            })
+            .collect();
+        let top = x.iter().fold(0.0f64, |m, v| m.max(v.abs()));
+        x.iter().map(|v| (v / top) as f32 * peak).collect()
+    }
+
+    #[test]
+    fn a_quiet_cut_or_short_recording_is_told_from_a_normal_one() {
+        let judge = |samples: Vec<f32>, channels: usize, rate: u32| {
+            let end = samples.len() / channels;
+            Crop(Ok((Audio { rate, channels, samples }, 0, end))).problem()
+        };
+        let rate = 16000;
+        let x = speech(rate, 0.5);
+        let gain = |db: f32| x.iter().map(|v| v * 10f32.powf(db / 20.0)).collect::<Vec<_>>();
+        let cut = |db: f32| gain(db + 6.02).iter().map(|v| v.clamp(-1.0, 1.0)).collect::<Vec<_>>();
+        assert_eq!(judge(x.clone(), 1, rate), None);
+        assert_eq!(judge(speech(48000, 1.0), 1, 48000), None, "at full scale, not over it");
+        // one dB on either side of the limit, whatever constant offset the microphone adds
+        let to_limit = QUIET_DB - speech_level(&x, rate);
+        for offset in [0.0, 0.1] {
+            let moved = |db: f32| gain(to_limit + db).iter().map(|v| v + offset).collect::<Vec<_>>();
+            assert_eq!((judge(moved(1.0), 1, rate), judge(moved(-1.0), 1, rate)), (None, Some("quiet")), "{offset}");
+        }
+        assert_eq!(judge(vec![0.0; 1000], 1, rate), Some("quiet"));
+        assert_eq!(judge(vec![], 1, rate), Some("quiet"));
+        // cut a little, cut hard, and turned down after it was cut
+        assert_eq!(judge(cut(2.0), 1, rate), None);
+        assert_eq!(judge(cut(18.0), 1, rate), Some("clipped"));
+        assert_eq!(judge(cut(18.0).iter().map(|v| v * 0.1).collect(), 1, rate), Some("clipped"));
+        // the peaks of a codec on a cut wave: many over full scale, and a few when it was turned down first
+        let peaks = |level: f32, every: usize| {
+            let y = cut(18.0)
+                .iter()
+                .enumerate()
+                .map(|(i, v)| if i % every == 0 { v * level * 1.3 } else { v * level })
+                .collect();
+            judge(y, 1, rate)
+        };
+        assert_eq!((peaks(1.0, 50), peaks(0.5, 300)), (Some("clipped"), Some("clipped")));
+        // just under and just over the share, with a cut wave as uneven as a codec leaves it
+        let with = |share: f32| {
+            let mut y = x.clone();
+            let cut = (share * x.len() as f32) as usize;
+            y.iter_mut().step_by(7).take(cut).enumerate().for_each(|(i, v)| *v = [-1.0, 0.97, 0.94][i % 3]);
+            judge(y, 1, rate)
+        };
+        assert_eq!((with(CLIPPED * 0.95), with(CLIPPED * 1.05)), (None, Some("clipped")));
+        // a click is not the top of the speech: it neither hides the cut wave nor makes one
+        let click = |mut y: Vec<f32>| {
+            y[40_000..40_030].fill(1.0);
+            judge(y, 1, rate)
+        };
+        assert_eq!(click(cut(18.0).iter().map(|v| v * 0.3).collect()), Some("clipped"));
+        assert_eq!(click(x.clone()), None);
+        // the last bit of a silent file
+        assert_eq!(judge((0..rate).map(|i| (i % 2) as f32 / 32768.0).collect(), 1, rate), Some("quiet"));
+        // a little speech, and as much of it in a long silence
+        let of = |seconds: f64| x[..(seconds * f64::from(rate)) as usize].to_vec();
+        let hushed = |seconds: f64| [vec![0.0; 2 * rate as usize], of(seconds), vec![0.0; 2 * rate as usize]].concat();
+        assert_eq!((judge(of(2.5), 1, rate), judge(of(3.6), 1, rate)), (Some("short"), None));
+        assert_eq!((judge(hushed(2.5), 1, rate), judge(hushed(3.6), 1, rate)), (Some("short"), None));
+        // one channel cut, the other one quieter and clean
+        let stereo = cut(18.0).iter().zip(&x).flat_map(|(a, b)| [*a, b * 0.3]).collect();
+        assert_eq!(judge(stereo, 2, rate), Some("clipped"));
+        // only the seconds of the crop count
+        let mut long = cut(18.0);
+        long.extend(&x);
+        let n = x.len();
+        assert_eq!(Crop(Ok((Audio { rate, channels: 1, samples: long }, n, 2 * n))).problem(), None);
+        assert_eq!(Crop(Err(worker_error("x"))).problem(), None);
     }
 }

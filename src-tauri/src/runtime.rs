@@ -254,16 +254,16 @@ impl Runtime{
   // A text without words among others is skipped; when nothing at all could be said, say why.
   match refused{Some(e) if !said=>Err(e),_=>Ok(())}
  }
- /// Whether the recordings of a voice sound like one person, and the one most like all the others, which the voice then reads from: the
- /// worker's `voice_match`, without a job. A newer call ends an older one (CANCELLED): the form asks again with each recording. Only the
- /// native worker can, whatever engine the settings name for reading.
+ /// Whether the recordings of a voice are good enough and sound like one person, and the one the voice then reads from: the worker's
+ /// `voice_match`, without a job. One alone is only checked, which needs no voice pack. A newer call ends an older one (CANCELLED): the form
+ /// asks again with each recording. Only the native worker can, whatever engine the settings name for reading.
  pub fn match_recordings(&self,s:&Store,ids:&[String])->Result<Value>{
   let mine=self.matching.fetch_add(1,Ordering::SeqCst)+1;
   if ids.is_empty(){return Ok(Value::Null)}
   if ids.len()>crate::store::MAX_RECORDINGS{return Err("INVALID_VOICE: 1 to 5 recordings".into())}
   // A recording without a sound goes as it is: the worker then names it as the one it cannot read.
   let ffmpeg=self.ffmpeg();let paths=ids.iter().map(|id|s.asset(id).map(|a|sample_path(s,id,ffmpeg.as_deref()).unwrap_or(a["path"].clone()))).collect::<Result<Vec<_>>>()?;
-  let model=model_path(s,"vieneu-v3")?;if !model.join("installed.json").is_file(){return Err("MODEL_MISSING".into())}
+  let model=model_path(s,"vieneu-v3")?;if ids.len()>1&&!model.join("installed.json").is_file(){return Err("MODEL_MISSING".into())}
   let id=format!("{READING}{}",uuid::Uuid::new_v4());let folder=Gone(s.root.join("jobs").join(&id));fs::create_dir_all(&folder.0).map_err(|e|e.to_string())?;
   let request=json!({"protocol":1,"id":id,"operation":"voice_match","payload":{"model_path":model,"reference_paths":paths},"output_dir":folder.0,"models_dir":s.models});
   let (mut child,job,rx)=self.spawn_worker(s,Engine::Rust,&request,&folder.0)?;let mut end=None;
