@@ -68,7 +68,7 @@ const FORMATS={mp3:'MP3',wav:'WAV',m4a:'M4A',flac:'FLAC',opus:'Opus',m4b:'M4B (s
 const SHAPES={'9:16':'Dọc 9:16','16:9':'Ngang 16:9','1:1':'Vuông 1:1'};
 type Shape=keyof typeof SHAPES;
 type Format=keyof typeof FORMATS;
-const JOB_NOW:Record<string,string>={tts:'Đang tạo giọng',stt:'Đang chép lời',render:'Đang lưu tệp',separate:'Đang tách nhạc nền',clone_preview:'Đang làm sạch mẫu giọng',model_download:'Đang tải'};
+const JOB_NOW:Record<string,string>={tts:'Đang tạo giọng',stt:'Đang chép lời',render:'Đang lưu tệp',separate:'Đang tách nhạc nền',clone_preview:'Đang làm sạch mẫu giọng',voice_fit:'Đang nâng cấp giọng',model_download:'Đang tải'};
 const baseName=(path:string)=>path.split(/[\\/]/).pop()!.replace(/\.[^.]+$/,'');
 const blank=(s:Segment)=>!hasWords(s.text)&&!s.takes.length&&!s.chapter; // a row without words left in the script: reading and saving pass it by
 let sayingTick:string|null=null;

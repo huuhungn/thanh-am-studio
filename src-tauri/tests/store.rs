@@ -1,5 +1,6 @@
 use vang::store::Store;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 #[test]
 fn project_roundtrip_uses_revision_lock_and_preserves_unicode() {
@@ -1060,7 +1061,7 @@ fn the_voice_made_last_is_listed_first_whatever_its_id_and_name() {
 }
 
 #[test]
-fn a_voice_takes_one_to_five_recordings_that_are_all_there() {
+fn a_voice_takes_one_to_twenty_recordings_that_are_all_there() {
     let tmp = tempfile::tempdir().unwrap();
     let s = Store::open(&tmp.path().join("data")).unwrap();
     let asset = |name: &str| {
@@ -1068,7 +1069,7 @@ fn a_voice_takes_one_to_five_recordings_that_are_all_there() {
         std::fs::write(&f, name).unwrap();
         s.import_asset(&f).unwrap()
     };
-    let all: Vec<Value> = (0..6).map(|i| asset(&format!("{i}.wav"))).collect();
+    let all: Vec<Value> = (0..21).map(|i| asset(&format!("{i}.wav"))).collect();
     let voice = |more: Value| json!({"id":"v","name":"Mẹ","kind":"reference","reference_asset_id":all[0]["id"],"more_asset_ids":more,"consent":true});
     let ids = |r: std::ops::Range<usize>| json!(all[r].iter().map(|a| a["id"].clone()).collect::<Vec<_>>());
     // One recording is stored exactly as before the field existed.
@@ -1077,22 +1078,86 @@ fn a_voice_takes_one_to_five_recordings_that_are_all_there() {
     }
     let film = asset("phim.mp4");
     assert!(s.save_voice(voice(json!([film["id"]]))).is_ok(), "the sound of a video is a recording too");
-    assert_eq!(s.save_voice(voice(ids(1..5))).unwrap()["more_asset_ids"], ids(1..5));
+    assert_eq!(s.save_voice(voice(ids(1..20))).unwrap()["more_asset_ids"], ids(1..20));
     let cover = s.keep_cover(b"jpeg", "bia.jpg").unwrap();
-    std::fs::remove_file(all[5]["path"].as_str().unwrap()).unwrap();
+    std::fs::remove_file(all[20]["path"].as_str().unwrap()).unwrap();
     for (more, why) in [
-        (ids(1..6), "INVALID_VOICE: too many recordings"),
+        (ids(1..21), "INVALID_VOICE: too many recordings"),
         (ids(0..2), "INVALID_VOICE: the same recording twice"),
         (json!("x"), "INVALID_VOICE: more_asset_ids"),
         (json!([1]), "INVALID_VOICE: more_asset_ids"),
         (json!([cover["id"]]), "INVALID_VOICE: a recording is not audio"),
         (json!(["nobody"]), "ASSET_NOT_FOUND"),
-        (ids(5..6), "ASSET_NOT_FOUND"),
+        (ids(20..21), "ASSET_NOT_FOUND"),
     ] {
         assert_eq!(s.save_voice(voice(more)).unwrap_err(), why);
     }
     let mut unagreed = voice(ids(1..3));
     unagreed["consent"] = json!(false);
     assert_eq!(s.save_voice(unagreed).unwrap_err(), "VOICE_CONSENT_REQUIRED");
-    assert_eq!(s.list_voices().unwrap()[0]["more_asset_ids"], ids(1..5), "a refused voice changes nothing");
+    assert_eq!(s.list_voices().unwrap()[0]["more_asset_ids"], ids(1..20), "a refused voice changes nothing");
+}
+
+#[test]
+fn what_was_made_of_the_recordings_stays_with_the_voice_until_one_of_them_is_taken_out() {
+    let t = tempfile::tempdir().unwrap();
+    let s = Store::open(t.path()).unwrap();
+    let ids: Vec<Value> = (0..4)
+        .map(|i| {
+            let p = t.path().join(format!("{i}.wav"));
+            std::fs::write(&p, p.to_str().unwrap()).unwrap();
+            s.import_asset(&p).unwrap()["id"].clone()
+        })
+        .collect();
+    let save = |lead: usize, more: &[usize], name: &str| s.save_voice(json!({"id":"v","name":name,"kind":"reference","reference_asset_id":ids[lead],"more_asset_ids":more.iter().map(|&i| &ids[i]).collect::<Vec<_>>(),"consent":true,"fitted":{"from":[ids[lead]],"data":"00".repeat(40)}})).unwrap();
+    let (pack, samples, made) = (t.path().join("pack"), t.path().join("samples"), t.path().join("made.voice"));
+    std::fs::create_dir(&pack).unwrap();
+    std::fs::write(pack.join("installed.json"), "pack 1").unwrap();
+    let body = [7u8; 40];
+    std::fs::write(&made, [&Sha256::new().chain_update("pack 1").chain_update(body).finalize()[..], &body].concat()).unwrap();
+    let file = || vang::fitted::file(&samples, &pack, &s.list_voices().unwrap()[0]);
+
+    assert!(save(0, &[1, 2], "Mẹ")["fitted"].is_null(), "only a job makes one");
+    assert!(file().is_none());
+    let rows = json!([{"id":ids[0],"used":true,"why":null},{"id":ids[1],"used":true,"why":null},{"id":ids[2],"used":false,"why":"other"}]);
+    let fitted = vang::fitted::record(&made, &rows).unwrap();
+    s.set_fitted("v", fitted.clone()).unwrap();
+    let path = file().unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), std::fs::read(&made).unwrap());
+    // a start keeps it, a deleted or damaged file is written again
+    s.sweep_samples().unwrap();
+    assert!(path.is_file());
+    std::fs::write(&path, "x").unwrap();
+    assert_eq!(std::fs::read(file().unwrap()).unwrap(), std::fs::read(&made).unwrap());
+
+    // a new name from a window that does not know of it, another recording in front, one more, and one that was not used taken out
+    assert_eq!(save(0, &[1, 2], "Mẹ tôi")["fitted"], fitted);
+    let fewer = save(1, &[0, 3], "Mẹ")["fitted"].clone();
+    assert_eq!((&fewer["data"], &fewer["from"]), (&fitted["data"], &fitted["from"]));
+    assert_eq!(fewer["recordings"].as_array().unwrap().len(), 2, "nothing names the one that is gone");
+    // another model pack makes other numbers
+    std::fs::write(pack.join("installed.json"), "pack 2").unwrap();
+    assert!(file().is_none());
+    std::fs::write(pack.join("installed.json"), "pack 1").unwrap();
+    // one it comes from taken out: that may have been somebody else
+    assert!(save(0, &[3], "Mẹ")["fitted"].is_null());
+    assert!(file().is_none());
+    assert!(s.set_fitted("v", fitted.clone()).unwrap_err().starts_with("VOICE_CHANGED"));
+    assert_eq!(s.set_fitted("nobody", fitted.clone()).unwrap_err(), "VOICE_NOT_FOUND");
+    assert!(vang::fitted::record(&t.path().join("0.wav"), &json!([{"used":true}])).is_err());
+
+    // a recording taken out goes, as it would with the voice, but not while something reads from it
+    let there = |i: usize| s.asset(ids[i].as_str().unwrap()).is_ok_and(|a| std::path::Path::new(a["path"].as_str().unwrap()).is_file());
+    assert!(!there(1) && !there(2), "taken out above");
+    let job = s.enqueue("clone_preview", None, json!({"asset_id": ids[3]})).unwrap();
+    assert_eq!(s.save_voice(json!({"id":"v","name":"Mẹ","kind":"reference","reference_asset_id":ids[0],"consent":true})).unwrap_err(), "VOICE_BUSY");
+    s.cancel(job["id"].as_str().unwrap()).unwrap();
+    save(0, &[], "Mẹ");
+    assert!(there(0) && !there(3));
+
+    let rows = json!([{"id":ids[0],"used":true,"why":null}]);
+    s.set_fitted("v", vang::fitted::record(&made, &rows).unwrap()).unwrap();
+    let path = file().unwrap();
+    s.delete_voice("v").unwrap();
+    assert!(!path.exists(), "a deleted voice leaves nothing to read with");
 }

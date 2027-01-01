@@ -14,7 +14,7 @@ fn fake_worker(exe:&Path){
  let mut line=String::new();std::io::stdin().lock().read_line(&mut line).unwrap();let req:Value=serde_json::from_str(&line).unwrap();
  let dir=exe.parent().unwrap();let id=req["id"].clone();let out=PathBuf::from(req["output_dir"].as_str().unwrap());
  let items:Vec<Value>=req["payload"]["items"].as_array().cloned().unwrap_or_default();
- let call=json!({"role":role,"operation":req["operation"],"outputs":items.iter().map(|i|i["output_name"].clone()).collect::<Vec<_>>(),"diarize":req["payload"]["diarize_model_path"].is_string(),"recordings":req["payload"]["reference_paths"]});
+ let call=json!({"role":role,"operation":req["operation"],"outputs":items.iter().map(|i|i["output_name"].clone()).collect::<Vec<_>>(),"diarize":req["payload"]["diarize_model_path"].is_string(),"recordings":if req["operation"]=="voice_fit"{&req["payload"]["recordings"]}else{&req["payload"]["reference_paths"]}});
  let mut calls=fs::OpenOptions::new().create(true).append(true).open(dir.join("calls.jsonl")).unwrap();writeln!(calls,"{call}").unwrap();
  let script:Value=serde_json::from_str(&fs::read_to_string(dir.join("script.json")).unwrap()).unwrap();
  for a in script.as_array().unwrap(){
@@ -24,6 +24,7 @@ fn fake_worker(exe:&Path){
     if a["error"].is_object(){emit(&id,json!({"event":"item","index":i,"error":a["error"]}))}
     else{let f=out.join(items[i]["output_name"].as_str().unwrap());fs::write(&f,role).unwrap();emit(&id,json!({"event":"item","index":i,"result":{"path":f,"duration_ms":10,"sample_rate":48000}}))}},
    "result"=>emit(&id,json!({"event":"result","result":a["result"]})),
+   "voice"=>{let f=out.join(req["payload"]["output_name"].as_str().unwrap());fs::write(&f,[7u8;80]).unwrap();let rows:Vec<Value>=req["payload"]["recordings"].as_array().unwrap().iter().enumerate().map(|(i,r)|json!({"id":r["id"],"used":i!=1,"why":if i==1{json!("other")}else{Value::Null}})).collect();emit(&id,json!({"event":"result","result":{"path":f,"recordings":rows}}))},
    "error"=>{let mut e=json!({"event":"error","code":a["code"],"message":a["message"]});if a["index"].is_number(){e["index"]=a["index"].clone();}emit(&id,e)},
    "exit"=>{let _=std::io::stdout().flush();std::process::exit(a["code"].as_i64().unwrap() as i32)},
    // Left running on purpose: a cancel must kill it through the job object.
@@ -264,10 +265,26 @@ fn recordings_are_compared_natively_without_a_job_or_a_file_left(){
  assert_eq!(e.rt.match_recordings(&e.store,&ids).unwrap(),said);
  let paths:Vec<Value>=ids.iter().map(|i|e.store.asset(i).unwrap()["path"].clone()).collect();let calls=e.calls("rust");assert_eq!((calls.len(),&calls[0]["operation"],&calls[0]["recordings"]),(1,&json!("voice_match"),&json!(paths)));
  assert!(e.store.list_jobs().unwrap().is_empty());assert_eq!(fs::read_dir(e.store.root.join("jobs")).unwrap().count(),0);
- for (bad,why) in [(vec![ids[0].clone();6],"INVALID_VOICE"),(vec!["nobody".to_string()],"ASSET_NOT_FOUND")]{assert!(e.rt.match_recordings(&e.store,&bad).unwrap_err().starts_with(why));}
+ for (bad,why) in [(vec![ids[0].clone();21],"INVALID_VOICE"),(vec!["nobody".to_string()],"ASSET_NOT_FOUND")]{assert!(e.rt.match_recordings(&e.store,&bad).unwrap_err().starts_with(why));}
  // An engine failure is an answer, not a reason to ask Python, which cannot compare.
  let e=setup(json!([{"do":"error","code":"WORKER_ERROR","message":"x"}]),json!([]));let ids=recordings(&e);assert_eq!(e.rt.match_recordings(&e.store,&ids).unwrap_err(),"WORKER_ERROR: x");assert!(e.calls("python").is_empty());
  fs::remove_dir_all(e.store.root.join("models/vieneu-v3")).unwrap();assert_eq!(e.rt.match_recordings(&e.store,&ids).unwrap_err(),"MODEL_MISSING");
+}
+fn a_job_makes_one_voice_of_all_recordings_natively_and_leaves_no_trace_of_them(){
+ let e=setup(json!([{"do":"progress","value":0.5},{"do":"voice"}]),json!([]));let ids=recordings(&e);let voice=||e.store.list_voices().unwrap()[0].clone();
+ e.store.save_voice(json!({"id":"v","name":"v","kind":"reference","reference_asset_id":ids[0],"more_asset_ids":ids[1..],"consent":true})).unwrap();
+ // Python chosen for reading does not matter: it cannot make one.
+ e.store.save_settings(json!({"dictionary":{},"worker_engines":{"tts":"python"}})).unwrap();
+ let fit=||{let j=e.store.enqueue("voice_fit",None,json!({"voice_id":"v","name":"v"})).unwrap();assert!(e.rt.run_next(&e.store).unwrap());e.store.job(j["id"].as_str().unwrap()).unwrap()};
+ let j=fit();assert_eq!((&j["status"],&j["error"]),(&json!("succeeded"),&Value::Null));assert_eq!(e.calls("rust").len(),1);
+ assert_eq!(voice()["fitted"]["from"],json!([ids[0],ids[2]]));assert_eq!(voice()["fitted"]["data"],"07".repeat(80));assert_eq!(voice()["fitted"]["recordings"][1],json!({"id":ids[1],"used":false,"why":"other"}));
+ // The finished job does not hold the recordings back when the voice is deleted.
+ assert!(!j.to_string().contains(&ids[0]));let paths:Vec<PathBuf>=ids.iter().map(|i|PathBuf::from(e.store.asset(i).unwrap()["path"].as_str().unwrap())).collect();
+ e.store.delete_voice("v").unwrap();assert!(paths.iter().all(|p|!p.exists()));
+ // A worker that fails changes nothing and is not asked again on Python.
+ let e=setup(json!([{"do":"error","code":"INVALID_AUDIO","message":"x"}]),json!([]));let ids=recordings(&e);
+ e.store.save_voice(json!({"id":"v","name":"v","kind":"reference","reference_asset_id":ids[0],"more_asset_ids":ids[1..],"consent":true})).unwrap();
+ e.store.enqueue("voice_fit",None,json!({"voice_id":"v"})).unwrap();e.rt.run_next(&e.store).unwrap();assert_eq!(e.store.list_jobs().unwrap()[0]["error"],"INVALID_AUDIO: x");assert_eq!((&e.store.list_voices().unwrap()[0]["fitted"],e.calls("python").len()),(&Value::Null,0));
 }
 fn a_newer_comparison_ends_the_older_one(){
  let e=setup(json!([{"do":"sleep","ms":3000},ok(json!({"best":0}))]),json!([]));let ids=recordings(&e);
@@ -332,6 +349,7 @@ fn main(){
  let exe=std::env::current_exe().unwrap();
  if matches!(exe.file_stem().and_then(|s|s.to_str()),Some("python"|"vang-worker")){return fake_worker(&exe)}
  let cases:&[(&str,fn())]=&[
+  ("a_job_makes_one_voice_of_all_recordings_natively_and_leaves_no_trace_of_them",a_job_makes_one_voice_of_all_recordings_natively_and_leaves_no_trace_of_them),
   ("recordings_are_compared_natively_without_a_job_or_a_file_left",recordings_are_compared_natively_without_a_job_or_a_file_left),
   ("a_newer_comparison_ends_the_older_one",a_newer_comparison_ends_the_older_one),
   ("every_eligible_exit_code_reruns_on_python_and_is_logged",every_eligible_exit_code_reruns_on_python_and_is_logged),
