@@ -91,6 +91,17 @@ test('a voice being made waits while another page is open, without the recording
  await button(page,'Tất cả giọng').click();await button(page,/^Giọng mẹ/).click();await button(page,'Xóa giọng Giọng mẹ').click();await expect(page.getByText('Đã xóa giọng Giọng mẹ.')).toBeVisible();
  await again();await expect(name).toHaveValue('Giọng dì');await expect(button(page,'Chọn tệp có sẵn')).toBeVisible();await expect(page.getByRole('checkbox',{name:/^Tôi có quyền/})).not.toBeChecked();
 });
+test('a file that arrives during a trial silences it, and files for a voice that waits are counted with those it has',async({page})=>{
+ await voices(page,{hold:true});await page.getByLabel('Cho giọng này đọc thử câu của bạn').press('Enter');await expect(button(page,'Đang đọc thử… Bỏ')).toBeVisible();
+ const list=page.getByRole('list',{name:'Các bản thu'}).getByRole('listitem');await drop(page,...'abcd'.split('').map(x=>`C:\\${x}.m4a`));await expect(list).toHaveCount(4);
+ await page.evaluate(()=>(window as any).__speak());await page.waitForTimeout(150);expect(await played(page)).toEqual([]);
+ await button(page,'Tất cả giọng').click();await drop(page,'C:\\e.m4a','C:\\f.m4a');await expect(list).toHaveCount(5);await expect(page.getByText('Một giọng nhận nhiều nhất 5 bản thu, phần còn lại được bỏ qua.')).toBeVisible();
+});
+test('a voice that waits goes back to the form of one recording when the others were deleted',async({page})=>{
+ await voices(page);await drop(page,'C:\\mẹ.m4a','C:\\AN222.m4a');await expect(page.getByRole('list',{name:'Các bản thu'}).getByRole('listitem')).toHaveCount(2);await button(page,'Tất cả giọng').click();
+ await button(page,/^Giọng mẹ/).click();await button(page,'Xóa giọng Giọng mẹ').click();await expect(page.getByText('Đã xóa giọng Giọng mẹ.')).toBeVisible();
+ await page.locator('.voice-new').click();await expect(page.getByText('AN222.m4a')).toBeVisible();await expect(button(page,'Chọn tệp khác')).toBeVisible();
+});
 test('a voice put to work leaves an open transcript open',async({page})=>{
  await start(page,{transcript:true});await button(page,'Mở Bài mở').click();await button(page,'Giọng').click();await button(page,/^Minh Đức/).click();await button(page,'Đọc bằng giọng này').click();
  await expect(page.getByRole('textbox',{name:'Nội dung cần đọc'})).toBeFocused();await expect(page.getByRole('region',{name:'Giọng đọc'}).getByRole('button',{name:'Minh Đức'})).toHaveAttribute('aria-pressed','true');

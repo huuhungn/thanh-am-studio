@@ -132,8 +132,14 @@ impl Clones {
         let crop = &self.crops.iter().find(|(r, _)| r == reference).expect("cropped before synthesis").1;
         let io = self.io.as_ref().expect("loaded with the crop");
         let (emb, codes) = self.enroller.as_ref().expect("loaded above").enroll(io, crop, &clone::Trace::from_env())?;
-        if let Some(Err(e)) = cache.map(|c| clone::remember(c, &self.model_dir, &emb, &codes)) {
-            eprintln!("The voice was not kept: {e}");
+        if let Some(cache) = cache {
+            if let Err(e) = clone::remember(cache, &self.model_dir, &emb, &codes) {
+                eprintln!("The voice was not kept: {e}");
+            }
+            // Deleted while this read with it: the desktop removes the recording first and the kept numbers last.
+            if !Path::new(reference).is_file() {
+                let _ = std::fs::remove_file(cache);
+            }
         }
         self.voices.push((reference.to_string(), Voice::cloned(emb, codes)));
         Ok(&self.voices[self.voices.len() - 1].1)

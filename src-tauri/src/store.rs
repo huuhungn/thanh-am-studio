@@ -240,7 +240,7 @@ impl Store {
  /// Removes one of the user's own voices with its recordings: the file, what `samples` holds of it and its cleaned previews, each unless
  /// something else needs it. The takes read with it stay; a segment that still names it has to be given another voice.
  pub fn delete_voice(&self,id:&str)->Result<()>{
-  let mut db=self.db.lock().map_err(err)?;let tx=db.transaction().map_err(err)?;let mut gone:Vec<PathBuf>=Vec::new();
+  let mut db=self.db.lock().map_err(err)?;let tx=db.transaction().map_err(err)?;let (mut gone,mut made):(Vec<PathBuf>,Vec<PathBuf>)=Default::default();
   let v=parse(tx.query_row("SELECT data FROM voices WHERE id=?1",[id],|r|r.get::<_,String>(0)).optional().map_err(err)?.ok_or("VOICE_NOT_FOUND")?)?;
   let recordings:Vec<String>=std::iter::once(&v["reference_asset_id"]).chain(v["more_asset_ids"].as_array().into_iter().flatten()).filter_map(|a|a.as_str().map(str::to_string)).collect();
   let yes=|sql:&str,p:&str|tx.query_row(sql,[p],|r|r.get::<_,bool>(0)).map_err(err);
@@ -249,17 +249,20 @@ impl Store {
   for asset in &recordings{
    // A tts job only names the recording it was read from, and a preview goes with the recording. A transcript's source is named by its project
    // and its stt job, so an older version of the project (deflated, not searched) finds it too.
-   if yes("SELECT EXISTS(SELECT 1 FROM voices WHERE instr(data,?1)) OR EXISTS(SELECT 1 FROM projects WHERE instr(data,?1)) OR EXISTS(SELECT 1 FROM jobs WHERE kind NOT IN ('tts','clone_preview') AND instr(data,?1))",asset)?{continue}
+   if yes("SELECT EXISTS(SELECT 1 FROM voices WHERE instr(data,?1))",asset)?{continue}
+   made.extend(kept_samples(asset).iter().map(|n|self.root.join("samples").join(n)));
+   if yes("SELECT EXISTS(SELECT 1 FROM projects WHERE instr(data,?1)) OR EXISTS(SELECT 1 FROM jobs WHERE kind NOT IN ('tts','clone_preview') AND instr(data,?1))",asset)?{continue}
    let mut assets=vec![asset.clone()];
    {let mut q=tx.prepare("SELECT json_extract(data,'$.result.asset_id') FROM jobs WHERE kind='clone_preview' AND json_extract(data,'$.payload.asset_id')=?1").map_err(err)?;let r=q.query_map([asset],|r|r.get::<_,Option<String>>(0)).map_err(err)?;for a in r{assets.extend(a.map_err(err)?);}}
    tx.execute("DELETE FROM jobs WHERE kind='clone_preview' AND json_extract(data,'$.payload.asset_id')=?1",[asset]).map_err(err)?;
    // Two recordings can sound the same to the byte once cleaned: then another preview has the same file.
    for a in assets{if a!=*asset&&yes("SELECT EXISTS(SELECT 1 FROM jobs WHERE instr(data,?1)) OR EXISTS(SELECT 1 FROM projects WHERE instr(data,?1)) OR EXISTS(SELECT 1 FROM voices WHERE instr(data,?1))",&a)?{continue}
-    if let Some(d)=tx.query_row("SELECT data FROM assets WHERE id=?1",[&a],|r|r.get::<_,String>(0)).optional().map_err(err)?{gone.extend(parse(d)?["path"].as_str().map(PathBuf::from));tx.execute("DELETE FROM assets WHERE id=?1",[&a]).map_err(err)?;}gone.extend(kept_samples(&a).iter().map(|n|self.root.join("samples").join(n)));}
+    if let Some(d)=tx.query_row("SELECT data FROM assets WHERE id=?1",[&a],|r|r.get::<_,String>(0)).optional().map_err(err)?{gone.extend(parse(d)?["path"].as_str().map(PathBuf::from));tx.execute("DELETE FROM assets WHERE id=?1",[&a]).map_err(err)?;}}
   }
   tx.commit().map_err(err)?;drop(db);
   // The window may still have just played one: a short wait lets go of it. A file that stays is only a file nobody lists.
-  for p in gone.iter().filter(|p|p.starts_with(&self.root)){for _ in 0..10{match fs::remove_file(p){Err(e) if e.kind()!=std::io::ErrorKind::NotFound=>std::thread::sleep(std::time::Duration::from_millis(50)),_=>break}}}
+  // What was made of a recording goes last: a worker that is reading with it takes back what it writes once the recording is gone.
+  for p in gone.iter().chain(&made).filter(|p|p.starts_with(&self.root)){for _ in 0..10{match fs::remove_file(p){Err(e) if e.kind()!=std::io::ErrorKind::NotFound=>std::thread::sleep(std::time::Duration::from_millis(50)),_=>break}}}
   Ok(())
  }
  /// Removes the files in `samples` that no voice reads from: those of a recording that was only tried, of one that was still being made or

@@ -60,9 +60,9 @@ export function VoicesPage({chosen,draft,setDraft,kept,uses,dictionary,codeSwitc
  function choose(v:Voice){giveUp();setBorn(null);const again=v.id===id&&speaking;setShown(v.id);if(again)quiet();else void hear(v.id,voiceSample(v.id,voices,jobs,version),6000);}
  const remove=()=>void run(async()=>{
   if(!voice||!await ask(`Xóa giọng “${voice.name}”? Bản ghi âm của giọng này cũng bị xóa khỏi Vang và không lấy lại được. Những bản đọc đã tạo vẫn còn.`))return;
-  giveUp();quiet();await call('delete_voice',{id});const gone=[voice.reference_asset_id,...voice.more_asset_ids??[]];if(kept.current.samples.some(s=>gone.includes(s.id)))kept.current={...kept.current,samples:kept.current.samples.filter(s=>!gone.includes(s.id)),consent:false};setShown(chosen===id?DEFAULT_VOICE:chosen);await refresh();onSaved(`Đã xóa giọng ${voice.name}.`);stage.current?.querySelector<HTMLElement>('.sound')?.focus();});
+  giveUp();quiet();await call('delete_voice',{id});const gone=[voice.reference_asset_id,...voice.more_asset_ids??[]];const left=kept.current.samples.filter(s=>!gone.includes(s.id));if(left.length<kept.current.samples.length)kept.current={...kept.current,samples:left,several:left.length>1,consent:false};setShown(chosen===id?DEFAULT_VOICE:chosen);await refresh();onSaved(`Đã xóa giọng ${voice.name}.`);stage.current?.querySelector<HTMLElement>('.sound')?.focus();});
  // The two halves of the page replace each other: the focus goes to the heading of the one that came, and back to the card it left from.
- const was=useRef(!!draft);useLayoutEffect(()=>{if(was.current===!!draft)return;was.current=!!draft;if(document.activeElement===document.body||!document.activeElement)document.querySelector<HTMLElement>(draft?'#maker-title':'.voice-new')?.focus();scrollTo(0,0);},[!draft]);
+ const was=useRef(!!draft);useLayoutEffect(()=>{if(was.current===!!draft)return;was.current=!!draft;if(draft){giveUp();quiet();}if(document.activeElement===document.body||!document.activeElement)document.querySelector<HTMLElement>(draft?'#maker-title':'.voice-new')?.focus();scrollTo(0,0);},[!draft]);
  const saved=(v:Voice)=>{kept.current=NEW_VOICE;setDraft(null);setShown(v.id);setBorn(v.id);onSaved(`Đã thêm giọng ${v.name}.`);requestAnimationFrame(()=>stage.current?.querySelector<HTMLElement>('.sound')?.focus());if(ready)void tryOut(v.id,INTRO);};
  return <div className={`voices${draft?' is-making':''}`}>
   <section ref={stage} className="voice-stage" aria-label={draft?'Hình của giọng mới':'Giọng đang xem'}>
@@ -78,7 +78,7 @@ export function VoicesPage({chosen,draft,setDraft,kept,uses,dictionary,codeSwitc
   </section>
   {draft?<Maker {...shared} sample={lead} match={match} comparing={comparing} draft={draft} setDraft={setDraft} onPickSample={onPickSample} onMic={onMic} onSaved={saved} onBack={()=>{quiet();kept.current=draft;setDraft(null);}}/>
   :<section className="voice-library" aria-labelledby="voices-title"><h1 id="voices-title" className="page-title">Giọng</h1>{pack}
-   {desktop||voices.length?<Library voices={voices} current={id} playing={playing===TRIAL?id:playing} onPick={choose} onNew={()=>{giveUp();quiet();setDraft(kept.current);}}/>:<p className="hint">Các giọng chỉ có trong bản cài trên Windows.</p>}</section>}
+   {desktop||voices.length?<Library voices={voices} current={id} playing={playing===TRIAL?id:playing} onPick={choose} onNew={()=>setDraft(kept.current)}/>:<p className="hint">Các giọng chỉ có trong bản cài trên Windows.</p>}</section>}
  </div>;
 }
 /** The name of one of your own voices, which a press turns into a field: Enter or leaving it keeps the new name, Escape and an empty one the old. */

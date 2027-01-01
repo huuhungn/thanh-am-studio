@@ -995,8 +995,11 @@ fn a_deleted_voice_takes_its_recordings_along_but_not_what_something_else_uses()
     assert!(there(&shared), "another voice reads from it");
     s.delete_voice("three").unwrap();
     assert!(!there(&shared));
+    let of_source = vang::store::enrolled_name(source["id"].as_str().unwrap());
+    std::fs::write(enrolled.with_file_name(&of_source), "worked out from it").unwrap();
     s.delete_voice("four").unwrap();
     assert!(there(&source), "a transcript was made from it");
+    assert!(!enrolled.with_file_name(of_source).exists(), "only a voice reads from this");
 
     // Every recording of a voice goes, except one that only a transcription still names and a preview that is another recording's too.
     s.save_voice(json!({"id":"six","name":"six","kind":"reference","reference_asset_id":second["id"],"more_asset_ids":[heard["id"]],"consent":true})).unwrap();

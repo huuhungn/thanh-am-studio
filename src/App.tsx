@@ -272,7 +272,7 @@ export default function App(){
  }
  /** Files as the samples of the voice being made, which takes its name from the first until it has one. One that cannot be taken is said after the others are in. */
  async function takeSamples(paths:string[]){const got:Asset[]=[];let failed:unknown;for(const path of paths.slice(0,RECORDINGS))try{got.push(await call<Asset>('import_asset',{path}));}catch(e){failed=e;}if(!got.length){if(failed)throw failed;return;}stopVoice();
-  if(draft?.several&&got.every(a=>draft.samples.some(s=>s.id===a.id)))setNotice('Bản thu này đã có trong danh sách.');else if((draft?.several?draft.samples.length:0)+paths.length>RECORDINGS)setNotice(`Một giọng nhận nhiều nhất ${RECORDINGS} bản thu, phần còn lại được bỏ qua.`);
+  const there=draft??keptVoice.current;if(there.several&&got.every(a=>there.samples.some(s=>s.id===a.id)))setNotice('Bản thu này đã có trong danh sách.');else if((there.several?there.samples.length:0)+paths.length>RECORDINGS)setNotice(`Một giọng nhận nhiều nhất ${RECORDINGS} bản thu, phần còn lại được bỏ qua.`);
   setDraft(d=>{const now=d??keptVoice.current;return withSamples(now.name.trim()||document.querySelector('.maker-name input:focus')/* about to be typed */?now:{...now,name:got[0].name.replace(/\.[^.]+$/,'').trim()},got);});if(failed)throw failed;}
  // Native drag and drop delivers real paths; the listener reads the latest closure through a ref.
  const dropRef=useRef<(paths:string[])=>Promise<void>>(async()=>{});
