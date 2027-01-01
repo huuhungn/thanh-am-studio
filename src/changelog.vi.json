@@ -1,4 +1,11 @@
 [
+ {"version": "2.6.0", "date": "2027-01-01", "changes": [
+  "Giọng có trang riêng bên cạnh Đọc và Chép lời: nghe từng giọng, đổi tên, xóa, và tạo giọng của bạn ở một chỗ.",
+  "Tạo giọng được từ tệp M4A, AAC, WMA và video, kể cả tệp M4A đã đổi đuôi thành .mp3. Trước đây các tệp này bị báo lỗi.",
+  "Chọn giọng và tốc độ ngay khi soạn bài mới, trước lần đọc đầu tiên.",
+  "Tạo xong một giọng thì gõ câu bất kỳ để nghe giọng đó đọc thử. Chọn hoặc thả nhiều bản thu cùng lúc cũng được.",
+  "Đọc bằng giọng của bạn bắt đầu nhanh như giọng có sẵn: trên máy thử, từ khoảng 8 giây còn 2,5 giây."
+ ]},
  {"version": "2.5.0", "date": "2027-01-01", "changes": [
   "Sách nói M4B có thêm ảnh bìa và tên tác giả. Mở sách EPUB thì Vang tự điền cả hai.",
   "Thêm giọng của bạn bằng tối đa 5 bản thu: từ 3 bản, Vang tự chọn bản tiêu biểu nhất để đọc theo, và báo khi một bản nghe không giống cùng một người.",
