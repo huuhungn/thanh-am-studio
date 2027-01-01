@@ -55,7 +55,7 @@ const pickFormat = async (format) => { await openExportOptions(); await page.get
 const saveAudioAs = async (format) => { await pickFormat(format); await page.getByRole('button', {name: 'Lưu âm thanh', exact: true}).click(); };
 // The start page's one button makes the segments and their takes and reads them aloud; the dock's button then says "Dừng", also while it still waits for a take.
 const readText = async (text) => { await page.getByRole('textbox', {name: 'Nội dung cần đọc'}).fill(text); await page.locator('.composer').getByRole('button', {name: 'Đọc', exact: true}).click(); };
-const playButton = (label) => page.locator(`.play-button[aria-label="${label}"]`), sounding = () => page.locator('.play-button[aria-label="Dừng"]:not(.is-waiting)');
+const playButton = (label) => page.locator(label === 'Nghe' ? '.play-button:is([aria-label="Nghe"],[aria-label="Nghe tiếp"])' : `.play-button[aria-label="${label}"]`), sounding = () => page.locator('.play-button[aria-label="Dừng"]:not(.is-waiting)');
 const stopPlaying = () => playButton('Dừng').click({timeout: 2000}).catch(() => {}); // it may already have ended
 // Opens a project from the library: the one with this name, else the newest.
 const openProject = async (name) => { await nav('Thư viện'); await (name ? page.locator('article.row').getByRole('button', {name: `Mở ${name}`, exact: true}).first() : page.locator('article.row .row-open').first()).click(); };
@@ -527,7 +527,7 @@ try {
       await picker.locator('.voice-card', {hasText: name}).click();
       await picker.getByRole('button', {name: 'Xong', exact: true}).click();
       await page.getByRole('button', {name: `Đổi giọng: ${name}`, exact: true}).waitFor({timeout: 5000});
-      await page.waitForTimeout(1500); // autosave
+      await page.waitForTimeout(4000); // autosave, and a turn of the 2.5 s job list: until it knows the last take, "Tạo giọng tất cả" leaves that segment out
     };
     await step('reference clip from preset voice', async () => {
       const pid = await project('Mẫu giọng kiểm thử', [refText], 'Trúc Ly');
