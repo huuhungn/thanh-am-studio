@@ -70,10 +70,9 @@ export function VoicesPage({chosen,draft,setDraft,kept,uses,dictionary,codeSwitc
     <VoiceFigure rings={figure} ready={draft?!!clean:true} working={making||comparing||!!lead&&jobs.some(j=>isPreview(j,lead.id)&&running(j))} level={mic?fromMic:draft?playing?level:null:speaking?level:null} className={born===id&&!draft?'is-born':''}/></button>
    {draft?<div className={`stage-words${shownName.length>28?' stage-long':''}`}><strong className="stage-name" aria-hidden="true">{shownName}</strong><p className="hint">Mỗi cái tên có một hình riêng. Bạn gõ tên, hình đổi theo.</p></div>
    :<><div className={`stage-words${shownName.length>28?' stage-long':''}`}>{own&&voice?<OwnName key={voice.id} name={voice.name} onRename={name=>void run(async()=>{await call('save_voice',{voice:{...voice,name}});await refresh();})}/>:<h2 className="stage-name">{shownName}</h2>}
-     <p className="stage-about">{voice?voiceAbout(voice):''}{id===chosen&&<span><Check size={14}/>Dùng cho bài mới</span>}</p></div>
+     <p className="stage-about">{voice?voiceAbout(voice):''}{id===chosen&&<span><Check size={14}/>Dùng cho bài mới</span>}{own&&<button type="button" className="quiet" disabled={busy} onClick={()=>void run(async()=>{if(await saveVoice(voice!))onSaved('Tệp này có bản ghi âm giọng thật. Chỉ đưa cho người bạn tin.');})}><Download size={14}/>Lưu ra tệp</button>}</p></div>
     <div className="stage-actions"><ReasonButton className="sound" blocked={sound?null:'Giọng này chưa có mẫu để nghe'} onClick={listen}>{speaking?<Square size={17} fill="currentColor"/>:<Play size={18} fill="currentColor"/>}{speaking?'Dừng':'Nghe'}</ReasonButton>
      {voice&&uses.map((u,i)=><button key={u.label} type="button" className={i?'quiet':'primary'} disabled={busy} onClick={()=>u.run(id)}>{!i&&<BookOpenText size={16}/>}{u.label}</button>)}
-     {own&&<IconButton icon={Download} label={`Lưu giọng ${voice!.name} ra tệp`} disabled={busy} onClick={()=>void run(async()=>{if(await saveVoice(voice!))onSaved('Tệp này có bản ghi âm giọng thật. Chỉ đưa cho người bạn tin.');})}/>}
      {own&&<IconButton icon={Trash2} label={`Xóa giọng ${voice!.name}`} disabled={busy} onClick={remove}/>}</div>
     {voice&&<Trial blocked={ready?null:missing} making={making} speaking={playing===TRIAL} trouble={trouble} onTry={text=>void tryOut(id,text)} onQuiet={quiet} onStop={giveUp}/>}</>}
   </section>

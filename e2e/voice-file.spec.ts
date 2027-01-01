@@ -31,16 +31,16 @@ const maker=(page:Page)=>page.getByRole('heading',{level:1,name:'Tạo giọng'}
 const own=(page:Page)=>button(page,/^Mẹ: kể/).click();
 
 test('a voice of one\'s own is saved as a file, with a word about whom to give it to',async({page})=>{
- await voices(page);await button(page,/^An/).click();await expect(button(page,/ra tệp$/),'a built-in voice is on every computer').toHaveCount(0);
- await own(page);const save=button(page,'Lưu giọng Mẹ: kể/chuyện ra tệp');await save.focus();await page.keyboard.press('Enter');
+ await voices(page);await button(page,/^An/).click();await expect(button(page,'Lưu ra tệp'),'a built-in voice is on every computer').toHaveCount(0);
+ await own(page);const save=button(page,'Lưu ra tệp');await save.focus();await page.keyboard.press('Enter');
  await expect.poll(()=>calls(page,'export_voice')).toEqual([{id:'own1',path:'D:\\usb\\Mẹ kể chuyện.vangvoice'}]);
  expect(await calls(page,'plugin:dialog|save')).toMatchObject([{options:{defaultPath:'Mẹ kể chuyện.vangvoice',filters:[{extensions:['vangvoice']}]}}]);
  await expect(page.getByText('Đã lưu Mẹ kể chuyện.vangvoice')).toBeVisible();await expect(page.getByText('Chỉ đưa cho người bạn tin.')).toBeVisible();
  await button(page,'Chép lời').click();await expect(page.getByText('Chỉ đưa cho người bạn tin.'),'it was said where it was done').toHaveCount(0);
 });
 test('a cancelled or failed save says nothing of a saved file',async({page})=>{
- await voices(page);await own(page);await set(page,{__save:null});await button(page,/ra tệp$/).click();await expect(button(page,/ra tệp$/)).toBeEnabled();expect(await calls(page,'export_voice')).toEqual([]);
- await set(page,{__save:'D:\\x.vangvoice',__refuse:'VOICE_FILE_TOO_LARGE'});await button(page,/ra tệp$/).click();await expect(page.getByRole('alert')).toContainText('vượt 500 MB');
+ await voices(page);await own(page);await set(page,{__save:null});await button(page,'Lưu ra tệp').click();await expect(button(page,'Lưu ra tệp')).toBeEnabled();expect(await calls(page,'export_voice')).toEqual([]);
+ await set(page,{__save:'D:\\x.vangvoice',__refuse:'VOICE_FILE_TOO_LARGE'});await button(page,'Lưu ra tệp').click();await expect(page.getByRole('alert')).toContainText('vượt 500 MB');
  await expect(page.getByText(/^Đã lưu/)).toHaveCount(0);await expect(page.getByText('Chỉ đưa cho người bạn tin.')).toHaveCount(0);
 });
 test('a voice file fills the form and only the user saves it, by keyboard alone',async({page})=>{
@@ -70,7 +70,8 @@ test('a form that holds something already takes a voice file as it takes any rec
 });
 test('the page with its new actions stays inside a narrow window, in the dark too',async({page})=>{
  for(const scheme of ['light','dark'] as const){await page.emulateMedia({colorScheme:scheme,reducedMotion:'reduce'});await voices(page);await own(page);
-  for(const width of [1280,360]){await page.setViewportSize({width,height:800});await expect(button(page,'Mở tệp giọng')).toBeVisible();await expect(button(page,/ra tệp$/)).toBeVisible();
-   expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth),`${scheme} ${width} px`).toBeLessThanOrEqual(0);}
+  for(const width of [1280,360]){await page.setViewportSize({width,height:800});await expect(button(page,'Mở tệp giọng')).toBeVisible();await expect(button(page,'Lưu ra tệp')).toBeVisible();
+   expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth),`${scheme} ${width} px`).toBeLessThanOrEqual(0);
+   const tops=await page.locator('.stage-actions>button').evaluateAll(b=>b.map(x=>{const r=x.getBoundingClientRect();return Math.round(r.top+r.height/2);}));expect(Math.max(...tops)-Math.min(...tops),'the actions of a voice stay on one line').toBeLessThanOrEqual(1);}
   await page.setViewportSize({width:1280,height:800});}
 });
