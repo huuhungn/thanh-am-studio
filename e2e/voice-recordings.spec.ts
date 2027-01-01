@@ -9,7 +9,7 @@ const mock=()=>{
    case 'list_projects':case 'list_jobs':return [];case 'get_settings':return {dictionary:{}};case 'list_voices':return [];case 'list_models':return w.__models;
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
    case 'plugin:dialog|open':return 'C:\\mẫu.wav';
-   case 'import_asset':return asset('a'+ ++picked);
+   case 'import_asset':return asset('a'+(w.__again??++picked)); // the id comes from the content, so the same file has the same one
    case 'get_asset':return asset(args.id);
    case 'match_recordings':return new Promise((ok,no)=>{w.__match=(odd:number[],best:number|null,bad:number[]=[])=>ok({recordings:args.assetIds.map((_:string,i:number)=>({odd:odd.includes(i),error:bad.includes(i)?'INVALID_AUDIO':null})),best});w.__matchFails=()=>no('WORKER_ERROR: x');});
    case 'save_voice':return args.voice;
@@ -52,6 +52,7 @@ test('five recordings are the most; taking all but one away brings the plain for
  await open(page);await two(page);for(const n of [3,4])await add(page,n);
  await button(page,'Chọn tệp mẫu').click();await expect(rows(page)).toHaveCount(5);await expect(button(page,'Chọn tệp mẫu')).toHaveCount(0);await expect(button(page,'Thu giọng')).toHaveCount(0);await expect(agree(page)).toBeFocused();
  await button(page,'Bỏ bản a5.wav').click();await expect(rows(page)).toHaveCount(4);await expect(button(page,'Chọn tệp mẫu')).toBeFocused();
+ await page.evaluate(()=>{(window as any).__again=2;});await button(page,'Chọn tệp mẫu').click();await expect(page.getByText('Bản thu này đã có trong danh sách.').first()).toBeVisible();await expect(rows(page)).toHaveCount(4);
  for(const n of [4,3,2])await button(page,`Bỏ bản a${n}.wav`).click();
  await expect(rows(page)).toHaveCount(0);await expect(button(page,'bản a1.wav')).toBeVisible();
 });
