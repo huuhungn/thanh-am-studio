@@ -284,7 +284,7 @@ pub fn pause_pad_samples(prev: &[f32], next: &[f32], pause_s: f64) -> usize {
     ((pause_s * SR as f64) as i64 - tail as i64 - lead as i64).max(0) as usize
 }
 
-/// `gaps_to_silence` for one gap kind.
+/// `gaps_to_silence` for one gap kind: the median pause there.
 pub fn gap_silence(gap: &str) -> f64 {
     match gap {
         "para" => 0.70,
@@ -293,15 +293,39 @@ pub fn gap_silence(gap: &str) -> f64 {
     }
 }
 
-/// `join_audio_chunks(chunks, 48000, silence_ps=gaps_to_silence(gaps))`.
-pub fn join_audio_chunks(chunks: &[Vec<f32>], gaps: &[&str]) -> Vec<f32> {
+/// How far the pauses of a person spread around their median, on a log scale: measured 0.28 at sentence ends and 0.27 at paragraph ends
+/// within each of five long Vietnamese readings (113 minutes), and 0.26 at the sentence ends inside what the model reads in one go.
+const PAUSE_SPREAD: f64 = 0.27;
+/// The fade at both ends of a join: the model may start a chunk inside its own noise, which would tick after the silence.
+const JOIN_FADE: usize = SR / 200;
+
+/// The chunks with a pause between each two. With `draw`, a source of standard normal numbers, every pause is its own length around the
+/// median of its kind, never that of the one before; without it this is `join_audio_chunks(chunks, 48000,
+/// silence_ps=gaps_to_silence(gaps))`. The pad is silence because the model leaves the same: over 23 joins of preset and cloned voices the
+/// 20 ms before one were at least 79 dB below the speech.
+pub fn join_audio_chunks(chunks: &[Vec<f32>], gaps: &[&str], mut draw: Option<&mut dyn FnMut() -> f64>) -> Vec<f32> {
     let Some(first) = chunks.first() else { return Vec::new() };
     let mut out = first.clone();
+    let mut last = f64::NAN;
     for i in 1..chunks.len() {
-        let pause_s = gaps.get(i - 1).map_or(0.0, |g| gap_silence(g));
+        let mut pause_s = gaps.get(i - 1).map_or(0.0, |g| gap_silence(g));
+        let start = out.len();
+        if let Some(draw) = &mut draw {
+            let mut z = draw().clamp(-2.0, 2.0);
+            if (z - last).abs() < 0.2 {
+                z += if last > 0.0 { -0.5 } else { 0.5 };
+            }
+            last = z;
+            pause_s *= (PAUSE_SPREAD * z).exp();
+        }
         let pad = pause_pad_samples(&chunks[i - 1], &chunks[i], pause_s);
         out.extend(std::iter::repeat(0.0f32).take(pad));
         out.extend_from_slice(&chunks[i]);
+        if draw.is_some() {
+            let ramp = |k: usize| k as f32 / JOIN_FADE as f32;
+            out[..start].iter_mut().rev().take(JOIN_FADE).enumerate().for_each(|(k, x)| *x *= ramp(k));
+            out[start + pad..].iter_mut().take(JOIN_FADE).enumerate().for_each(|(k, x)| *x *= ramp(k));
+        }
     }
     out
 }
@@ -403,6 +427,26 @@ mod tests {
             *x += end * (i as f32 * 0.1).sin();
         }
         wav
+    }
+
+    #[test]
+    fn pauses_differ_and_start_and_end_without_a_step() {
+        let chunks = vec![vec![0.2f32; 9600]; 4];
+        let gaps = ["sentence", "sentence", "minor"];
+        let rests = |wav: &[f32]| -> Vec<usize> {
+            wav.split(|x| x.abs() > 1e-4).map(<[f32]>::len).filter(|n| *n > 1000).collect()
+        };
+        assert_eq!(rests(&join_audio_chunks(&chunks, &gaps, None)), [24000, 24000, 14400]);
+        let mut zs = [0.0, 0.0, 5.0].into_iter();
+        let wav = join_audio_chunks(&chunks, &gaps, Some(&mut || zs.next().unwrap()));
+        let got = rests(&wav);
+        assert!(
+            got[0].abs_diff(24000) < 4 && got[1].abs_diff(27469) < 4,
+            "the same draw twice is not the same pause: {got:?}"
+        );
+        assert!(got[2].abs_diff(24711) < 4, "no pause is more than two spreads from its median: {got:?}");
+        let step = wav.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0f32, f32::max);
+        assert!(step < 0.001, "a step of {step} is a click");
     }
 
     #[test]

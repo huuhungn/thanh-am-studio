@@ -603,7 +603,7 @@ impl Engine {
     }
 
     /// The wrapper's `infer(text, voice=..., temperature=...)`: chunk the text, phonemise every chunk, one engine call per chunk (the
-    /// draws re-seeded first under `VANG_TTS_SEED`), then join with the boundary pauses. `call` counts the engine calls of the take.
+    /// draws re-seeded first under `VANG_TTS_SEED`), then join with pauses drawn around the median of each boundary. `call` counts the engine calls of the take.
     pub fn infer(
         &self,
         text: &str,
@@ -645,7 +645,21 @@ impl Engine {
             reading.reread += reread;
             reading.doubtful.extend(doubtful.then_some(chunk));
         }
-        reading.audio = audio::join_audio_chunks(&wavs, &gaps);
+        // VANG_TTS_EVEN_PAUSES joins as the Python worker does, for the parity harness
+        let even = std::env::var_os("VANG_TTS_EVEN_PAUSES").is_some();
+        let mut seeded = match draws {
+            Draws::Seeded(seed) => Some(Mt19937::seed(crc32(format!("{seed}|{output_name}|{call}|pauses").as_bytes()))),
+            Draws::Global(_) => None,
+        };
+        let rng = match (&mut seeded, draws) {
+            (None, Draws::Global(g)) => &mut **g,
+            (r, _) => r.as_mut().expect("a seeded stream is created above"),
+        };
+        // Box-Muller
+        let mut normal =
+            || (-2.0 * (1.0 - rng.random_sample()).ln()).sqrt() * (std::f64::consts::TAU * rng.random_sample()).cos();
+        reading.audio =
+            audio::join_audio_chunks(&wavs, &gaps, (!even).then_some(&mut normal as &mut dyn FnMut() -> f64));
         Ok(reading)
     }
 }
