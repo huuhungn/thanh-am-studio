@@ -1,9 +1,9 @@
 import {useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
-import {ArrowLeft,BookOpenText,Check,LoaderCircle,Pencil,Play,Plus,RotateCcw,Search,Square,Trash2,TriangleAlert,Upload} from 'lucide-react';
+import {ArrowLeft,BookOpenText,Check,Download,FolderOpen,LoaderCircle,Pencil,Play,Plus,RotateCcw,Search,Square,Trash2,TriangleAlert,Upload} from 'lucide-react';
 import {Channel} from '@tauri-apps/api/core';
 import {version} from '../package.json';
 import {takePeaks} from './audio';
-import {call,desktop,jobError} from './bridge';
+import {call,desktop,jobError,saveVoice} from './bridge';
 import {hasWords,uid} from './domain';
 import {VoiceFigure} from './figure';
 import {voiceRings} from './mark';
@@ -34,8 +34,8 @@ const message=(e:unknown)=>String(e instanceof Error?e.message:e);
 type Shared={voices:Voice[];jobs:Job[];/** The voice pack is there. */ready:boolean;/** Why not. */missing:string|null;/** The bar that gets the pack. */pack:React.ReactNode;busy:boolean;playing:string|null;/** How loud the voice being heard is right now, 0 to 1. */level:()=>number;
  hear:(key:string,found:VoiceSample|null,most:number)=>Promise<void>;quiet:()=>void;run:(f:()=>Promise<unknown>)=>Promise<unknown>;refresh:()=>Promise<unknown>};
 /** The page of the voices: one of them on stage, drawn large and ready to be heard, renamed or put to work, and all the others beside it. Making one of your own happens on the same stage. */
-export function VoicesPage({chosen,draft,setDraft,kept,uses,dictionary,codeSwitch,ask,onPickSample,onSaved,...shared}:Shared&{/** The voice a new reading starts with. */chosen:string;draft:VoiceDraft|null;setDraft:React.Dispatch<React.SetStateAction<VoiceDraft|null>>;/** The draft as it was left for the list of voices. */kept:React.RefObject<VoiceDraft>;
- /** What can be done with a voice, the first one first. */uses:{label:string;run:(id:string)=>void}[];dictionary:Record<string,string>;codeSwitch:boolean;ask:(text:string)=>Promise<boolean>;onPickSample:()=>void;onSaved:(text:string)=>void}){
+export function VoicesPage({chosen,draft,setDraft,kept,uses,dictionary,codeSwitch,ask,onPickSample,onOpenVoice,onSaved,...shared}:Shared&{/** The voice a new reading starts with. */chosen:string;draft:VoiceDraft|null;setDraft:React.Dispatch<React.SetStateAction<VoiceDraft|null>>;/** The draft as it was left for the list of voices. */kept:React.RefObject<VoiceDraft>;
+ /** What can be done with a voice, the first one first. */uses:{label:string;run:(id:string)=>void}[];dictionary:Record<string,string>;codeSwitch:boolean;ask:(text:string)=>Promise<boolean>;onPickSample:()=>void;/** Opens a voice file from another computer. */onOpenVoice:()=>void;onSaved:(text:string)=>void}){
  const {voices,jobs,ready,missing,pack,busy,playing,level,hear,quiet,run,refresh}=shared;
  const [shownId,setShown]=useState(chosen),[born,setBorn]=useState<string|null>(null),[making,setMaking]=useState(false),[trouble,setTrouble]=useState(''),[mic,setMic]=useState(false),micLevel=useRef(0),turn=useRef(0),made=useRef(new Map<string,string>()),stage=useRef<HTMLElement>(null);
  const voice=voices.find(v=>v.id===shownId)??voices.find(v=>v.id===chosen)??voices.find(v=>v.id===DEFAULT_VOICE),id=voice?.id??DEFAULT_VOICE,own=voice?.kind==='reference';
@@ -70,14 +70,14 @@ export function VoicesPage({chosen,draft,setDraft,kept,uses,dictionary,codeSwitc
     <VoiceFigure rings={figure} ready={draft?!!clean:true} working={making||comparing||!!lead&&jobs.some(j=>isPreview(j,lead.id)&&running(j))} level={mic?fromMic:draft?playing?level:null:speaking?level:null} className={born===id&&!draft?'is-born':''}/></button>
    {draft?<div className={`stage-words${shownName.length>28?' stage-long':''}`}><strong className="stage-name" aria-hidden="true">{shownName}</strong><p className="hint">Mỗi cái tên có một hình riêng. Bạn gõ tên, hình đổi theo.</p></div>
    :<><div className={`stage-words${shownName.length>28?' stage-long':''}`}>{own&&voice?<OwnName key={voice.id} name={voice.name} onRename={name=>void run(async()=>{await call('save_voice',{voice:{...voice,name}});await refresh();})}/>:<h2 className="stage-name">{shownName}</h2>}
-     <p className="stage-about">{voice?voiceAbout(voice):''}{id===chosen&&<span><Check size={14}/>Dùng cho bài mới</span>}</p></div>
+     <p className="stage-about">{voice?voiceAbout(voice):''}{id===chosen&&<span><Check size={14}/>Dùng cho bài mới</span>}{own&&<button type="button" className="quiet" disabled={busy} onClick={()=>void run(async()=>{if(await saveVoice(voice!))onSaved('Tệp này có bản ghi âm giọng thật. Chỉ đưa cho người bạn tin.');})}><Download size={14}/>Lưu ra tệp</button>}</p></div>
     <div className="stage-actions"><ReasonButton className="sound" blocked={sound?null:'Giọng này chưa có mẫu để nghe'} onClick={listen}>{speaking?<Square size={17} fill="currentColor"/>:<Play size={18} fill="currentColor"/>}{speaking?'Dừng':'Nghe'}</ReasonButton>
      {voice&&uses.map((u,i)=><button key={u.label} type="button" className={i?'quiet':'primary'} disabled={busy} onClick={()=>u.run(id)}>{!i&&<BookOpenText size={16}/>}{u.label}</button>)}
      {own&&<IconButton icon={Trash2} label={`Xóa giọng ${voice!.name}`} disabled={busy} onClick={remove}/>}</div>
     {voice&&<Trial blocked={ready?null:missing} making={making} speaking={playing===TRIAL} trouble={trouble} onTry={text=>void tryOut(id,text)} onQuiet={quiet} onStop={giveUp}/>}</>}
   </section>
   {draft?<Maker {...shared} sample={lead} match={match} comparing={comparing} draft={draft} setDraft={setDraft} onPickSample={onPickSample} onMic={onMic} onSaved={saved} onBack={()=>{quiet();kept.current=draft;setDraft(null);}}/>
-  :<section className="voice-library" aria-labelledby="voices-title"><h1 id="voices-title" className="page-title">Giọng</h1>{pack}
+  :<section className="voice-library" aria-labelledby="voices-title"><div className="voices-head"><h1 id="voices-title" className="page-title">Giọng</h1>{desktop&&<button type="button" className="quiet" disabled={busy} onClick={onOpenVoice}><FolderOpen size={16}/>Mở tệp giọng</button>}</div>{pack}
    {desktop||voices.length?<Library voices={voices} current={id} playing={playing===TRIAL?id:playing} onPick={choose} onNew={()=>setDraft(kept.current)}/>:<p className="hint">Các giọng chỉ có trong bản cài trên Windows.</p>}</section>}
  </div>;
 }
