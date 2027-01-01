@@ -30,7 +30,7 @@ test('one recording stays the plain form and is saved without the new field',asy
  await button(page,'Chọn tệp có sẵn').click();await expect(page.getByText('bản a1.wav')).toBeVisible();await expect(rows(page)).toHaveCount(0);
  const one=page.getByRole('checkbox',{name:'Tôi có quyền dùng giọng trong mẫu này.'});await one.check();
  await button(page,'Chọn tệp khác').click();await expect(page.getByText('bản a2.wav'),'another file replaces the one').toBeVisible();await expect(one,'the agreement was for the other file').not.toBeChecked();await expect(page.getByText('bản a1.wav')).toHaveCount(0);
- await page.getByLabel('Tên giọng').fill('Một');await page.getByRole('checkbox',{name:'Tôi có quyền dùng giọng trong mẫu này.'}).check();await button(page,'Thêm giọng').click();
+ await page.getByLabel('Tên giọng').fill('Một');await page.getByRole('checkbox',{name:'Tôi có quyền dùng giọng trong mẫu này.'}).check();await answer(page,[],0);await button(page,'Thêm giọng').click();
  await expect.poll(()=>calls(page,'save_voice')).toEqual([{voice:{id:expect.any(String),name:'Một',kind:'reference',engine_voice_id:null,reference_asset_id:'a2',consent:true}}]);
  expect((await calls(page,'match_recordings')).slice(0,2),'each is checked by itself').toEqual([{assetIds:['a1']},{assetIds:['a2']}]);
 });
@@ -112,6 +112,7 @@ test('the cleaning waits for the check of a single file, so that only one of the
  await open(page);await button(page,'Chọn tệp có sẵn').click();await expect.poll(async()=>(await calls(page,'match_recordings')).length).toBe(1);
  await page.waitForTimeout(300);expect(await cleaned()).toEqual([]);
  const line=page.locator('.sample-row [role=status]').first();await expect(line).toHaveText('Đang chờ đến lượt làm sạch…');await expect(page.getByText('Đang so các bản thu…')).toHaveCount(0);
+ await page.getByLabel('Tên giọng').fill('Mẹ');await page.getByRole('checkbox',{name:/^Tôi có quyền/}).check();await button(page,'Thêm giọng').click({force:true});expect(await calls(page,'save_voice'),'a voice saved now would never be cleaned').toEqual([]);
  await answer(page,[],0);await expect.poll(cleaned).toEqual(['a1']);
  await button(page,'Chọn tệp khác').click();await expect.poll(async()=>(await calls(page,'match_recordings')).length).toBe(2);await page.waitForTimeout(300);expect(await cleaned()).toEqual(['a1']);
  await page.evaluate(()=>(window as any).__matchFails());await expect.poll(cleaned).toEqual(['a1','a2']);

@@ -730,14 +730,15 @@ fn middle(like: &[Option<Vec<f32>>], fit: impl Fn(usize) -> bool) -> Option<usiz
     })
 }
 
-/// The recording to read from: the `middle` one of all, unless that is clipped or short and another one is neither. A quiet one may lead: the engine
-/// evens the level out, while noise, which does more harm, is not among the `problems`. Of three or more, the other one must sound like the person
-/// the `middle` one of all is: two clipped recordings of one person do not make way for a good one of somebody else.
+/// The recording to read from: the `middle` one of those without a problem, else of those that are only quiet (the engine evens the level out), else
+/// of all. Of three or more it must sound like the person the `middle` one of all is: two clipped recordings of one person do not make way for a
+/// good one of somebody else.
 fn leader(like: &[Option<Vec<f32>>], problems: &[Option<&str>]) -> Option<usize> {
     let all = middle(like, |_| true)?;
     let several = like.iter().flatten().count() > 2;
     let same = |i: usize| like[i].as_ref().is_some_and(|row| row[all] >= SAME_PERSON);
-    middle(like, |i| !matches!(problems[i], Some("clipped" | "short")) && (!several || same(i))).or(Some(all))
+    let of = |problem| middle(like, |i| problems[i] == problem && (!several || same(i)));
+    of(None).or_else(|| of(Some("quiet"))).or(Some(all))
 }
 
 /// Which recordings do not sound like the person of the one that leads (so of two that differ it is the second).
@@ -906,11 +907,14 @@ mod tests {
     }
 
     #[test]
-    fn a_quiet_recording_may_lead() {
-        // the cosines of a quiet recording and one in noise as loud as the speech, which has no `problem` but makes a far worse voice
-        let quiet_and_noisy = [Some(vec![1.0f32, 0.85]), Some(vec![0.85, 1.0])];
-        assert_eq!(leader(&quiet_and_noisy, &[Some("quiet"), None]), Some(0));
-        assert_eq!(leader(&quiet_and_noisy, &[Some("quiet"), Some("clipped")]), Some(0));
+    fn a_quiet_recording_leads_only_when_there_is_no_good_one() {
+        // somebody is told that the first is quiet and adds a good one; with the cosine measured, and with that of a file of noise only
+        for like in [0.85f32, 0.06] {
+            let two = [Some(vec![1.0, like]), Some(vec![like, 1.0])];
+            let lead = leader(&two, &[Some("quiet"), None]);
+            assert_eq!((lead, odd_ones(&two, lead)), (Some(1), vec![like < SAME_PERSON, false]));
+            assert_eq!(leader(&two, &[Some("clipped"), Some("quiet")]), Some(1));
+        }
     }
 
     #[test]
