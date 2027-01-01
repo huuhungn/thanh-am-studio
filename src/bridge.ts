@@ -1,4 +1,4 @@
-import {invoke,convertFileSrc,isTauri} from '@tauri-apps/api/core';
+import {Channel,convertFileSrc,invoke,isTauri} from '@tauri-apps/api/core';
 import {open,save} from '@tauri-apps/plugin-dialog';
 import {uid} from './domain';
 import {UTF8_HINT} from './csv';
@@ -56,6 +56,8 @@ export async function call<T>(command:string,args:Record<string,unknown>={}):Pro
  default:throw Error('Việc này cần bản cài trên Windows.');
  }return result as T;
 }
+/** The sound of a take while it is made: `onSound` gets it bit by bit and an empty bit once the take is there. False when the job is over already. */
+export const hearTake=(jobId:string,onSound:(wav:ArrayBuffer)=>void)=>invoke<boolean>('hear_take',{jobId,onAudio:new Channel<ArrayBuffer>(onSound)});
 export const mediaUrl=(path:string)=>desktop?convertFileSrc(path):path;
 export async function pickFiles(kind:'text'|'audio'|'csv'|'image',multiple=false):Promise<string[]>{
  if(!desktop)throw Error('Chọn tệp từ máy cần bản cài trên Windows.');

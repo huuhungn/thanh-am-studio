@@ -5,7 +5,7 @@ import {AudioLines,BookOpen,Check,Download,FileAudio,FileText,FolderOpen,History
 import type {LucideIcon} from 'lucide-react';
 import {ProgressBarStatus,getCurrentWindow} from '@tauri-apps/api/window';
 import {getCurrentWebview} from '@tauri-apps/api/webview';
-import {askUser,SAVED_EVENT,call,desktop,jobError,vietnamese,mediaUrl,openCsv,pickAudioPath,pickFiles,playError,saveAudio,saveAudioFiles,saveDiagnostics,saveText} from './bridge';
+import {askUser,SAVED_EVENT,call,desktop,hearTake,jobError,vietnamese,mediaUrl,openCsv,pickAudioPath,pickFiles,playError,saveAudio,saveAudioFiles,saveDiagnostics,saveText} from './bridge';
 import {dictionaryToCsv,importSummary,mergeDictionary,parseDictionaryCsv} from './csv';
 import {mergeSpeaker,slotsOf,speakerColors,speakerPayload,speakerStats,speakerVars,speakingTime,withSpeakerSlots} from './speakers';
 import type {SpeakerStat} from './speakers';
@@ -21,7 +21,7 @@ import {BusyIndicator,Empty,IconButton,MenuButton,NARROW,NumberField,ReasonBubbl
 import {formatBytes,modelSize,plainModel,starterIds,sttDefault} from './models';
 import {CHANGELOG} from './changelog';
 import type {ChangelogEntry} from './changelog';
-import {LEVELS,loudness,preview,stopPreview,takePeaks} from './audio';
+import {LEVELS,loudness,preview,previewComing,stopPreview,takePeaks} from './audio';
 import {SegmentRow,speedOptions} from './SegmentRow';
 import {keepPlace,minutesLeft,placeOf,resumeAt} from './reading';
 import type {Place} from './reading';
@@ -329,7 +329,7 @@ export default function App(){
  useEffect(()=>{for(const [id,{was,key}] of rereads.current){const all=projectRef.current?.segments??[],now=all.find(s=>s.id===id),take=now?.takes.at(-1);if(now&&(!take||take.id===was.takes.at(-1)?.id))continue;rereads.current.delete(id);if(!now||now.selected_take_id!==was.selected_take_id||keyOf(now)!==key)continue;const n=all.indexOf(now)+1;if(takeSummary(take)?.tone==='warn'){setNotice(`Bản đọc mới của đoạn ${n} vẫn có chỗ nghi. Hãy nghe so các bản ở thanh dưới.`);continue;}useTake(id,take!.id);setNotice(`Đoạn ${n} đã dùng bản đọc mới.`);}},[project]);
  async function generate(segments:Segment[],outdated?:string[]){
   for(const s of segments)rereads.current.delete(s.id);const todo=segments.filter(s=>hasWords(s.text)),asks=todo.map(s=>{const a={key:keyOf(s),job:null as string|null,auto:!!outdated};asked.current.set(s.id,a);return a;}),dropped=(i:number)=>asks[i].auto&&asked.current.get(todo[i].id)!==asks[i]; // asked for again with other words, or given up, while this loop was still busy
-  try{await saveProject();const {id:projectId,dictionary:own}=projectRef.current!,dictionary={...appDictionary,...own};for(const id of outdated??[])await call('cancel_job',{id}).catch(()=>{});for(const [i,segment] of todo.entries()){if(projectRef.current?.id!==projectId){for(const s of todo)if(!asked.current.get(s.id)?.job)asked.current.delete(s.id);break;}if(dropped(i))continue;const voice=voices.find(v=>v.id===segment.voice_id);const job=await call<Job|null>('enqueue_job',{kind:'tts',projectId,payload:{segment_id:segment.id,text:normalizeText(segment.text,dictionary,{codeSwitch}),voice_id:segment.voice_id,speed:segment.speed??1,reference_asset_id:voice?.reference_asset_id??null,check:autoCheck&&whisperReady}});if(job){asks[i].job=job.id;if(dropped(i))await call('cancel_job',{id:job.id}).catch(()=>{});}}await refresh();}
+  try{await saveProject();const {id:projectId,dictionary:own}=projectRef.current!,dictionary={...appDictionary,...own};for(const id of outdated??[])await call('cancel_job',{id}).catch(()=>{});for(const [i,segment] of todo.entries()){if(projectRef.current?.id!==projectId){for(const s of todo)if(!asked.current.get(s.id)?.job)asked.current.delete(s.id);break;}if(dropped(i))continue;const voice=voices.find(v=>v.id===segment.voice_id);const job=await call<Job|null>('enqueue_job',{kind:'tts',projectId,payload:{segment_id:segment.id,text:normalizeText(segment.text,dictionary,{codeSwitch}),voice_id:segment.voice_id,speed:segment.speed??1,reference_asset_id:voice?.reference_asset_id??null,check:autoCheck&&whisperReady}});if(job){asks[i].job=job.id;if(dropped(i))await call('cancel_job',{id:job.id}).catch(()=>{});else listen(segment.id,job.id);}}await refresh();}
   catch(e){for(const [i,s] of todo.entries()){if(asked.current.get(s.id)!==asks[i])continue;asked.current.delete(s.id);if(asks[i].auto&&asks[i].job)void call('cancel_job',{id:asks[i].job}).catch(()=>{});}throw e;}
  }
  // A project taken from the store replaces the shown one: no unsaved edit, no undo history, and the save state says why.
@@ -412,8 +412,10 @@ export default function App(){
  const needsAudio=(s:Segment)=>{if(!hasWords(s.text))return false;const t=using(s);if(!t)return true;if(ttsBlock)return false;const key=keyOf(s),was=madeKey(t.asset_id);return (was===null?isStale(s):was!==key)&&s.kept!==`${t.id}\0${key}`;}; // another pause or punctuation mark counts too; `kept`: the user chose this take although it reads something else
  const canRead=(s:Segment)=>!!using(s)||hasWords(s.text)&&(!ttsBlock||voiceDownloading);
  const resume=activeTake&&!needsAudio(active!)?resumeAt(place,active!.id,activeTake.id,active!.trim_start_ms,active!.trim_end_ms??activeTake.duration_ms):0;
- const sounding=playing||!!reading,waiting=!!reading&&!playing&&!!active&&needsAudio(active);
- function endReading(){readRef.current=null;setReading(null);}
+ // `coming`: what sounds is a take that is still being made, or has not come from the store yet.
+ const sounding=playing||!!reading,coming=playing&&playFrom?.take==='',waiting=!!reading&&!playing&&!!active&&needsAudio(active);
+ const hearing=useRef<string|null>(null),playingRef=useRef(false);playingRef.current=playing;
+ function endReading(){readRef.current=hearing.current=null;setReading(null);}
  /** Remembers where the voice is, for the next press and the next time the project is opened. */
  function leavePlace(p:Place|null){setPlace(p);if(projectRef.current)keepPlace(projectRef.current.id,p);}
  // Noted every second while a segment is read, and once more when it stops: the window may be hidden, closed or lost at any moment, and there are many ways to stop.
@@ -427,13 +429,20 @@ export default function App(){
  function halt(why=''){stopSound();dropSave();if(why)setError(why);}
  const waits=(id:string)=>(jobs.find(j=>j.id===id)?.status??'queued')==='queued'; // one asked for since the last poll is not in the list yet
  /** Gives up a pending save together with the audio it asked for that nobody has started to make; a big book has thousands of such jobs. */
- function dropSave(){
-  if(!pendingSave)return;setPendingSave(null);const jobIds:string[]=[];
-  for(const [id,a] of asked.current)if(a.auto){asked.current.delete(id);if(a.job&&waits(a.job))jobIds.push(a.job);}
-  void Promise.all(jobIds.map(id=>call('cancel_job',{id}).catch(()=>{}))).then(refresh).catch(()=>{});
+ function dropSave(){if(!pendingSave)return;setPendingSave(null);dropAsked(()=>true,waits);}
+ /** Forgets the audio a reading or a save asked for `of` these segments, and takes the jobs `gone` allows off the queue. */
+ function dropAsked(of:(segment:string)=>boolean,gone:(job:string)=>boolean){
+  const jobIds:string[]=[];for(const [id,a] of asked.current)if(a.auto&&of(id)){asked.current.delete(id);if(a.job&&gone(a.job))jobIds.push(a.job);}
+  if(jobIds.length)void Promise.all(jobIds.map(id=>call('cancel_job',{id}).catch(()=>{}))).then(refresh).catch(()=>{});
+ }
+ /** Has the segment that is read heard while its audio is still made. The finished take goes on where its sound runs out, and takes over from the start when there is none (a changed speed, a fade, a slow computer). */
+ function listen(id:string,job:string){
+  const s=projectRef.current?.segments.find(x=>x.id===id);if(!s||readRef.current!==id||hearing.current===job||playingRef.current||startAt.current||s.fade_in_ms||s.fade_out_ms)return;hearing.current=job;
+  const quiet=()=>{setPlayFrom(null);setPlaying(false);},give=previewComing(s.gain_db,gapRef.current,{sound:ms=>{gapRef.current=startAt.current=0;setPlaying(true);setPlayFrom({t0:performance.now(),ms,start:0,take:''});},short:ms=>{startAt.current=Math.max(1,ms-100);quiet();},end:()=>{quiet();advanceRef.current();}});
+  void hearTake(job,wav=>{if(!wav.byteLength)void refresh().catch(()=>{});give(wav);}).then(on=>on===false?refresh():undefined).catch(()=>{});
  }
  function goTo(id:string){readRef.current=id;setReading(id);setSelected(id);}
- function begin(id:string,ms=0){if(stopTime&&Date.now()>=stopTime)setStopTime(null);if(!ms)leavePlace({seg:id,take:null,ms:0});for(const [seg,a] of asked.current)if(ENDED_BADLY.includes(jobs.find(j=>j.id===a.job)?.status??''))asked.current.delete(seg);stopVoice();gapRef.current=0;readFrom.current=id;setAudition(null);goTo(id);startAt.current=ms;if(dirtyRef.current)void saveProject().catch(()=>{});} // the autosave effect reports a save that keeps failing
+ function begin(id:string,ms=0){if(stopTime&&Date.now()>=stopTime)setStopTime(null);if(!ms)leavePlace({seg:id,take:null,ms:0});for(const [seg,a] of asked.current)if(ENDED_BADLY.includes(jobs.find(j=>j.id===a.job)?.status??''))asked.current.delete(seg);stopVoice();gapRef.current=0;readFrom.current=id;setAudition(null);const all=projectRef.current?.segments??[],soon=new Set(all.slice(all.findIndex(s=>s.id===id)).filter(canRead).slice(0,AHEAD).map(s=>s.id));if(!pendingSave)dropAsked(s=>!soon.has(s),()=>true);/* nobody waits for the rest of an older reading */goTo(id);startAt.current=ms;if(dirtyRef.current)void saveProject().catch(()=>{});} // the autosave effect reports a save that keeps failing
  /** The play button, Space and a row's own button: stops what sounds, or reads on. A row reads from its start; the play button goes on where the voice was stopped. */
  function toggle(id?:string){
   if(sounding){const same=!id||id===active?.id;stopSound();if(same)return;}
@@ -465,9 +474,11 @@ export default function App(){
   if(ask.length)void generate(ask,outdated).catch(e=>halt(errorText(e)));
  });
  // Plays the segment being read once its audio is there, after the pause that belongs to the one before it.
+ useEffect(()=>{const job=waiting&&page==='tts'&&asked.current.get(reading!)?.job;if(job)listen(reading!,job);});
+ useEffect(()=>{if(coming&&activeTake&&!needsAudio(active!))setPlayFrom({...playFrom!,take:activeTake.id});});
  const ready=page==='tts'&&!!reading&&reading===active?.id&&!playing&&!!activeTake&&!needsAudio(active);
  useEffect(()=>{if(!ready)return;if(stopTime&&Date.now()>=stopTime){setStopTime(null);endReading();return;}const t=setTimeout(()=>{const ms=startAt.current;startAt.current=0;void playTake(activeTake!,ms,()=>advanceRef.current()).catch(e=>{endReading();setError(errorText(e));});},gapRef.current);return()=>clearTimeout(t);},[ready,reading,activeTake?.id]);
- useEffect(()=>{if(!waiting&&!pendingSave)return;let on=false;const t=setInterval(()=>{if(on)return;on=true;void refresh().catch(()=>{}).finally(()=>{on=false;});},700);return()=>clearInterval(t);},[waiting,pendingSave]); // someone is waiting for it: look more often than the 2.5 s poll
+ useEffect(()=>{if(!waiting&&!coming&&!pendingSave)return;let on=false;const t=setInterval(()=>{if(on)return;on=true;void refresh().catch(()=>{}).finally(()=>{on=false;});},700);return()=>clearInterval(t);},[waiting,coming,pendingSave]); // someone is waiting for it: look more often than the 2.5 s poll
  useEffect(()=>{if(reading)scrollToSegment(document.querySelector('.segment.selected'),'nearest');},[reading]);
  const comparing=!!shown&&shown.id!==activeTake?.id,firstReadable=project?.segments.slice(Math.max(0,project.segments.findIndex(s=>s.id===active?.id))).some(canRead)??false,playBlock=comparing||firstReadable?null:ttsBlock??'Chưa có chữ để đọc';
  playRef.current=sounding||!playBlock?()=>toggle():null;
@@ -506,7 +517,7 @@ export default function App(){
  useLayoutEffect(()=>{const label=refocus.current;refocus.current=null;if(label)[...document.querySelectorAll<HTMLElement>('.segment-detail select,.segment-detail input,.segment-detail summary')].find(c=>controlLabel(c)===label)?.focus();},[narrow]);
  // The words light up over the row's own text while it sounds: at their real times when the take was checked, spread over the speech by length when not. Nothing when the take reads other words than the text.
  const karaokeEl=useMemo(()=>{
-  if(!playing||!active||!shown||staleTake({...active,selected_take_id:shown.id},sent,dictionary))return null;
+  if(!playing||coming||!active||!shown||staleTake({...active,selected_take_id:shown.id},sent,dictionary))return null;
   return <Karaoke parts={karaokeParts(active.text,shown.check&&!shown.check.error?shown.check.words??[]:[],shown.speech_start_ms??0,shown.speech_end_ms??shown.duration_ms)} from={playFrom}/>;
  },[playing,shown,playFrom,active?.text,sent,dictKey]);
  const inRow=narrow&&panel?segmentPart:null,rowExtra=useMemo(()=>karaokeEl||inRow?<>{karaokeEl}{inRow}</>:null,[karaokeEl,inRow]); // referentially stable: a new element re-renders the row
@@ -577,7 +588,7 @@ export default function App(){
       <ReasonButton className="outlined" blocked={allBlock} disabled={busy} onClick={()=>void run(()=>generate(unread))}><WandSparkles size={16}/>Tạo giọng tất cả</ReasonButton></section>
      <section><details className="more" open={showDictionary} onToggle={e=>setShowDictionary(e.currentTarget.open)}><summary>Từ điển phát âm</summary><DictionaryEditor entries={project?.dictionary??{}} hint="Áp dụng cho dự án này và được ưu tiên hơn từ điển chung. Chữ bạn viết luôn được giữ nguyên." onAdd={(k,v)=>void run(()=>addProjectEntry(k,v))} onRemove={k=>mutate(p=>{const d={...p.dictionary};delete d[k];return {...p,dictionary:d};})} onImport={()=>void run(()=>importDictionary('project'))} onExport={()=>void run(()=>saveText(`${fileName(project?.name??'')} - từ điển.csv`,dictionaryToCsv(project?.dictionary??{})))}/></details></section>
     </aside>}</div>
-    <Dock active={active} shown={shown} peaks={peaks} from={playFrom} resume={comparing?0:resume} trimmed={active&&shown&&shown.id!==activeTake?.id?{...active,...takeTrim(shown,active.fade_in_ms+active.fade_out_ms)}:active} sounding={sounding} waiting={waiting} playBlock={playBlock} status={dockStatus} voice={activeVoices.size>1&&cast.length<2?'Nhiều giọng':voiceName(active?.voice_id??null,voices)} canPick={voices.length>0} saving={saving} saveBlock={saveBlock} busy={busy} saveHint={`Lưu thành ${format.toUpperCase()}${exportHint?` · ${exportHint}`:''}`}
+    <Dock active={active} shown={shown} peaks={peaks} from={coming&&shown?null:playFrom} resume={comparing?0:resume} trimmed={active&&shown&&shown.id!==activeTake?.id?{...active,...takeTrim(shown,active.fade_in_ms+active.fade_out_ms)}:active} sounding={sounding} waiting={waiting} playBlock={playBlock} status={dockStatus} voice={activeVoices.size>1&&cast.length<2?'Nhiều giọng':voiceName(active?.voice_id??null,voices)} canPick={voices.length>0} saving={saving} saveBlock={saveBlock} busy={busy} saveHint={`Lưu thành ${format.toUpperCase()}${exportHint?` · ${exportHint}`:''}`}
      options={<><label className="field">Định dạng<select aria-label="Định dạng âm thanh" title={dubOn||chaptersOn?`Bỏ chọn “${dubOn?'Theo mốc phụ đề':'Mỗi chương một tệp'}” để lưu M4B.`:undefined} value={format} onChange={e=>setFormat(e.target.value as Format)}>{Object.entries(FORMATS).map(([id,label])=><option key={id} value={id} disabled={id==='m4b'&&(dubOn||chaptersOn)}>{label}</option>)}</select></label>
       {format==='mp4'&&<label className="field">Khung hình<select value={shape} title="Dọc cho TikTok và Reels, ngang cho YouTube. Chữ sáng lên theo giọng đọc." onChange={e=>{setShape(e.target.value as Shape);setPref('vang-video-shape',e.target.value);}}>{Object.entries(SHAPES).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>}
       {format==='m4b'&&<BookOptions project={project!} busy={busy} run={work=>void run(work)} onChange={(patch,key)=>{if(projectRef.current?.id===project!.id)mutate(p=>({...p,...patch}),key);}}/>}

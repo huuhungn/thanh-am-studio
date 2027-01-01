@@ -23,7 +23,7 @@ fn play(exe:&Path,role:&str,line:&str,kept:Option<&std::sync::mpsc::Receiver<Str
  let req:Value=serde_json::from_str(line).unwrap();if req["operation"]=="warm"{fs::write(exe.with_file_name("warm"),"").unwrap();emit(&req["id"],json!({"event":"result","result":{}}));return}
  let dir=exe.parent().unwrap();let id=req["id"].clone();let out=PathBuf::from(req["output_dir"].as_str().unwrap());
  let items:Vec<Value>=req["payload"]["items"].as_array().cloned().unwrap_or_default();
- let call=json!({"role":role,"operation":req["operation"],"outputs":items.iter().map(|i|i["output_name"].clone()).collect::<Vec<_>>(),"diarize":req["payload"]["diarize_model_path"].is_string(),"recordings":req["payload"]["reference_paths"],"process":std::process::id(),"kept":kept.is_some(),"aloud":items.iter().all(|i|i["aloud"]==true)});
+ let call=json!({"role":role,"operation":req["operation"],"outputs":items.iter().map(|i|i["output_name"].clone()).collect::<Vec<_>>(),"diarize":req["payload"]["diarize_model_path"].is_string(),"recordings":req["payload"]["reference_paths"],"process":std::process::id(),"kept":kept.is_some(),"aloud":req["payload"]["items"][0]["aloud"]});
  let mut calls=fs::OpenOptions::new().create(true).append(true).open(dir.join("calls.jsonl")).unwrap();writeln!(calls,"{call}").unwrap();
  let script:Value=serde_json::from_str(&fs::read_to_string(dir.join("script.json")).unwrap()).unwrap();
  for a in script.as_array().unwrap(){
@@ -118,15 +118,36 @@ fn a_stopped_reading_ends_its_worker_and_a_missing_voice_is_named(){
 }
 /// The processes of the native worker that read, and whether each was the kept reader.
 fn readers(e:&Env)->Vec<(u64,bool)>{e.calls("rust").iter().map(|c|(c["process"].as_u64().unwrap(),c["kept"]==true)).collect()}
-fn the_kept_reader_reads_again_and_again_and_only_few_takes_hold_it_up(){
+fn a_take_is_heard_while_it_is_made_until_it_has_to_begin_again(){
+ let (a,b,wait)=(json!({"do":"sound","index":0,"bit":"a"}),json!({"do":"sound","index":0,"bit":"b"}),json!({"do":"sleep","ms":1000}));
+ let listen=|e:&Env,id:&str|{let heard=Arc::new(std::sync::Mutex::new(Vec::new()));let to=heard.clone();let on=e.rt.hear(&e.store,id,Box::new(move|w|to.lock().unwrap().push(String::from_utf8(w).unwrap()))).unwrap();(heard,on)};
+ let job=|e:&Env|e.store.enqueue("tts",None,json!({"text":"câu"})).unwrap()["id"].as_str().unwrap().to_string();
+ let e=setup(json!([a,wait,b,item(0),ok(json!({}))]),json!([]));e.rt.keep_reader(60);let id=job(&e);let (early,on)=listen(&e,&id);assert!(on);
+ thread::scope(|t|{
+  t.spawn(||e.rt.run_next(&e.store).unwrap());
+  // One who comes later hears it from its start, and in place of the first.
+  while early.lock().unwrap().is_empty(){thread::sleep(Duration::from_millis(5))}
+  let (late,on)=listen(&e,&id);assert!(on);while e.store.job(&id).unwrap()["status"]!="succeeded"{thread::sleep(Duration::from_millis(5))}thread::sleep(Duration::from_millis(100));
+  assert_eq!((late.lock().unwrap().join(","),early.lock().unwrap().join(",")),("a,b,".into(),"a".into()));
+ });
+ assert_eq!((listen(&e,&id).1,e.calls("rust")[0]["aloud"].clone(),took(&e.store.job(&id).unwrap())),(false,json!("take"),"rust".into()));assert!(e.rt.hear(&e.store,"no such job",Box::new(|_|{})).is_err());
+ // Python reads it from the start: what was heard has no end, and nothing of the new take follows it.
+ let e=setup(json!([a,{"do":"exit","code":101}]),json!([item(0),ok(json!({}))]));e.rt.keep_reader(60);let id=job(&e);let heard=listen(&e,&id).0;e.rt.run_next(&e.store).unwrap();
+ assert_eq!((heard.lock().unwrap().join(","),took(&e.store.job(&id).unwrap())),("a".into(),"python".into()));
+ // The command line listens to nobody and keeps no reader.
+ let e=setup(json!([item(0),ok(json!({}))]),json!([]));e.tts(1).1.unwrap();assert!(e.calls("rust")[0]["aloud"].is_null());
+}
+fn the_kept_reader_reads_again_and_again_one_take_at_a_time(){
  let e=setup(json!([{"do":"once"},item(0),ok(json!({}))]),json!([]));e.rt.keep_reader(60);
  for _ in 0..2{let (heard,r)=read(&e,1,&||false);r.unwrap();assert_eq!(heard,["rust"]);}
- let (jobs,r)=e.tts(3);r.unwrap();assert!(jobs.iter().all(|j|j["status"]=="succeeded"&&took(j)=="rust"&&j["result"]["engine"]=="rust"));
- let few=readers(&e);assert_eq!(few.len(),3);assert!(few.iter().all(|r|*r==(few[0].0,true)),"{few:?}");
- let (jobs,r)=e.tts(4);r.unwrap();assert!(jobs.iter().all(|j|j["status"]=="succeeded"));assert!(!readers(&e)[3].1,"a long batch has a process of its own");
+ let waiting=|n:usize|for _ in 0..n{e.store.enqueue("tts",None,json!({"text":"câu"})).unwrap();};
+ waiting(1);assert!(e.rt.run_next(&e.store).unwrap());let one=readers(&e);assert_eq!(one.len(),3);assert!(one.iter().all(|r|*r==(one[0].0,true)),"{one:?}");
+ // While it is there, those that wait go one by one, so that one can be called off; where it is not, they share a process of their own.
+ waiting(2);assert!(e.rt.run_next(&e.store).unwrap());assert_eq!(e.store.list_jobs().unwrap().iter().filter(|j|j["status"]=="queued").count(),1);e.store.cancel_queued().unwrap();
+ let (jobs,r)=e.tts(4);r.unwrap();assert!(jobs.iter().all(|j|j["status"]=="succeeded"&&took(j)=="rust"&&j["result"]["engine"]=="rust"));assert!(!readers(&e)[4].1,"a batch has a process of its own");
  // Another choice of the user, or an update, ends it; the next reading has a new one.
- e.rt.let_go();let (_,r)=e.tts(1);r.unwrap();let all=readers(&e);assert!(all[4].1&&all[4].0!=few[0].0);
- e.rt.keep_reader(0);let (_,r)=e.tts(1);r.unwrap();assert!(!readers(&e)[5].1);assert!(e.log().is_empty());
+ e.rt.let_go();let (_,r)=e.tts(1);r.unwrap();let all=readers(&e);assert!(all[5].1&&all[5].0!=one[0].0);
+ e.rt.keep_reader(0);let (_,r)=e.tts(1);r.unwrap();assert!(!readers(&e)[6].1);waiting(2);assert!(e.rt.run_next(&e.store).unwrap());assert!(!e.rt.run_next(&e.store).unwrap());assert!(e.log().is_empty());
 }
 fn a_stopped_reading_leaves_the_kept_reader_to_the_next_one_even_when_that_has_begun(){
  let e=setup(json!([{"do":"once"},item(0),{"do":"sleep","ms":60000}]),json!([]));e.rt.keep_reader(60);let start=std::time::Instant::now();
@@ -443,7 +464,8 @@ fn main(){
   ("a_reading_is_heard_while_it_is_made_and_from_its_start_when_python_takes_over",a_reading_is_heard_while_it_is_made_and_from_its_start_when_python_takes_over),
   ("a_reading_skips_what_has_no_words_and_says_why_when_nothing_has",a_reading_skips_what_has_no_words_and_says_why_when_nothing_has),
   ("a_stopped_reading_ends_its_worker_and_a_missing_voice_is_named",a_stopped_reading_ends_its_worker_and_a_missing_voice_is_named),
-  ("the_kept_reader_reads_again_and_again_and_only_few_takes_hold_it_up",the_kept_reader_reads_again_and_again_and_only_few_takes_hold_it_up),
+  ("the_kept_reader_reads_again_and_again_one_take_at_a_time",the_kept_reader_reads_again_and_again_one_take_at_a_time),
+  ("a_take_is_heard_while_it_is_made_until_it_has_to_begin_again",a_take_is_heard_while_it_is_made_until_it_has_to_begin_again),
   ("a_stopped_reading_leaves_the_kept_reader_to_the_next_one_even_when_that_has_begun",a_stopped_reading_leaves_the_kept_reader_to_the_next_one_even_when_that_has_begun),
   ("a_kept_reader_that_hangs_fails_or_is_gone_is_replaced",a_kept_reader_that_hangs_fails_or_is_gone_is_replaced),
   ("the_voice_is_loaded_before_a_reading_when_it_may_stay",the_voice_is_loaded_before_a_reading_when_it_may_stay)];

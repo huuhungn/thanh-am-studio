@@ -157,24 +157,29 @@ mod tts {
             }
         }
 
-        kept.send(&request("aloud", "aloud", &[long]));
+        // The second has chunks with the pauses between them, a text that is heard only when it is done, a pause mark and silence at its end.
+        let many = format!("Chương một.\n\n{long} {long} {long}\n\nHết rồi. [nghỉ 1s] Chào các bạn nhé. [nghỉ 0.5s]");
+        kept.send(&request("aloud", "aloud", &[long, &many]));
         let samples = |path: &str| {
             let wav = std::fs::read(path).unwrap();
             let data = wav.windows(4).position(|w| w == b"data").unwrap() + 8;
             wav[data..].to_vec()
         };
-        let (mut heard, mut whole) = (Vec::new(), Vec::new());
+        let (mut heard, mut whole) = ([Vec::new(), Vec::new()], [Vec::new(), Vec::new()]);
         loop {
             let e = kept.2.recv_timeout(Duration::from_secs(120)).unwrap();
+            let i = e["index"].as_u64().unwrap_or(0) as usize;
             if let Some(bit) = e["sound"].as_str() {
-                heard.extend(samples(bit));
+                heard[i].extend(samples(bit));
             } else if let Some(path) = e["result"]["path"].as_str() {
-                whole = samples(path);
+                whole[i] = samples(path);
             } else if e["event"] == "result" {
                 break;
             }
         }
         // A computer that reads slower than one listens gives the whole only.
-        assert!(!whole.is_empty() && (heard.is_empty() || heard == whole), "{} of {} bytes", heard.len(), whole.len());
+        for (heard, whole) in heard.iter().zip(&whole) {
+            assert!(!whole.is_empty() && (heard.is_empty() || heard == whole), "{} of {}", heard.len(), whole.len());
+        }
     }
 }

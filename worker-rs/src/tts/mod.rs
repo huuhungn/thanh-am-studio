@@ -33,7 +33,6 @@ pub(crate) use engine::cpu_count;
 use engine::{Aloud, Draws, Engine, Paths, Voice, CLONED_TEMPERATURE, PRESET_TEMPERATURE};
 pub(crate) use exp::{isa, ucrt_log10f, Isa};
 use serde_json::{json, Map, Value};
-use std::cell::Cell;
 use std::path::{Path, PathBuf};
 
 /// numpy's OpenBLAS, which the engine head loads from the private Python runtime.
@@ -192,7 +191,8 @@ impl Checkers {
 }
 
 /// `synth(item)`: one take, or the error to report for it.
-/// With `sound`, the take is heard while it is made: it gets a WAV file for each further bit, the last one before the result.
+/// With `sound`, the take is heard while it is made: it gets a WAV file for each further bit, the last one before the result. `aloud` of
+/// the item says "take" when the take is kept too: then a doubtful reading is read again after it was heard, for the take alone.
 fn synth(
     engine: &Engine,
     draws: &mut Draws,
@@ -239,25 +239,28 @@ fn synth(
     };
     let (mut pieces, mut unstretched): (Vec<Vec<f32>>, Vec<Vec<f32>>) = (Vec::new(), Vec::new());
     let (mut call, mut reread, mut doubtful) = (0, 0, Vec::new());
-    let heard = Cell::new((0, 0));
+    let mut bits = 0;
     let mut hear = |more: &[f32]| -> Result<()> {
         if let Some(sound) = sound.filter(|_| !more.is_empty()) {
-            let (samples, bits) = heard.get();
             let path = final_path.with_extension(format!("{bits}.wav"));
             // The loudest sample of the whole take is not known yet, so the few above the ceiling are cut instead of all made quieter.
             let ceiling = audio::PEAK_CEILING as f32;
             let more: Vec<f32> = more.iter().map(|x| x.clamp(-ceiling, ceiling)).collect();
             audio::save_wav(&path, &more).map_err(|e| WorkerError::py("OSError", e))?;
             sound(&path);
-            heard.set((samples + more.len(), bits + 1));
+            bits += 1;
         }
         Ok(())
     };
+    let mut aloud = (sound.is_some() && ffmpeg.is_none() && parts[0].1 <= 0.0)
+        .then(|| Aloud::new(&mut hear, item["aloud"] == "take"));
     for (chunk, before) in &parts {
         pieces.push(silence(audio::py_round(before * 48000.0)));
-        let aloud = sound.is_some() && ffmpeg.is_none() && pieces.len() == 1 && pieces[0].is_empty();
+        if let Some(aloud) = aloud.as_mut().filter(|_| pieces.len() > 1) {
+            aloud.give(&pieces[pieces.len() - 1])?;
+        }
         let engine::Reading { audio: reading, reread: again, doubtful: doubts } =
-            engine.infer(chunk, voice, temperature, draws, &name, &mut call, aloud.then_some(&mut hear as Aloud))?;
+            engine.infer(chunk, voice, temperature, draws, &name, &mut call, &mut aloud)?;
         reread += again;
         doubtful.extend(doubts);
         if let Some(ff) = &ffmpeg {
@@ -274,8 +277,8 @@ fn synth(
     if samples.is_empty() || !samples.iter().all(|x| x.is_finite()) || f64::from(peak) < 1e-7 {
         return Err(WorkerError::new("INVALID_AUDIO", "Engine returned empty, silent or non-finite audio."));
     }
-    if heard.get().0 > 0 {
-        hear(&samples[heard.get().0..])?;
+    if let Some(aloud) = &mut aloud {
+        aloud.give(&silence(audio::py_round(trailing * 48000.0)))?;
     }
     let peak = f64::from(peak);
     let save = |path: &Path, data: &[f32]| {
@@ -351,7 +354,7 @@ impl Kept {
                 &mut Draws::from_env(),
                 "",
                 &mut 0,
-                None,
+                &mut None,
             )?;
         }
         Ok(json!({}))

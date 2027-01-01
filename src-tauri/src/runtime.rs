@@ -1,14 +1,12 @@
 use crate::{engine::{self,Engine},store::{Result,Store}};
 use serde_json::{json,Value};
 use sha2::{Digest,Sha256};
-use std::{fs,io::{BufRead,BufReader,Write},path::{Path,PathBuf},process::{Command,Stdio},sync::{Arc,Mutex,mpsc::{Receiver,RecvTimeoutError},atomic::{AtomicBool,AtomicU64,AtomicUsize,Ordering}},thread,time::{Duration,Instant}};
+use std::{fs,io::{BufRead,BufReader,Write},path::{Path,PathBuf},process::{Command,Stdio},sync::{Arc,Mutex,OnceLock,mpsc::{Receiver,RecvTimeoutError},atomic::{AtomicBool,AtomicU64,AtomicUsize,Ordering}},thread,time::{Duration,Instant}};
 #[cfg(windows)] use std::os::windows::process::CommandExt;
 
 pub const MODELS:&[(&str,&str,&str,&str)] = &[("vieneu-v3","VieNeu v3 Turbo","tts","Apache-2.0"),("whisper-small","Whisper Small","stt","MIT"),("whisper-turbo","Whisper Large v3 Turbo","stt","MIT"),("diarization","Phân biệt người nói (pyannote + CAM++)","stt","MIT, Apache-2.0"),("htdemucs","Tách giọng và nhạc nền (HTDemucs)","separation","Mã MIT; trọng số chưa rõ giấy phép (huấn luyện trên MusDB-HQ, chỉ cho nghiên cứu, và 800 bài hát chưa công bố)"),("separation-runtime","Gói chạy tách nhạc nền (Python + PyTorch)","runtime","BSD-3-Clause (PyTorch), MIT (Demucs), Giấy phép Phần mềm Đơn giản của Intel (oneMKL), Apache-2.0 kèm ngoại lệ LLVM (LLVM OpenMP), PSF-2.0 (Python)")];
 /// Queued TTS jobs share one worker process so the model loads once (~13 s on CPU).
 pub const TTS_BATCH:usize=32;
-/// Up to this many takes at once are read by the kept reader, which spares the wait for the model; more would hold it up for minutes.
-const FEW_TAKES:usize=3;
 /// Folders in `jobs` that belong to `Runtime::speak` or to a recording being kept, which no job names.
 pub(crate) const READING:&str="read-";
 /// Workers join a kill-on-close job object so a crashed or killed app never leaves Python running.
@@ -44,6 +42,9 @@ struct Process{child:std::process::Child,job:Job,input:Option<std::process::Chil
  kept:Option<(u64,Arc<AtomicBool>)>}
 impl Process{fn tell(&mut self,line:&str)->std::io::Result<()>{match &mut self.input{Some(i)=>writeln!(i,"{line}"),None=>Ok(())}}}
 impl Drop for Process{fn drop(&mut self){self.job.kill();let _=self.child.kill();let _=self.child.wait();if let Some((_,busy))=&self.kept{busy.store(false,Ordering::SeqCst);}}}
+/// The take being made, as far as its sound is there already, and the job somebody listens to (`Runtime::hear`).
+#[derive(Default)] struct Heard{job:String,bits:Vec<Vec<u8>>,to:Option<(String,Hear)>}
+pub type Hear=Box<dyn FnMut(Vec<u8>)+Send>;
 /// Seconds the kept reader waits for the next reading when it does not stay as long as Vang runs.
 const SPARE:u64=300;
 pub struct Runtime {pub resource:PathBuf,pub source:PathBuf,pub shutdown:AtomicBool,matching:AtomicUsize,rust_ops:&'static [&'static str],
@@ -51,7 +52,8 @@ pub struct Runtime {pub resource:PathBuf,pub source:PathBuf,pub shutdown:AtomicB
  reader:Mutex<Option<Process>>,/// It is at work, or being started.
  busy:Arc<AtomicBool>,/// Its reading is being called off: it is free in a moment.
  ending:AtomicBool,/// The idle seconds it may stay; 0 keeps none (the command line, and until `keep_reader`).
- keep:AtomicU64}
+ keep:AtomicU64,heard:Mutex<Heard>,/// The thread of `start`, asleep while no job waits.
+ queue:OnceLock<thread::Thread>}
 /// Whether the voice stays in memory as long as Vang runs: for the key that reads anywhere, when the user wants it, or has not said and
 /// the computer has about 12 GB or more.
 pub fn reader_stays(settings:&Value)->bool{!crate::read::hotkey_of(settings).is_empty()&&settings["keep_reader"].as_bool().unwrap_or_else(||total_memory_mb().as_u64().is_some_and(|m|m>=12_000))}
@@ -138,7 +140,7 @@ pub fn remove_imported_copies(root:&Path){
 }
 pub fn validate_output(output_dir:&Path,path:&Path)->Result<PathBuf>{let root=output_dir.canonicalize().map_err(|e|e.to_string())?;let file=path.canonicalize().map_err(|e|e.to_string())?;if !file.starts_with(root)||!file.is_file(){return Err("INVALID_OUTPUT: Worker returned a path outside its job directory".into())}Ok(file)}
 impl Runtime{
- pub fn new(resource:PathBuf,source:PathBuf)->Self{Self{resource,source,shutdown:AtomicBool::new(false),matching:AtomicUsize::new(0),rust_ops:engine::RUST_OPS,reader:Mutex::new(None),busy:Arc::default(),ending:AtomicBool::new(false),keep:AtomicU64::new(0)}}
+ pub fn new(resource:PathBuf,source:PathBuf)->Self{Self{resource,source,shutdown:AtomicBool::new(false),matching:AtomicUsize::new(0),rust_ops:engine::RUST_OPS,reader:Mutex::new(None),busy:Arc::default(),ending:AtomicBool::new(false),keep:AtomicU64::new(0),heard:Mutex::default(),queue:OnceLock::new()}}
  /// Routes these operations to the native worker instead of the release's `RUST_OPS` (tests, and the gate's A/B runs).
  pub fn with_rust_ops(mut self,ops:&'static [&'static str])->Self{self.rust_ops=ops;self}
  pub fn worker(&self)->PathBuf{let p=self.resource.join("worker/main.py");if p.exists()||!cfg!(debug_assertions){p}else{self.source.join("worker/main.py")}}
@@ -148,14 +150,27 @@ impl Runtime{
  fn resolve(&self,env:&str,rels:&[&str])->Option<PathBuf>{// Release builds never look at the source checkout or developer env vars.
   let roots:&[&PathBuf]=if cfg!(debug_assertions){&[&self.resource,&self.source]}else{&[&self.resource]};for root in roots{for rel in rels{let p=root.join(rel);if p.is_file(){return Some(p)}}}if cfg!(debug_assertions){if let Some(p)=std::env::var_os(env).map(PathBuf::from).filter(|p|p.is_file()){return Some(p)}}None}
  pub fn status(&self)->Value{let p=self.python();let f=self.ffmpeg();let w=self.worker().is_file();let n=self.native_worker();json!({"python_ready":p.is_some(),"ffmpeg_ready":f.is_some(),"worker_ready":w,"native_worker_ready":n.is_some(),"python_path":p,"ffmpeg_path":f,"native_worker_path":n,"total_memory_mb":total_memory_mb(),"message":if !w{"Thiếu worker. Kiểm tra bộ cài."}else if p.is_none(){"Chưa có runtime Python riêng. Chạy scripts/setup-runtime.ps1 khi phát triển, hoặc cài gói runtime đầy đủ."}else if f.is_none(){"Thiếu FFmpeg riêng để xuất audio. TTS/STT có thể dùng sau khi tải model."}else{"Runtime đã tìm thấy. Cần tải model trước lần sử dụng đầu tiên."}})}
- pub fn start(self:Arc<Self>,store:Arc<Store>){thread::spawn(move||{remove_imported_copies(&store.root);let _=store.sweep_samples();while !self.shutdown.load(Ordering::Relaxed){match self.run_next(&store){Ok(true)=>{},Ok(false)=>thread::sleep(Duration::from_millis(300)),Err(_)=>thread::sleep(Duration::from_secs(1))}}});}
+ pub fn start(self:Arc<Self>,store:Arc<Store>){thread::spawn(move||{let _=self.queue.set(thread::current());remove_imported_copies(&store.root);let _=store.sweep_samples();while !self.shutdown.load(Ordering::Relaxed){match self.run_next(&store){Ok(true)=>{},Ok(false)=>thread::park_timeout(Duration::from_millis(300)),Err(_)=>thread::sleep(Duration::from_secs(1))}}});}
+ /// Has a job that was just put into the queue begin at once.
+ pub fn wake(&self){if let Some(t)=self.queue.get(){t.unpark();}}
  /// Runs the next waiting job to its end, TTS jobs up to `TTS_BATCH` at once; false when none waits.
  pub fn run_next(&self,store:&Store)->Result<bool>{
-  let Some(j)=store.claim_next()? else{return Ok(false)};let mut jobs=vec![j];if jobs[0]["kind"]=="tts"{jobs.extend(store.claim_queued("tts",TTS_BATCH-1).unwrap_or_default());}
+  let Some(j)=store.claim_next()? else{return Ok(false)};let mut jobs=vec![j];if jobs[0]["kind"]=="tts"&&!self.one_by_one(store,&jobs[0]){jobs.extend(store.claim_queued("tts",TTS_BATCH-1).unwrap_or_default());}
   if let Err(e)=self.execute(store,&jobs){if !self.shutdown.load(Ordering::Relaxed){for j in &jobs{let _=store.fail(j["id"].as_str().unwrap_or(""),&e);}}}
   if let (true,Some(id))=(leaves_partials(&jobs[0]["kind"]),jobs[0]["id"].as_str()){remove_partials(&store.root.join("jobs").join(id));}
   Ok(true)
  }
+ /// Whether takes go to the kept reader one after another: it has the model already, and then one that is called off goes at once.
+ fn one_by_one(&self,s:&Store,j:&Value)->bool{j["payload"]["check"]!=true&&self.engine_for(s,&json!({"operation":"tts","payload":{}}))==Engine::Rust&&self.reader.lock().unwrap().as_mut().is_some_and(|w|matches!(w.child.try_wait(),Ok(None)))}
+ /// Gives `send` the sound of a take while it is made: what there is of it, then each further bit, and an empty one when the take is in
+ /// the store. False when the job neither waits nor runs. A take that has to begin again on Python is not heard on. One listener at a time.
+ pub fn hear(&self,s:&Store,job:&str,mut send:Hear)->Result<bool>{
+  let mut h=self.heard.lock().unwrap();if !["queued","running"].contains(&s.job(job)?["status"].as_str().unwrap_or("")){return Ok(false)}
+  if h.job==job{for b in &h.bits{send(b.clone());}}h.to=Some((job.into(),send));Ok(true)
+ }
+ fn heard(&self,job:&str,wav:Vec<u8>){let mut h=self.heard.lock().unwrap();if h.job!=job{h.job=job.into();h.bits.clear();}if let Some((_,send))=h.to.as_mut().filter(|t|t.0==job){send(wav.clone());}h.bits.push(wav);}
+ /// The take of `job` is in the store, or (`made` false) it is given up.
+ fn heard_out(&self,job:&str,made:bool){let mut h=self.heard.lock().unwrap();if h.job==job{h.job.clear();h.bits.clear();}if let Some((_,mut send))=h.to.take_if(|t|t.0==job){if made{send(Vec::new());}}}
  /// Runs claimed jobs (one job, or a batch of TTS jobs) on the worker their operation routes to, and reruns what a failing native worker
  /// could not finish on Python, once.
  pub fn execute(&self,s:&Store,jobs:&[Value])->Result<()> {
@@ -164,13 +179,15 @@ impl Runtime{
   // A batch runs under the request of its first usable job: one that cannot be prepared, the first included, fails alone.
   let request=if is_tts{let (mut items,mut first)=(Vec::new(),None);for job in jobs{let jid=required(job,"id")?;match prepare_request(s,job,self.ffmpeg().as_deref()){Ok(r)=>{let mut item=r["payload"].clone();item["output_name"]=json!(format!("{jid}.wav"));items.push(item);ids.push(jid);first.get_or_insert(r);},Err(e)=>{let _=s.fail(&jid,&e);}}}let Some(mut r)=first else{return Ok(())};r["payload"]=json!({"model_path":items[0]["model_path"].clone(),"items":items});r}else{prepare_request(s,j,self.ffmpeg().as_deref())?};
   let out=PathBuf::from(request["output_dir"].as_str().ok_or("INVALID_OUTPUT")?);let _=fs::remove_dir_all(&out);fs::create_dir_all(&out).map_err(|e|e.to_string())?;
-  let op=request["operation"].as_str().unwrap_or("").to_string();let engine=self.engine_for(s,&request);
+  let op=request["operation"].as_str().unwrap_or("").to_string();let engine=self.engine_for(s,&request);let mut request=request;
+  if is_tts&&ids.len()==1&&engine==Engine::Rust&&self.keep.load(Ordering::Relaxed)>0{request["payload"]["items"][0]["aloud"]=json!("take");}
   let new_voice=op=="download"&&request["payload"]["model_id"]=="vieneu-v3";if new_voice{self.let_go();} // it has the old files open
   let mut run=self.attempt(s,engine,false,&request,&out,&ids)?;
   let Some((code,exit))=(engine==Engine::Rust).then(||fallback_reason(&run,&request,is_tts)).flatten() else{
    if engine==Engine::Rust{if let (Some(code),true)=(run.exit,run.result.is_some()){if code!=0{engine::log_fallback(&s.root,&op,"EXIT_AFTER_RESULT",Some(code),"exit_after_result",request["payload"]["reference_path"].is_string());}}}
    let done=self.conclude(s,j,&id,&out,engine,false,is_tts,&ids,run);if new_voice&&done.is_ok(){self.warm(s);}return done;
   };
+  for id in &ids{self.heard_out(id,false);}
   // Rerun once, with only what the native worker did not finish: its job folder is emptied (finished outputs were already imported).
   engine::log_fallback(&s.root,&op,&code,exit,"rerun",request["payload"]["reference_path"].is_string()||request["payload"]["items"].as_array().is_some_and(|a|a.iter().any(|i|i["reference_path"].is_string())));
   for e in fs::read_dir(&out).into_iter().flatten().flatten(){if e.file_name()!="worker.log"{let p=e.path();let _=if p.is_dir(){fs::remove_dir_all(p)}else{fs::remove_file(p)};}}
@@ -204,14 +221,14 @@ impl Runtime{
  fn attempt(&self,s:&Store,engine:Engine,fell_back:bool,request:&Value,out:&Path,ids:&[String])->Result<Attempt>{
   let id=request["id"].as_str().ok_or("INVALID_REQUEST")?.to_string();let is_tts=!ids.is_empty();
   let mut run=Attempt{pending:(0..ids.len()).collect(),..Attempt::default()};
-  let few=is_tts&&ids.len()<=FEW_TAKES&&request["payload"]["items"].as_array().is_some_and(|a|a.iter().all(|i|i["check_model_path"].is_null()));
-  let mut w=self.worker_for(s,engine,request,out,few)?;
+  let one=ids.len()==1&&request["payload"]["items"][0]["check_model_path"].is_null();let mut line=None;
+  let mut w=self.worker_for(s,engine,request,out,one)?;
   loop{
    let all_cancelled=if is_tts{run.pending.iter().all(|&i|s.job(&ids[i]).map(|x|x["status"]=="cancelled").unwrap_or(true))}else{s.job(&id)?["status"]=="cancelled"};
    if self.shutdown.load(Ordering::Relaxed)||all_cancelled{self.call_off(w,&id);
     // Every segment has its end state and the worker is only unloading: the batch is over, not cancelled.
     return if is_tts&&run.pending.is_empty(){Ok(run)}else{Err("CANCELLED".into())}}
-   while let Ok(line)=w.lines.try_recv(){if line.len()>8_000_000{run.failure=Some("WORKER_PROTOCOL: oversized event".into());continue}if let Ok(e)=serde_json::from_str::<Value>(&line){if e["id"]!=id.as_str()||e["protocol"]!=1{continue}self.on_event(s,engine,fell_back,&mut run,&e,&id,ids,request,true)}}
+   while let Some(line)=line.take().or_else(||w.lines.try_recv().ok()){if line.len()>8_000_000{run.failure=Some("WORKER_PROTOCOL: oversized event".into());continue}if let Ok(e)=serde_json::from_str::<Value>(&line){if e["id"]!=id.as_str()||e["protocol"]!=1{continue}self.on_event(s,engine,fell_back,&mut run,&e,&id,ids,request,true)}}
    // The kept reader goes on after its last event, unless its engine failed.
    if w.kept.is_some()&&(run.result.is_some()||run.code.is_some()){if run.item_code.is_none()&&!run.code.as_deref().is_some_and(engine::eligible_code){self.give_back(w);}return Ok(run)}
    if let Some(exit)=w.child.try_wait().map_err(|e|e.to_string())?{
@@ -222,13 +239,13 @@ impl Runtime{
     // The native worker's `result` is final whatever its exit code; Python's crash after a result still fails the job.
     if !exit.success()&&run.failure.is_none()&&(engine==Engine::Python||run.result.is_none()){run.failure=Some(format!("WORKER_EXIT: {exit}. {}Xem worker.log trong thư mục job.",exit_hint(exit.code())))}
     return Ok(run)}
-   thread::sleep(Duration::from_millis(100));
+   line=match w.lines.recv_timeout(Duration::from_millis(100)){Ok(l)=>Some(l),Err(RecvTimeoutError::Timeout)=>None,Err(_)=>{thread::sleep(Duration::from_millis(20));None}};
   }
  }
- /// A worker at work on `request`: the kept reader when `few` lets it and it is free, else a process of its own.
- fn worker_for(&self,s:&Store,engine:Engine,request:&Value,out:&Path,few:bool)->Result<Process>{
+ /// A worker at work on `request`: the kept reader when `may_keep` lets it and it is free, else a process of its own.
+ fn worker_for(&self,s:&Store,engine:Engine,request:&Value,out:&Path,may_keep:bool)->Result<Process>{
   let line=request.to_string();
-  if few&&engine==Engine::Rust{if let Some(mut w)=self.kept_reader(s){if w.tell(&line).is_ok(){return Ok(w)}}}
+  if may_keep&&engine==Engine::Rust{if let Some(mut w)=self.kept_reader(s){if w.tell(&line).is_ok(){return Ok(w)}}}
   let log=fs::OpenOptions::new().create(true).append(true).open(out.join("worker.log")).map_err(|e|e.to_string())?;
   let mut w=self.launch(s,engine,request["operation"]=="separate",None,log)?;w.tell(&line).map_err(|e|format!("WORKER_REQUEST: {e}"))?;w.input=None;Ok(w)
  }
@@ -300,7 +317,6 @@ impl Runtime{
   let mut request=json!({"protocol":1,"id":id,"operation":"tts","payload":{"model_path":model,"items":items},"output_dir":out,"models_dir":s.models});
   let (mut engine,mut keep)=(self.engine_for(s,&request),true);
   let (mut audio,mut next,mut said,mut refused)=(vec![None;texts.len()],0,false,None);
-  let sound=|of:&Value,key|required(of,key).and_then(|p|validate_output(out,Path::new(&p))).and_then(|p|{let a=fs::read(&p).map_err(|e|e.to_string())?;let _=fs::remove_file(p);Ok(a)});
   let error=|e:&Value|{let code=e["code"].as_str().unwrap_or("WORKER_ERROR");(code.to_string(),format!("{code}: {}",e["message"].as_str().unwrap_or("Lỗi worker")))};
   loop{
    let todo:Vec<usize>=(0..texts.len()).filter(|&i|audio[i].is_none()).collect();request["payload"]["items"]=json!(todo.iter().map(|&i|&items[i]).collect::<Vec<_>>());
@@ -313,8 +329,8 @@ impl Runtime{
     match e["event"].as_str(){
      Some("item")=>{let Some(&i)=e["index"].as_u64().and_then(|k|todo.get(k as usize)) else{continue};
       // A bit of a text whose turn has not come, because an earlier one runs again, is heard with the whole.
-      if !e["sound"].is_null(){let a=sound(&e,"sound")?;if i==next{send(a);heard=Some(i);}continue}
-      if e["error"].is_null(){let a=sound(&e["result"],"path")?;audio[i]=Some(if heard==Some(i){Vec::new()}else{a});said=true;}
+      if !e["sound"].is_null(){let a=taken(out,&e["sound"])?;if i==next{send(a);heard=Some(i);}continue}
+      if e["error"].is_null(){let a=taken(out,&e["result"]["path"])?;audio[i]=Some(if heard==Some(i){Vec::new()}else{a});said=true;}
       else{let (c,text)=error(&e["error"]);if engine==Engine::Rust&&engine::eligible_code(&c){code=Some(c);}else{audio[i]=Some(Vec::new());refused=Some(text);}}
       while let Some(wav)=audio.get_mut(next).and_then(Option::as_mut){let wav=std::mem::take(wav);if aloud&&!wav.is_empty(){send(wav);send(Vec::new());}else{send(wav);}next+=1;}}
      Some("error")=>{let (c,text)=error(&e);failure=Some(text);code=Some(c);}
@@ -366,14 +382,17 @@ impl Runtime{
  }
  #[allow(clippy::too_many_arguments)] fn finish_item(&self,s:&Store,engine:Engine,fell_back:bool,run:&mut Attempt,ids:&[String],e:&Value,request:&Value){
   let Some(i)=e["index"].as_u64().map(|i|i as usize).filter(|i|run.pending.contains(i)&&!run.deferred.contains(i)) else {return};
+  if !e["sound"].is_null(){if let Ok(wav)=required(request,"output_dir").and_then(|out|taken(Path::new(&out),&e["sound"])){self.heard(&ids[i],wav);}return}
   // The native worker's engine failure on one item is not the item's verdict: it reruns on Python.
   if engine==Engine::Rust&&e["error"]["code"].as_str().is_some_and(engine::eligible_code){run.deferred.push(i);run.item_code=e["error"]["code"].as_str().map(str::to_string);return}
   run.pending.remove(&i);let jid=&ids[i];
   let outcome=(||->Result<()>{if !e["error"].is_null(){return Err(format!("{}: {}",e["error"]["code"].as_str().unwrap_or("WORKER_ERROR"),e["error"]["message"].as_str().unwrap_or("Lỗi worker")))}
    let mut result=e["result"].clone();result["engine"]=json!(engine.name());result["fallback"]=json!(fell_back);let out=PathBuf::from(request["output_dir"].as_str().ok_or("INVALID_OUTPUT")?);import_output(s,&out,&mut result)?;s.finish(jid,result)?;Ok(())})();
-  if let Err(err)=outcome{let _=s.fail(jid,&err);}
+  self.heard_out(jid,outcome.is_ok());if let Err(err)=outcome{let _=s.fail(jid,&err);}
  }
 }
+/// The audio in a file of the worker that nobody needs again; the file goes.
+fn taken(out:&Path,path:&Value)->Result<Vec<u8>>{let p=validate_output(out,Path::new(path.as_str().ok_or("INVALID_OUTPUT")?))?;let a=fs::read(&p).map_err(|e|e.to_string())?;let _=fs::remove_file(p);Ok(a)}
 /// The event that ends a request.
 fn is_last(e:&Value)->bool{e["event"]=="result"||e["event"]=="error"}
 /// The folder of a worker run that no job names; gone when it ends.

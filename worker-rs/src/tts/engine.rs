@@ -121,8 +121,31 @@ fn f32_bytes(a: &[f32]) -> Vec<u8> {
 
 /// Frames per call of the streaming codec decoder (`_DECODE_WINDOW`).
 const DECODE_WINDOW: usize = 25;
-/// Gets the next bit of a reading that is heard while it is made.
-pub type Aloud<'a> = &'a mut dyn FnMut(&[f32]) -> Result<()>;
+/// Who hears a take while it is made.
+pub struct Aloud<'a> {
+    /// Gets the next bit of its sound.
+    hear: &'a mut dyn FnMut(&[f32]) -> Result<()>,
+    /// The take is kept, so a doubtful reading is read again once it has been heard.
+    again: bool,
+    begun: bool,
+    /// The chunk before and the seconds of pause after it, until the first sound of this chunk.
+    join: Option<(Vec<f32>, f64)>,
+}
+
+impl<'a> Aloud<'a> {
+    pub fn new(hear: &'a mut dyn FnMut(&[f32]) -> Result<()>, again: bool) -> Self {
+        Self { hear, again, begun: false, join: None }
+    }
+
+    pub fn give(&mut self, more: &[f32]) -> Result<()> {
+        self.begun = true;
+        if let Some((before, pause)) = self.join.take() {
+            (self.hear)(&vec![0.0; audio::pause_pad_samples(&before, more, pause)])?;
+        }
+        (self.hear)(more)
+    }
+}
+
 /// Frames per call of the codec for such a reading. The first call takes one more: a start that is not cut off by the next one being late.
 const ALOUD_WINDOW: usize = 5;
 /// The end of the sound so far that is not given out yet: what `without_click` may change.
@@ -580,8 +603,8 @@ impl Engine {
     /// three syllables again when it babbles. A reading that still has sound the text does not is read again here within the same
     /// number of tries, and a click left at its end is cut off, which Python does not do: also returns how often it was read again, and whether the best reading is still doubtful.
     ///
-    /// `aloud` gets the sound of a reading while it is made, all but what may still change at its end. What has been heard is not read
-    /// again, so a text that often needs it goes without, and so does a computer that would not keep up.
+    /// `aloud` gets the sound of a reading while it is made, all but what may still change at its end. A text that often has to be read
+    /// again is heard only when it is done, and a take nobody has heard of yet not at all where the computer would not keep up.
     fn infer_phonemes(
         &self,
         phonemes: &str,
@@ -589,7 +612,7 @@ impl Engine {
         temperature: f64,
         rng: &mut Mt19937,
         trace: &mut Option<Trace>,
-        aloud: Option<Aloud>,
+        aloud: &mut Option<Aloud>,
     ) -> Result<(Vec<i64>, Vec<f32>, usize, bool)> {
         let max_frames = MAX_NEW_FRAMES.min(audio::max_expected_frames(phonemes));
         let anchor = self.anchor(&voice.speaker_emb)?;
@@ -597,38 +620,45 @@ impl Engine {
         let rows = self.build_rows(&ph_ids, voice.codes.as_deref());
         let prompt = self.embed_rows(&rows, &anchor);
         let p = Params { temperature, top_k: TOP_K, top_p: TOP_P, rep_pen: REP_PEN };
-        let mut aloud = aloud.filter(|_| !audio::often_read_again(phonemes));
+        let whole = audio::often_read_again(phonemes);
         let (mut state, mut early, mut decoded, mut heard, mut first) = (None, Vec::new(), 0, 0, None);
         let frames = self.gen_once(&prompt, &anchor, &p, max_frames, rng, trace, &mut |frames| {
             let first = *first.get_or_insert_with(Instant::now);
-            let Some(hear) =
-                aloud.as_mut().filter(|_| frames.len() - decoded >= ALOUD_WINDOW + usize::from(decoded == 0))
-            else {
-                return Ok(());
-            };
+            let enough = !whole && frames.len() - decoded >= ALOUD_WINDOW + usize::from(decoded == 0);
+            let Some(aloud_now) = aloud.as_mut().filter(|_| enough) else { return Ok(()) };
             self.decode_window(&frames[decoded..], &mut state, &mut early)?;
             decoded = frames.len();
-            if heard == 0 && first.elapsed().as_secs_f64() > PACE * FRAME_S * (decoded - 1) as f64 {
-                aloud = None;
+            if !aloud_now.begun && first.elapsed().as_secs_f64() > PACE * FRAME_S * (decoded - 1) as f64 {
+                *aloud = None;
                 return Ok(());
             }
             let now = early.len().saturating_sub(HELD);
-            hear(&early[heard..now])?;
+            aloud_now.give(&early[heard..now])?;
             heard = now;
             Ok(())
         })?;
         if frames.is_empty() {
             return Ok((ph_ids, Vec::new(), 0, false));
         }
-        if heard > 0 {
-            if decoded < frames.len() {
-                self.decode_window(&frames[decoded..], &mut state, &mut early)?;
+        let mut wav = match aloud.as_mut().filter(|_| heard > 0) {
+            None => self.decode_codes(&frames, trace)?,
+            Some(aloud) => {
+                if decoded < frames.len() {
+                    self.decode_window(&frames[decoded..], &mut state, &mut early)?;
+                }
+                let said = audio::without_click(&early).unwrap_or_else(|| early.clone());
+                aloud.give(&said[heard..])?;
+                if !aloud.again {
+                    let doubtful = audio::surplus(&said, phonemes) > 0;
+                    return Ok((ph_ids, said, 0, doubtful));
+                }
+                early
             }
-            let wav = audio::without_click(&early).unwrap_or(early);
-            let doubtful = audio::surplus(&wav, phonemes) > 0;
-            return Ok((ph_ids, wav, 0, doubtful));
+        };
+        let took = first.map_or(0.0, |f| f.elapsed().as_secs_f64());
+        if took > PACE * FRAME_S * frames.len() as f64 {
+            *aloud = aloud.take().filter(|a| a.begun);
         }
-        let mut wav = self.decode_codes(&frames, trace)?;
         let mut best: Babble = audio::babble_suspect(&wav, phonemes, max_frames, frames.len());
         let mut tries = 0;
         while best.0 && tries < audio::BABBLE_MAX_RETRIES {
@@ -662,12 +692,15 @@ impl Engine {
             surplus = audio::surplus(&w2, phonemes);
             wav = w2;
         }
+        if let Some(aloud) = aloud.as_mut().filter(|_| heard == 0) {
+            aloud.give(&wav)?;
+        }
         Ok((ph_ids, wav, reread, surplus > 0))
     }
 
     /// The wrapper's `infer(text, voice=..., temperature=...)`: chunk the text, phonemise every chunk, one engine call per chunk (the
     /// draws re-seeded first under `VANG_TTS_SEED`), then join with the boundary pauses. `call` counts the engine calls of the take.
-    /// `aloud` hears the first chunk while it is made; a text of more than one paragraph or 256 characters has others.
+    /// `aloud` hears the chunks and the pauses between them while they are made, or is None afterwards when it heard nothing.
     #[allow(clippy::too_many_arguments)] // as the wrapper's own, plus the draws
     pub fn infer(
         &self,
@@ -677,14 +710,17 @@ impl Engine {
         draws: &mut Draws,
         output_name: &str,
         call: &mut usize,
-        mut aloud: Option<Aloud>,
+        aloud: &mut Option<Aloud>,
     ) -> Result<Reading> {
         let (chunks, gaps) = text::chunks_with_gaps(text, self.front.normalizer());
         let mut reading = Reading::default();
         let phs: Vec<String> = chunks.iter().map(|c| self.front.phonemes(c)).collect();
-        let mut wavs = Vec::new();
+        let mut wavs: Vec<Vec<f32>> = Vec::new();
         for (chunk, ph) in chunks.into_iter().zip(&phs) {
             *call += 1;
+            if let (Some(aloud), Some(before)) = (aloud.as_mut(), wavs.last()) {
+                aloud.join = Some((before.clone(), gaps.get(wavs.len() - 1).map_or(0.0, |g| audio::gap_silence(g))));
+            }
             let mut seeded = match draws {
                 Draws::Seeded(seed) => Some(Mt19937::seed(crc32(format!("{seed}|{output_name}|{call}").as_bytes()))),
                 Draws::Global(_) => None,
@@ -697,7 +733,7 @@ impl Engine {
             let mut trace =
                 self.trace.as_ref().map(|_| Trace { logits: Sha256::new(), gens: Vec::new(), pcm: Vec::new() });
             let (ph_ids, wav, reread, doubtful) =
-                self.infer_phonemes(ph, voice, temperature, rng, &mut trace, aloud.take())?;
+                self.infer_phonemes(ph, voice, temperature, rng, &mut trace, aloud)?;
             if let (Some(path), Some(t)) = (&self.trace, trace) {
                 let line = serde_json::json!({"item": output_name, "call": *call, "phonemes": ph, "ids": ph_ids, "gens": t.gens,
                     "logits": hex(t.logits.finalize()), "pcm": t.pcm});
