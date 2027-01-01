@@ -1032,7 +1032,10 @@ def stt_window(model, audio, offset, lang, with_words, duration, progress):
     segments, info = model.transcribe(audio, language=lang,
         beam_size=5, vad_filter=True, condition_on_previous_text=False, word_timestamps=with_words)
     rows, words = [], []
+    frames = round(info.duration_after_vad * STT_RATE) // 160
     for segment in segments:
+        if segment.seek and frames - segment.seek < 20:
+            break  # under 0.2 s after the last row hold no word; Whisper makes a sentence up there (worker-rs: leftover)
         rows.append({'start': offset + segment.start, 'end': offset + segment.end, 'text': segment.text.strip()})
         words.append([{'start': offset + w.start, 'end': offset + w.end, 'text': w.word} for w in segment.words or []] if with_words else [])
         # Linear in audio time, so the queue's remaining-time estimate is not skewed early on.

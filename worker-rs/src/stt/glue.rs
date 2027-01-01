@@ -156,6 +156,8 @@ pub fn py_strip(s: &str) -> &str {
 }
 
 const PUNCTUATION: &str = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"; // string.punctuation
+/// Frames (10 ms) left after the last row that are too few to hold a word.
+const LEFTOVER: i64 = 20;
 const PREPEND: &str = "\"'\u{201c}\u{bf}([{-"; // transcribe() default prepend_punctuations
 const APPEND: &str = "\"'.\u{3002},\u{ff0c}!\u{ff01}?\u{ff1f}:\u{ff1a}\u{201d})]}\u{3001}"; // append_punctuations
 const SENTENCE_END: &str = ".\u{3002}!\u{ff01}?\u{ff1f}";
@@ -853,7 +855,8 @@ impl Transcriber {
             if seek < clip.0 {
                 seek = clip.0;
             }
-            if seek >= clip_end {
+            // Only transcripts: the checker of readings (no chunks) keeps faster-whisper's way.
+            if seek >= clip_end || (!chunks.is_empty() && leftover(seek, clip_end)) {
                 done_clip = true;
                 continue;
             }
@@ -1180,6 +1183,11 @@ fn mean(p: &[f32]) -> f32 {
     }
 }
 
+/// What is left of the recording after the last row holds no word; faster-whisper decodes it all the same and makes one up.
+fn leftover(seek: i64, end: i64) -> bool {
+    seek > 0 && end - seek < LEFTOVER
+}
+
 /// `get_end`: the end of the last word of the last segment with words, else the last segment's end.
 fn get_end(segments: &[SubSeg]) -> Option<Num> {
     segments
@@ -1277,6 +1285,13 @@ mod tests {
             assert_eq!(py_round2(x).to_bits(), py.to_bits(), "round({x:?}, 2)");
             assert_eq!(np_round2(x).to_bits(), np.to_bits(), "np.round({x:?}, 2)");
         }
+    }
+
+    #[test]
+    fn only_a_tail_after_the_last_row_is_left_out() {
+        assert!(leftover(5981, 6000)); // 0.19 s: Whisper answers it with a whole invented sentence
+        assert!(!leftover(5980, 6000));
+        assert!(!leftover(0, 15)); // a recording this short is still heard
     }
 
     #[test]
