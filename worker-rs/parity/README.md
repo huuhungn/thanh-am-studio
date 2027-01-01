@@ -60,6 +60,9 @@ working set per process to `ram.csv` (the A4a RTF and RAM accept).
 
 ## Declared differences
 
+- Only the Rust worker reads a piece again when the voice says the end of its text too often or stops inside a further word
+  (`audio::surplus`), cuts off what is left, and tells so in `reread` and `doubtful`. No item here sets it off with the seed of the rows
+  above, so they stay identical; an item whose text ends by repeating itself ("no, no, no!") does not belong in these files.
 - `health` is not a parity row: the Rust result is `{engine, version, ort, ffmpeg, ready, stt_engine}` (`stt_engine` is null unless the exe is
   built with the `ct2` feature) and the Python one lists its modules.
 - Row F is bit-exact on a CPU of the family that recorded the tensors (ORT picks kernels by CPU; on GitHub runners the committed VieNeu
