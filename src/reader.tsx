@@ -26,7 +26,7 @@ function read(parts:string[],voice:string|null,settings:AppSettings,onView:(v:Vi
   const onAudio=new Channel<ArrayBuffer>(wav=>{const i=got++;decoding=decoding.then(async()=>{
    if(!live||!wav.byteLength)return;const sound=await ctx.decodeAudioData(wav);if(!live)return;
    const source=ctx.createBufferSource();source.buffer=sound;source.connect(ctx.destination);const at=Math.max(ctx.currentTime+.02,end);source.start(at);end=at+sound.duration+GAP;plan.push({at,line:parts[i]});}).catch(fail);});
-  invoke('read_speak',{texts:texts.map(t=>spoken(t,settings.dictionary,codeSwitch)),voiceId:voice,onAudio}).then(()=>{busy=false;},fail);
+  invoke('read_speak',{texts:texts.map(t=>spoken(t,settings.dictionary,codeSwitch)),voiceId:voice,onAudio}).then(()=>decoding).then(()=>{busy=false;},fail); // `end` is right only once all of it is decoded
  };
  const timer=setInterval(()=>{
   const now=ctx.currentTime;while(plan.length&&plan[0].at<=now){shown=plan.shift()!.line;onView({state:'read',line:shown});}
