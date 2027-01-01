@@ -9,6 +9,7 @@ const PLAIN:Record<string,[name:string,what:string]>={
  'vieneu-v3':['Giọng đọc tiếng Việt','Đọc chữ thành tiếng, 25 giọng ba miền.'],
  'whisper-small':['Chép lời nhanh','Ghi lời nói thành chữ, chạy được trên máy phổ thông.'],
  'whisper-turbo':['Chép lời chính xác','Nghe kỹ hơn, cần máy mạnh hơn.'],
+ 'zipformer-vi':['Nghe kỹ tiếng Việt','Nghe thêm một lần nữa để chép lời đúng hơn.'],
  'diarization':['Phân biệt người nói','Ghi ai nói câu nào khi chép lời.'],
  'htdemucs':['Tách giọng và nhạc nền','Giữ nhạc nền của video gốc khi lồng tiếng.'],
  'separation-runtime':['Bộ chạy tách nhạc nền','Cần có để tách giọng và nhạc nền.'],
@@ -53,5 +54,5 @@ export function sttDefault(installed:string[],totalMb:number|null|undefined):str
  const recommended=STT_IDS.find(id=>modelAdvice(id,totalMb).badge==='recommended')??STT_IDS[0],have=STT_IDS.filter(id=>installed.includes(id));
  return have.includes(recommended)?recommended:have[0]??recommended;
 }
-/** The models the page shows first: VieNeu and the recommended Whisper for this machine. The others sit behind "Thêm gói". */
-export const starterIds=(totalMb:number|null|undefined)=>['vieneu-v3',sttDefault([],totalMb)];
+/** The models the page shows first: VieNeu, the recommended Whisper for this machine and the second hearing that corrects it. The others sit behind "Thêm gói". */
+export const starterIds=(totalMb:number|null|undefined)=>['vieneu-v3',sttDefault([],totalMb),'zipformer-vi'];
