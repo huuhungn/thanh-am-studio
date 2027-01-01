@@ -8,7 +8,7 @@
   "app": {
     "windows": [{"create": false, "title": "Vang", "width": 1440, "height": 960, "minWidth": 720, "minHeight": 560}],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' asset: http://asset.localhost data:; media-src 'self' asset: http://asset.localhost blob:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost asset: http://asset.localhost",
+      "csp": "default-src 'self'; img-src 'self' asset: http://asset.localhost data:; media-src 'self' asset: http://asset.localhost blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost asset: http://asset.localhost blob:",
       "assetProtocol": {"enable": true, "scope": ["$APPLOCALDATA/assets/**"]}
     }
   },
