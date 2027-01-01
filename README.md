@@ -18,6 +18,8 @@ your projects, voices and downloaded models.
 - **Adjust, when you need to.** One voice per speaker, takes to compare, trim, fades, pauses, a pronunciation
   dictionary, and dubbing at subtitle times over the source video's own background.
 
+![The voices page: one voice on stage speaking, beside the preset voices by region and the user's own](docs/voices.png)
+
 Original source is Apache-2.0.
 
 ## Install

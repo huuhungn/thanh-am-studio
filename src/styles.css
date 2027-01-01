@@ -68,7 +68,7 @@ progress::-webkit-progress-value{background:var(--ink)}
 .voice-figure{display:block;width:100%;height:auto;overflow:visible;fill:none;stroke:currentColor;--loud:0}
 .voice-figure circle{transform-box:view-box;transform-origin:var(--tx) var(--ty);transform:scale(calc(1 + var(--loud)*var(--k,0)));transition:cx .7s var(--ease-drawer),cy .7s var(--ease-drawer),r .7s var(--ease-drawer),fill .25s ease;transition-delay:calc(var(--i,0)*35ms),calc(var(--i,0)*35ms),calc(var(--i,0)*35ms),0s}
 .voice-figure.ready .core{fill:var(--sound);stroke:none}
-.voice-figure .echo{--k:.62;stroke:var(--sound);opacity:calc(var(--loud)*.9)}
+.voice-figure .echo{--k:.17;stroke:var(--sound);opacity:calc(var(--loud)*.9)}
 .voice-figure.working:not(.flat) circle:not(.core){animation:ring-wait 1.6s var(--ease-in-out) calc(var(--i)*.16s) infinite alternate}
 @keyframes ring-wait{from{opacity:1}to{opacity:.25}}
 .voice-figure.is-born circle:not(.core,.echo){stroke-dasharray:1;animation:ring-draw .9s var(--ease-in-out) calc(var(--i)*.16s) backwards}
