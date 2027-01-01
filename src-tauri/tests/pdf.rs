@@ -1,4 +1,4 @@
-use vang::pdf::pdf_text;
+use vang::pdf::{pdf_author, pdf_text};
 
 fn fixture(name: &str) -> Vec<u8> {
     std::fs::read(format!("{}/tests/fixtures/{name}.pdf", env!("CARGO_MANIFEST_DIR"))).unwrap()
@@ -42,6 +42,20 @@ fn laid(under: &str, pages: &[Vec<(u32, u32, u32, String)>]) -> Vec<u8> {
 
 fn line(y: u32, text: &str) -> (u32, u32, u32, String) {
     (72, y, 12, text.into())
+}
+
+#[test]
+fn the_author_is_the_one_the_document_names() {
+    let named = |info: &str| {
+        let objects = ["<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Count 1/Kids[3 0 R]>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 9 9]>>", info].map(String::from);
+        pdf_author(file(&objects, "/Info 4 0 R"))
+    };
+    assert_eq!(named("<</Author<FEFF005400F400200048006F00E00069>/Creator(Word)>>"), Some("Tô Hoài".into()));
+    assert_eq!(named("<</Author(Nam Cao\\n)>>"), Some("Nam Cao".into()));
+    for none in ["<</Author()>>", "<</Creator(Word)>>", "<</Author 5>>"] {
+        assert_eq!(named(none), None, "{none}");
+    }
+    assert_eq!(pdf_author(fixture("book")), None);
 }
 
 #[test]

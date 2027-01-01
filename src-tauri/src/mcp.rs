@@ -1,7 +1,7 @@
 //! `vang-cli mcp`: the commands of `cli` as an MCP server on standard input and output, one JSON-RPC message per line. It answers both kinds of
 //! client: those of revision 2026-07-28, which send their version with every request and need no handshake, and older ones, which start with
 //! `initialize`. The fields the new revision adds to results are always sent; older clients ignore what they do not know.
-use crate::{cli::{self,Control,Host,Source,Speak,Transcribe},store::Result};
+use crate::{cli::{self,Control,Host,Source,Speak,Transcribe},cover,store::Result};
 use serde_json::{json,Map,Value};
 use std::{cell::Cell,collections::HashMap,io::{BufRead,Write},path::{Component,PathBuf,Prefix},sync::{atomic::{AtomicBool,Ordering},mpsc,Arc,Mutex,TryLockError},time::Duration};
 
@@ -17,10 +17,12 @@ fn tools()->Value{
  let tool=|name:&str,about:&str,required:Value,properties:Value,reads:bool|json!({"name":name,"description":about,"inputSchema":{"type":"object","properties":properties,"required":required,"additionalProperties":false},"annotations":{"readOnlyHint":reads,"openWorldHint":false}});
  json!([
   tool("list_voices","List the voices that can read: the built-in ones and the user's own from the app.",json!([]),json!({}),true),
-  tool("speak_to_file","Read a Vietnamese text, or a .txt, .docx, .epub or .pdf file, into an audio file, or into a video that shows the words and lights each as it is read. Give either text or input_path. Lines like \"Lan: ...\" get a voice per speaker; headings become chapters in an .m4b and titles in an .mp4.",json!(["output_path"]),json!({
+  tool("speak_to_file","Read a Vietnamese text, or a .txt, .docx, .epub or .pdf file, into an audio file, or into a video that shows the words and lights each as it is read. Give either text or input_path. Lines like \"Lan: ...\" get a voice per speaker; headings become chapters in an .m4b and titles in an .mp4. A `warning` in the answer names passages that may say words too often.",json!(["output_path"]),json!({
    "text":{"type":"string","description":"The text to read. [nghỉ 0.5s] makes a pause."},"input_path":path("Absolute path of a .txt, .docx, .epub or .pdf file to read instead of text."),
    "output_path":path("Absolute path of the file to write: .wav, .mp3, .m4a, .m4b, .flac, .opus, or .mp4 for a video."),
    "shape":{"type":"string","enum":cli::SHAPES,"description":"Only for an .mp4: 9:16 for a phone (the default), 16:9 or 1:1."},
+   "author":{"type":"string","maxLength":cover::MAX_AUTHOR,"description":"Only for an .m4b: who wrote it, at most 512 bytes of UTF-8. An .epub or .pdf brings its own."},
+   "cover_path":path("Only for an .m4b: absolute path of a .jpg or .png picture. An .epub brings its own."),
    "voice":{"type":"string","description":"A voice id from list_voices; the default voice without it."},"speed":{"type":"number","minimum":0.5,"maximum":2,"default":1},"overwrite":overwrite}),false),
   tool("transcribe_file","Write down what is said in a Vietnamese audio or video file.",json!(["input_path","output_path"]),json!({
    "input_path":path("Absolute path of the recording."),"output_path":path("Absolute path of the file to write: .txt, or .srt or .vtt with times."),
@@ -41,7 +43,7 @@ impl Args{
 fn required<T>(v:Option<T>,name:&str)->Result<T>{v.ok_or_else(||format!("USAGE: {name} is required"))}
 fn call(host:&Host,name:&str,mut a:Args,ctl:&Control)->Result<Value>{match name{
  "speak_to_file"=>{let source=match (a.text("text")?,a.path("input_path")?){(Some(t),None)=>Source::Text(t),(None,Some(p))=>Source::File(p),_=>return Err("USAGE: give either text or input_path".into())};
-  let s=Speak{source,output:required(a.path("output_path")?,"output_path")?,voice:a.text("voice")?,speed:a.take("speed","number",Value::is_number)?.and_then(|v|v.as_f64()).unwrap_or(1.0),shape:a.text("shape")?,force:a.flag("overwrite")?};a.end()?;cli::speak(host,&s,ctl)},
+  let s=Speak{source,output:required(a.path("output_path")?,"output_path")?,voice:a.text("voice")?,speed:a.take("speed","number",Value::is_number)?.and_then(|v|v.as_f64()).unwrap_or(1.0),shape:a.text("shape")?,author:a.text("author")?,cover:a.path("cover_path")?,force:a.flag("overwrite")?};a.end()?;cli::speak(host,&s,ctl)},
  "transcribe_file"=>{let t=Transcribe{input:required(a.path("input_path")?,"input_path")?,output:required(a.path("output_path")?,"output_path")?,speakers:a.flag("speakers")?,force:a.flag("overwrite")?};a.end()?;cli::transcribe(host,&t,ctl)},
  "list_voices"=>{a.end()?;cli::voices(host)},
  _=>{a.end()?;Ok(cli::status(host))}}}

@@ -284,6 +284,9 @@ input[aria-invalid=true]{border-color:var(--danger)}
 .export-controls .menu-panel>*{padding:0;border-radius:0}
 .export-controls .menu-panel>.quiet{width:fit-content;padding:0 12px;margin-left:-12px;border-radius:999px}
 .export-controls .field{margin:0}
+.book-cover{display:flex;align-items:center;gap:10px}
+.cover-thumb{flex:none;display:grid;place-items:center;width:48px;height:64px;border-radius:6px;background:var(--surface);overflow:hidden}
+.cover-thumb img{width:100%;height:100%;object-fit:contain}
 .dub-stats{color:var(--muted);font-size:13px;line-height:1.5}
 .dub-over{color:var(--danger);font-weight:600}
 .take-strip{display:flex;align-items:center;gap:4px;flex-wrap:wrap;max-width:calc(var(--text) + 160px);margin:0 auto 10px;padding-left:82px}
@@ -436,6 +439,13 @@ html:has(.transcript-panel .search input:not(:placeholder-shown)){scroll-padding
 .voice-source{display:flex;flex-wrap:wrap;gap:8px}
 .voice-source>button{max-width:100%}
 .voice-source>button>span{padding-right:2px;overflow:hidden;text-overflow:ellipsis}
+.recordings ul{display:grid;gap:2px;margin:0;padding:0;list-style:none}
+.recordings li{display:flex;align-items:center;gap:8px;min-height:52px}
+.recordings li>span{flex:1;min-width:0}
+.recordings strong{display:block;overflow:hidden;font-size:14px;font-weight:600;text-overflow:ellipsis;white-space:nowrap}
+.recordings small{display:block}
+.recordings small.is-problem{color:var(--danger)}
+.recordings .hint:empty{margin:0}
 .recorder{flex:1 0 100%;min-width:0;padding:16px;border-radius:16px;background:var(--surface)}
 .recorder-text{margin:10px 0 14px;font-size:18px;line-height:1.7}
 .recorder-live{display:flex;align-items:center;gap:12px;font-variant-numeric:tabular-nums}

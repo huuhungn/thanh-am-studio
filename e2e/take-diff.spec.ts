@@ -1,26 +1,28 @@
 import {test,expect,type Page} from '@playwright/test';
 // The take-check chip opens a diff dialog: the sent script aligned against what Whisper heard, the hard mismatches, and a form that writes one
 // entry into the project dictionary (never a job, never a take). Tauri is mocked; jobs and enqueued calls are recorded.
-type Setup={text?:string;sent?:string|null;heard?:string;mismatches?:{expected:string;heard:string;soft:boolean}[];dictionary?:Record<string,string>;appDictionary?:Record<string,string>;model?:boolean;twoSegments?:boolean;noCheck?:boolean};
+type Setup={text?:string;sent?:string|null;heard?:string;mismatches?:{expected:string;heard:string;soft:boolean}[];dictionary?:Record<string,string>;appDictionary?:Record<string,string>;model?:boolean;twoSegments?:boolean;noCheck?:boolean;doubtful?:string[]};
 const wav=()=>{const rate=8000,n=rate,b=Buffer.alloc(44+n*2);b.write('RIFF',0);b.writeUInt32LE(36+n*2,4);b.write('WAVEfmt ',8);b.writeUInt32LE(16,16);b.writeUInt16LE(1,20);b.writeUInt16LE(1,22);b.writeUInt32LE(rate,24);b.writeUInt32LE(rate*2,28);b.writeUInt16LE(2,32);b.writeUInt16LE(16,34);b.write('data',36);b.writeUInt32LE(n*2,40);for(let i=0;i<n;i++)b.writeInt16LE(Math.round(Math.sin(i/rate*2*Math.PI*440)*3000),44+i*2);return b;};
 const mock=(o:Required<Setup>)=>{
  const w=window as any,calls:any[]=[];w.isTauri=true;w.__calls=calls;w.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:()=>{}};
  const words=o.heard.split(/\s+/).filter(Boolean).map((text,i)=>({text,start_ms:i*300}));
- const take={id:'t1',asset_id:'a1',path:'/t1.wav',duration_ms:1000,sample_rate:8000,created_at:'2026-11-22T00:00:00Z',...(o.noCheck?{}:{check:{model:'whisper-small',wer:.2,heard:o.heard,mismatches:o.mismatches,words}})};
+ const take={id:'t1',asset_id:'a1',path:'/t1.wav',duration_ms:1000,sample_rate:8000,created_at:'2026-11-22T00:00:00Z',...(o.noCheck?{}:{check:{model:'whisper-small',wer:.2,heard:o.heard,mismatches:o.mismatches,words}}),...(o.doubtful.length?{reread:2,doubtful:o.doubtful}:{})};
  const seg=(id:string,text:string,takes:any[])=>({id,text,normalized_text:text,voice_id:null,speaker:'Người dẫn',gap_ms:300,takes,selected_take_id:takes[0]?.id??null,trim_start_ms:0,trim_end_ms:null,fade_in_ms:0,fade_out_ms:0,gain_db:0});
  let project:any={id:'p1',name:'Đối chiếu',updated_at:'2026-11-22T00:00:00Z',revision:1,segments:[seg('1',o.text,[take]),...(o.twoSegments?[seg('2','Đoạn hai không có kiểm tra.',[{id:'t2',asset_id:'a2',path:'/t1.wav',duration_ms:1000,sample_rate:8000,created_at:'2026-11-22T00:00:00Z'}])]:[])],transcript:[],dictionary:o.dictionary,source_asset_id:null};
  const jobs=o.sent===null?[]:[{id:'j1',kind:'tts',project_id:'p1',payload:{segment_id:'1',text:o.sent,voice_id:null,speed:1},status:'succeeded',progress:1,error:null,result:{asset_id:'a1',duration_ms:1000,check:take.check},created_at:'2026-11-22T00:00:00Z',updated_at:'2026-11-22T00:00:01Z'}];
+ // The job that reads segment 1 again ends with a take of its own.
+ w.__finish=(doubtful:string[])=>{const n=project.segments[0].takes.length+1;project.segments[0].takes.push({id:`n${n}`,asset_id:`b${n}`,path:'/t1.wav',duration_ms:1000,sample_rate:8000,created_at:'2026-11-22T00:00:03Z',...(doubtful.length?{doubtful}:{})});jobs.unshift({id:`k${n}`,kind:'tts',project_id:'p1',payload:{segment_id:'1',text:o.text,voice_id:null,speed:1},status:'succeeded',progress:1,error:null,result:{asset_id:`b${n}`,duration_ms:1000} as any,created_at:'2026-11-22T00:00:02Z',updated_at:`2026-11-22T00:00:0${n+2}Z`});};
  w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:()=>1,unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},
   invoke:async(cmd:string,args:any)=>{calls.push({cmd,args});switch(cmd){
    case 'list_projects':return [project];case 'load_project':return JSON.parse(JSON.stringify(project));case 'list_voices':return [];case 'get_settings':return {dictionary:o.appDictionary};
    case 'list_models':return o.model?[{id:'vieneu-v3',name:'Giọng đọc tiếng Việt',engine:'tts',installed:true,revision:'r',license:'Apache-2.0',description:''}]:[];
    case 'list_jobs':return JSON.parse(JSON.stringify(jobs));
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
-   case 'save_project':project={...args.project,revision:args.project.revision+1};return project;
+   case 'save_project':project=JSON.parse(JSON.stringify({...args.project,revision:args.project.revision+1}));return JSON.parse(JSON.stringify(project));
    case 'enqueue_job':return {id:'j2',kind:args.kind,project_id:args.projectId,payload:args.payload,status:'queued',progress:0,error:null,result:null,created_at:'2026-11-22T00:00:02Z',updated_at:'2026-11-22T00:00:02Z'};
    default:return null;}}};
 };
-const SETUP:Required<Setup>={text:'Ký tên vào đây.',sent:'Ký tên vào đây.',heard:'kí tên vào đây',mismatches:[{expected:'ký',heard:'kí',soft:false}],dictionary:{},appDictionary:{},model:true,twoSegments:false,noCheck:false};
+const SETUP:Required<Setup>={text:'Ký tên vào đây.',sent:'Ký tên vào đây.',heard:'kí tên vào đây',mismatches:[{expected:'ký',heard:'kí',soft:false}],dictionary:{},appDictionary:{},model:true,twoSegments:false,noCheck:false,doubtful:[]};
 const open=async(page:Page,o:Setup={},width=1440)=>{
  await page.setViewportSize({width,height:900});await page.route('**/t1.wav',r=>r.fulfill({body:wav(),contentType:'audio/wav'}));
  await page.addInitScript(mock,{...SETUP,...o});await page.goto('/');
@@ -221,4 +223,30 @@ test('focus returns to the chip after an add, with Escape and with Đóng',async
 test('the dictionary form of the dialog caps a word and its reading at 170 characters',async({page})=>{
  await open(page);await chip(page).click();
  await expect(keyBox(page)).toHaveAttribute('maxlength','170');await expect(valueBox(page)).toHaveAttribute('maxlength','170');
+});
+test('a take the engine doubts asks to be read again, and the mark itself does it from the keyboard',async({page})=>{
+ await open(page,{text:'Không, không, không!',sent:'Không, không, không!',noCheck:true,twoSegments:true,doubtful:['Không, không, không!']},760);
+ const mark=page.getByRole('button',{name:'Có thể lặp chữ: đọc lại'});
+ await expect(mark).toHaveCount(1);await expect(mark).toHaveAccessibleDescription('Nghe như có tiếng thừa ở: “Không, không, không!”. Bấm để tạo bản đọc mới.');
+ await mark.focus();await page.keyboard.press('Enter');
+ await expect.poll(()=>page.evaluate(()=>(window as any).__calls.filter((c:any)=>c.cmd==='enqueue_job').map((c:any)=>[c.args.kind,c.args.payload.segment_id]))).toEqual([['tts','1']]);
+ await expect(page.getByRole('dialog')).toHaveCount(0);
+ // Another doubtful take is not taken into use; a clean one is, and the mark goes.
+ await page.evaluate(()=>(window as any).__finish(['Không, không, không!']));await expect(page.getByText('Bản đọc mới của đoạn 1 vẫn có chỗ nghi.').first()).toBeVisible({timeout:15000});await expect(mark).toHaveCount(1);
+ await mark.click();await expect.poll(()=>page.evaluate(()=>(window as any).__calls.filter((c:any)=>c.cmd==='enqueue_job').length)).toBe(2);
+ await page.evaluate(()=>(window as any).__finish([]));await expect(page.getByText('Đoạn 1 đã dùng bản đọc mới.').first()).toBeVisible({timeout:15000});await expect(mark).toHaveCount(0);
+});
+test('a second reading that comes after the words changed is not taken for the new words',async({page})=>{
+ await open(page,{text:'Không, không, không!',sent:'Không, không, không!',noCheck:true,twoSegments:true,doubtful:['Không, không, không!']},760);
+ const jobs=()=>page.evaluate(()=>(window as any).__calls.filter((c:any)=>c.cmd==='enqueue_job').map((c:any)=>c.args.payload.text));
+ await page.getByRole('button',{name:'Có thể lặp chữ: đọc lại'}).click();await expect.poll(jobs).toHaveLength(1);
+ await page.getByRole('textbox',{name:'Nội dung đoạn 1'}).fill('Câu này khác hẳn.');await expect.poll(()=>page.evaluate(()=>(window as any).__calls.some((c:any)=>c.cmd==='save_project'&&c.args.project.segments[0].text==='Câu này khác hẳn.'))).toBe(true);
+ await page.evaluate(()=>(window as any).__finish([]));await expect(page.getByText(/^Bản 2 · /).first()).toBeAttached({timeout:15000});
+ await expect(page.getByText('Đoạn 1 đã dùng bản đọc mới.')).toHaveCount(0);
+ await page.locator('.play-button').first().click();await expect.poll(async()=>(await jobs())[1]).toContain('Câu này khác hẳn.');
+});
+test('a take the engine doubts cannot be read again without the voice model, and says why',async({page})=>{
+ await open(page,{noCheck:true,doubtful:['Ký tên vào đây.'],model:false});
+ const mark=page.getByRole('button',{name:'Có thể lặp chữ: đọc lại'});await expect(mark).toHaveAttribute('aria-disabled','true');
+ await mark.click({force:true});expect(await page.evaluate(()=>(window as any).__calls.filter((c:any)=>c.cmd==='enqueue_job').length)).toBe(0);
 });

@@ -215,7 +215,11 @@ impl SndFile {
         }
         let frames = if f.seekable() { f.info.frames - f.seek(0, SEEK_CUR)? } else { f.info.frames };
         let channels = f.info.channels.max(1) as usize;
-        let mut samples = vec![0.0f32; frames.max(0) as usize * channels];
+        // The header may claim any length: a file that lies must fail alone, not end the worker.
+        let mut samples: Vec<f32> = Vec::new();
+        let claimed = (frames.max(0) as usize).saturating_mul(channels);
+        samples.try_reserve_exact(claimed).map_err(|e| WorkerError::py("MemoryError", e))?;
+        samples.resize(claimed, 0.0);
         let curr = if f.seekable() { f.seek(0, SEEK_CUR)? } else { 0 };
         // SAFETY: `samples` holds `frames * channels` floats.
         let read = unsafe { (self.readf_float)(f.file, samples.as_mut_ptr(), frames) };

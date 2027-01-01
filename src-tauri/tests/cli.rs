@@ -10,15 +10,15 @@ fn worker(exe:&Path){
  let emit=|mut e:Value|{e["protocol"]=json!(1);e["id"]=id.clone();println!("{e}");let _=std::io::stdout().flush();};
  let out=PathBuf::from(req["output_dir"].as_str().unwrap());let mut calls=fs::OpenOptions::new().create(true).append(true).open(exe.with_file_name("calls.jsonl")).unwrap();writeln!(calls,"{req}").unwrap();
  let read=|p:&Value|fs::read_to_string(p.as_str().unwrap()).unwrap();
- // "chờ" waits until it is killed, "hỏng" is a text the engine refuses.
+ // "chờ" waits until it is killed, "hỏng" is a text the engine refuses, "lặp" one it still doubts after it read it again.
  let react=|text:&str|{if text.contains("chờ"){fs::write(exe.with_file_name("waiting"),"").unwrap();thread::sleep(Duration::from_secs(120));}text.contains("hỏng")};
  let refused=|e:&str|{emit(json!({"event":"error","code":"INVALID_TEXT","message":e}));std::process::exit(1)};
  match req["operation"].as_str().unwrap(){
   "tts"=>{for (i,item) in p["items"].as_array().unwrap().iter().enumerate(){let text=item["text"].as_str().unwrap();emit(json!({"event":"progress","progress":0.5,"message":"x"}));
     if react(text){emit(json!({"event":"item","index":i,"error":{"code":"INVALID_TEXT","message":"không đọc được"}}));continue}
-    let f=out.join(item["output_name"].as_str().unwrap());fs::write(&f,format!("{}|{}|{}\n",item["voice_id"].as_str().unwrap_or(if item["reference_path"].is_string(){"own"}else{"-"}),item["speed"],text)).unwrap();emit(json!({"event":"item","index":i,"result":{"path":f,"duration_ms":1000,"sample_rate":48000}}));}
+    let f=out.join(item["output_name"].as_str().unwrap());fs::write(&f,format!("{}|{}|{}\n",item["voice_id"].as_str().unwrap_or(if item["reference_path"].is_string(){"own"}else{"-"}),item["speed"],text)).unwrap();emit(json!({"event":"item","index":i,"result":{"path":f,"duration_ms":1000,"sample_rate":48000,"doubtful":text.contains("lặp").then(||json!([text]))}}));}
    emit(json!({"event":"result","result":{}}));}
-  "render"=>{let f=out.join(format!("out.{}",p["format"].as_str().unwrap()));let mut text:String=p["clips"].as_array().unwrap().iter().map(|c|read(&c["path"])).collect();if p["format"]=="m4b"{text+=&json!({"title":p["title"],"chapters":p["chapters"]}).to_string();}
+  "render"=>{let f=out.join(format!("out.{}",p["format"].as_str().unwrap()));let mut text:String=p["clips"].as_array().unwrap().iter().map(|c|read(&c["path"])).collect();if p["format"]=="m4b"{text+=&json!({"title":p["title"],"chapters":p["chapters"],"author":p["author"],"cover":p["cover_path"].as_str().map(|c|fs::read(c).unwrap().len())}).to_string();}
    if p["format"]=="mp4"{text+=&json!({"title":p["title"],"chapters":p["chapters"],"video":p["video"],"words":p["clips"].as_array().unwrap().iter().map(|c|&c["words"]).collect::<Vec<_>>()}).to_string();}
    fs::write(&f,text).unwrap();emit(json!({"event":"result","result":{"path":f,"duration_ms":2500,"sample_rate":48000}}));}
   "stt"=>{let text=read(&p["input_path"]);if react(&text){refused("x")}
@@ -88,7 +88,8 @@ fn wrong_arguments_exit_with_2_and_say_why(){
 fn a_text_becomes_the_audio_the_app_would_make(){
  let e=setup(&["vieneu-v3"]);
  let r=e.json(&["speak","Giá 25.000đ. [nghỉ 1s]","-o","giọng đọc.mp3","--voice","TRÚC LY","--speed","1.25"]);assert_eq!(e.read("giọng đọc.mp3"),"Trúc Ly|1.25|Giá 25.000 đồng. [nghỉ 1s]\n");
- assert_eq!(r,json!({"output":e.at("work").join("giọng đọc.mp3"),"duration_ms":2500,"segments":1,"chapters":0,"voices":[{"speaker":"Người dẫn","voice":"Trúc Ly"}]}));
+ assert_eq!(r,json!({"output":e.at("work").join("giọng đọc.mp3"),"duration_ms":2500,"segments":1,"chapters":0,"voices":[{"speaker":"Người dẫn","voice":"Trúc Ly"}],"warning":null}));
+ let (code,out,err)=e.run(&["speak","Một.\n\nĐọc lặp, lặp, lặp!","-o","lặp.wav"]);assert_eq!((code,err.contains("warning: words may be repeated in the passage from 0:01;")),(0,true),"{out}{err}");fs::remove_file(e.at("work").join("lặp.wav")).unwrap();
  // Standard input with a byte order mark; a cast gets one voice each.
  let (code,out,err)=e.piped(&["speak","-","-o","b.wav"],"\u{feff}Lan: Chào anh.\r\nNam: Chào em.\r\nLan: Đi nhé.".as_bytes());assert_eq!((code,out.trim_end().ends_with("b.wav (2.5 s)")),(0,true),"{out}{err}");assert!(err.ends_with("100%\n"),"{err}");
  let lines=e.read("b.wav");let voice:Vec<&str>=lines.lines().map(|l|l.split('|').next().unwrap()).collect();assert!(voice[0]=="-"&&voice[1]!="-"&&voice[2]=="-","{lines}");
@@ -113,6 +114,27 @@ fn documents_keep_their_chapters(){
  assert_eq!(v["words"],json!([[{"text":"Kính","start_ms":0},{"text":" "},{"text":"gửi","start_ms":333},{"text":" "},{"text":"anh","start_ms":667},{"text":"."}]]));
  let v=video(&["speak","Đầu.\n[P1] Một."]);assert_eq!((&v["title"],&v["chapters"]),(&Value::Null,&json!([{"index":1,"title":"P1"}])));
  for bad in [&["-o","x.mp4","--shape","4:3"][..],&["-o","x.wav","--shape","1:1"]]{let (code,_,err)=e.run(&[&["speak","a"],bad].concat());assert!(code==2&&err.contains("USAGE"),"{err}");}
+}
+/// The pictures need a real FFmpeg (`VANG_FFMPEG`); without one only the author is looked at.
+fn an_audiobook_gets_its_author_and_cover(){
+ let e=setup(&["vieneu-v3"]);let real=std::env::var_os("VANG_FFMPEG").filter(|f|Path::new(f).is_file());let png=e.at("work/bìa.png");
+ if let Some(f)=&real{for d in fs::read_dir(Path::new(f).parent().unwrap()).unwrap().map(|d|d.unwrap()){fs::copy(d.path(),e.at("res/runtime/ffmpeg").join(d.file_name())).unwrap();}assert!(Command::new(f).args(["-v","error","-f","lavfi","-i","testsrc=s=90x120","-frames:v","1"]).arg(&png).output().unwrap().status.success());}else{println!("  no FFmpeg, covers skipped");fs::write(&png,"").unwrap();}
+ let picture=fs::read(&png).unwrap();let epub=|cover:&[u8]|fs::write(e.at("work/a.epub"),common::zip_parts(&[("META-INF/container.xml",br#"<container><rootfiles><rootfile full-path="b.opf"/></rootfiles></container>"#,true),
+  ("b.opf","<package xmlns:dc=\"d\"><metadata><dc:creator>Tô Hoài</dc:creator></metadata><manifest><item id=\"a\" href=\"a.xhtml\" media-type=\"application/xhtml+xml\"/><item id=\"c\" href=\"c.png\" media-type=\"image/png\" properties=\"cover-image\"/></manifest><spine><itemref idref=\"a\"/></spine></package>".as_bytes(),true),
+  ("a.xhtml","<html><body><p>Một.</p></body></html>".as_bytes(),true),("c.png",cover,false)])).unwrap();epub(&picture);
+ let made=|args:&[&str]|{e.json(&[&["speak"],args,&["-o","a.m4b","--force"]].concat());let made=e.read("a.m4b");let v:Value=serde_json::from_str(made.lines().last().unwrap()).unwrap();(v["author"].clone(),v["cover"].is_u64())};let has=real.is_some();
+ assert_eq!(made(&["Một."]),(Value::Null,false));assert_eq!(made(&["Một.","--author"," Nam  Cao; #1 "]),(json!("Nam Cao; #1"),false));
+ assert_eq!(made(&["--file","a.epub"]),(json!("Tô Hoài"),has));assert_eq!(made(&["--file","a.epub","--author","Nam Cao"]),(json!("Nam Cao"),has));
+ // A picture in the book that cannot be read is left out; one that is asked for is an error before any work.
+ epub(b"no picture");assert_eq!(made(&["--file","a.epub"]),(json!("Tô Hoài"),false));if has{assert_eq!(made(&["--file","a.epub","--cover","bìa.png"]),(json!("Tô Hoài"),true));}
+ let calls=e.calls().len();fs::write(e.at("work/chữ.jpg"),"chữ").unwrap();let long="x".repeat(513);
+ for (args,exit,why) in [(&["-o","b.m4b","--cover","chữ.jpg"][..],5,"INVALID_COVER"),(&["-o","b.m4b","--cover","none.jpg"],5,"INPUT_MISSING"),(&["-o","b.m4b","--author"," "],2,"author is a name"),(&["-o","b.m4b","--author",&long],2,"author is a name"),(&["-o","b.m4a","--author","A"],2,"only an .m4b"),(&["-o","b.mp4","--cover","bìa.png"],2,"only an .m4b")]{
+  let (code,_,err)=e.run(&[&["speak","Một."],args].concat());assert!(code==exit&&err.contains(why),"{args:?}: {code} {err}");}
+ let mut m=Mcp::start(&e);let out=e.at("work/c.m4b");let bad=|m:&mut Mcp,args:Value|m.tool(1,"speak_to_file",args)["content"][0]["text"].as_str().unwrap().to_string();
+ assert!(bad(&mut m,json!({"text":"Một.","output_path":out,"cover_path":r"\\127.0.0.1\none\a.jpg"})).contains("on a drive of this computer"));assert!(bad(&mut m,json!({"text":"Một.","output_path":out,"cover_path":e.at("work/chữ.jpg")})).contains("INVALID_COVER"));assert!(bad(&mut m,json!({"text":"Một.","output_path":e.at("work/c.wav"),"author":"A"})).contains("only an .m4b"));
+ assert_eq!((e.calls().len(),out.exists()),(calls,false));
+ if has{let r=m.tool(2,"speak_to_file",json!({"text":"Một.","output_path":out,"author":"Nam Cao","cover_path":png}));assert_eq!(r["isError"],false,"{r}");let made=e.read("c.m4b");assert!(made.contains(r#""author":"Nam Cao""#)&&!made.contains(r#""cover":null"#),"{made}");}
+ assert!(m.end().is_empty());assert_eq!(e.private(),0);
 }
 /// 3 GB of spaces in a file of some kilobytes. The process that reads it is stopped at its limit; this one goes on and says why.
 fn a_pdf_that_asks_for_too_much_is_refused(){
@@ -157,8 +179,8 @@ fn every_command_uses_the_engines_chosen_in_the_app(){
  let on_python:Vec<String>=fs::read_to_string(python.with_file_name("calls.jsonl")).unwrap().lines().map(|l|serde_json::from_str::<Value>(l).unwrap()["operation"].as_str().unwrap().into()).collect();assert_eq!(on_python,["tts","stt","download"]);
 }
 fn the_app_and_its_data_are_only_read(){
- let e=setup(&["vieneu-v3"]);let own=e.at("mẫu.wav");fs::write(&own,"giọng").unwrap();
- let app=Store::open(&e.data()).unwrap();let asset=app.import_asset(&own).unwrap();app.save_voice(json!({"id":"v1","name":"Giọng tôi","kind":"reference","reference_asset_id":asset["id"],"consent":true})).unwrap();
+ let e=setup(&["vieneu-v3"]);let own=e.at("mẫu.wav");fs::write(&own,"giọng").unwrap();let second=e.at("mẫu 2.wav");fs::write(&second,"giọng 2").unwrap();
+ let app=Store::open(&e.data()).unwrap();let asset=app.import_asset(&own).unwrap();app.save_voice(json!({"id":"v1","name":"Giọng tôi","kind":"reference","reference_asset_id":asset["id"],"more_asset_ids":[app.import_asset(&second).unwrap()["id"]],"consent":true})).unwrap(); // the second recording is the app's business: the CLI reads from the first
  app.save_settings(json!({"dictionary":{"ERP":"i a pi"}})).unwrap();let running=app.enqueue("render",None,json!({})).unwrap();app.claim_next().unwrap();
  // Open, with a running job and changes only in the log. `-shm` is the lock table every reader shares, not data.
  let data=||tree(&e.data()).into_iter().filter(|(p,_)|!p.to_string_lossy().ends_with("-shm")).collect::<Vec<_>>();let speak=|out:&str|{e.json(&["speak","Hệ ERP.","-o",out,"--voice","giọng tôi"]);assert_eq!(e.read(out),"own|1.0|Hệ i a pi.\n");};
@@ -268,7 +290,7 @@ mod common;
 fn main(){
  let exe=std::env::current_exe().unwrap();if ["vang-worker","python"].iter().any(|n|exe.file_stem().unwrap()==*n){return worker(&exe)}
  let filter=std::env::args().skip(1).find(|a|!a.starts_with("--")).unwrap_or_default();
- let tests:&[(&str,fn())]=&[("wrong_arguments_exit_with_2_and_say_why",wrong_arguments_exit_with_2_and_say_why),("a_text_becomes_the_audio_the_app_would_make",a_text_becomes_the_audio_the_app_would_make),("documents_keep_their_chapters",documents_keep_their_chapters),("a_pdf_that_asks_for_too_much_is_refused",a_pdf_that_asks_for_too_much_is_refused),("a_recording_becomes_the_text_the_app_would_save",a_recording_becomes_the_text_the_app_would_save),
+ let tests:&[(&str,fn())]=&[("wrong_arguments_exit_with_2_and_say_why",wrong_arguments_exit_with_2_and_say_why),("a_text_becomes_the_audio_the_app_would_make",a_text_becomes_the_audio_the_app_would_make),("documents_keep_their_chapters",documents_keep_their_chapters),("an_audiobook_gets_its_author_and_cover",an_audiobook_gets_its_author_and_cover),("a_pdf_that_asks_for_too_much_is_refused",a_pdf_that_asks_for_too_much_is_refused),("a_recording_becomes_the_text_the_app_would_save",a_recording_becomes_the_text_the_app_would_save),
   ("an_existing_output_stays_and_a_failure_leaves_nothing",an_existing_output_stays_and_a_failure_leaves_nothing),#[cfg(windows)] ("an_output_that_cannot_be_written_is_refused_before_the_work",an_output_that_cannot_be_written_is_refused_before_the_work),("every_command_uses_the_engines_chosen_in_the_app",every_command_uses_the_engines_chosen_in_the_app),("a_model_the_app_is_downloading_is_left_to_it",a_model_the_app_is_downloading_is_left_to_it),
   ("mcp_answers_what_was_asked_before_its_input_ended",mcp_answers_what_was_asked_before_its_input_ended),("mcp_hears_a_cancel_whatever_it_is_doing",mcp_hears_a_cancel_whatever_it_is_doing),("mcp_ends_with_its_input_even_when_nobody_reads",mcp_ends_with_its_input_even_when_nobody_reads),("the_app_and_its_data_are_only_read",the_app_and_its_data_are_only_read),("two_at_once_do_not_disturb_each_other_and_a_killed_one_is_cleaned_up",two_at_once_do_not_disturb_each_other_and_a_killed_one_is_cleaned_up),
   #[cfg(windows)] ("ctrl_break_stops_cleanly",ctrl_break_stops_cleanly),("a_model_is_installed_only_with_its_licence_accepted",a_model_is_installed_only_with_its_licence_accepted),("mcp_speaks_both_revisions",mcp_speaks_both_revisions),("mcp_runs_the_tools",mcp_runs_the_tools),("mcp_cancels_a_call_and_stops_when_its_input_ends",mcp_cancels_a_call_and_stops_when_its_input_ends)];

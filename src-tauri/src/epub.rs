@@ -1,7 +1,7 @@
 //! Plain text of an EPUB book in reading order, one line per paragraph, each chapter opening with a `# Title` line
 //! (the import turns those into chapters). The book's own table of contents says where chapters open; without one of
 //! use, its headings do. Uses the zip reader of `docx`.
-use crate::docx::{joint, part, MAX_DOCUMENT_XML, MAX_TEXT};
+use crate::{cover::{author, credited}, docx::{joint, part, MAX_DOCUMENT_XML, MAX_TEXT}};
 use quick_xml::{escape::{resolve_html5_entity, unescape}, events::{BytesStart, Event}, Reader};
 use std::{borrow::Cow, collections::{HashMap, HashSet}};
 
@@ -614,15 +614,74 @@ fn read(pages: &[(String, String)], printed: &HashSet<String>, names: &[String],
     if entries.is_empty() { Ok(Some(book.out)) } else { book.with_chapters() }
 }
 
-/// The text of an EPUB 2 or 3 book. `EPUB_LOCKED` when its text is encrypted (DRM), `INVALID_EPUB` when it is no EPUB.
-pub fn epub_text(zip: &[u8]) -> Result<String, String> {
+/// Where the file is that lists what the book consists of.
+fn package(zip: &[u8]) -> Result<String, String> {
     let mut package = None;
     elements(&file(zip, "META-INF/container.xml")?.ok_or(INVALID)?, |name, e| {
         if name == "rootfile" && package.is_none() {
             package = attr(e, "full-path");
         }
     })?;
-    let package = package.ok_or(INVALID)?;
+    Ok(package.ok_or(INVALID)?)
+}
+
+/// The author of a book and the picture of its cover, as far as it names them. The picture is as it is in the book, not checked.
+pub fn epub_about(zip: &[u8]) -> (Option<String>, Option<Vec<u8>>) {
+    let Some((xml, package)) = package(zip).ok().and_then(|p| Some((file(zip, &p).ok()??, p))) else { return (None, None) };
+    let (mut people, mut name, mut named, mut cover, mut pictures) = (Vec::<(Option<String>, String)>::new(), None::<(Option<String>, String)>, None, None, HashMap::new());
+    // EPUB 3 gives a role in an element of its own, which names the person by id: whether one of theirs is that of an author
+    let (mut role, mut roles) = (None::<(String, String)>, HashMap::<String, bool>::new());
+    let mut reader = lenient(&xml);
+    while let Ok(event) = reader.read_event() {
+        match &event {
+            Event::Eof => break,
+            Event::Start(e) => match e.local_name().as_ref() {
+                // EPUB 2 says here who else worked on the book: its translator, its illustrator
+                "creator" if attr(e, "opf:role").is_none_or(|r| r.trim().eq_ignore_ascii_case("aut")) => name = Some((attr(e, "id"), String::new())),
+                "meta" if attr(e, "property").as_deref() == Some("role") && attr(e, "scheme").is_none_or(|s| s == "marc:relators") => {
+                    role = attr(e, "refines").and_then(|r| Some((r.strip_prefix('#')?.to_string(), String::new())));
+                }
+                "meta" if attr(e, "name").as_deref() == Some("cover") => named = named.or(attr(e, "content")),
+                "item" if attr(e, "media-type").is_some_and(|t| t.starts_with("image/")) => {
+                    if let (Some(id), Some(href)) = (attr(e, "id"), attr(e, "href")) {
+                        if cover.is_none() && attr(e, "properties").is_some_and(|p| p.split_whitespace().any(|p| p == "cover-image")) {
+                            cover = Some(href.clone());
+                        }
+                        pictures.insert(id, href);
+                    }
+                }
+                _ => {}
+            },
+            Event::End(e) if e.local_name().as_ref() == "creator" => {
+                if let Some((id, name)) = name.take().and_then(|(id, n)| Some((id, credited(&n)?))).filter(|_| people.len() < 100) {
+                    people.push((id, name));
+                }
+            }
+            Event::End(e) if e.local_name().as_ref() == "meta" => {
+                if let Some((id, code)) = role.take() {
+                    *roles.entry(id).or_default() |= code.trim().eq_ignore_ascii_case("aut");
+                }
+            }
+            _ => {
+                if let (Some(said), Some(text)) = (name.as_mut().map(|n| &mut n.1).or(role.as_mut().map(|r| &mut r.1)), chars(&event)) {
+                    said.push_str(&text);
+                }
+            }
+        }
+    }
+    let picture = cover.or_else(|| pictures.remove(&named?)).and_then(|href| part(zip, &resolve(&package, &href)).ok()?);
+    let mut authors = Vec::new();
+    for (id, name) in people {
+        if id.and_then(|id| roles.get(&id).copied()).unwrap_or(true) && !authors.contains(&name) && authors.len() < 20 {
+            authors.push(name);
+        }
+    }
+    (author(&authors.join(", ")), picture)
+}
+
+/// The text of an EPUB 2 or 3 book. `EPUB_LOCKED` when its text is encrypted (DRM), `INVALID_EPUB` when it is no EPUB.
+pub fn epub_text(zip: &[u8]) -> Result<String, String> {
+    let package = package(zip)?;
     let (mut items, mut spine, mut hrefs) = (HashMap::new(), Vec::new(), HashMap::new());
     // the tables of contents of EPUB 3 and EPUB 2, and the pages the book calls its printed one
     let (mut nav, mut ncx, mut toc, mut printed) = (None, None, None, HashSet::new());

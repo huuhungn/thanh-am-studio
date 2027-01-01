@@ -1,6 +1,6 @@
 mod common;
 use common::zip_parts;
-use vang::epub::epub_text;
+use vang::epub::{epub_about, epub_text};
 
 const CONTAINER: &[u8] = br#"<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
 
@@ -24,6 +24,39 @@ fn text(body: &str) -> String {
 fn reads_the_chapters_in_spine_order_with_their_titles() {
     let book = epub(&["<h1>Chương 1</h1><p>Câu   một.\n Vẫn câu một.</p><p>Câu hai.</p>", "<h3>Chương 2</h3><div>Câu ba.</div><h3>Mục nhỏ</h3><p>Câu bốn.</p>"], &[]);
     assert_eq!(epub_text(&book).unwrap(), "# Chương 1\nCâu một. Vẫn câu một.\nCâu hai.\n# Chương 2\nCâu ba.\nMục nhỏ\nCâu bốn.");
+}
+
+/// A book whose package file has this inside, next to two pictures.
+fn about(package: &str) -> (Option<String>, Option<Vec<u8>>) {
+    let opf = format!(r#"<package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf">{package}</package>"#);
+    epub_about(&zip_parts(&[("META-INF/container.xml", CONTAINER, true), ("OEBPS/content.opf", opf.as_bytes(), true), ("OEBPS/Images/bìa 1.jpg", b"one", false), ("OEBPS/two.png", b"two", true)]))
+}
+
+#[test]
+fn names_its_author_and_its_cover() {
+    let items = r#"<manifest><item id="two" href="two.png" media-type="image/png"/><item id="page" href="two.png" media-type="application/xhtml+xml"/><item id="c" PROPERTIES href="Images/b%C3%ACa%201.jpg" media-type="image/jpeg"/></manifest>"#;
+    let (epub2, epub3) = (items.replace("PROPERTIES", ""), items.replace("PROPERTIES", r#"properties="x cover-image""#));
+    let one = (Some("Tô Hoài & bạn".to_string()), Some(b"one".to_vec()));
+    assert_eq!(about(&format!("<metadata><dc:title>Dế Mèn</dc:title><dc:creator>\n Tô  Hoài &amp; bạn\n</dc:creator></metadata>{epub3}")), one);
+    // EPUB 2: the picture by its id, and the people by what they did
+    let people = r#"<dc:creator opf:role="Aut">Một</dc:creator><dc:creator opf:role="trl">Dịch</dc:creator><dc:creator>Hai</dc:creator><dc:creator>Một</dc:creator>"#;
+    assert_eq!(about(&format!(r#"<metadata>{people}<meta name="cover" content="c"/></metadata>{epub2}"#)), (Some("Một, Hai".into()), Some(b"one".to_vec())));
+    // EPUB 3: a role stands in an element of its own, before or after the person; a code of another list says nothing
+    let role = |id: &str, code: &str| format!(r##"<meta refines="#{id}" property="role" scheme="marc:relators">{code}</meta>"##);
+    let people = format!(
+        r##"{}<dc:creator id="t">Dịch</dc:creator><dc:creator id="a">Một</dc:creator>{}<dc:creator id="b">Hai</dc:creator>{}{}<dc:creator id="o">Ba</dc:creator><meta refines="#o" property="role" scheme="onix:codelist17">A01</meta><dc:creator id="n">Bốn</dc:creator>"##,
+        role("t", "trl"), role("a", " aut "), role("b", "ill"), role("b", "aut")
+    );
+    assert_eq!(about(&format!("<metadata>{people}</metadata>{epub3}")).0, Some("Một, Hai, Ba, Bốn".into()));
+    // what the newer one says counts, wherever the other stands
+    assert_eq!(about(&format!(r#"<metadata><meta name="cover" content="two"/></metadata>{epub3}"#)), (None, Some(b"one".to_vec())));
+    assert_eq!(about(&format!(r#"<metadata><meta content="two" name="cover"/><dc:creator>Unknown</dc:creator></metadata>{epub2}"#)), (None, Some(b"two".to_vec())));
+    // a page, an id nobody has, a file that is not there, no package at all
+    for none in [r#"<meta name="cover" content="page"/>"#, r#"<meta name="cover" content="x"/>"#, "<dc:creator/>", ""] {
+        assert_eq!(about(&format!("<metadata>{none}</metadata>{epub2}")), (None, None), "{none}");
+    }
+    assert_eq!(about(r#"<manifest><item id="c" href="../../../gone.jpg" media-type="image/jpeg" properties="cover-image"/></manifest>"#), (None, None));
+    assert_eq!(epub_about(b"PK no zip"), (None, None));
 }
 
 #[test]

@@ -1,0 +1,17 @@
+reviewed ce22169850dd120208af673196956a47b6455cbf
+.github/guard.sh bd768336c7a540d1b2fe9cc381995f5f845369ae
+src-tauri/src/cover.rs bc0657d25e593033ed85c7f218130f1a81021e1d
+src-tauri/src/engine.rs ed0b0466bf0e6eb22e2d46b2cc7ed289cb322ab4
+src-tauri/src/epub.rs e4d67586f6262be39e432f870f25c090b6b13095
+src-tauri/src/lib.rs 4fdaad3428e9f61f6cb9956c218a4f5804234ccb
+src-tauri/src/pdf.rs b957bd348826a80acea6c473d42e2a583884f6a9
+src-tauri/src/store.rs d2ac4174085d07d223c1e4d2ab1e4374c8b24076
+worker-rs/parity/README.md 809783ec1e38310066341cbd4cf43f5277482d5e
+worker-rs/src/main.rs 4dc23f402b7fab59fd4cf31c40c5b7636b83862b
+worker-rs/src/protocol.rs ae480826950c960a188fcec93ae07f72b225253c
+worker-rs/src/render.rs 4b08515e5b4da5a4c1a59ef29e9a73b2e34bba4f
+worker-rs/src/tts/audio.rs 782e8f6607681a7049dc6ea02fc8f2f9a8dbd841
+worker-rs/src/tts/clone.rs 338ca592711be09ef11bbbd127852aa525f6f12c
+worker-rs/src/tts/engine.rs 1f3b878039b78b2505c1c0c2ebb11439902bcb79
+worker-rs/src/tts/mod.rs bfe555d84fa0f4bce140134ec07c52dcc5bb882b
+worker-rs/src/tts/sndfile.rs ac95d122ffb2031eb3fab6312f45d26a1f3904a2

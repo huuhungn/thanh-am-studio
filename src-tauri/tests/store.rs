@@ -1,5 +1,5 @@
 use vang::store::Store;
-use serde_json::json;
+use serde_json::{json, Value};
 
 #[test]
 fn project_roundtrip_uses_revision_lock_and_preserves_unicode() {
@@ -955,4 +955,40 @@ fn cancel_queued_cancels_every_waiting_job_and_no_other() {
     }
     assert!(s.claim_next().unwrap().is_none());
     assert_eq!(s.cancel_queued().unwrap(), 0);
+}
+
+#[test]
+fn a_voice_takes_one_to_five_recordings_that_are_all_there() {
+    let tmp = tempfile::tempdir().unwrap();
+    let s = Store::open(&tmp.path().join("data")).unwrap();
+    let asset = |name: &str| {
+        let f = tmp.path().join(name);
+        std::fs::write(&f, name).unwrap();
+        s.import_asset(&f).unwrap()
+    };
+    let all: Vec<Value> = (0..6).map(|i| asset(&format!("{i}.wav"))).collect();
+    let voice = |more: Value| json!({"id":"v","name":"Mẹ","kind":"reference","reference_asset_id":all[0]["id"],"more_asset_ids":more,"consent":true});
+    let ids = |r: std::ops::Range<usize>| json!(all[r].iter().map(|a| a["id"].clone()).collect::<Vec<_>>());
+    // One recording is stored exactly as before the field existed.
+    for none in [json!(null), json!([])] {
+        assert_eq!(s.save_voice(voice(none)).unwrap(), json!({"id":"v","name":"Mẹ","kind":"reference","reference_asset_id":all[0]["id"],"consent":true}));
+    }
+    assert_eq!(s.save_voice(voice(ids(1..5))).unwrap()["more_asset_ids"], ids(1..5));
+    let film = asset("phim.mp4");
+    std::fs::remove_file(all[5]["path"].as_str().unwrap()).unwrap();
+    for (more, why) in [
+        (ids(1..6), "INVALID_VOICE: too many recordings"),
+        (ids(0..2), "INVALID_VOICE: the same recording twice"),
+        (json!("x"), "INVALID_VOICE: more_asset_ids"),
+        (json!([1]), "INVALID_VOICE: more_asset_ids"),
+        (json!([film["id"]]), "INVALID_VOICE: a recording is not audio"),
+        (json!(["nobody"]), "ASSET_NOT_FOUND"),
+        (ids(5..6), "ASSET_NOT_FOUND"),
+    ] {
+        assert_eq!(s.save_voice(voice(more)).unwrap_err(), why);
+    }
+    let mut unagreed = voice(ids(1..3));
+    unagreed["consent"] = json!(false);
+    assert_eq!(s.save_voice(unagreed).unwrap_err(), "VOICE_CONSENT_REQUIRED");
+    assert_eq!(s.list_voices().unwrap()[0]["more_asset_ids"], ids(1..5), "a refused voice changes nothing");
 }

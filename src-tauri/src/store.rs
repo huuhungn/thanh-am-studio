@@ -25,6 +25,8 @@ const MAX_VERSION_BYTES:i64=32*1024*1024;
 const MAX_INFLATED:usize=256*1024*1024;
 /// A persistent version-write failure logs once per save; past this size the log stops growing.
 const MAX_VERSION_LOG:u64=256*1024;
+/// The most recordings one voice holds (`RECORDINGS` in src/Recordings.tsx, `MAX_RECORDINGS` in the worker's clone.rs).
+pub const MAX_RECORDINGS:usize=5;
 /// The rules a project must meet to be stored: what a client save and a restored version both pass.
 fn check(p:&Value)->Result<()>{
  ident(p,"id")?; let name=ident(p,"name")?;
@@ -209,9 +211,28 @@ impl Store {
   let mut input=fs::File::open(path).map_err(err)?;let tmp=self.root.join("assets").join(format!("{}.part",Uuid::new_v4()));let mut out=fs::File::create(&tmp).map_err(err)?;let mut hash=Sha256::new();let mut buf=[0u8;65536];loop{let n=input.read(&mut buf).map_err(err)?;if n==0{break}if stopped(){drop(out);let _=fs::remove_file(&tmp);return Err("CANCELLED".into())}hash.update(&buf[..n]);out.write_all(&buf[..n]).map_err(err)?;}out.sync_all().map_err(err)?;drop(out);let id=format!("{:x}",hash.finalize());let dest=self.root.join("assets").join(format!("{id}.{ext}"));/* over an existing asset too: the same bytes, or the good ones when that file was damaged */if let Err(e)=fs::rename(&tmp,&dest){let _=fs::remove_file(&tmp);if !dest.exists(){return Err(err(e))}}
   let a=json!({"id":id,"path":dest.to_string_lossy(),"name":path.file_name().unwrap_or_default().to_string_lossy(),"duration_ms":null,"sample_rate":null});self.db.lock().map_err(err)?.execute("INSERT OR IGNORE INTO assets VALUES(?1,?2)",params![id,a.to_string()]).map_err(err)?;self.asset(&id)
  }
+ /// Stores the JPEG that `cover::jpeg` made; `name` is the file it came from.
+ pub fn keep_cover(&self,jpeg:&[u8],name:&str)->Result<Value>{
+  let id=format!("{:x}",Sha256::digest(jpeg));let dest=self.root.join("assets").join(format!("{id}.jpg"));
+  if fs::read(&dest).ok().as_deref()!=Some(jpeg){crate::save_over(&dest,|f|fs::write(f,jpeg)).map_err(err)?;}
+  let a=json!({"id":id,"path":dest.to_string_lossy(),"name":name,"duration_ms":null,"sample_rate":null});self.db.lock().map_err(err)?.execute("INSERT OR IGNORE INTO assets VALUES(?1,?2)",params![id,a.to_string()]).map_err(err)?;self.asset(&id)
+ }
  pub fn asset(&self,id:&str)->Result<Value>{let d=self.db.lock().map_err(err)?.query_row("SELECT data FROM assets WHERE id=?1",[id],|r|r.get::<_,String>(0)).map_err(|_|"ASSET_NOT_FOUND".to_string())?;parse(d)}
  pub fn list_voices(&self)->Result<Vec<Value>>{let db=self.db.lock().map_err(err)?;let mut q=db.prepare("SELECT data FROM voices ORDER BY id").map_err(err)?;let r=q.query_map([],|r|r.get::<_,String>(0)).map_err(err)?;r.map(|v|parse(v.map_err(err)?)).collect()}
- pub fn save_voice(&self,mut v:Value)->Result<Value>{if v["id"].as_str().unwrap_or("").is_empty(){v["id"]=json!(Uuid::new_v4().to_string())}ident(&v,"name")?;if v["kind"]=="reference"{if v["consent"]!=true{return Err("VOICE_CONSENT_REQUIRED".into())}self.asset(&ident(&v,"reference_asset_id")?)?;}else if v["kind"]!="preset"{return Err("INVALID_VOICE_KIND".into())}self.db.lock().map_err(err)?.execute("INSERT INTO voices VALUES(?1,?2) ON CONFLICT(id) DO UPDATE SET data=excluded.data",params![v["id"].as_str(),v.to_string()]).map_err(err)?;Ok(v)}
+ pub fn save_voice(&self,mut v:Value)->Result<Value>{if v["id"].as_str().unwrap_or("").is_empty(){v["id"]=json!(Uuid::new_v4().to_string())}ident(&v,"name")?;if v["kind"]=="reference"{if v["consent"]!=true{return Err("VOICE_CONSENT_REQUIRED".into())}self.check_recordings(&mut v)?;}else if v["kind"]!="preset"{return Err("INVALID_VOICE_KIND".into())}self.db.lock().map_err(err)?.execute("INSERT INTO voices VALUES(?1,?2) ON CONFLICT(id) DO UPDATE SET data=excluded.data",params![v["id"].as_str(),v.to_string()]).map_err(err)?;Ok(v)}
+ /// A voice reads from the recording `reference_asset_id`, all an older version knows; the others of the same person are in `more_asset_ids`,
+ /// which a voice of one recording does not have.
+ fn check_recordings(&self,v:&mut Value)->Result<()>{
+  let more=match &v["more_asset_ids"]{Value::Null=>Vec::new(),m=>m.as_array().cloned().ok_or("INVALID_VOICE: more_asset_ids")?};
+  if more.is_empty(){if let Some(o)=v.as_object_mut(){o.remove("more_asset_ids");}self.asset(&ident(v,"reference_asset_id")?)?;return Ok(())}
+  let mut ids=vec![ident(v,"reference_asset_id")?];
+  for m in &more{let id=m.as_str().ok_or("INVALID_VOICE: more_asset_ids")?.to_string();if ids.contains(&id){return Err("INVALID_VOICE: the same recording twice".into())}ids.push(id);}
+  if ids.len()>MAX_RECORDINGS{return Err("INVALID_VOICE: too many recordings".into())}
+  for id in &ids{let a=self.asset(id)?;let path=Path::new(a["path"].as_str().unwrap_or(""));
+   if !path.extension().and_then(|e|e.to_str()).is_some_and(|e|["wav","mp3","flac","ogg","opus","m4a","m4b","aac","wma","aiff"].contains(&e)){return Err("INVALID_VOICE: a recording is not audio".into())}
+   if !path.is_file(){return Err("ASSET_NOT_FOUND".into())}}
+  Ok(())
+ }
  pub fn settings(&self)->Result<Value>{let d=self.db.lock().map_err(err)?.query_row("SELECT data FROM settings WHERE key='app'",[],|r|r.get::<_,String>(0)).optional().map_err(err)?;d.map_or(Ok(json!({"dictionary":{}})),parse)}
  pub fn save_settings(&self,v:Value)->Result<Value>{
   let d=v["dictionary"].as_object().ok_or("INVALID_SETTINGS: dictionary")?;
