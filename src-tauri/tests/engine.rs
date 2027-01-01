@@ -370,6 +370,9 @@ fn recordings_are_compared_natively_without_a_job_or_a_file_left(){
  // An engine failure is an answer, not a reason to ask Python, which cannot compare.
  let e=setup(json!([{"do":"error","code":"WORKER_ERROR","message":"x"}]),json!([]));let ids=recordings(&e);assert_eq!(e.rt.match_recordings(&e.store,&ids).unwrap_err(),"WORKER_ERROR: x");assert!(e.calls("python").is_empty());
  fs::remove_dir_all(e.store.root.join("models/vieneu-v3")).unwrap();assert_eq!(e.rt.match_recordings(&e.store,&ids).unwrap_err(),"MODEL_MISSING");
+ // One alone is only checked, which needs no voice pack.
+ let said=json!({"recordings":[{"odd":false,"error":null,"problem":"quiet"}],"best":0});let e=setup(json!([ok(said.clone())]),json!([]));let ids=recordings(&e);fs::remove_dir_all(e.store.root.join("models/vieneu-v3")).unwrap();
+ assert_eq!(e.rt.match_recordings(&e.store,&ids[..1]).unwrap(),said);
 }
 fn a_newer_comparison_ends_the_older_one(){
  let e=setup(json!([{"do":"sleep","ms":3000},ok(json!({"best":0}))]),json!([]));let ids=recordings(&e);
