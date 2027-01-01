@@ -222,15 +222,17 @@ pub fn transcribe(host:&Host,a:&Transcribe,ctl:&Control)->Result<Value>{
  // The model the app picks (sttDefault in src/models.ts): the large one from 14 GB of memory on, else whichever is there.
  let (large,small)=("whisper-turbo","whisper-small");let best=if total_memory_mb().as_u64().is_some_and(|mb|mb>=14_336){[large,small]}else{[small,large]};
  let model=best.into_iter().find(|m|host.installed(m)).unwrap_or(best[0]);host.need(model)?;if a.speakers{host.need("diarization")?;}
+ // Vietnamese is heard a second time whenever that model is there, as in the app.
+ let hear=host.installed("zipformer-vi");
  let session=Session::new(host)?;
  // shortcut: the recording is copied into the private folder, as the app copies what it imports; hand the worker the original once big videos make that hurt
  let asset=session.store.keep_asset_unless(&a.input,ctl.stopped)?;
- let job=session.enqueue("stt",None,json!({"asset_id":asset["id"],"model_id":model,"language":"vi","diarize":a.speakers}))?;let result=session.run(&[job],(0.0,1.0),ctl)?.remove(0)["result"].take();
+ let job=session.enqueue("stt",None,json!({"asset_id":asset["id"],"model_id":model,"language":"vi","hear":hear,"diarize":a.speakers}))?;let result=session.run(&[job],(0.0,1.0),ctl)?.remove(0)["result"].take();
  let rows:Vec<script::Row>=result["transcript"].as_array().into_iter().flatten().map(|r|{let start=r["start_ms"].as_f64().unwrap_or(0.0) as u64;script::Row{start_ms:start,end_ms:(r["end_ms"].as_f64().unwrap_or(0.0) as u64).max(start+1),text:r["text"].as_str().unwrap_or("").into(),speaker:r["speaker"].as_u64()}}).collect();
  if rows.is_empty(){return Err("NO_SPEECH: nothing is said in this recording".into())}
  let text=script::subtitles(&rows,&format);save(&a.output,a.force,|part|fs::write(part,&text))?;
  let speakers:std::collections::BTreeSet<_>=rows.iter().filter_map(|r|r.speaker).collect();
- Ok(json!({"output":a.output,"model":model,"rows":rows.len(),"speakers":if a.speakers{json!(speakers.len())}else{Value::Null},"warning":result["diarize_error"].as_str().map(|e|format!("the speakers could not be told apart: {e}"))}))
+ Ok(json!({"output":a.output,"model":model,"rows":rows.len(),"speakers":if a.speakers{json!(speakers.len())}else{Value::Null},"second_hearing":hear&&result["hear_error"].is_null(),"warning":match(result["diarize_error"].as_str(),result["hear_error"].as_str()){(None,None)=>None,(speakers,hear)=>Some([speakers.map(|e|format!("the speakers could not be told apart: {e}")),hear.map(|e|format!("the second hearing did not run, so the words are Whisper's alone: {e}"))].into_iter().flatten().collect::<Vec<_>>().join("; "))}}))
 }
 
 pub fn voices(host:&Host)->Result<Value>{

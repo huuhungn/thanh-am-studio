@@ -99,6 +99,20 @@ fn stt_diarization_uses_the_app_model_only_when_asked(){
  assert!(prepare_request(&s,&off,None).unwrap()["payload"]["diarize_model_path"].is_null());
 }
 #[test]
+fn stt_hears_twice_only_when_the_job_asks(){
+ let t=tempfile::tempdir().unwrap();let s=Store::open(t.path()).unwrap();
+ let p=t.path().join("input.wav");std::fs::write(&p,b"RIFF0000WAVE").unwrap();let a=s.import_asset(&p).unwrap();
+ let heard=|hear:serde_json::Value|{let j=s.enqueue("stt",None,json!({"asset_id":a["id"],"model_id":"whisper-small","hear":hear,"hear_model_path":"C:/x"})).unwrap();prepare_request(&s,&j,None).unwrap()["payload"]["hear_model_path"].clone()};
+ assert_eq!(heard(json!(true)),json!(s.models.join("zipformer-vi")));
+ // A job of an older version has no such field and runs as it did.
+ for off in [json!(null),json!(false)]{assert!(heard(off).is_null());}
+}
+#[test]
+fn doubtful_words_reach_the_transcript_row(){
+ let rows=transcript_rows(&[json!({"start":0.0,"end":1.0,"text":"cấy quê","doubt":["quê"]}),json!({"start":1.0,"end":2.0,"text":"dạ"})]).unwrap();
+ assert_eq!(rows[0]["doubt"],json!(["quê"]));assert!(rows[1].get("doubt").is_none());
+}
+#[test]
 fn stt_speaker_count_is_bounded_and_needs_diarization(){
  let t=tempfile::tempdir().unwrap();let s=Store::open(t.path()).unwrap();
  let p=t.path().join("input.wav");std::fs::write(&p,b"RIFF0000WAVE").unwrap();let a=s.import_asset(&p).unwrap();
