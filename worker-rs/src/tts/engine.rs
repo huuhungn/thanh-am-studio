@@ -545,8 +545,8 @@ impl Engine {
     }
 
     /// `OnnxV3LiteEngine.infer(phonemes=..., speaker_emb, ref_codes, temperature, ...)` for one chunk. The engine reads a chunk of up to
-    /// three syllables again when it babbles. A reading that still has sound the text does not is read again here, and what is left is cut
-    /// off, which Python does not do: also returns how often it was read again, and whether the best reading is still doubtful.
+    /// three syllables again when it babbles. A reading that still has sound the text does not is read again here within the same
+    /// number of tries, and a click left at its end is cut off, which Python does not do: also returns how often it was read again, and whether the best reading is still doubtful.
     fn infer_phonemes(
         &self,
         phonemes: &str,
@@ -582,7 +582,7 @@ impl Engine {
             }
         }
         let (mut surplus, mut reread) = (audio::surplus(&wav, phonemes), 0);
-        while surplus > 0 && reread < audio::BABBLE_MAX_RETRIES {
+        while surplus > 0 && tries + reread < audio::BABBLE_MAX_RETRIES {
             let again = self.gen_once(&prompt, &anchor, &p, max_frames, rng, trace)?;
             reread += 1;
             if again.is_empty() {
@@ -595,7 +595,7 @@ impl Engine {
                 surplus = left;
             }
         }
-        if let Some(w2) = (surplus > 0).then(|| audio::without_surplus(&wav, phonemes)).flatten() {
+        if let Some(w2) = (surplus > 0).then(|| audio::without_click(&wav)).flatten() {
             surplus = audio::surplus(&w2, phonemes);
             wav = w2;
         }

@@ -89,12 +89,12 @@ function saidAgain(heard:string[],extra:string[]):boolean{
  const n=extra.length;
  return n>0&&heard.some((_,p)=>extra.every((w,i)=>w===heard[p+i])&&extra.some((_,k)=>[-k-1,k+1].some(by=>extra.every((w,i)=>w===heard[p+i+by]))));
 }
-/** Badge for a take: what the self-check heard, or else the engine's own doubt (`again`: there is nothing to compare, the badge itself reads
- * the segment again). Nobody says 10 words a second: a check that heard so many made them up, as Whisper does with very short takes. */
+/** Badge for a take: what the self-check heard, or else, without one, the engine's own doubt (`again`: there is nothing to compare, the badge of a row reads
+ * the segment again). Nobody says 10 words a second (before the reading was sped up): a check that heard so many made them up, as Whisper does with very short takes. */
 export function takeSummary(take:Take|undefined):{tone:'ok'|'warn';label:string;detail:string;again?:boolean}|null{
- const madeUp=!!take&&wordTokens(take.check?.heard??'').length>take.duration_ms/100,check=madeUp?null:checkSummary(take?.check),places=take?.doubtful??[];
- if(!places.length||check?.tone==='warn')return check;
- return {tone:'warn',label:'Có thể lặp chữ: đọc lại',detail:`Nghe như có tiếng thừa ở: ${places.map(p=>`“${p}”`).join(', ')}. Bấm để tạo bản đọc mới.`,again:true};
+ const madeUp=!!take&&wordTokens(take.check?.heard??'').length>take.duration_ms*(take.speed??1)/100,check=madeUp?null:checkSummary(take?.check),places=take?.doubtful??[];
+ if(!places.length||check)return check;
+ return {tone:'warn',label:'Có thể lặp chữ',detail:`Nghe như có tiếng thừa ở: ${places.map(p=>`“${p}”`).join(', ')}.`,again:true};
 }
 /** Speaker choices for a row: every speaker in the transcript plus one new one. */
 export function speakerSlots(rows:TranscriptSegment[]):number{let top=-1;for(const r of rows)top=Math.max(top,r.speaker??-1);return top+2;} // a loop: spreading 200k rows into Math.max overflows the stack
@@ -224,7 +224,7 @@ const WEAK_CUE=/^(?:từ|nghỉ|trong|diễn ra)[ \t]+$/iu;
 // After a number, with or without its unit, it is a loose range ("5 -10 m", "10 USD -20 USD"), and at the start of a line before a length a list mark. After sea-g2p 20b0720 and df626df (Apache-2.0).
 const MEASURE='(?:(?:lỗ|biển|thay đổi|biến động)(?:[ \\t]+|[ \\t]*[:(][ \\t]*)|(?:lệch|độ sâu|độ cao|mực nước|số dư|nhuận|sai số|cân bằng dịch)(?:[ \\t]+|(?:[ \\t]+\\p{L}+){0,4}[ \\t]*[:(][ \\t]*))',BELOW=`(?:(?<![\\p{L}\\p{M}])(?:${MEASURE}|(?:từ|đến|tới|và|hay|là|còn|xuống|bằng)[ \\t]+))`,LOOSE='(?<![\\p{L}\\p{M}\\d.,/_–—)%°²³-])(?<!\\d[ \\t]?(?!(?:đến|tới|và|hay|là|còn)[ \\t])[\\p{L}°%²³$€]{0,4}[ \\t])',SIGN=new RegExp(`(?=[-\\u2212])${LOOSE}(?:\\u2212(?=[$€¥£₩₫₿₹₽]?\\d)|-(?=[$€¥£₩₫₿₹₽]\\d)|(?<=${BELOW}|[([:=,;][ \\t]*)-(?=\\d[\\d.,]*[ \\t]?(?:USD|EUR|euro|VND|VNĐ|JPY|GBP|CNY)(?![\\p{L}\\p{M}\\d²³]))|(?<=${BELOW})-(?=\\d[\\d.,]*[ \\t]?[cdmn]?m(?![\\p{L}\\p{M}\\d²³]))|(?<=(?<![\\p{L}\\p{M}])(?:${MEASURE}|(?:là|xuống|bằng)[ \\t]+))-(?=\\d[\\d.,]*[ \\t]?(?:[km]?g|ml|l|lít)(?![\\p{L}\\p{M}\\d²³]))|(?<!^[ \\t]*)-(?=\\d[\\d.,]*[ \\t]?(?:km/h|m/s|dB)(?![\\p{L}\\p{M}\\d²³])))`,'gimu');
 // Spelled out after it, the engine reads the hyphen of a label as a minus ("Gạo -5kg" is right, "Gạo -5 ki lô gam" is "âm năm"). After a mark, a linking word or a value it may be one and stays ("Kết quả: -3kg", "từ -5 kg").
-const LABEL_DASH=new RegExp(`(?<=\\p{L}[\\p{L}\\p{M}\\d]*[ \\t]+)(?<!(?<![\\p{L}\\p{M}])(?:${MEASURE}|(?:từ|đến|tới|là|còn|xuống|bằng)[ \\t]+))-(?=\\d+\\s*kg\\b(?!${UNIT_TAIL}))`,'giu');
+const LABEL_DASH=new RegExp(`(?=-\\d)(?<=\\p{L}[\\p{L}\\p{M}\\d]*[ \\t]+)(?<!(?<![\\p{L}\\p{M}])(?:${MEASURE}|(?:từ|đến|tới|là|còn|xuống|bằng)[ \\t]+))-(?=\\d+\\s*kg\\b(?!${UNIT_TAIL}))`,'giu');
 function normalizeSpoken(text:string,dictionary:Record<string,string>,codeSwitch=false):string {
  const {re,readings}=compileDictionary(dictionary);
  let out=stripMarkup(text.normalize('NFC'));

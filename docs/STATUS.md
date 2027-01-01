@@ -1572,9 +1572,10 @@ Published on 2026-12-31. The sections "In v2.0.0" and "After v1.0.32" above desc
   better: on recordings of mixed quality the chosen one scores 0.703 in similarity and 0.103 in word errors, the average 0.600 and 0.131. The
   warning about another person had no false alarm in 90 comparisons and missed 2 of 90 strangers. A voice of one recording reads as in 2.4.0.
 - Repeated reading: a text that ends by repeating itself was read once or twice too often in 91 of 319 takes of 2.4.0. The worker finds 85 of
-  these by counting syllables, reads the piece again up to twice and cuts what is left at a silence; 12 of the 101 takes it read again stay
-  doubtful and are marked. All 973 takes that it did not read again are byte-identical to 2.4.0. The counts come from spectrograms and
-  Whisper, not from a listener.
+  these by counting syllables and reads the piece again up to twice, which repaired 42 of the 85; the others are marked as doubtful. It never
+  cuts a word: in the review the count took "fire" for two syllables, and 7 of 13 cuts had removed real words. So the mark is also wrong at
+  times, mostly for English words said twice. A take that is not read again is byte-identical to 2.4.0, also in 80 takes of the final worker
+  (a click of at most 80 ms at the end aside). The counts come from spectrograms and Whisper, not from a listener.
 - Reading rules for ranges of days, months and weeks, negative numbers after a colon, a weight after the name of a product, and sets of a
   match: the application and `vang-cli` give the same answer on 14,000 random lines.
 - Not covered: a real microphone on different days, a screen reader on the new controls, the new voice check in the Python fallback, a minus that

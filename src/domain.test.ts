@@ -273,12 +273,12 @@ describe('transcript rows',()=>{
  it('shows the doubt of the engine when the check has no warning, and ignores a check that heard more words than anyone can say',()=>{
   const take=(t:object)=>takeSummary({id:'t',asset_id:'a',path:'a.wav',duration_ms:600,created_at:'',...t} as Take),ok={model:'whisper-small',heard:'Thật sao',mismatches:[]};
   expect(takeSummary(undefined)).toBeNull();expect(take({})).toBeNull();expect(take({reread:1})).toBeNull();expect(take({check:ok})?.tone).toBe('ok');
-  const doubt={tone:'warn',label:'Có thể lặp chữ: đọc lại',detail:'Nghe như có tiếng thừa ở: “Xa xa, xa xa.”. Bấm để tạo bản đọc mới.',again:true};
-  expect(take({doubtful:['Xa xa, xa xa.']})).toEqual(doubt);expect(take({doubtful:['Xa xa, xa xa.'],check:ok})).toEqual(doubt);
+  const doubt={tone:'warn',label:'Có thể lặp chữ',detail:'Nghe như có tiếng thừa ở: “Xa xa, xa xa.”.',again:true};
+  expect(take({doubtful:['Xa xa, xa xa.']})).toEqual(doubt);expect(take({doubtful:['Xa xa, xa xa.'],check:ok}),'the check heard the right words').toEqual(take({check:ok}));
   const wrong={...ok,heard:'Xa xa xa',mismatches:[{expected:'',heard:'xa',soft:false}]};expect(take({doubtful:['Xa xa.'],check:wrong})?.label).toBe('Giọng lặp lại “xa”: nên tạo lại');
   // What whisper-small heard in a 0.6 s take of "Thật sao?".
   const heard='Hãy subscribe cho kênh Ghiền Mì Gõ Để không bỏ lỡ những video hấp dẫn',madeUp={...ok,heard,mismatches:[{expected:'thật sao',heard:heard.toLowerCase(),soft:false}]};
-  expect(take({check:madeUp})).toBeNull();expect(take({duration_ms:6000,check:madeUp})?.tone).toBe('warn');
+  expect(take({check:madeUp})).toBeNull();expect(take({duration_ms:6000,check:madeUp})?.tone).toBe('warn');expect(take({duration_ms:1000,speed:2,check:madeUp})?.tone,'two seconds of speech before the speed').toBe('warn');
  });
  it('a script made from the transcript keeps the time span of the rows it joins',()=>{const r=(text:string,start_ms:number,end_ms:number,speaker:number)=>({id:text,start_ms,end_ms,text,speaker});expect(transcriptToScript([r('Chào.',1000,2000,0),r('Khỏe không?',2100,3500,0),r('Khỏe.',3600,4200,1)])).toEqual([{speaker:'Người 1',text:'Chào. Khỏe không?',cue_start_ms:1000,cue_end_ms:3500},{speaker:'Người 2',text:'Khỏe.',cue_start_ms:3600,cue_end_ms:4200}]);});
  it('split shares a cue by text length and merge spans both cues',()=>{const s={...makeSegment('Một hai ba. Bốn năm sáu bảy tám.'),cue_start_ms:1000,cue_end_ms:4200};const [a,b]=splitSegment(s);expect([a.cue_start_ms,a.cue_end_ms,b.cue_start_ms,b.cue_end_ms]).toEqual([1000,2135,2135,4200]);expect(mergeSegments(a,b)).toMatchObject({cue_start_ms:1000,cue_end_ms:4200});expect(mergeSegments({...a,cue_start_ms:5000,cue_end_ms:6000},b)).toMatchObject({cue_start_ms:2135,cue_end_ms:6000});const [c,d]=splitSegment(makeSegment('Một hai ba. Bốn năm.'));expect([c.cue_start_ms,d.cue_start_ms,mergeSegments(c,d).cue_end_ms]).toEqual([undefined,undefined,undefined]);});

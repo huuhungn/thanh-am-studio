@@ -147,7 +147,7 @@ fn normalize_spoken(s:&str,dictionary:&Dictionary)->String{
  let s=sub(re!("u",r"(\p{L}\d*)(?:[-–_]|(?<!\d)\.)(?=",PRICE,MONEY,")"),&s,|g|format!("{} - ",g(1)));
  let s=sub(re!("",r"(\d[\d.,]*)\s*[₫đ](?=\s|[.,;!?]|$)"),&s,|g|if has(re!("",r"\d{7}"),&g(1)){format!("{}đ",g(1))}else{format!("{} đồng",g(1))});
  let s=sub(re!("",r"(\d\s*)₫"),&s,|g|format!("{}đ",g(1)));
- let s=if s.contains('-'){put(re!("iu",r"(?<=\p{L}[\p{L}\p{M}\d]*[ \t]+)(?<!(?<![\p{L}\p{M}])(?:",MEASURE,r"|(?:từ|đến|tới|là|còn|xuống|bằng)[ \t]+))-(?=\d+\s*kg\b(?!",UNIT_TAIL,"))"),&s,"")}else{s};
+ let s=if s.contains('-'){put(re!("iu",r"(?=-\d)(?<=\p{L}[\p{L}\p{M}\d]*[ \t]+)(?<!(?<![\p{L}\p{M}])(?:",MEASURE,r"|(?:từ|đến|tới|là|còn|xuống|bằng)[ \t]+))-(?=\d+\s*kg\b(?!",UNIT_TAIL,"))"),&s,"")}else{s};
  let s=sub(re!("iu",r"\b(\d+(?:[.,]\d+)?)\s*kg\b(?!",UNIT_TAIL,")"),&s,|g|format!("{} ki lô gam",g(1)));
  let s=sub(re!("iu",r"\b(\d+(?:[.,]\d+)?)\s*km\b(?!",UNIT_TAIL,")"),&s,|g|format!("{} ki lô mét",g(1)));
  let s=sub(re!("u",r"(?<!\p{L})(\d?)\s*đ\/(c\p{L}+)"),&s,|g|format!("{}{}đồng trên {}",g(1),if g(1).is_empty(){""}else{" "},if g(2)=="cp"{"cổ phiếu".into()}else{g(2)}));
