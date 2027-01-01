@@ -1,6 +1,6 @@
 # Vang status
 
-Last updated 2026-12-31. Evidence below was observed, not inferred; anything not listed is unverified.
+Last updated 2027-01-01. Evidence below was observed, not inferred; anything not listed is unverified.
 
 ## Implemented
 
@@ -1561,3 +1561,5 @@ Published on 2026-12-31. The sections "In v2.0.0" and "After v1.0.32" above desc
 - Own voice recorded in the app: tested with a synthetic device. A real microphone was not tried.
 - Reading rules for amounts, dates, scores and phone numbers: the application and `vang-cli` give the same answer on 40,000 random lines.
 - Not covered: Windows N (no Media Foundation), a PC without Segoe UI Semibold, old-font documents from the wild, tables in a PDF.
+- v2.4.0 was published on 2027-01-01. The installed 2.3.0 took the small update package (21.5 MB) and ran as 2.4.0 10 s later, on a hidden
+  desktop; data and models were kept and the four programs are byte-identical to the release.
