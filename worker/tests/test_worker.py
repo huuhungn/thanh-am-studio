@@ -576,11 +576,16 @@ class WorkerTests(unittest.TestCase):
                 (Path(td) / name).parent.mkdir(parents=True, exist_ok=True); (Path(td) / name).write_bytes(b'')
             source = Path(td) / 'a.wav'; source.write_bytes(b'x')
             payload = {'model_path': td, 'input_path': str(source), 'diarize_model_path': td}
+            heard_once = worker.stt({'model_path': td, 'input_path': str(source), 'hear_model_path': td}, lambda *a: None)
             result = worker.stt(payload, lambda *a: None)
             worker.stt({**payload, 'num_speakers': 2}, lambda *a: None)
             worker.stt({**payload, 'min_speakers': 2, 'max_speakers': 3}, lambda *a: None)
             sherpa.OfflineSpeakerDiarization.side_effect = RuntimeError('engine failed')
             fallback = worker.stt(payload, lambda *a: None)
+        # Only the native worker hears a recording twice: this one says that it did not.
+        self.assertIn('native worker', heard_once['hear_error'])
+        self.assertEqual(heard_once['segments'], [{'start': 0, 'end': 4, 'text': 'Xin chào. Vâng.'}])
+        self.assertNotIn('hear_error', result)
         self.assertTrue(model.transcribe.call_args.kwargs['word_timestamps'])
         # A known count is sent as min = max, so an automatic result with that many speakers is kept.
         self.assertEqual(calls[:3], [[None, None, None], [None, 2, 2], [None, 2, 3]])

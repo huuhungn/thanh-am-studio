@@ -4,6 +4,8 @@
 pub mod decode;
 pub mod diarize;
 pub mod glue;
+pub mod hear;
+pub mod join;
 #[cfg(feature = "ct2")]
 mod op;
 pub mod vad;

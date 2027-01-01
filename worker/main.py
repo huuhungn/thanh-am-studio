@@ -1079,6 +1079,8 @@ def stt(payload, progress):
             rows, row_words, lang = window(False)
         result += rows; words += row_words
     response = {'segments': result, 'language': lang}
+    if payload.get('hear_model_path') and lang == 'vi':  # only the native worker joins two hearings: say so instead of skipping it
+        response['hear_error'] = 'The second hearing needs the native worker.'
     if diarizing:
         progress(0.99, 'Separating speakers')
         try:

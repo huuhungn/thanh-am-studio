@@ -3,14 +3,17 @@
 //! `vang-diarize.exe`.
 
 use super::decode::{self, decode_audio};
-use super::diarize::{diarize_exe, diarize_isolated, split_rows, Failure, SpeakerRow};
+use super::diarize::{diarize_exe, diarize_isolated, doubts, split_rows, Failure, SpeakerRow};
 use super::glue::{AlignResult, GenOptions, GenResult, GlueError, SttResult, Transcriber, WhisperEngine, STT_RATE};
+use super::hear::hear_isolated;
+use super::join::join;
 use super::vad::Vad;
 use crate::ct2::{Encoded, Whisper};
 use crate::download::verify_model;
 use crate::error::{Result, WorkerError};
 use crate::pyfmt::truthy;
 use crate::tts::{cpu_count, py_path, site_packages, OpenBlas, OPENBLAS_DLL};
+use sea_g2p_rs::lang::vi::Normalizer;
 use serde_json::{json, Map, Value};
 use std::path::Path;
 
@@ -21,6 +24,7 @@ struct Engine<'a> {
     progress: &'a dyn Fn(f64, &str),
     offset: f64,
     duration: f64,
+    share: f64, // of the job's progress
 }
 
 impl WhisperEngine for Engine<'_> {
@@ -70,7 +74,10 @@ impl WhisperEngine for Engine<'_> {
 
     #[allow(clippy::manual_clamp)] // Python's max(0.05, min(0.99, x)), which never returns NaN; clamp would
     fn trace_segment(&mut self, end: f64) -> std::result::Result<(), GlueError> {
-        (self.progress)(f64::max(0.05, f64::min(0.99, (self.offset + end) / self.duration)), "Transcribing");
+        (self.progress)(
+            f64::max(0.05, f64::min(0.99, self.share * (self.offset + end) / self.duration)),
+            "Transcribing",
+        );
         Ok(())
     }
 }
@@ -104,7 +111,7 @@ impl Checker {
         let sp = site_packages();
         decode::load(&sp)?; // so that a DLL that does not load reruns the request on Python instead of failing each check
         let (whisper, transcriber) = load(&py_path(model_dir), &sp)?;
-        let engine = Engine { whisper, vad: None, progress: &|_, _| {}, offset: 0.0, duration: 1.0 };
+        let engine = Engine { whisper, vad: None, progress: &|_, _| {}, offset: 0.0, duration: 1.0, share: 1.0 };
         Ok(Self { engine, transcriber })
     }
 
@@ -124,6 +131,36 @@ fn path_arg<'a>(payload: &'a Map<String, Value>, key: &str) -> Result<&'a str> {
         Some(Value::String(s)) => Ok(s),
         Some(_) => Err(WorkerError::py("TypeError", "expected str, bytes or os.PathLike object")),
     }
+}
+
+/// The share of the work Whisper has when a second recogniser listens too.
+const WHISPER_SHARE: f64 = 0.8;
+
+/// The transcript joined with what the Vietnamese recogniser of `hear_model_path` hears, or why that failed.
+fn second_hearing(
+    model: &str,
+    result: SttResult,
+    audio: &[f32],
+    progress: &dyn Fn(f64, &str),
+) -> std::result::Result<SttResult, (SttResult, String)> {
+    let site_packages = site_packages();
+    let heard = verify_model(Path::new(&model), Some("zipformer-vi")).map_err(|e| e.message).and_then(|_| {
+        let report = |done: f64| progress(WHISPER_SHARE + (0.99 - WHISPER_SHARE) * done, "Listening again");
+        report(0.0);
+        let sherpa = site_packages.join("sherpa_onnx").join("lib");
+        hear_isolated(&diarize_exe(), &sherpa, audio, model, &report).map_err(|e| match e {
+            Failure::Process(m) | Failure::Other(m) => m,
+        })
+    });
+    let heard = match heard {
+        Ok(heard) => heard,
+        Err(message) => return Err((result, message)),
+    };
+    let dictionary = site_packages.join("sea_g2p").join("sea_g2p.bin");
+    let normalizer = dictionary.to_str().filter(|_| dictionary.is_file()).map(|d| Normalizer::new("vi", Some(d)));
+    let spell = |text: &str| normalizer.as_ref().map_or_else(|| text.to_string(), |n| n.normalize(text, false));
+    let (segments, words) = join(&heard, &result.segments, &result.words, &spell);
+    Ok(SttResult { segments, words, ..result })
 }
 
 /// The `try` block of `stt` that adds speakers: the rows split by speaker, or `str(error)` and, for the desktop's fallback,
@@ -161,7 +198,9 @@ fn separate_speakers(
 }
 
 /// `stt(payload, progress)`: `{"segments": [{start, end, text[, speaker, overlap]}], "language": ...}`, plus `diarize_error` and
-/// `diarize_error_code` when speakers were asked for and could not be found.
+/// `diarize_error_code` when speakers were asked for and could not be found. With `hear_model_path`, Vietnamese is heard a second time
+/// by another recogniser: rows then carry `doubt`, their doubtful words, and a failure leaves Whisper's transcript
+/// and `hear_error`.
 pub fn stt(payload: &Map<String, Value>, progress: &dyn Fn(f64, &str)) -> Result<Value> {
     let count = |key: &str| payload.get(key).filter(|v| !v.is_null());
     let (speakers, low, high) = (count("num_speakers"), count("min_speakers"), count("max_speakers"));
@@ -202,13 +241,41 @@ pub fn stt(payload: &Map<String, Value>, progress: &dyn Fn(f64, &str)) -> Result
     let audio = decode_audio(&sp, &py_path(source))?;
     let duration = f64::max(audio.len() as f64 / STT_RATE as f64, 0.01);
     let vad = Vad::load(&sp)?;
-    let mut engine = Engine { whisper, vad: Some(vad), progress, offset: 0.0, duration };
+    let hear_model = match payload.get("hear_model_path") {
+        Some(Value::String(s)) if !s.is_empty() => Some(py_path(s)),
+        _ => None,
+    };
+    let share = if hear_model.is_some() { WHISPER_SHARE } else { 1.0 };
+    let mut engine = Engine { whisper, vad: Some(vad), progress, offset: 0.0, duration, share };
     let lang = if language == "auto" { None } else { Some(language) };
     let diarizing = payload.get("diarize_model_path").is_some_and(truthy); // word times let rows split where the speaker changes
-    let result = transcriber.stt(&mut engine, &audio, lang, diarizing).map_err(glue_error)?;
-    let segments: Vec<Value> =
-        result.segments.iter().map(|r| json!({"start": r.start, "end": r.end, "text": r.text})).collect();
+    let mut result =
+        transcriber.stt(&mut engine, &audio, lang, diarizing || hear_model.is_some()).map_err(glue_error)?;
+    drop((engine, transcriber)); // Whisper's memory is free before another model loads
+    let mut hear_error = None;
+    if let Some(model) = hear_model.filter(|_| result.language.as_deref() == Some("vi")) {
+        result = second_hearing(&model, result, &audio, progress).unwrap_or_else(|(result, message)| {
+            hear_error = Some(message);
+            result
+        });
+    }
+    let segments: Vec<Value> = result
+        .segments
+        .iter()
+        .enumerate()
+        .map(|(i, r)| {
+            let mut row = json!({"start": r.start, "end": r.end, "text": r.text});
+            let doubt = result.words.get(i).map(|w| doubts(w)).unwrap_or_default();
+            if !doubt.is_empty() {
+                row["doubt"] = json!(doubt);
+            }
+            row
+        })
+        .collect();
     let mut response = json!({"segments": segments, "language": result.language});
+    if let Some(message) = hear_error {
+        response["hear_error"] = json!(message.chars().take(300).collect::<String>());
+    }
     if diarizing {
         progress(0.99, "Separating speakers");
         match separate_speakers(payload, &result, &audio, counts) {
@@ -536,6 +603,7 @@ mod tests {
                 progress: &|_, _| {},
                 offset: 0.0,
                 duration: 1.0,
+                share: 1.0,
             };
             let events = std::fs::read_to_string(rec.join(corpus).join(model).join(mode).join("events.jsonl")).unwrap();
             for line in events.lines().filter(|l| !l.trim().is_empty()) {
@@ -684,6 +752,7 @@ mod tests {
             progress: &|_, _| {},
             offset: 0.0,
             duration: 1.0,
+            share: 1.0,
         };
         println!("engine {}", crate::ct2::info());
         for item in items.iter().filter(|i| !done.iter().any(|d| Some(d.as_str()) == i["id"].as_str())) {
