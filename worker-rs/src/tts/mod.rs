@@ -379,6 +379,39 @@ fn refuse_texts(items: &[Value], batch: bool, emit_item: &dyn Fn(usize, &str, Va
     Ok(refused)
 }
 
+/// Somebody waits to hear this: until it is dropped this process goes before the programs a busy computer runs at normal priority.
+struct Ahead(u32);
+
+impl Ahead {
+    fn new() -> Self {
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::System::Threading::{
+                GetCurrentProcess, GetPriorityClass, SetPriorityClass, ABOVE_NORMAL_PRIORITY_CLASS,
+            };
+            // SAFETY: both only touch the priority of this process, whose pseudo handle is always valid.
+            unsafe {
+                let before = GetPriorityClass(GetCurrentProcess());
+                SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
+                Ahead(before)
+            }
+        }
+        #[cfg(not(windows))]
+        Ahead(0)
+    }
+}
+
+impl Drop for Ahead {
+    fn drop(&mut self) {
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetPriorityClass};
+            // SAFETY: as in `new`; 0, when the class could not be read, is refused and changes nothing.
+            unsafe { SetPriorityClass(GetCurrentProcess(), self.0) };
+        }
+    }
+}
+
 /// `tts(payload, output_dir, progress, emit_item)`: one item, or `payload["items"]` with one engine load, each reported through
 /// `emit_item(index, "result" | "error", value)`, and with `aloud` also each bit of its sound as soon as it is there (`"sound"`, the
 /// path of a WAV file). The engine stays in `kept`.
@@ -392,6 +425,7 @@ pub fn tts(
     let batch = payload.contains_key("items");
     let single = [Value::Object(payload.clone())];
     let listed = if batch { payload["items"].as_array().map(Vec::as_slice) } else { Some(&single[..]) };
+    let _ahead = listed.unwrap_or_default().iter().any(|i| asks(i, "aloud")).then(Ahead::new);
     #[cfg(not(feature = "ct2"))]
     if listed.unwrap_or_default().iter().any(|i| asks(i, "check_model_path")) {
         return Err(WorkerError::new("WORKER_ERROR", "This build has no engine for take checks."));
@@ -469,6 +503,18 @@ pub fn voice_match(payload: &Map<String, Value>, progress: &dyn Fn(f64, &str)) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn a_reading_goes_ahead_and_steps_back_when_it_is_done() {
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetPriorityClass, ABOVE_NORMAL_PRIORITY_CLASS};
+        let class = || unsafe { GetPriorityClass(GetCurrentProcess()) };
+        let before = class();
+        let ahead = Ahead::new();
+        assert_eq!(class(), ABOVE_NORMAL_PRIORITY_CLASS);
+        drop(ahead);
+        assert_eq!(class(), before);
+    }
 
     #[test]
     fn a_bad_text_is_refused_alone_in_a_batch() {

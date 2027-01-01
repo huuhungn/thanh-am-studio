@@ -67,6 +67,10 @@ pub struct Reader{
  active:Mutex<Option<bool>>,
  /// The text being read, or waiting for the window to pick it up. None when nothing is read.
  text:Mutex<Option<String>>,
+ /// The window was asked for by a press and not put away since; changed while `text` is locked.
+ asked:AtomicBool,
+ /// The window stays when it is closed (`keep`).
+ stays:AtomicBool,
  /// The last press took nothing because the clipboard could not have been put back.
  kept:AtomicBool,
  /// Counts readings: one that is not the latest stops.
@@ -131,8 +135,8 @@ pub fn show_main(app:&AppHandle){if let Some(w)=app.get_webview_window("main"){l
 fn pressed(app:&AppHandle,text:Option<String>){
  let reader=app.state::<Reader>();let window=app.get_webview_window(WINDOW);
  {let mut now=reader.text.lock().unwrap();
-  if let (Some(w),Some(reading))=(&window,&*now){if text.as_ref().is_none_or(|t|t==reading){drop(now);reader.stop();let _=w.destroy();return}}
-  *now=text;}
+  if let (Some(_),Some(reading))=(&window,&*now){if text.as_ref().is_none_or(|t|t==reading){drop(now);put_away(app);return}}
+  *now=text;reader.asked.store(true,Ordering::Relaxed);}
  match window{Some(_)=>{let _=app.emit_to(WINDOW,"read",());},None=>{let _=open(app);}}
 }
 /// A window that never takes the focus, so the selection and the caret stay where they are; it shows itself once it is drawn (`read_place`).
@@ -140,6 +144,19 @@ fn open(app:&AppHandle)->tauri::Result<()>{
  tauri::WebviewWindowBuilder::new(app,WINDOW,tauri::WebviewUrl::App("reader.html".into())).title("Vang đang đọc").inner_size(SIZE.0,SIZE.1)
   .decorations(false).transparent(true).shadow(false).resizable(false).maximizable(false).minimizable(false).always_on_top(true).skip_taskbar(true).focusable(false).focused(false).visible(false)
   .additional_browser_args(&crate::browser_args()).build().map(|_|())
+}
+/// Where the voice stays in memory its window stays too, hidden: making a new one can take longer than the first words.
+pub fn keep(app:&AppHandle,stays:bool){
+ let reader=app.state::<Reader>();reader.stays.store(stays,Ordering::Relaxed);
+ match app.get_webview_window(WINDOW){None if stays=>{let _=open(app);},Some(w) if !stays&&!reader.asked.load(Ordering::Relaxed)=>{let _=w.destroy();},_=>{}}
+}
+/// Ends the reading and its window. One that never showed itself for this press is not kept: its page may have died.
+fn put_away(app:&AppHandle){
+ let reader=app.state::<Reader>();let window=app.get_webview_window(WINDOW);
+ let stays=reader.stays.load(Ordering::Relaxed)&&window.as_ref().is_some_and(|w|w.is_visible().unwrap_or(false));
+ // Under the lock, so the window is not hidden after the next press has shown it.
+ {let mut text=reader.text.lock().unwrap();reader.end(&mut text);reader.asked.store(false,Ordering::Relaxed);if let Some(w)=&window{let _=if stays{w.hide()}else{w.destroy()};}}
+ if stays{let _=app.emit_to(WINDOW,"read",());}
 }
 /// The main window takes the reader with it, or the app would live on without a window; a closed reader stops the voice.
 pub fn window_gone(app:&AppHandle,label:&str){
@@ -151,8 +168,8 @@ pub fn window_gone(app:&AppHandle,label:&str){
  for _ in 0..100{if let Some(a)=*r.active.lock().unwrap(){return a}std::thread::sleep(std::time::Duration::from_millis(50));}
  false
 }
-/// The text to read; None when nothing was selected, `CLIPBOARD_KEPT` when the clipboard kept Vang from looking.
-#[tauri::command(async)] pub fn read_take(r:State<Reader>)->Result<Option<String>>{let text=r.text.lock().unwrap().clone();if text.is_none()&&r.kept.load(Ordering::Relaxed){return Err("CLIPBOARD_KEPT".into())}Ok(text)}
+/// The text to read; None when nothing was selected, `CLIPBOARD_KEPT` when the clipboard kept Vang from looking, `NOT_ASKED` while the window waits hidden.
+#[tauri::command(async)] pub fn read_take(r:State<Reader>)->Result<Option<String>>{let text=r.text.lock().unwrap().clone();if !r.asked.load(Ordering::Relaxed){return Err("NOT_ASKED".into())}if text.is_none()&&r.kept.load(Ordering::Relaxed){return Err("CLIPBOARD_KEPT".into())}Ok(text)}
 /// Reads `texts` one after another: `on_audio` gets one WAV each, in order, an empty one for a text without anything to say. The window of the
 /// key gets each text in as many WAVs as it is made in, and an empty one after it.
 #[tauri::command] pub async fn read_speak(texts:Vec<String>,voice_id:Option<String>,on_audio:Channel<Response>,window:tauri::WebviewWindow,s:State<'_,AppState>,r:State<'_,Reader>)->Result<()>{
@@ -162,7 +179,8 @@ pub fn window_gone(app:&AppHandle,label:&str){
 }
 /// Sizes the window for `scale` (device pixels per CSS pixel, text size included) and, the first time, shows it above the taskbar of the
 /// screen the pointer is on.
-#[tauri::command(async)] pub fn read_place(scale:f64,window:tauri::WebviewWindow)->Result<()>{
+#[tauri::command(async)] pub fn read_place(scale:f64,window:tauri::WebviewWindow,r:State<Reader>)->Result<()>{
+ if !r.asked.load(Ordering::Relaxed){return Ok(())}
  let scale=scale.clamp(0.5,8.0);
  let place=||{
   window.set_size(PhysicalSize::new((SIZE.0*scale).round() as u32,(SIZE.1*scale).round() as u32))?;
@@ -178,7 +196,7 @@ pub fn window_gone(app:&AppHandle,label:&str){
 }
 /// The voice has said all of `text`: from here on the key reads again, the same text too. A press that came in between has a new text, which stays.
 #[tauri::command(async)] pub fn read_done(text:String,r:State<Reader>){let mut now=r.text.lock().unwrap();if now.as_ref()==Some(&text){r.end(&mut now);}}
-#[tauri::command(async)] pub fn read_close(open_main:bool,app:AppHandle){if let Some(w)=app.get_webview_window(WINDOW){let _=w.destroy();}if open_main{show_main(&app);}}
+#[tauri::command(async)] pub fn read_close(open_main:bool,app:AppHandle){put_away(&app);if open_main{show_main(&app);}}
 
 #[cfg(test)] mod tests{
  use super::*;use serde_json::json;

@@ -10,6 +10,7 @@ import type {AppSettings,Voice} from './types';
 import {DEFAULT_VOICE} from './voices';
 import './styles.css';
 const pref=(key:string)=>{try{return localStorage.getItem(key);}catch{return null;}};
+const dress=()=>applyTheme(document.documentElement,readTheme(),matchMedia('(prefers-color-scheme: dark)').matches);
 /** Seconds left to hear when the next batch is asked for: long enough to load the voice engine where it does not stay in memory, and a long text is not synthesized long before anyone hears it. */
 const AHEAD=20;
 /** Seconds of quiet between two parts. */
@@ -54,10 +55,11 @@ function Reader(){
    const chosen=voices.find(v=>v.id===pref('thanh-am-voice'));setVoice(chosen?.name??DEFAULT_VOICE);setView({line:parts[0],state:'wait'});
    now.current=read(parts,chosen?.id??null,settings,v=>{if(v.needsVoice&&told){close(true);return;}setView(v);if(v.state==='note'){needsVoice=!!v.needsVoice;done();}},()=>{done();leave=window.setTimeout(close,700);});
   };
-  const begin=()=>{start().catch(e=>{const kept=String(e).startsWith('CLIPBOARD_KEPT');if(!kept)console.error(e);setView({line:kept?'Clipboard đang giữ thứ Vang không trả lại được. Chép một chữ bất kỳ rồi bấm lại.':'Chưa đọc được. Đóng cửa sổ này rồi thử lại.',state:'note'});if(kept)leave=window.setTimeout(close,6000);});};
-  const listening=listen('read',begin);void listening.then(begin);
+  // Also without a press: when the window is made before one, and when it is put away.
+  const begin=()=>{dress();scale=0;place();start().catch(e=>{if(String(e).startsWith('NOT_ASKED'))return;const kept=String(e).startsWith('CLIPBOARD_KEPT');if(!kept)console.error(e);setView({line:kept?'Clipboard đang giữ thứ Vang không trả lại được. Chép một chữ bất kỳ rồi bấm lại.':'Chưa đọc được. Đóng cửa sổ này rồi thử lại.',state:'note'});if(kept)leave=window.setTimeout(close,6000);});};
   // The window is as big as its content whatever the screen's scale and the text size in Windows.
-  let scale=0;const place=()=>{if(devicePixelRatio!==scale){scale=devicePixelRatio;void invoke('read_place',{scale});}};place();window.addEventListener('resize',place);
+  let scale=0;const place=()=>{if(devicePixelRatio!==scale){scale=devicePixelRatio;void invoke('read_place',{scale});}};
+  const listening=listen('read',begin);void listening.then(begin);window.addEventListener('resize',place);
   return()=>{turn=-1;clearTimeout(leave);now.current?.stop();window.removeEventListener('resize',place);void listening.then(off=>off());};
  },[]);
  const toggle=()=>{now.current?.pause(!paused);setPaused(!paused);};
@@ -69,5 +71,5 @@ function Reader(){
   <button type="button" className="icon-button" aria-label="Đóng" title="Đóng" onClick={()=>close()}><X size={18}/></button>
  </main>;
 }
-applyTheme(document.documentElement,readTheme(),matchMedia('(prefers-color-scheme: dark)').matches);
+dress();
 ReactDOM.createRoot(document.getElementById('root')!).render(<Reader/>);
