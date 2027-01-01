@@ -1,4 +1,4 @@
-import {makeSegment,normalizeText,uid} from './domain';
+import {chunkSegments,normalizeText,uid} from './domain';
 import type {Project} from './types';
 /** The demo project's name: openDemo finds an earlier copy by it. */
 export const DEMO_NAME='Làng chài · dự án mẫu';
@@ -31,7 +31,7 @@ export function demoProject():Pick<Project,'segments'|'transcript'|'dictionary'>
  const dictionary={HTX:'hợp tác xã'};
  return {
   dictionary,
-  segments:LINES.map(([speaker,text,chapter])=>({...makeSegment(text),speaker,normalized_text:normalizeText(text,dictionary),...(chapter?{chapter}:{})})),
+  segments:chunkSegments(LINES.map(([speaker,text,chapter])=>({speaker,text,...(chapter?{chapter}:{})}))).map(s=>({...s,normalized_text:normalizeText(s.text,dictionary)})),
   transcript:ROWS.map(([start_ms,end_ms,speaker,text,overlap])=>({id:uid(),start_ms,end_ms,text,speaker,...(overlap===undefined?{}:{overlap_speaker:overlap})})),
  };
 }

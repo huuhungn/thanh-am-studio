@@ -45,8 +45,11 @@ fn has(re:&Regex,s:&str)->bool{re.find(s).is_some()}
 // ---- What the engine is given to say ---------------------------------------------------------------------------------------------------
 fn pause()->&'static Regex{re!("iu",PAUSE)}
 fn spoken_text(s:&str)->String{trim(&collapse(&put(re!("iu",CUE),&put(pause(),s," ")," "))).to_string()}
+/// What stands for a break between scenes until `chunks` has marked the one before it.
+const SCENE:&str="⁂";
+fn scene_break()->&'static Regex{re!("mu",r"^[ \t]*(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,}|⁂)[ \t\r]*$")}
 fn strip_book(s:&str)->String{
- let s=put(re!("mu",r"^[ \t]*(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,}|⁂)[ \t\r]*$"),s,"");
+ let s=put(scene_break(),s,"");
  let s=put(re!("u",r#"(?<=[\p{L}\p{N}.,;:!?"'”’…)])\[\d{1,3}\]"#),&s,"");
  put(re!("u",r"[¹⁰⁴-⁹]|(?<!(?<![\p{L}\p{M}])[kcdm]?m)[²³]"),&s,"")
 }
@@ -168,10 +171,11 @@ fn split_words(s:&str)->Vec<String>{
  if !current.is_empty(){out.push(current);}out
 }
 /// Each line is a paragraph; its sentences are packed up to `MAX` characters and only an over-long sentence is cut, at a word.
+fn sentence_end()->&'static Regex{re!("u",r#"(?<=[.!?…]["'”’)\]]*)\s+"#)}
 fn split_text(s:&str)->Vec<String>{
  let mut out=Vec::new();
  for para in trim(s).split('\n'){let para=collapse(trim(para));let (mut current,mut at,mut sentences)=(String::new(),0,Vec::new());
-  for m in re!("u",r#"(?<=[.!?…]["'”’)\]]*)\s+"#).find_iter(&para){sentences.push(&para[at..m.start()]);at=m.end();}sentences.push(&para[at..]);
+  for m in sentence_end().find_iter(&para){sentences.push(&para[at..m.start()]);at=m.end();}sentences.push(&para[at..]);
   for sentence in sentences.into_iter().filter(|s|!s.is_empty()){
    if !current.is_empty()&&len(&current)+1+len(sentence)<=MAX{current.push(' ');current.push_str(sentence);continue}
    if !current.is_empty(){out.push(std::mem::take(&mut current));}
@@ -179,7 +183,8 @@ fn split_text(s:&str)->Vec<String>{
   if !current.is_empty(){out.push(current);}}
  out
 }
-#[derive(Debug,Clone,PartialEq)] pub struct Chunk{pub speaker:String,pub text:String,pub chapter:Option<String>}
+#[derive(Debug,Clone,PartialEq)] pub struct Chunk{pub speaker:String,pub text:String,pub chapter:Option<String>,/// A break between scenes follows.
+ pub scene:bool}
 fn chapter()->&'static Regex{re!("i",r"^\s*\[\s*P(\d+)\s*\](.*)$")}
 /// `LABEL` of src/domain.ts, which is written out here so that a line with very many spaces takes one pass.
 #[cfg(test)] const LABEL:&str=r"^\s*(?:\[([^\][:\n]+)\]|([^:[\]\n]{1,30}?))\s*[:：](?!\/\/)\s*(.*)$";
@@ -206,6 +211,7 @@ pub fn chunks(text:&str,book:bool)->Vec<Chunk>{
  for (i,l) in text.split('\n').enumerate(){let l=if i<ends{l.strip_suffix('\r').unwrap_or(l)}else{l};
   if trim(l).is_empty(){rows.push(l.into());}
   else if has_words(l){last=Some(rows.len());rows.push(l.into());title=has(heading,l);}
+  else if has(scene_break(),l){rows.push(SCENE.into());}
   else if let (Some(k),false)=(last,title){let l=nfc(l);for m in pause().find_iter(&l){rows[k].push(' ');rows[k].push_str(&l[m.range()]);}}}
  struct Line{line:String,label:Option<(String,String)>,chapter:Option<String>}
  let lines:Vec<Line>=rows.iter().map(|raw|{
@@ -216,15 +222,28 @@ pub fn chunks(text:&str,book:bool)->Vec<Chunk>{
   if let (None,Some((name,rest)))=(&mark,label.clone()){if let Some(a)=chapter().find(&rest){mark=Some(format!("P{}",group(&a,&rest,1)));label=Some((name,trim(group(&a,&rest,2)).into()));if let Some(p)=re!("i",r"\[\s*P\d+\s*\]\s*").find(raw){line=format!("{}{}",&raw[..p.start()],&raw[p.end()..]);}}}
   Line{line,label,chapter:mark}
  }).collect();
- let labels=lines.iter().filter(|l|l.label.is_some()).count();let labelled=labels>1&&!book&&labels*4>=lines.iter().filter(|l|!trim(&l.line).is_empty()).count();
+ let labels=lines.iter().filter(|l|l.label.is_some()).count();let labelled=labels>1&&!book&&labels*4>=lines.iter().filter(|l|!trim(&l.line).is_empty()&&l.line!=SCENE).count();
  let mut blocks:Vec<(String,Vec<String>,Option<String>)>=vec![(NARRATOR.into(),Vec::new(),None)];
  for Line{line,label,chapter} in lines{match label.filter(|_|labelled){
   Some((name,rest))=>blocks.push((name,vec![rest],chapter)),
   None if chapter.is_some()=>blocks.push((blocks[blocks.len()-1].0.clone(),vec![line],chapter)),
   None=>blocks.last_mut().unwrap().1.push(line)}}
- let (mut out,mut pending)=(Vec::new(),None); // a marker with no text yet waits for the next chunk
- for (speaker,lines,chapter) in blocks{pending=chapter.or(pending);for text in split_text(&lines.join("\n")){out.push(Chunk{speaker:speaker.clone(),text,chapter:pending.take()});}}
+ let (mut out,mut pending)=(Vec::<Chunk>::new(),None); // a marker with no text yet waits for the next chunk
+ for (speaker,lines,chapter) in blocks{pending=chapter.or(pending);for text in split_text(&lines.join("\n")){if text==SCENE{if let Some(c)=out.last_mut(){c.scene=true;}continue}out.push(Chunk{speaker:speaker.clone(),text,chapter:pending.take(),scene:false});}}
  out
+}
+
+/// `SPREAD` of src/domain.ts: a pause around its median, in thousandths.
+const SPREAD:[u32;32]=[559,636,682,717,748,774,799,822,844,866,887,907,928,948,969,989,1011,1032,1055,1078,1102,1128,1155,1184,1216,1251,1291,1338,1394,1466,1572,1789];
+/// `naturalGaps` of src/domain.ts, where the rule is explained: the `gap_ms` after each chunk.
+pub fn natural_gaps(rows:&[Chunk])->Vec<u32>{
+ let marks_out=|s:&str|trim(&put(pause(),s,"\0")).to_string();let mut last=-9i32;
+ rows.iter().enumerate().map(|(i,a)|{let b=rows.get(i+1);if marks_out(&a.text).ends_with('\0')||b.is_some_and(|b|marks_out(&b.text).starts_with('\0')){return 0}
+  let same=b.is_some_and(|b|a.speaker==b.speaker&&len(&a.text)+1+len(sentence_end().find(&b.text).map_or(b.text.as_str(),|m|&b.text[..m.start()]))>MAX);
+  let rest=if b.is_some_and(|b|b.chapter.is_some()){1500}else if a.scene{1200}else if a.chapter.as_deref()==Some(a.text.as_str()){1000}else if !same{700}else if has(re!("u",r#"[.!?…]["'”’)\]]*$"#),trim(&a.text)){500}else{300};
+  let h=a.text.encode_utf16().chain([10]).chain(b.map_or("",|b|b.text.as_str()).encode_utf16()).fold(0x811c_9dc5u32,|h,c|(h^u32::from(c)).wrapping_mul(0x0100_0193));
+  let mut step=((h^(h>>16))&31) as i32;if (step-last).abs()<3{step=(step+11)&31;}last=step;
+  (rest*SPREAD[step as usize]+500)/1000-160}).collect()
 }
 
 // ---- The words of a take and when each is said -----------------------------------------------------------------------------------------

@@ -178,13 +178,13 @@ pub fn speak(host:&Host,a:&Speak,ctl:&Control)->Result<Value>{
  if let Some(f)=a.cover.as_ref().filter(|f|!f.is_file()){return Err(format!("INPUT_MISSING: {}",f.display()))}
  let voices=with_presets(host.own_voices()?,&host.runtime());let catalog=host.catalog();
  let voice=a.voice.as_ref().map(|wanted|{let key=|s:&str|script::nfc(s).to_lowercase();voices.iter().find(|v|v["id"]==wanted.as_str()).or_else(||voices.iter().find(|v|["id","name"].iter().any(|k|v[k].as_str().is_some_and(|n|key(n)==key(wanted))))).ok_or_else(||format!("VOICE_NOT_FOUND: {wanted}; `vang-cli voices` (list_voices in MCP) lists them"))}).transpose()?;
- let (source,picture,ffmpeg,is_book)=(a.source.clone(),a.cover.clone(),host.runtime().ffmpeg(),format=="m4b");let (chunks,name,written_by,picture)=ctl.wait(move||{
+ let (source,picture,ffmpeg,is_book)=(a.source.clone(),a.cover.clone(),host.runtime().ffmpeg(),format=="m4b");let (chunks,gaps,name,written_by,picture)=ctl.wait(move||{
   let given=picture.map(|f|cover::read(&f,ffmpeg.as_deref()).map_err(|e|if e=="INVALID_COVER"{format!("{e}: {} is not a JPEG or PNG picture that can be read",f.display())}else{e})).transpose()?;
   let (d,name,book)=match source{Source::Text(text)=>(Document{text,..Document::default()},None,false),Source::File(f)=>(document(&f)?,f.file_stem().map(|s|s.to_string_lossy().into_owned()),f.extension().is_some_and(|e|e.eq_ignore_ascii_case("epub")))};
   // A piece without words is not read; the chapter it starts moves to the next one.
-  let (mut chunks,mut pending)=(Vec::new(),None);for mut c in script::chunks(&d.text,book){pending=c.chapter.take().or(pending);if script::has_words(&c.text){c.chapter=pending.take();chunks.push(c);}}
+  let (mut chunks,mut pending)=(Vec::new(),None);for mut c in script::chunks(&d.text,book){pending=c.chapter.take().or(pending);if script::has_words(&c.text){c.chapter=pending.take();chunks.push(c);}}let gaps=script::natural_gaps(&chunks);
   // The book's own cover only when there is no other; one that cannot be read is no reason to refuse the book.
-  let picture=given.or_else(||cover::jpeg(d.cover.filter(|_|is_book)?,ffmpeg.as_deref()).ok());Ok((chunks,d.title.or(name),d.author,picture))})?;
+  let picture=given.or_else(||cover::jpeg(d.cover.filter(|_|is_book)?,ffmpeg.as_deref()).ok());Ok((chunks,gaps,d.title.or(name),d.author,picture))})?;
  if chunks.is_empty(){return Err("NO_TEXT: there are no words to read".into())}
  let starts=||chunks.iter().map(|c|c.chapter.clone()).collect::<Vec<_>>();
  let book=match format.as_str(){
@@ -197,7 +197,7 @@ pub fn speak(host:&Host,a:&Speak,ctl:&Control)->Result<Value>{
  let cast=cast(&chunks,voice.and_then(|v|v["id"].as_str()),&voices,&catalog,ctl)?;let voice_of=|speaker:&str|cast.iter().find(|(s,_)|s==speaker).and_then(|(_,v)|v.clone());
  // The project gives each job a segment to put its take on, which sets the trim the render uses.
  let mut project=store.create_project("vang-cli")?;let pid=project["id"].as_str().unwrap_or("").to_string();
- project["segments"]=chunks.iter().enumerate().map(|(i,c)|json!({"id":i.to_string(),"text":c.text,"speaker":c.speaker,"voice_id":voice_of(&c.speaker),"gap_ms":300,"takes":[],"selected_take_id":null,"trim_start_ms":0,"trim_end_ms":null,"fade_in_ms":0,"fade_out_ms":0,"gain_db":0})).collect();store.save_project(project)?;
+ project["segments"]=chunks.iter().enumerate().map(|(i,c)|json!({"id":i.to_string(),"text":c.text,"speaker":c.speaker,"voice_id":voice_of(&c.speaker),"gap_ms":gaps[i],"takes":[],"selected_take_id":null,"trim_start_ms":0,"trim_end_ms":null,"fade_in_ms":0,"fade_out_ms":0,"gain_db":0})).collect();store.save_project(project)?;
  let ids=chunks.iter().enumerate().map(|(i,c)|{ctl.go_on()?;session.enqueue("tts",Some(&pid),json!({"segment_id":i.to_string(),"text":script::normalize(&c.text,&dictionary),"voice_id":voice_of(&c.speaker),"speed":a.speed}))}).collect::<Result<Vec<_>>>()?;
  let takes=session.run(&ids,(0.0,0.95),ctl)?;let project=store.load_project(&pid)?;
  let mut render=json!({"segments":project["segments"],"normalize":true,"format":format,"video":a.shape});let mut marks=0;
@@ -329,7 +329,7 @@ pub fn main()->i32{
  }
  #[test] fn each_speaker_gets_a_voice_nobody_has(){
   let catalog=json!({"default_voice":"M1","voices":[{"id":"M1","description":"Nam · Bắc · x"},{"id":"M2","description":"Nam · Bắc · x"},{"id":"F1","description":"Nữ · Bắc · x"}]});
-  let voices:Vec<Value>=["M1","M2","F1"].iter().map(|v|json!({"id":v,"kind":"preset"})).collect();let chunks:Vec<Chunk>=["A","B","A","C","D"].iter().map(|s|Chunk{speaker:s.to_string(),text:"x".into(),chapter:None}).collect();
+  let voices:Vec<Value>=["M1","M2","F1"].iter().map(|v|json!({"id":v,"kind":"preset"})).collect();let chunks:Vec<Chunk>=["A","B","A","C","D"].iter().map(|s|Chunk{scene:false,speaker:s.to_string(),text:"x".into(),chapter:None}).collect();
   let ctl=Control{stopped:&||false,progress:&|_|()};let v=|s:&str|Some(s.to_string());assert_eq!(cast(&chunks,None,&voices,&catalog,&ctl).unwrap().into_iter().map(|c|c.1).collect::<Vec<_>>(),[None,v("F1"),v("M2"),None]);
   assert_eq!(cast(&chunks[..2],Some("F1"),&voices,&catalog,&ctl).unwrap()[1].1,v("M1"));
  }

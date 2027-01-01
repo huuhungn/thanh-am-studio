@@ -3,7 +3,7 @@
 use serde_json::{json,Value};
 use vang::script::{self,Chunk,Dictionary,Row};
 
-fn chunks(text:&str,book:bool)->Value{script::chunks(text,book).into_iter().map(|Chunk{speaker,text,chapter}|{let mut c=json!({"speaker":speaker,"text":text});if let Some(n)=chapter{c["chapter"]=json!(n);}c}).collect()}
+fn chunks(text:&str,book:bool)->Value{script::chunks(text,book).into_iter().map(|Chunk{speaker,text,chapter,scene}|{let mut c=json!({"speaker":speaker,"text":text});if scene{c["scene"]=json!(true);}if let Some(n)=chapter{c["chapter"]=json!(n);}c}).collect()}
 
 #[test] fn every_text_is_treated_as_in_the_app(){
  let f:Value=serde_json::from_str(include_str!("fixtures/script.json")).unwrap();let dictionary=Dictionary::new(&f["dictionary"]);let mut wrong=Vec::new();
@@ -11,6 +11,10 @@ fn chunks(text:&str,book:bool)->Value{script::chunks(text,book).into_iter().map(
   let got=json!({"text":text,"normalized":script::normalize(text,&dictionary),"words":script::has_words(text),"title":script::title_from(text),"chunks":chunks(text,false),"book":chunks(text,true)});
   for (k,v) in c.as_object().unwrap(){if &got[k]!=v{wrong.push(format!("{k} of {text:?}\n app: {v}\n cli: {}",got[k]));}}}
  assert!(wrong.is_empty(),"{} differ:\n{}",wrong.len(),wrong[..wrong.len().min(20)].join("\n"));
+}
+#[test] fn every_text_rests_as_in_the_app(){
+ let f:Value=serde_json::from_str(include_str!("fixtures/script.json")).unwrap();
+ for c in f["gaps"].as_array().unwrap(){let got=script::natural_gaps(&script::chunks(c["text"].as_str().unwrap(),false));assert_eq!(json!(got),c["gaps"],"{}",c["text"]);}
 }
 #[test] fn every_word_is_timed_as_in_the_app(){
  let f:Value=serde_json::from_str(include_str!("fixtures/script.json")).unwrap();
