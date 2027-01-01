@@ -92,8 +92,10 @@ function saidAgain(heard:string[],extra:string[]):boolean{
 /** Badge for a take: what the self-check heard, or else, without one, the engine's own doubt (`again`: there is nothing to compare, the badge of a row reads
  * the segment again). Nobody says 10 words a second (before the reading was sped up): a check that heard so many made them up, as Whisper does with very short takes. */
 export function takeSummary(take:Take|undefined):{tone:'ok'|'warn';label:string;detail:string;again?:boolean}|null{
- const madeUp=!!take&&wordTokens(take.check?.heard??'').length>take.duration_ms*(take.speed??1)/100,check=madeUp?null:checkSummary(take?.check),places=take?.doubtful??[];
- if(!places.length||check)return check;
+ const madeUp=!!take&&wordTokens(take.check?.heard??'').length>take.duration_ms*(take.speed??1)/100,check=madeUp?null:checkSummary(take?.check),places=take?.doubtful??[],misread=take?.misread??[];
+ if(check)return check;
+ if(!places.length&&misread.length)return {tone:'warn',label:`Có thể đọc sai ${misread.slice(0,2).map(w=>`“${w}”`).join(', ')}${misread.length>2?` +${misread.length-2}`:''}`,detail:'Đã đọc nhiều lần mà chỗ này vẫn nghe chưa rõ.',again:true};
+ if(!places.length)return take?.careful===false?{tone:'warn',label:'Mới đọc một lần',detail:'Lần này máy phải dùng cách đọc dự phòng nên chưa đọc kỹ được.',again:true}:null;
  return {tone:'warn',label:'Có thể lặp chữ',detail:`Nghe như có tiếng thừa ở: ${places.map(p=>`“${p}”`).join(', ')}.`,again:true};
 }
 /** Speaker choices for a row: every speaker in the transcript plus one new one. */
