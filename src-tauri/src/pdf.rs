@@ -10,7 +10,7 @@ use hayro_interpret::{
     BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageDrawProps, InterpreterCache, InterpreterSettings, SoftMask,
 };
 use serde_json::{json, Value};
-use std::{collections::HashMap, io::Read, path::Path, process::{Command, Stdio}, sync::Arc, time::{Duration, Instant}};
+use std::{collections::HashMap, io::Read, panic::{catch_unwind, AssertUnwindSafe}, path::Path, process::{Command, Stdio}, sync::Arc, time::{Duration, Instant}};
 
 const INVALID: &str = "INVALID_PDF";
 const NO_TEXT: &str = "PDF_NO_TEXT";
@@ -52,12 +52,16 @@ fn run(command: &mut Command, memory: usize, time: Duration) -> Result<Document,
 /// `vang-cli read-pdf FILE`: the other side of `run`.
 pub fn answer(path: &str) -> Value {
     std::panic::set_hook(Box::new(|_| {}));
-    let read = || {
-        let data = Arc::new(std::fs::read(path).map_err(|e| e.to_string())?);
-        pdf_text(data.clone()).map(|(text, old)| (text, old, pdf_author(data)))
-    };
-    match std::panic::catch_unwind(read).unwrap_or_else(|_| Err(INVALID.into())) {
-        Ok((text, old, author)) => json!({"text": text, "old_font": old, "author": author}),
+    match std::fs::read(path).map(Arc::new) {
+        Ok(data) => answer_of(|| pdf_text(data.clone()), || pdf_author(data.clone())),
+        Err(e) => json!({"error": e.to_string()}),
+    }
+}
+
+/// What the two readers say. Each fails alone: a broken author leaves the text.
+fn answer_of(text: impl FnOnce() -> Result<(String, bool), String>, author: impl FnOnce() -> Option<String>) -> Value {
+    match catch_unwind(AssertUnwindSafe(text)).unwrap_or_else(|_| Err(INVALID.into())) {
+        Ok((text, old)) => json!({"text": text, "old_font": old, "author": catch_unwind(AssertUnwindSafe(author)).ok().flatten()}),
         Err(e) => json!({"error": e}),
     }
 }
@@ -568,6 +572,14 @@ fn join(pages: &[(f64, Vec<Line>)], body: f64) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_broken_author_leaves_the_text() {
+        let text = || Ok(("Một.".to_string(), false));
+        assert_eq!(answer_of(text, || panic!()), json!({"text": "Một.", "old_font": false, "author": null}));
+        assert_eq!(answer_of(text, || Some("Tô Hoài".into()))["author"], "Tô Hoài");
+        assert_eq!(answer_of(|| panic!(), || Some("Tô Hoài".into())), json!({"error": INVALID}));
+    }
 
     #[test]
     fn a_reader_that_takes_too_long_is_stopped() {
