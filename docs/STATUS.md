@@ -1609,3 +1609,14 @@ Published on 2026-12-31. The sections "In v2.0.0" and "After v1.0.32" above desc
   and after 2.1 to 2.4 s with a built-in one (one of four took 6.0 s). The first reading of a new voice still takes about 8 s, more on a busy PC.
 - Known in 2.6.0 and fixed after it: the reader window could ask for its next batch before the last one was decoded, so a long text was synthesized
   earlier than needed. Nothing wrong was heard. It showed as one failed browser test in CI on main.
+
+## v2.7.0
+
+- The native worker can stay and keep the speech engine (`vang-worker serve`, "The kept reader" in CONTRACT.md). It stays as long as Vang runs on a
+  computer with at least 12,000 MiB, otherwise for 5 minutes after a reading; the settings turn it on or off. It holds about 1.3 GB.
+- A take is heard while it is made, from the reading key and from the read button, unless its speed was changed, the computer makes sound slower than it
+  is heard, or more than eight takes wait. Without the kept reader the sound comes when the take is ready, as before.
+- One reference voice can be saved to and opened from a `.vangvoice` file (`voicefile.rs`, format in CONTRACT.md). Opening one only fills the
+  new-voice form; nothing is stored until the user saves it.
+- `voice_match` names quiet, clipped and short recordings, and a recording with a problem makes way for a good one of the same person. Noise is not
+  reported: no cheap measure told it from a normal recording. The limits come from 4 voices cloned from damaged copies of their samples.
