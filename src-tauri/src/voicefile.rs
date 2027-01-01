@@ -83,21 +83,23 @@ pub fn import(store: &Store, path: &Path) -> Result<Value> {
         pour(&mut entry, &mut out, &mut left, &r.sha, INVALID).and_then(|()| out.sync_all()).map_err(|e| e.to_string())?;
     }
     let broken: Vec<String> = listed.iter().filter(|r| !whole(store, &r.sha)).map(|r| r.sha.clone()).collect();
-    let kept = store.keep_parts(&parts.0.iter().zip(listed).map(|(p, r)| (p.clone(), r.sha, r.ext, r.name)).collect::<Vec<_>>())?;
-    for sha in &broken {
-        // What was worked out from the damaged recording would go on being read from.
+    let kept = store.keep_parts(&parts.0.iter().zip(listed).map(|(p, r)| (p.clone(), r.sha, r.ext, r.name)).collect::<Vec<_>>());
+    // What was worked out from a damaged recording would go on being read from. One may be put right although another could not be.
+    for sha in broken.iter().filter(|sha| whole(store, sha)) {
         kept_samples(sha).iter().for_each(|n| drop(fs::remove_file(store.root.join("samples").join(n))));
-        if !whole(store, sha) {
-            return Err("FILE_IN_USE".into());
-        }
     }
+    let kept = kept?;
     Ok(if voice.is_some() { json!({"voice": voice, "restored": true}) } else { json!({"name": name, "recordings": kept}) })
 }
 
 /// Whether the recording is in the library as it was added.
 fn whole(store: &Store, sha: &str) -> bool {
-    let Ok(a) = store.asset(sha) else { return false };
-    fs::File::open(a["path"].as_str().unwrap_or("")).is_ok_and(|mut f| pour(&mut f, &mut io::sink(), &mut { u64::MAX }, sha, GONE).is_ok())
+    store.asset(sha).is_ok_and(|a| intact(Path::new(a["path"].as_str().unwrap_or("")), sha))
+}
+
+/// Whether the file can be read and holds the bytes with this SHA-256.
+pub(crate) fn intact(path: &Path, sha: &str) -> bool {
+    fs::File::open(path).is_ok_and(|mut f| pour(&mut f, &mut io::sink(), &mut { u64::MAX }, sha, GONE).is_ok())
 }
 
 /// What was unpacked and not taken in goes, whatever ended the import.

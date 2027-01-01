@@ -229,8 +229,8 @@ impl Store {
    for (part,id,ext,name) in parts{
     let old=tx.query_row("SELECT data FROM assets WHERE id=?1",[id],|r|r.get::<_,String>(0)).optional().map_err(err)?.map(parse).transpose()?;
     let mut a=old.unwrap_or_else(||json!({"id":id,"path":self.root.join("assets").join(format!("{id}.{ext}")).to_string_lossy(),"name":name,"duration_ms":null,"sample_rate":null}));
-    // Over an asset that is there too, as in `keep_asset_unless`; one that is open just now stays.
-    let dest=PathBuf::from(a["path"].as_str().ok_or("ASSET_PATH")?);let there=dest.exists();if let Err(e)=fs::rename(part,&dest){if !there{return Err(err(e))}}else if !there{new.push(dest);}
+    // Over an asset that is there too, as in `keep_asset_unless`; one that is open just now stays, unless it is damaged.
+    let dest=PathBuf::from(a["path"].as_str().ok_or("ASSET_PATH")?);let there=dest.exists();if let Err(e)=fs::rename(part,&dest){if !there{return Err(err(e))}if !crate::voicefile::intact(&dest,id){return Err("RECORDING_IN_USE".into())}}else if !there{new.push(dest);}
     tx.execute("INSERT OR IGNORE INTO assets VALUES(?1,?2)",params![id,a.to_string()]).map_err(err)?;a["name"]=json!(name);kept.push(a);}
    tx.commit().map_err(err)?;Ok(kept)})();
   if done.is_err(){for f in &new{let _=fs::remove_file(f);}}done
