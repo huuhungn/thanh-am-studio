@@ -40,8 +40,9 @@ pub fn native_can_run(request:&Value)->bool{
   _=>true}
 }
 
-/// A video is drawn by the native worker alone: whatever the settings say it runs there, and no failure sends it to Python.
-pub fn native_only(request:&Value)->bool{request["operation"]=="render"&&request["payload"]["format"]=="mp4"}
+/// A video is drawn, and the author and cover of an audiobook are written, by the native worker alone: whatever the settings say such a
+/// render runs there, and no failure sends it to Python, which would leave them out.
+pub fn native_only(request:&Value)->bool{let p=&request["payload"];request["operation"]=="render"&&(p["format"]=="mp4"||!p["author"].is_null()||!p["cover_path"].is_null())}
 
 fn cpu()->String{
  let brand=std::env::var("PROCESSOR_IDENTIFIER").unwrap_or_default();

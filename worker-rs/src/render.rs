@@ -117,13 +117,35 @@ fn chapter_starts<'a>(payload: &'a Map<String, Value>, starts: &[i64]) -> Result
     .collect()
 }
 
-/// The FFMETADATA1 file of an audiobook: its title, and each chapter from its first clip to the next chapter. `starts` holds the first
-/// sample of every clip at 48 kHz, then the total length.
+/// The input options of a cover, a JPEG whatever its name says. Nothing it holds can make FFmpeg open another file or a huge picture.
+const COVER_INPUT: [&str; 7] = ["-protocol_whitelist", "file", "-max_pixels", "16000000", "-f", "jpeg_pipe", "-i"];
+
+/// The cover of an audiobook, decoded once: a bad one fails before the clips are rendered.
+fn cover<'a>(payload: &'a Map<String, Value>, ffmpeg: &str) -> Result<Option<&'a str>> {
+    let Some(path) = payload.get("cover_path").filter(|v| !v.is_null()) else { return Ok(None) };
+    let invalid = || WorkerError::new("INVALID_COVER", "The cover is not a readable JPEG picture.");
+    let path = path.as_str().ok_or_else(invalid)?;
+    let mut args = ffmpeg_args(ffmpeg, &["-nostdin", "-hide_banner", "-loglevel", "error", "-xerror"]);
+    args.extend(COVER_INPUT.map(String::from));
+    args.extend([path, "-frames:v", "1", "-f", "null", "-"].map(String::from));
+    run_process(&args).map_err(|_| invalid())?;
+    Ok(Some(path))
+}
+
+/// The FFMETADATA1 file of an audiobook: its title, its author, and each chapter from its first clip to the next chapter. `starts` holds
+/// the first sample of every clip at 48 kHz, then the total length. Players group a book by its album, which is its title.
 fn chapter_metadata(payload: &Map<String, Value>, starts: &[i64]) -> Result<String> {
     let chapters = chapter_starts(payload, starts)?;
     let mut out = ";FFMETADATA1\n".to_string();
-    if let Some(title) = payload.get("title").and_then(Value::as_str) {
-        out += &format!("title={}\n", metadata_value(title));
+    let text = |key: &str| payload.get(key).and_then(Value::as_str).map(metadata_value);
+    if let Some(title) = text("title") {
+        out += &format!("title={title}\n");
+        if text("author").or(text("cover_path")).is_some() {
+            out += &format!("album={title}\n");
+        }
+    }
+    if let Some(author) = text("author") {
+        out += &format!("artist={author}\nalbum_artist={author}\n");
     }
     for (i, (start, title)) in chapters.iter().enumerate() {
         let end = chapters.get(i + 1).map_or(sample_ms(starts[starts.len() - 1]), |next| next.0);
@@ -159,6 +181,7 @@ pub fn render(payload: &Map<String, Value>, output_dir: &Path, progress: &dyn Fn
     if book.is_some() && timeline {
         return Err(invalid("An audiobook cannot follow the subtitle timeline."));
     }
+    let book = book.map(|book| cover(book, &ffmpeg).map(|cover| (book, cover))).transpose()?;
     let pad_to = if timeline {
         round_half_even(
             number(Some(payload.get("pad_to_ms").unwrap_or(&Value::from(0))), "pad_to_ms", 0.0, DAY_MS)? * 48.0,
@@ -194,8 +217,8 @@ pub fn render(payload: &Map<String, Value>, output_dir: &Path, progress: &dyn Fn
     outcome
 }
 
-/// The payload of an audiobook render (`m4b`), which carries its title and chapters; None for the other formats.
-type Book<'a> = Option<&'a Map<String, Value>>;
+/// The payload of an audiobook render (`m4b`), which carries its title, author and chapters, with its cover; None for the other formats.
+type Book<'a> = Option<(&'a Map<String, Value>, Option<&'a str>)>;
 /// The shape and the encoder of a video render (`mp4`) with its payload; None for the other formats.
 type Film<'a> = Option<(&'static video::Shape, &'static [&'static str], &'a Map<String, Value>)>;
 /// How far a video is when its clips are cut, and when its sound is one file; drawing the picture takes the rest.
@@ -296,11 +319,18 @@ fn render_into(
     if let Some(background) = background {
         inputs.extend(["-i".into(), background.into()]);
     }
-    if let Some(book) = book {
+    if let Some((book, cover)) = book {
         let metadata = temp.0.join("chapters.txt");
         std::fs::write(&metadata, chapter_metadata(book, &starts)?).map_err(|e| WorkerError::py("OSError", e))?;
         inputs.extend(["-f", "ffmetadata", "-i"].map(String::from));
         inputs.push(metadata.to_string_lossy().into_owned());
+        if let Some(cover) = cover {
+            inputs.extend(COVER_INPUT.map(String::from));
+            inputs.push(cover.into());
+            inputs.extend(
+                ["-map", "0:a", "-map", "2:v", "-c:v", "copy", "-disposition:v:0", "attached_pic"].map(String::from),
+            );
+        }
         inputs.extend(["-map_metadata", "1", "-map_chapters", "1"].map(String::from));
     }
     let mut args = ffmpeg_args(ffmpeg, &["-nostdin", "-hide_banner", "-loglevel", "error", "-y"]);
@@ -413,6 +443,15 @@ mod tests {
             ";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=1250\nEND=3600\ntitle=Hai\n"
         );
         assert_eq!(book(json!({"title": "Sách", "chapters": []})).unwrap(), ";FFMETADATA1\ntitle=Sách\n");
+        // an author or a cover makes the title the album too
+        assert_eq!(
+            book(json!({"title": "Sách", "author": "Tô Hoài = #1;\\", "chapters": []})).unwrap(),
+            ";FFMETADATA1\ntitle=Sách\nalbum=Sách\nartist=Tô Hoài \\= \\#1\\;\\\\\0\nalbum_artist=Tô Hoài \\= \\#1\\;\\\\\0\n"
+        );
+        assert_eq!(
+            book(json!({"title": "Sách", "cover_path": "a.jpg"})).unwrap(),
+            ";FFMETADATA1\ntitle=Sách\nalbum=Sách\n"
+        );
         for bad in [json!([{"index": 3, "title": "x"}]), json!([{"index": -1, "title": "x"}]), json!([{"index": 0}])] {
             assert_eq!(book(json!({"chapters": bad})).unwrap_err().code, "INVALID_RECIPE");
         }
@@ -461,9 +500,64 @@ mod tests {
             assert!((ms(&chapter["start_time"]) - start).abs() <= 30.0, "{chapter}");
             assert!((ms(&chapter["end_time"]) - end).abs() <= 30.0, "{chapter}");
         }
-        let mut dub = clip(payload);
+        let mut dub = clip(payload.clone());
         dub.insert("timeline".into(), json!(true));
         assert_eq!(render(&dub, &dir.0, &|_, _| {}).unwrap_err().code, "INVALID_RECIPE");
+
+        // With an author and a cover: the same sound and chapters, the tags, and the picture as it was.
+        let run = |args: &[&str]| run_process(&ffmpeg_args(&ffmpeg, args)).unwrap();
+        let file = |name: &str| dir.0.join(name).to_string_lossy().into_owned();
+        let (cover, author) = (file("bìa.jpg"), "Tô Hoài = #1; \\ \"x\"\ntitle=Khác");
+        run(&["-v", "error", "-f", "lavfi", "-i", "testsrc=size=300x400", "-frames:v", "1", "-f", "mjpeg", &cover]);
+        let look = |path: &str| -> Value {
+            let entries = "format_tags:format=duration:stream=codec_name,width,height:stream_disposition=attached_pic";
+            let args = ["-v", "error", "-show_chapters", "-show_entries", entries, "-of", "json", path];
+            serde_json::from_str(&run_process(&ffmpeg_args(&ffprobe.to_string_lossy(), &args)).unwrap()).unwrap()
+        };
+        let sound = |path: &str| run(&["-v", "error", "-i", path, "-map", "0:a", "-f", "md5", "-"]);
+        let with = |more: Value| {
+            let mut book = clip(payload.clone());
+            book.extend(clip(more));
+            render(&book, &dir.0, &|_, _| {})
+        };
+        let (plain, plain_sound) = (look(path), sound(path));
+        let pictures = |seen: &Value| -> Vec<Value> {
+            seen["streams"].as_array().unwrap().iter().filter(|s| s["codec_name"] == "mjpeg").cloned().collect()
+        };
+        assert!(pictures(&plain).is_empty());
+        assert!(plain["format"]["tags"].get("album").or(plain["format"]["tags"].get("artist")).is_none(), "{plain}");
+        for (more, by, covers) in [
+            (json!({"author": author, "cover_path": cover}), Some(author), 1),
+            (json!({"cover_path": cover}), None, 1),
+            (json!({"author": author, "cover_path": null}), Some(author), 0),
+        ] {
+            let result = with(more).unwrap();
+            let path = result["path"].as_str().unwrap();
+            let seen = look(path);
+            let tags = &seen["format"]["tags"];
+            assert_eq!((&tags["title"], &tags["album"]), (&json!("Truyện cổ tích \\"), &json!("Truyện cổ tích \\")));
+            assert_eq!((tags["artist"].as_str(), tags["album_artist"].as_str()), (by, by));
+            assert_eq!(seen["chapters"], plain["chapters"]);
+            assert_eq!(seen["format"]["duration"], plain["format"]["duration"]);
+            assert_eq!(sound(path), plain_sound);
+            assert_eq!((pictures(&seen).len(), &seen["streams"][0]["codec_name"]), (covers, &json!("aac")));
+            for picture in pictures(&seen) {
+                assert_eq!((&picture["width"], &picture["disposition"]["attached_pic"]), (&json!(300), &json!(1)));
+                run(&["-v", "error", "-y", "-i", path, "-map", "0:v", "-c", "copy", "-f", "mjpeg", &file("out.jpg")]);
+                assert!(std::fs::read(file("out.jpg")).unwrap() == std::fs::read(&cover).unwrap());
+            }
+        }
+        // A cover that cannot be read, or is no JPEG whatever its name, ends the work before the first clip.
+        std::fs::write(file("chữ.jpg"), "#EXTM3U\nfile:C:/secret").unwrap();
+        run(&["-v", "error", "-f", "lavfi", "-i", "testsrc", "-frames:v", "1", "-f", "image2", &file("bìa.png")]);
+        std::fs::copy(file("bìa.png"), file("png.jpg")).unwrap();
+        for bad in [json!(file("chữ.jpg")), json!(file("png.jpg")), json!(file("không có.jpg")), json!(5)] {
+            let mut book = clip(payload.clone());
+            book.insert("cover_path".into(), bad.clone());
+            let clips = std::cell::Cell::new(0);
+            let failed = render(&book, &dir.0, &|_, _| clips.set(clips.get() + 1)).unwrap_err();
+            assert_eq!((&*failed.code, clips.get()), ("INVALID_COVER", 0), "{bad}");
+        }
     }
 
     /// Runs as the audiobook test does. Two clips with a pause between them: the word that is lit in the picture is the one that sounds.

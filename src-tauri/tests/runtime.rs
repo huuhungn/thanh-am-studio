@@ -169,6 +169,21 @@ fn audiobook_title_and_chapters_are_validated_and_forwarded_only_for_m4b(){
  // the finished file is imported as an asset under its own extension
  let m=t.path().join("book.m4b");std::fs::write(&m,b"book").unwrap();assert!(s.import_asset(&m).unwrap()["path"].as_str().unwrap().ends_with(".m4b"));
 }
+/// Only the native worker writes them, so a render that has one never goes to Python, which would leave them out.
+#[test]
+fn an_audiobook_takes_an_author_and_a_cover_that_is_there(){
+ let t=tempfile::tempdir().unwrap();let s=Store::open(t.path()).unwrap();
+ let p=t.path().join("take.wav");std::fs::write(&p,b"RIFF0000WAVE").unwrap();let a=s.import_asset(&p).unwrap();let cover=s.keep_cover(b"\xFF\xD8","b.png").unwrap();
+ let run=|format:&str,extra:serde_json::Value|{let mut p=json!({"segments":[{"selected_take_id":"t1","takes":[{"id":"t1","asset_id":a["id"]}]}],"format":format,"cover_path":"C:/secret.jpg"});for (n,v) in extra.as_object().unwrap(){p[n]=v.clone();}prepare_request(&s,&s.enqueue("render",None,p).unwrap(),None)};
+ let native=|r:&serde_json::Value|vang::engine::native_only(r);let null=serde_json::Value::Null;
+ let r=run("m4b",json!({"author":" Tô\nHoài ","cover_asset_id":cover["id"]})).unwrap();assert_eq!((&r["payload"]["author"],&r["payload"]["cover_path"],native(&r)),(&json!("Tô Hoài"),&cover["path"],true));
+ for (extra,is) in [(json!({"author":"A"}),true),(json!({"cover_asset_id":cover["id"]}),true),(json!({}),false),(json!({"author":null,"cover_asset_id":null}),false)]{assert_eq!(native(&run("m4b",extra).unwrap()),is);}
+ // without them, and in another format, the worker gets what it always got
+ for r in [run("m4b",json!({"author":null})),run("m4a",json!({"author":"A","cover_asset_id":cover["id"]}))]{let r=r.unwrap();assert!(!native(&r)&&r["payload"].get("author").is_none()&&r["payload"].get("cover_path").is_none(),"{r}");}
+ for bad in [json!(" "),json!(5),json!("x".repeat(513))]{assert_eq!(run("m4b",json!({"author":bad})).unwrap_err(),"INVALID_AUTHOR")}
+ for bad in [json!("none"),json!(5),a["id"].clone()]{assert_eq!(run("m4b",json!({"cover_asset_id":bad})).unwrap_err(),"INVALID_COVER")}
+ std::fs::remove_file(cover["path"].as_str().unwrap()).unwrap();assert_eq!(run("m4b",json!({"author":null,"cover_asset_id":cover["id"]})).unwrap_err(),"INVALID_COVER");assert_ne!(null,cover["id"]);
+}
 /// The words come from the segment, their times from the take: heard ones when the self-check has them, else estimates.
 #[test]
 fn a_video_carries_its_shape_its_titles_and_the_words_of_every_take(){

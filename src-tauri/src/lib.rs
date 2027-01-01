@@ -1,6 +1,7 @@
 pub mod store;
 pub mod runtime;
 pub mod cli;
+pub mod cover;
 pub mod mcp;
 pub mod pack;
 pub mod pdf;
@@ -45,11 +46,20 @@ pub struct AppState {store:Arc<Store>,runtime:Arc<Runtime>}
 #[tauri::command(async)] fn export_diagnostics(path:String,s:State<AppState>)->Result<()>{let p=Path::new(&path);if !p.is_absolute()||p.extension().and_then(|e|e.to_str()).unwrap_or("").to_lowercase()!="txt"{return Err("UNSUPPORTED_TEXT".into())}let text=s.store.diagnostics()?;save_over(p,|f|std::fs::write(f,&text)).map_err(|e|e.to_string())}
 #[tauri::command(async)] fn get_asset(id:String,s:State<AppState>)->Result<Value>{s.store.asset(&id)}
 #[tauri::command] async fn import_asset(path:String,s:State<'_,AppState>)->Result<Value>{let store=s.store.clone();tauri::async_runtime::spawn_blocking(move||store.import_asset(Path::new(&path))).await.map_err(|e|e.to_string())?}
-#[tauri::command] async fn read_text_file(path:String)->Result<Value>{tauri::async_runtime::spawn_blocking(move||read_text(path)).await.map_err(|e|e.to_string())?.map(|(text,old)|if old{json!({"text":text,"old_font":true})}else{json!(text)})}
-/// The text of a document, and whether it was typed for old Vietnamese fonts and has been converted (see `oldfont`).
-pub fn read_text(path:String)->Result<(String,bool)>{let p=Path::new(&path);let ext=p.extension().and_then(|s|s.to_str()).unwrap_or("").to_lowercase();if !["txt","srt","vtt","csv","docx","epub","pdf"].contains(&ext.as_str()){return Err("UNSUPPORTED_TEXT".into())}if std::fs::metadata(p).map_err(|e|e.to_string())?.len()>if ["docx","epub","pdf"].contains(&ext.as_str()){100_000_000}else{docx::MAX_TEXT as u64}{return Err("TEXT_FILE_TOO_LARGE".into())}if ext=="docx"{return docx::read(&std::fs::read(p).map_err(|e|e.to_string())?)}if ext=="pdf"{return pdf::read(p)}if ext=="epub"{return epub::epub_text(&std::fs::read(p).map_err(|e|e.to_string())?).map(|t|(t,false))}
- let old=|s:&str|if ext=="csv"{None}else{oldfont::plain(s).map(|t|(t,true))};
- match String::from_utf8(std::fs::read(p).map_err(|e|e.to_string())?){Ok(s)=>{let s=s.trim_start_matches('\u{feff}');Ok(old(s).unwrap_or_else(||(s.to_owned(),false)))}Err(e)=>old(&oldfont::windows_1252(e.as_bytes())).ok_or_else(||format!("UTF8_REQUIRED: {}",e.utf8_error()))}}
+/// Keeps a picture from the disk as the JPEG an audiobook takes as its cover.
+#[tauri::command] async fn import_cover(path:String,s:State<'_,AppState>)->Result<Value>{let (store,runtime)=(s.store.clone(),s.runtime.clone());tauri::async_runtime::spawn_blocking(move||{let p=Path::new(&path);store.keep_cover(&cover::read(p,runtime.ffmpeg().as_deref())?,&p.file_name().unwrap_or_default().to_string_lossy())}).await.map_err(|e|e.to_string())?}
+#[tauri::command] async fn read_text_file(path:String,s:State<'_,AppState>)->Result<Value>{let (store,runtime)=(s.store.clone(),s.runtime.clone());tauri::async_runtime::spawn_blocking(move||{
+ let d=read_text(path)?;let mut more=serde_json::Map::new();if d.old_font{more.insert("old_font".into(),json!(true));}if let Some(a)=d.author{more.insert("author".into(),json!(a));}
+ // a book is opened whatever its cover is
+ if let Some(a)=d.cover.and_then(|c|store.keep_cover(&cover::jpeg(c,runtime.ffmpeg().as_deref()).ok()?,"cover.jpg").ok()){more.insert("cover_asset_id".into(),a["id"].clone());}
+ if more.is_empty(){return Ok(json!(d.text))}more.insert("text".into(),json!(d.text));Ok(Value::Object(more))}).await.map_err(|e|e.to_string())?}
+/// The text of a document, whether it was typed for old Vietnamese fonts and has been converted (see `oldfont`), and the author and the
+/// cover picture (as it is in the file, not checked) of a book that names them.
+#[derive(Debug,Default,PartialEq)] pub struct Document{pub text:String,pub old_font:bool,pub author:Option<String>,pub cover:Option<Vec<u8>>}
+impl From<(String,bool)> for Document{fn from((text,old_font):(String,bool))->Self{Document{text,old_font,..Document::default()}}}
+pub fn read_text(path:String)->Result<Document>{let p=Path::new(&path);let ext=p.extension().and_then(|s|s.to_str()).unwrap_or("").to_lowercase();if !["txt","srt","vtt","csv","docx","epub","pdf"].contains(&ext.as_str()){return Err("UNSUPPORTED_TEXT".into())}if std::fs::metadata(p).map_err(|e|e.to_string())?.len()>if ["docx","epub","pdf"].contains(&ext.as_str()){100_000_000}else{docx::MAX_TEXT as u64}{return Err("TEXT_FILE_TOO_LARGE".into())}if ext=="docx"{/* not its author: Word puts the name of the Windows user there */return docx::read(&std::fs::read(p).map_err(|e|e.to_string())?).map(Into::into)}if ext=="pdf"{return pdf::read(p)}if ext=="epub"{let zip=std::fs::read(p).map_err(|e|e.to_string())?;let text=epub::epub_text(&zip)?;let (author,cover)=epub::epub_about(&zip);return Ok(Document{text,author,cover,..Document::default()})}
+ let old=|s:&str|if ext=="csv"{None}else{oldfont::plain(s).map(|t|(t,true).into())};
+ match String::from_utf8(std::fs::read(p).map_err(|e|e.to_string())?){Ok(s)=>{let s=s.trim_start_matches('\u{feff}');Ok(old(s).unwrap_or_else(||(s.to_owned(),false).into()))}Err(e)=>old(&oldfont::windows_1252(e.as_bytes())).ok_or_else(||format!("UTF8_REQUIRED: {}",e.utf8_error()))}}
 fn explorer()->PathBuf{std::env::var_os("SystemRoot").map(|r|PathBuf::from(r).join("explorer.exe")).unwrap_or_else(||"explorer.exe".into())}
 /// Explorer with a saved file selected; nothing is run. Paths cannot contain `"`, so quoting is safe.
 pub fn reveal_command(p:&Path)->std::process::Command{let mut c=std::process::Command::new(explorer());#[cfg(windows)]{use std::os::windows::process::CommandExt;c.raw_arg(format!("/select,\"{}\"",p.display()));}c}
@@ -68,6 +78,8 @@ pub fn write_new(src:&mut impl std::io::Read,to:&Path)->std::io::Result<bool>{le
 pub fn with_presets(mut voices:Vec<Value>,runtime:&Runtime)->Vec<Value>{let f=runtime.worker().parent().unwrap().join("voices.json");if let Ok(data)=std::fs::read_to_string(f){if let Ok(v)=serde_json::from_str::<Value>(&data){let values=v.as_array().or_else(||v["voices"].as_array());if let Some(arr)=values {for v in arr{let id=v["id"].as_str().or(v["voice_id"].as_str()).unwrap_or("");if id.is_empty(){continue}if !voices.iter().any(|x|x["id"]==id){voices.push(json!({"id":id,"name":v["name"].as_str().unwrap_or(id),"kind":"preset","reference_asset_id":null,"consent":true,"engine_voice_id":id}));}}}}}voices}
 #[tauri::command(async)] fn save_voice(voice:Value,s:State<AppState>)->Result<Value>{s.store.save_voice(voice)}
 #[tauri::command(async)] fn delete_voice(id:String,s:State<AppState>)->Result<()>{s.store.delete_voice(&id)}
+/// Whether the recordings of one voice sound like one person, and which one to read from (`Runtime::match_recordings`).
+#[tauri::command(async)] fn match_recordings(asset_ids:Vec<String>,s:State<AppState>)->Result<Value>{s.runtime.match_recordings(&s.store,&asset_ids)}
 pub fn model_description(engine:&str)->&'static str{match engine{"tts"=>"TTS tiếng Việt • CPU ONNX • local","separation"=>"Tách giọng nói khỏi nhạc nền • CPU PyTorch • local","runtime"=>"Python và PyTorch để tách nhạc nền • tải một lần • local",_=>"Nhận dạng giọng nói • CPU INT8 • local"}}
 #[tauri::command(async)] fn list_models(s:State<AppState>)->Vec<Value>{models(&s.store.root,&s.runtime)}
 /// Every model of the registry and whether the data folder `root` holds it.
@@ -139,6 +151,6 @@ pub fn run() {
   runtime.start(store.clone());
   // The key can wait for its registration; the window cannot.
   let handle=app.handle().clone();std::thread::spawn(move||if let Ok(v)=store.settings(){read::apply(&handle,&v);if hidden&&handle.tray_by_id("vang").is_none(){read::show_main(&handle);}let _=read::autostart(&v,false);});Ok(())
- }).invoke_handler(tauri::generate_handler![list_projects,create_project,load_project,save_project,delete_project,list_project_versions,restore_project_version,get_settings,save_settings,list_jobs,enqueue_job,cancel_queued,cancel_job,retry_job,runtime_status,export_diagnostics,read_text_file,import_asset,get_asset,list_models,download_model,export_text,export_asset,export_asset_new,list_voices,save_voice,delete_voice,reveal_path,update::update_check,update::update_download,update::update_stop,update::update_install,update::update_last_install,titlebar::set_titlebar,read::read_active,read::read_take,read::read_speak,read::read_place,read::read_done,read::read_close,record::record_start,record::record_stop,record::record_drop,record::record_audio,record::record_keep,record::open_mic_settings]).build(ctx).expect("Khởi tạo Vang");
+ }).invoke_handler(tauri::generate_handler![list_projects,create_project,load_project,save_project,delete_project,list_project_versions,restore_project_version,get_settings,save_settings,list_jobs,enqueue_job,cancel_queued,cancel_job,retry_job,runtime_status,export_diagnostics,read_text_file,import_asset,import_cover,get_asset,list_models,download_model,export_text,export_asset,export_asset_new,list_voices,save_voice,match_recordings,delete_voice,reveal_path,update::update_check,update::update_download,update::update_stop,update::update_install,update::update_last_install,titlebar::set_titlebar,read::read_active,read::read_take,read::read_speak,read::read_place,read::read_done,read::read_close,record::record_start,record::record_stop,record::record_drop,record::record_audio,record::record_keep,record::open_mic_settings]).build(ctx).expect("Khởi tạo Vang");
  app.run(move|handle,event|match event{tauri::RunEvent::Ready=>{drop(std::panic::take_hook());if let Some(f)=started.take(){f()}},tauri::RunEvent::Exit=>{handle.state::<AppState>().runtime.shutdown.store(true,Ordering::Relaxed);std::thread::sleep(std::time::Duration::from_millis(250));},_=>{}});
 }

@@ -86,7 +86,7 @@ describe('subtitle and text contracts',()=>{
   ])expect(normalizeText(text,{})).toBe(read);
  });
  it('keeps dates, arithmetic, codes and mixed units as they are written',()=>{
-  for(const text of ['ngày 2-9','Lễ 2-9 năm nay','dịp 2-9 năm nay','2-9 năm nay','2-9 năm 1945','nghỉ 30-4 năm sau','lịch 1-5 tuần này','ngày 5-7 tháng 3','100%-30% = 70%','5kg-10cm','mã A5m-6m','SP5-10 năm','ngày 5 - 17h','tỷ số 2-1'])expect(normalizeText(text,{})).toBe(text.replace('5kg','5 ki lô gam'));
+  for(const text of ['ngày 2-9','Lễ 2-9 năm nay','dịp 2-9 năm nay','2-9 năm nay','2-9 năm 1945','nghỉ 30-4 năm sau','lịch 1-5 tuần này','ngày 5-7 năm nay','100%-30% = 70%','5kg-10cm','mã A5m-6m','SP5-10 năm','ngày 5 - 17h','tỷ số 2-1'])expect(normalizeText(text,{})).toBe(text.replace('5kg','5 ki lô gam'));
  });
  it('reads a slash between alternatives as a pause, never "trên", and leaves ratios, rates, codes and links',()=>{
   expect(normalizeText('Kính gửi anh/chị, Ông/Bà/Cô và/hoặc bạn.',{})).toBe('Kính gửi anh chị, Ông Bà Cô và hoặc bạn.');
@@ -113,6 +113,17 @@ describe('subtitle and text contracts',()=>{
   reads([['Nhiệt độ \u221210°C','Nhiệt độ âm 10°C'],['lỗ -10 USD','lỗ âm 10 USD'],['Độ sâu: -15 m','Độ sâu: âm 15 m'],['mực nước biển -50 m','mực nước biển âm 50 m'],['từ -5 m đến -2 m','từ âm 5 m đến âm 2 m'],['tín hiệu -70 dB','tín hiệu âm 70 dB'],['lỗ -$5, \u2212€3','lỗ âm $5, âm €3'],['(-5.000 VND)','(âm 5.000 VND)'],['lệch -5 cm','lệch âm 5 cm'],['từ \u22125 đến \u22122 kg','từ âm 5 đến âm 2 ki lô gam'],['7\u221210 = \u22123','7-10 = âm 3'],['\u22125°C\u22123°C','âm 5°C đến 3°C'],['từ 5\u221210kg','từ 5-10 ki lô gam']]);
   reads([['Độ sâu (-5 m)','Độ sâu (âm 5 m)'],['Số dư: -5 USD','Số dư: âm 5 USD'],['Chi phí, -10 USD','Chi phí, âm 10 USD']]);keeps(['Kho còn: -5m dây','Cáp mạng, -5m, bấm sẵn.','Phụ kiện gồm: -5m cáp mạng, -2m dây loa','Vải lụa (-5m).','- 5 cm','-5 cm vải','AB-2,5','X-10 USD','3m -5m','10 USD -20 USD','$5 -$10','Nước mắm -500ml','Cáp sạc -2m','Ống nhựa Tiền Phong -27mm','Tủ lạnh -170 cm','Áo sơ mi -15 USD','Phở bò -45.000 VND','phiên bản 1-5 cm','\u2212 5 g']);
  });
+ it('reads the days before a month, and numbers right after a month or week, as a range',()=>{
+  reads([['ngày 5-7 tháng 3','ngày 5 đến 7 tháng 3'],['Từ ngày 28–30 tháng 4 năm 2026','Từ ngày 28 đến 30 tháng 4 năm 2026'],['ngày 5-7 tháng này','ngày 5 đến 7 tháng này'],['mùng 5-7 tháng Giêng','mùng 5 đến 7 tháng Giêng'],['mùng 1-3 Tết','mùng 1 đến 3 Tết'],['nghỉ Tết 7-9 ngày','nghỉ Tết 7 đến 9 ngày'],['mưa nhiều vào tháng 5-10','mưa nhiều vào tháng 5 đến 10'],['Từ tháng 11-2 năm sau','Từ tháng 11 đến tháng 2 năm sau'],['mỗi tháng 3-5 lần','mỗi tháng 3 đến 5 lần'],['mỗi tuần 3-5 buổi','mỗi tuần 3 đến 5 buổi'],['Ngày 05-07 tháng 3','Ngày 5 đến 7 tháng 3']]);
+  keeps(['ngày 5-7 năm nay','ngày 30-4 tháng này','Tết 5-5 năm nay','Ngày 1-6 Tết Thiếu nhi','Ngày 2-9 Tết Độc lập','tháng 3-2026','tháng 3-3','cuối tháng 2-9 rơi vào thứ tư','tuần 30-4','tuần 5-6/7 ngày']);
+ });
+ it('reads a minus after a value with words before its mark, and before a weight or volume only there',()=>{
+  reads([['Mực nước còn: -5m','Mực nước còn: âm 5m'],['Mực nước sông Hồng hiện tại (-1,5 m)','Mực nước sông Hồng hiện tại (âm 1,5 m)'],['Chênh lệch: -500ml','Chênh lệch: âm 500ml'],['Cân nặng thay đổi: -2kg','Cân nặng thay đổi: âm 2 ki lô gam'],['kết quả là -3,5 g','kết quả là âm 3,5 g'],['Gạo ST25 -5kg và -10kg','Gạo ST25 5 ki lô gam và 10 ki lô gam'],['5kg -10kg','5 ki lô gam 10 ki lô gam'],['-2,5 km','âm 2,5 ki lô mét'],['Độ sâu: -11 km','Độ sâu: -11 ki lô mét'],['Từ -5 kg đến 5 kg','Từ -5 ki lô gam đến 5 ki lô gam'],['Cân nặng sau 1 tháng: -5kg','Cân nặng sau 1 tháng: -5 ki lô gam'],['tuần này (-1kg)','tuần này (-1 ki lô gam)'],['Chênh lệch kho số 2: -12kg','Chênh lệch kho số 2: -12 ki lô gam']]);
+  keeps(['-500ml','Thể tích: -500ml','Nước mắm còn -500ml','Kho còn: -5m dây','Biển quảng cáo: -2m','Thay đổi quy cách đóng gói: -500ml']);
+ });
+ it('reads every set after a score',()=>{
+  reads([['tỷ số 2-1 (6-4, 3-6, 7-5)','tỷ số 2 1 (6 4, 3 6, 7 5)'],['Tỷ số 25-20, 25-18 và 15-10.','Tỷ số 25 20, 25 18 và 15 10.'],['Tỷ số là 3-1, 5-6 ngày nữa đá tiếp','Tỷ số là 3 1, 5 đến 6 ngày nữa đá tiếp'],['tỷ số 1-1 (5-4 sau luân lưu)','tỷ số 1 1 (5 4 sau luân lưu)']]);keeps(['tỷ số 2-1, ngày 5-6 đá tiếp']);for(const t of ['Tỷ số 1-0, 20-30 nghìn khán giả ra về','Tỷ số 2-0, 8-10 điểm cho thủ môn'])expect(normalizeText(t,{})).toMatch(/20-30|8-10/);
+ });
  it('reads days of one month whatever follows, unless it counts them',()=>{
   for(const after of [' với nhiều hoạt động',' theo lịch',' cho học sinh',' trên cả nước',' hằng năm',' năm nay',' tháng này',' người dân được nghỉ',' em nghỉ học','.'])reads([[`Hội chợ diễn ra từ 20-25/12${after}`,`Hội chợ diễn ra từ 20 đến 25 tháng 12${after}`]]);
   reads([['Tuần 20-26/5 học online','Tuần 20 đến 26 tháng 5 học online']]);
@@ -133,7 +144,7 @@ describe('subtitle and text contracts',()=>{
  });
  it('reads a range of days or months, not fractions, marks or ratios',()=>{
   reads([['Từ ngày 10-15/3.','Từ ngày 10 đến 15 tháng 3.'],['từ 10 – 15/4','từ 10 đến 15 tháng tư'],['nghỉ 10-15/3 vì bão','nghỉ 10 đến 15 tháng 3 vì bão'],['từ 10-15/3 năm 2026','từ 10 đến 15 tháng 3 năm 2026'],['tuần 3-9/12','tuần 3 đến 9 tháng 12'],['Từ ngày 10-15/3 chúng tôi nghỉ','Từ ngày 10 đến 15 tháng 3 chúng tôi nghỉ'],['Nghỉ lễ 28/4-3/5.','Nghỉ lễ ngày 28 tháng tư đến ngày 3 tháng 5.'],['Lịch trực: 28/12 - 3/1','Lịch trực: ngày 28 tháng 12 đến ngày 3 tháng 1'],['28/4-3/5/2024','ngày 28 tháng tư đến ngày 3 tháng 5 năm 2024'],['Từ tháng 3-5/2024.','Từ tháng 3 đến tháng 5 năm 2024.'],['từ 3/2024–5/2024','từ 3/2024 đến 5/2024']]);
-  keeps(['từ 3-5/10 điểm','Sĩ số từ 25-30/1 lớp','Tỷ lệ từ 10-15/2 giáo viên','Mỗi tuần 5-6/7 ngày làm việc','trong tuần 5-6/7 ngày','từ 1/2-2/3 dân số','1/3-1/2 chén','nhịp 3/4-6/8','mỗi ngày 1-3/4 cốc','tháng 3-5 lần','ngày 30-31/2','năm học 2023/2024-2024/2025','từ 15-10/3']);
+  keeps(['từ 3-5/10 điểm','Sĩ số từ 25-30/1 lớp','Tỷ lệ từ 10-15/2 giáo viên','Mỗi tuần 5-6/7 ngày làm việc','trong tuần 5-6/7 ngày','từ 1/2-2/3 dân số','1/3-1/2 chén','nhịp 3/4-6/8','mỗi ngày 1-3/4 cốc','Tỷ lệ:từ 25-30/1','ngày 30-31/2','năm học 2023/2024-2024/2025','từ 15-10/3']);
  });
  it('gives a phone number the groups the engine reads digit by digit',()=>{
   reads([['Hotline 0912 345 678.','Hotline (0912) 345 678.'],['0912-345-678','0912 345 678'],['Gọi 0912.345.678','Gọi 0912 345 678'],['0912 34 56 78','0912 345 678'],['(024) 3825 1234','024 3825 1234'],['Hotline 028-3825-1234','Hotline (028) 3825 1234'],['0243.8251234','024 3825 1234'],['0243-825-1234','0243 825 1234'],['091-234-5678','091 234 5678'],['Hotline 091 234 5678','Hotline (091) 234 5678'],['(+84) 912.345.678','+84 912 345 678'],['+84 (0)912 345 678','+84 912 345 678'],['0912 345 678/0987.654.321','0912 345 678, 0987 654 321'],['Hotline: 1900 1234','Hotline: 19001234'],['tổng đài 1800-6789','tổng đài 18006789'],['gọi 1900 54 54 54','gọi 1900545454']]);

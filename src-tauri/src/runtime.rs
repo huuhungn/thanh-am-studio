@@ -1,7 +1,7 @@
 use crate::{engine::{self,Engine},store::{Result,Store}};
 use serde_json::{json,Value};
 use sha2::{Digest,Sha256};
-use std::{fs,io::{BufRead,BufReader,Write},path::{Path,PathBuf},process::{Command,Stdio},sync::{Arc,atomic::{AtomicBool,Ordering}},thread,time::Duration};
+use std::{fs,io::{BufRead,BufReader,Write},path::{Path,PathBuf},process::{Command,Stdio},sync::{Arc,atomic::{AtomicBool,AtomicUsize,Ordering}},thread,time::Duration};
 #[cfg(windows)] use std::os::windows::process::CommandExt;
 
 pub const MODELS:&[(&str,&str,&str,&str)] = &[("vieneu-v3","VieNeu v3 Turbo","tts","Apache-2.0"),("whisper-small","Whisper Small","stt","MIT"),("whisper-turbo","Whisper Large v3 Turbo","stt","MIT"),("diarization","Phân biệt người nói (pyannote + CAM++)","stt","MIT, Apache-2.0"),("htdemucs","Tách giọng và nhạc nền (HTDemucs)","separation","Mã MIT; trọng số chưa rõ giấy phép (huấn luyện trên MusDB-HQ, chỉ cho nghiên cứu, và 800 bài hát chưa công bố)"),("separation-runtime","Gói chạy tách nhạc nền (Python + PyTorch)","runtime","BSD-3-Clause (PyTorch), MIT (Demucs), Giấy phép Phần mềm Đơn giản của Intel (oneMKL), Apache-2.0 kèm ngoại lệ LLVM (LLVM OpenMP), PSF-2.0 (Python)")];
@@ -36,7 +36,7 @@ pub fn exit_hint(code:Option<i32>)->&'static str{match code.map(|c|c as u32){
  Some(0xC0000017)|Some(0xC00000FD)=>"Máy hết bộ nhớ. Đóng bớt ứng dụng rồi thử lại. ",
  Some(0xC0000005)|Some(0xC0000409)=>"Engine dừng đột ngột. Thử lại; nếu lặp lại, hãy gửi kèm worker.log khi báo lỗi. ",
  _=>""}}
-pub struct Runtime {pub resource:PathBuf,pub source:PathBuf,pub shutdown:AtomicBool,rust_ops:&'static [&'static str]}
+pub struct Runtime {pub resource:PathBuf,pub source:PathBuf,pub shutdown:AtomicBool,matching:AtomicUsize,rust_ops:&'static [&'static str]}
 fn required(v:&Value,k:&str)->Result<String>{v[k].as_str().filter(|x|!x.is_empty()).map(str::to_string).ok_or_else(||format!("INVALID_PAYLOAD: {k}"))}
 fn model_path(s:&Store,id:&str)->Result<PathBuf>{if !MODELS.iter().any(|m|m.0==id){return Err("INVALID_MODEL".into())}Ok(s.models.join(id))}
 /// Imports a TTS or render output (and a take's reading before its speed change) as assets; the job folder keeps no second copy.
@@ -71,6 +71,12 @@ fn sample_path(s:&Store,id:&str,ffmpeg:Option<&Path>)->Result<Value>{
  let made=done.is_ok_and(|c|c.success())&&part.is_file()&&(fs::rename(&part,&wav).is_ok()||wav.is_file());let _=fs::remove_file(&part);
  if made{Ok(json!(wav))}else{Err("SAMPLE_UNREADABLE: no sound could be read from the voice sample".into())}
 }
+/// Puts the author and the cover of an M4B on its payload, each only when the book has one.
+fn credits(s:&Store,p:&Value,payload:&mut Value)->Result<()>{
+ if !p["author"].is_null(){payload["author"]=json!(p["author"].as_str().filter(|a|a.len()<=crate::cover::MAX_AUTHOR).and_then(crate::cover::author).ok_or("INVALID_AUTHOR")?);}
+ if !p["cover_asset_id"].is_null(){let path=p["cover_asset_id"].as_str().and_then(|id|s.asset(id).ok()).and_then(|a|a["path"].as_str().map(PathBuf::from)).filter(|p|p.extension().is_some_and(|e|e=="jpg")&&p.is_file()).ok_or("INVALID_COVER")?;payload["cover_path"]=json!(path);}
+ Ok(())
+}
 pub fn prepare_request(s:&Store,j:&Value,ffmpeg:Option<&Path>)->Result<Value>{
  let kind=required(j,"kind")?;let p=&j["payload"];let id=required(j,"id")?;
  let (op,payload)=match kind.as_str(){
@@ -83,7 +89,7 @@ pub fn prepare_request(s:&Store,j:&Value,ffmpeg:Option<&Path>)->Result<Value>{
   "separate"=>{let a=s.asset(&required(p,"asset_id")?)?;("separate",json!({"input_path":a["path"],"model_path":model_path(s,"htdemucs")?,"ffmpeg_path":ffmpeg.map(|p|p.to_string_lossy()),"output_name":format!("{id}.flac")}))},
   "model_download"=>{let mid=required(p,"model_id")?;model_path(s,&mid)?;("download",json!({"model_id":mid,"license_accepted_at":p["license_accepted_at"].as_str()}))},
   "clone_preview"=>{("clone_preview",json!({"reference_path":sample_path(s,&required(p,"asset_id")?,ffmpeg)?,"model_path":model_path(s,"vieneu-v3")?,"output_name":format!("{id}.wav")}))},
-  "render"=>{let segs=p["segments"].as_array().ok_or("INVALID_SEGMENTS")?;if segs.is_empty(){return Err("EMPTY_RENDER".into())}let timeline=p["timeline"]==true;let ms=|v:&Value|v.as_f64().filter(|x|x.is_finite()&&(0.0..=86_400_000.0).contains(x)).ok_or_else(||"INVALID_TIMELINE".to_string());let mut clips=Vec::new();for seg in segs{let tid=required(seg,"selected_take_id")?;let take=seg["takes"].as_array().and_then(|ts|ts.iter().find(|t|t["id"]==tid)).ok_or("TAKE_NOT_FOUND")?;let asset=s.asset(&required(take,"asset_id")?)?;clips.push(json!({"path":asset["path"],"trim_start_ms":seg["trim_start_ms"].as_f64().unwrap_or(0.0),"trim_end_ms":seg["trim_end_ms"],"gap_ms":seg["gap_ms"].as_f64().unwrap_or(0.0),"fade_in_ms":seg["fade_in_ms"].as_f64().unwrap_or(0.0),"fade_out_ms":seg["fade_out_ms"].as_f64().unwrap_or(0.0),"gain_db":seg["gain_db"].as_f64().unwrap_or(0.0)}));if timeline{let clip=clips.last_mut().unwrap();clip["at_ms"]=json!(ms(&seg["dub_at_ms"])?);clip["rate"]=json!(seg["dub_rate"].as_f64().filter(|r|(1.0..=2.0).contains(r)).ok_or("INVALID_TIMELINE")?);/* a take read at another speed fits its cue from the reading before the speed change; an older take without it is stretched again */if let (Some(raw),Some(speed))=(take["raw_asset_id"].as_str(),take["speed"].as_f64().filter(|v|(0.5..=2.0).contains(v))){if let Some(r)=s.asset(raw).ok().filter(|r|r["path"].as_str().is_some_and(|p|Path::new(p).is_file())){clip["raw_path"]=r["path"].clone();clip["speed"]=json!(speed);}}}}let format=p["format"].as_str().unwrap_or("wav");if !["wav","mp3","m4a","flac","opus","m4b","mp4"].contains(&format)||(format=="m4b"&&timeline){return Err("INVALID_FORMAT".into())}let mut payload=json!({"clips":clips,"normalize":p["normalize"].as_bool().unwrap_or(false),"format":format,"ffmpeg_path":ffmpeg.map(|p|p.to_string_lossy()),"timeline":timeline,"pad_to_ms":if timeline{Some(ms(&p["pad_to_ms"])?)}else{None},"background_path":match &p["background_asset_id"]{Value::Null=>Value::Null,v=>s.asset(v.as_str().filter(|_|timeline).ok_or("INVALID_BACKGROUND")?).map_err(|_|"INVALID_BACKGROUND")?["path"].clone()}});if ["m4b","mp4"].contains(&format){(payload["title"],payload["chapters"])=book(p,segs.len())?;}if format=="mp4"{payload["video"]=match &p["video"]{Value::Null=>json!("9:16"),v if ["9:16","16:9","1:1"].iter().any(|s|v==s)=>v.clone(),_=>return Err("INVALID_FORMAT".into())};for (clip,seg) in payload["clips"].as_array_mut().unwrap().iter_mut().zip(segs){spoken(clip,seg);}}("render",payload)},
+  "render"=>{let segs=p["segments"].as_array().ok_or("INVALID_SEGMENTS")?;if segs.is_empty(){return Err("EMPTY_RENDER".into())}let timeline=p["timeline"]==true;let ms=|v:&Value|v.as_f64().filter(|x|x.is_finite()&&(0.0..=86_400_000.0).contains(x)).ok_or_else(||"INVALID_TIMELINE".to_string());let mut clips=Vec::new();for seg in segs{let tid=required(seg,"selected_take_id")?;let take=seg["takes"].as_array().and_then(|ts|ts.iter().find(|t|t["id"]==tid)).ok_or("TAKE_NOT_FOUND")?;let asset=s.asset(&required(take,"asset_id")?)?;clips.push(json!({"path":asset["path"],"trim_start_ms":seg["trim_start_ms"].as_f64().unwrap_or(0.0),"trim_end_ms":seg["trim_end_ms"],"gap_ms":seg["gap_ms"].as_f64().unwrap_or(0.0),"fade_in_ms":seg["fade_in_ms"].as_f64().unwrap_or(0.0),"fade_out_ms":seg["fade_out_ms"].as_f64().unwrap_or(0.0),"gain_db":seg["gain_db"].as_f64().unwrap_or(0.0)}));if timeline{let clip=clips.last_mut().unwrap();clip["at_ms"]=json!(ms(&seg["dub_at_ms"])?);clip["rate"]=json!(seg["dub_rate"].as_f64().filter(|r|(1.0..=2.0).contains(r)).ok_or("INVALID_TIMELINE")?);/* a take read at another speed fits its cue from the reading before the speed change; an older take without it is stretched again */if let (Some(raw),Some(speed))=(take["raw_asset_id"].as_str(),take["speed"].as_f64().filter(|v|(0.5..=2.0).contains(v))){if let Some(r)=s.asset(raw).ok().filter(|r|r["path"].as_str().is_some_and(|p|Path::new(p).is_file())){clip["raw_path"]=r["path"].clone();clip["speed"]=json!(speed);}}}}let format=p["format"].as_str().unwrap_or("wav");if !["wav","mp3","m4a","flac","opus","m4b","mp4"].contains(&format)||(format=="m4b"&&timeline){return Err("INVALID_FORMAT".into())}let mut payload=json!({"clips":clips,"normalize":p["normalize"].as_bool().unwrap_or(false),"format":format,"ffmpeg_path":ffmpeg.map(|p|p.to_string_lossy()),"timeline":timeline,"pad_to_ms":if timeline{Some(ms(&p["pad_to_ms"])?)}else{None},"background_path":match &p["background_asset_id"]{Value::Null=>Value::Null,v=>s.asset(v.as_str().filter(|_|timeline).ok_or("INVALID_BACKGROUND")?).map_err(|_|"INVALID_BACKGROUND")?["path"].clone()}});if ["m4b","mp4"].contains(&format){(payload["title"],payload["chapters"])=book(p,segs.len())?;}if format=="m4b"{credits(s,p,&mut payload)?;}if format=="mp4"{payload["video"]=match &p["video"]{Value::Null=>json!("9:16"),v if ["9:16","16:9","1:1"].iter().any(|s|v==s)=>v.clone(),_=>return Err("INVALID_FORMAT".into())};for (clip,seg) in payload["clips"].as_array_mut().unwrap().iter_mut().zip(segs){spoken(clip,seg);}}("render",payload)},
   _=>return Err("INVALID_JOB_KIND".into())
  };
  Ok(json!({"protocol":1,"id":id,"operation":op,"payload":payload,"output_dir":s.root.join("jobs").join(id),"models_dir":s.models}))
@@ -109,7 +115,7 @@ pub fn remove_imported_copies(root:&Path){
 }
 pub fn validate_output(output_dir:&Path,path:&Path)->Result<PathBuf>{let root=output_dir.canonicalize().map_err(|e|e.to_string())?;let file=path.canonicalize().map_err(|e|e.to_string())?;if !file.starts_with(root)||!file.is_file(){return Err("INVALID_OUTPUT: Worker returned a path outside its job directory".into())}Ok(file)}
 impl Runtime{
- pub fn new(resource:PathBuf,source:PathBuf)->Self{Self{resource,source,shutdown:AtomicBool::new(false),rust_ops:engine::RUST_OPS}}
+ pub fn new(resource:PathBuf,source:PathBuf)->Self{Self{resource,source,shutdown:AtomicBool::new(false),matching:AtomicUsize::new(0),rust_ops:engine::RUST_OPS}}
  /// Routes these operations to the native worker instead of the release's `RUST_OPS` (tests, and the gate's A/B runs).
  pub fn with_rust_ops(mut self,ops:&'static [&'static str])->Self{self.rust_ops=ops;self}
  pub fn worker(&self)->PathBuf{let p=self.resource.join("worker/main.py");if p.exists()||!cfg!(debug_assertions){p}else{self.source.join("worker/main.py")}}
@@ -212,7 +218,6 @@ impl Runtime{
   let model=model_path(s,"vieneu-v3")?;if !model.join("installed.json").is_file(){return Err("MODEL_MISSING".into())}
   let id=format!("{READING}{}",uuid::Uuid::new_v4());let ffmpeg=self.ffmpeg();
   let items=texts.iter().enumerate().map(|(i,t)|prepare_request(s,&json!({"kind":"tts","id":i.to_string(),"payload":{"text":t,"voice_id":voice}}),ffmpeg.as_deref()).map(|r|r["payload"].clone())).collect::<Result<Vec<_>>>()?;
-  struct Gone(PathBuf);impl Drop for Gone{fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
   let folder=Gone(s.root.join("jobs").join(&id));let out=&folder.0;fs::create_dir_all(out).map_err(|e|e.to_string())?;
   let mut request=json!({"protocol":1,"id":id,"operation":"tts","payload":{"model_path":model,"items":items},"output_dir":out,"models_dir":s.models});
   let mut engine=self.engine_for(s,&request);
@@ -244,6 +249,28 @@ impl Runtime{
   // A text without words among others is skipped; when nothing at all could be said, say why.
   match refused{Some(e) if !said=>Err(e),_=>Ok(())}
  }
+ /// Whether the recordings of a voice sound like one person, and the one most like all the others, which the voice then reads from: the
+ /// worker's `voice_match`, without a job. A newer call ends an older one (CANCELLED): the form asks again with each recording. Only the
+ /// native worker can, whatever engine the settings name for reading.
+ pub fn match_recordings(&self,s:&Store,ids:&[String])->Result<Value>{
+  let mine=self.matching.fetch_add(1,Ordering::SeqCst)+1;
+  if !(1..=crate::store::MAX_RECORDINGS).contains(&ids.len()){return Err("INVALID_VOICE: 1 to 5 recordings".into())}
+  // A recording without a sound goes as it is: the worker then names it as the one it cannot read.
+  let ffmpeg=self.ffmpeg();let paths=ids.iter().map(|id|s.asset(id).map(|a|sample_path(s,id,ffmpeg.as_deref()).unwrap_or(a["path"].clone()))).collect::<Result<Vec<_>>>()?;
+  let model=model_path(s,"vieneu-v3")?;if !model.join("installed.json").is_file(){return Err("MODEL_MISSING".into())}
+  let id=format!("{READING}{}",uuid::Uuid::new_v4());let folder=Gone(s.root.join("jobs").join(&id));fs::create_dir_all(&folder.0).map_err(|e|e.to_string())?;
+  let request=json!({"protocol":1,"id":id,"operation":"voice_match","payload":{"model_path":model,"reference_paths":paths},"output_dir":folder.0,"models_dir":s.models});
+  let (mut child,job,rx)=self.spawn_worker(s,Engine::Rust,&request,&folder.0)?;let mut end=None;
+  let stopped=loop{
+   if self.matching.load(Ordering::SeqCst)!=mine||self.shutdown.load(Ordering::Relaxed){break true}
+   match rx.recv_timeout(Duration::from_millis(50)){Ok(l)=>if let Some(e)=serde_json::from_str::<Value>(&l).ok().filter(|e|e["id"]==id.as_str()&&e["protocol"]==1){match e["event"].as_str(){
+     Some("result")=>end=Some(Ok(e["result"].clone())),Some("error")=>end=Some(Err(format!("{}: {}",e["code"].as_str().unwrap_or("WORKER_ERROR"),e["message"].as_str().unwrap_or("Lỗi worker")))),_=>{}}},
+    Err(std::sync::mpsc::RecvTimeoutError::Timeout)=>{},Err(_)=>break false}};
+  // The worker must be gone before its folder can be deleted.
+  if stopped{job.kill();let _=child.kill();}let exit=child.wait().map_err(|e|e.to_string())?.code();job.kill();
+  if stopped{return Err("CANCELLED".into())}
+  end.unwrap_or_else(||Err(format!("WORKER_EXIT: {exit:?}. {}",exit_hint(exit))))
+ }
  #[allow(clippy::too_many_arguments)]
  fn on_event(&self,s:&Store,engine:Engine,fell_back:bool,run:&mut Attempt,e:&Value,id:&str,ids:&[String],request:&Value,live:bool){
   match e["event"].as_str(){
@@ -263,6 +290,8 @@ impl Runtime{
   if let Err(err)=outcome{let _=s.fail(jid,&err);}
  }
 }
+/// The folder of a worker run that no job names; gone when it ends.
+struct Gone(PathBuf);impl Drop for Gone{fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
 /// How one worker process ended and what it reported.
 #[derive(Default)]
 struct Attempt{result:Option<Value>,failure:Option<String>,code:Option<String>,exit:Option<i32>,pending:std::collections::HashSet<usize>,deferred:Vec<usize>,item_code:Option<String>}
