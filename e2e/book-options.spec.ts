@@ -75,6 +75,10 @@ test('opening a book fills in its author and cover',async({page})=>{
  await format(page,'m4b');await expect(author(page)).toHaveValue('Đoàn Giỏi');await expect(cover(page)).toHaveAttribute('src',/fill='green'/);
  await expect.poll(()=>page.evaluate(()=>{const p=JSON.parse(sessionStorage.getItem('project')??'{}');return [p.author,p.cover_asset_id];})).toEqual(['Đoàn Giỏi','green']);
 });
+test('a project made from a book is called what the book calls itself',async({page})=>{
+ await start(page,{segments:[],read:{...book,title:'Đất rừng: phương Nam'}});await page.getByRole('button',{name:'Mở tệp chữ'}).click();
+ await expect.poll(()=>page.evaluate(()=>JSON.parse(sessionStorage.getItem('project')??'{}').name)).toBe('Đất rừng: phương Nam');
+});
 test('a book added to a project with words leaves its author and cover alone',async({page})=>{
  await start(page,{project:{author:'Tô Hoài',cover_asset_id:'red'},read:book});await show(page);await page.getByRole('button',{name:'Mở tệp chữ'}).click();
  await expect(page.getByText('Đã mở sách, 2 chương.',{exact:false}).first()).toBeVisible();
