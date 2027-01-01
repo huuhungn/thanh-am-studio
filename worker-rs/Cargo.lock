@@ -1571,8 +1571,8 @@ checksum = "d68f2ec51b097e4c1a75b681a8bec621909b5e91f15bb7b840c4f2f7b01148b2"
 
 [[package]]
 name = "sea-g2p-rs"
-version = "0.10.0"
-source = "git+https://github.com/pnnbao97/sea-g2p?rev=dae5ca83ea45f356c43bdb70a1bcd42e8729ff16#dae5ca83ea45f356c43bdb70a1bcd42e8729ff16"
+version = "0.13.1"
+source = "git+https://github.com/pnnbao97/sea-g2p?rev=5d805f484a5c4ec1c91b72a3ebcb65f76f64777b#5d805f484a5c4ec1c91b72a3ebcb65f76f64777b"
 dependencies = [
  "fancy-regex 0.13.0",
  "memmap2",

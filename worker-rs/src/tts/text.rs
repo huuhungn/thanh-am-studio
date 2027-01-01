@@ -7,8 +7,10 @@
 use super::pyuni::{self, is_space};
 use crate::error::{Result, WorkerError};
 use regex::Regex;
+use sea_g2p_rs::lang::vi::resources::{CURRENCY_KEY, MEASUREMENT_KEY_VI};
 use sea_g2p_rs::lang::vi::Normalizer;
 use sea_g2p_rs::punc::apply_punc_norm;
+use std::borrow::Cow;
 use std::sync::OnceLock;
 
 /// `MAX_TOKEN_CHARS`: the longest run without whitespace a text may hold.
@@ -294,17 +296,113 @@ pub fn emotion_split(text: &str) -> Vec<&str> {
     parts
 }
 
+/// Keeps the readings of sea-g2p 0.10 that the app's own text rules are built on (`SIGN` in `src/domain.ts`), where newer versions read
+/// worse. Applied before every call of the normaliser on a text as the app sent it.
+pub(super) fn keep_signs(text: &str) -> Cow<'_, str> {
+    let rules: [fn(&str) -> Cow<'_, str>; 3] = [keep_plus, keep_stars, keep_dashes];
+    let mut out = Cow::Borrowed(text);
+    for rule in rules {
+        let Cow::Owned(kept) = rule(&out) else { continue };
+        out = Cow::Owned(kept);
+    }
+    out
+}
+
+/// Since 0.13 the normaliser drops "+ " at the start as a list mark; before a percentage or a sum ("+ 10% thuế") it is a plus.
+fn keep_plus(text: &str) -> Cow<'_, str> {
+    static P: OnceLock<Regex> = OnceLock::new();
+    P.get_or_init(|| {
+        Regex::new(r"(?i)^\s*\+\s+([$€£¥₫]\s?\d|\d[\d.,]*\s*(?:%|(?:k|đ|vnđ|usd|đô|đồng|nghìn|ngàn|triệu|tỷ|tỉ)\b))")
+            .unwrap()
+    })
+    .replace(text, "cộng $1")
+}
+
+/// Since 0.13 the normaliser strips "*…*" as Markdown emphasis even when a word follows it, which loses the stars of a dial code
+/// ("*100*mã thẻ#", "*100#/*101#") and the times signs of a formula ("(a+b)*(c+d)*e"). A space after such a star keeps it read as
+/// "sao", because emphasis must hug its text; at the start, where "* " is a list mark, the word itself stands for it. The app has already
+/// removed the emphasis that ends before a space or a mark.
+fn keep_stars(text: &str) -> Cow<'_, str> {
+    static P: OnceLock<Regex> = OnceLock::new();
+    if !text.contains('*') {
+        return Cow::Borrowed(text);
+    }
+    P.get_or_init(|| {
+        Regex::new(r"(^|[^\p{L}\p{N}*_~])(\*{1,2})(#?\d+(?:#|\*[\p{L}\p{N}]))|([)\]}%‰°²³])(\*{1,3})").unwrap()
+    })
+    .replace_all(text, |c: &regex::Captures| {
+        let part = |i| c.get(i).map_or("", |m| m.as_str());
+        let stars = "* ".repeat(part(2).len() + part(5).len());
+        let at_start = c.get(0).is_some_and(|m| m.as_str().starts_with('*'));
+        format!("{}{}{}{}", part(1), part(4), if at_start { stars.replacen('*', "sao", 1) } else { stars }, part(3))
+    })
+}
+
+/// Since 0.12 the normaliser reads a dash before an amount as a minus. The app writes a real minus as "âm" and leaves every other dash,
+/// because 0.10 passed over it. Dropped here: the dash of a label before a unit or currency ("Thẻ nhớ -64GB", "Cáp sạc -2m") and one
+/// glued to a closing mark ("(98?-55 TCN)", "3'-5'", "0,9%-10 chai"). A plain number after a space stays a minus ("xuống -5"), and "lịch 1-5 tuần này"
+/// stays a day and a month, not a span.
+fn keep_dashes(text: &str) -> Cow<'_, str> {
+    static P: OnceLock<(Regex, Regex)> = OnceLock::new();
+    if !text.contains(['-', '\u{2212}']) {
+        return Cow::Borrowed(text);
+    }
+    let (amount, week) = P.get_or_init(|| {
+        (
+            Regex::new(
+                r"^(?:([$€¥£₩₫])\s?\d|\d{1,2}(')|\d[\d.,]*\s*(?:(?:nghìn|ngàn|triệu|tỷ|tỉ)\s+)?([\p{L}µ]+|[$€¥£₩₫%°])|\d)",
+            )
+            .unwrap(),
+            Regex::new(r"(?i)\b((?:lịch|họp|nghỉ|hạn)\s+\d{1,2})-((?:0?[1-9]|1[0-2])\s+tuần\s+này)").unwrap(),
+        )
+    });
+    let text = week.replace_all(text, "$1/$2");
+    let (mut out, mut at) = (String::new(), 0);
+    for (i, dash) in text.match_indices(['-', '\u{2212}']) {
+        let before = text[..i].chars().next_back();
+        // Part of a word, a number, a formula or a loose range ("5 -10 kg"): not read as a sign.
+        let spaced = before == Some(' ') && text[..i].trim_end().ends_with(|c: char| c == '=' || c.is_ascii_digit());
+        if spaced || before.is_some_and(|c| c.is_alphanumeric() || "_.,/^=-–—".contains(c)) {
+            continue;
+        }
+        let Some(found) = amount.captures(&text[i + dash.len()..]) else { continue };
+        let unit = (1..4).find_map(|g| found.get(g)).map_or("", |u| u.as_str());
+        let drop = match unit {
+            "$" | "€" | "¥" | "£" | "₩" | "₫" | "'" => true,
+            _ if dash != "-" => true, // 0.10 read U+2212 nowhere
+            "%" | "°" => false,       // both read its sign
+            _ if before.is_some_and(|c| "?!'’”%$€£¥₩₫".contains(c)) => true,
+            // One capital is a code or a magnitude ("-5M"), but for watts.
+            u if u.len() == 1 && u != "W" && u.to_lowercase() != u => false,
+            u => MEASUREMENT_KEY_VI.contains_key(&*u.to_lowercase()) || CURRENCY_KEY.contains_key(&*u.to_lowercase()),
+        };
+        if drop {
+            out.push_str(&text[at..i]);
+            out.push('–'); // an en dash before a number is passed over
+            at = i + dash.len();
+        }
+    }
+    if at == 0 {
+        return text;
+    }
+    out.push_str(&text[at..]);
+    Cow::Owned(out)
+}
+
 /// `_normalize_sentence_keep_cues(sentence, normalizer)`.
 fn normalize_sentence_keep_cues(sentence: &str, norm: &Normalizer) -> String {
     if !sentence.contains('[') && !sentence.contains("<|emotion_") {
-        return norm.normalize(sentence, false);
+        return norm.normalize(&keep_signs(sentence), false);
     }
     let mut parts = Vec::new();
     for (i, part) in emotion_split(sentence).into_iter().enumerate() {
         if i % 2 == 1 {
             parts.push(emotion_tag_token(part).unwrap_or_else(|| part.to_string()));
         } else if !pyuni::strip(part).is_empty() {
-            parts.push(norm.normalize(part, false));
+            // "a[n]*b*c": a star glued to the bracket is a times sign, which at the start of a part would look like emphasis.
+            let times = part.strip_prefix('*').filter(|rest| i > 0 && !rest.starts_with(['*', ' ']));
+            let part = times.map_or(Cow::Borrowed(part), |rest| Cow::Owned(format!("sao {rest}")));
+            parts.push(norm.normalize(&keep_signs(&part), false));
         }
     }
     parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" ")
@@ -322,7 +420,7 @@ fn normalized_sentences_by_para(text: &str, keep_cues: bool, norm: &Normalizer) 
             sentences.iter().map(|s| normalize_sentence_keep_cues(s, norm)).collect()
         } else {
             // normalize_batch: the same normalize per sentence (sea-g2p `normalize_all`).
-            sentences.iter().map(|s| norm.normalize(s, false)).collect()
+            sentences.iter().map(|s| norm.normalize(&keep_signs(s), false)).collect()
         });
     }
     out
@@ -580,6 +678,58 @@ mod tests {
                 check_text(bad).unwrap_err().message,
                 "Supply non-empty text, at most 100,000 characters per segment."
             );
+        }
+    }
+
+    /// The dashes the app leaves in a text on purpose (`keeps` in `src/domain.test.ts`), the ones it writes as a minus, and stars that are
+    /// not emphasis.
+    #[test]
+    fn signs_the_app_relies_on_keep_their_reading() {
+        let sp = crate::tts::site_packages().join("sea_g2p").join("sea_g2p.bin");
+        if !sp.is_file() {
+            return; // the normaliser needs the runtime's dictionary (parity.yml runs this)
+        }
+        let norm = Normalizer::new("vi", sp.to_str());
+        let read = |t: &str| normalized_sentences_by_para(t, true, &norm).concat().join(" ");
+        for (text, want) in [
+            ("Nước mắm -500ml", "nước mắm năm trăm mi li lít"),
+            ("Thẻ nhớ -64GB giá rẻ.", "thẻ nhớ sáu mươi bốn gigabyte giá rẻ."),
+            ("Phụ kiện gồm: -5m cáp mạng, -2m dây loa", "phụ kiện gồm, năm mét cáp mạng, hai mét dây loa"),
+            ("Áo sơ mi -15 USD", "áo sơ mi mười lăm <en>u s d</en>"),
+            ("Lucretius (98?-55 TCN)", "lucretius, chín mươi tám? năm mươi lăm tê xê nờ"),
+            ("Nước muối 0,9%-10 chai", "nước muối không phẩy chín phần trăm mười chai"),
+            ("lịch 1-5 tuần này", "lịch ngày một tháng năm tuần này"),
+            ("xuống -5", "xuống âm năm"),
+            ("tăng -5% so với", "tăng âm năm phần trăm so với"),
+            ("Bấm *100*mã thẻ# rồi gọi", "bấm sao một trăm sao mã thẻ thăng rồi gọi"),
+            ("*101*1#", "sao một trăm lẻ một sao một thăng"),
+            ("**21*1#", "sao sao hai mươi mốt sao một thăng"),
+            ("*#06# hoặc *102*2#", "sao thăng không sáu thăng hoặc sao một trăm lẻ hai sao hai thăng"),
+            (
+                "Gọi **21*số máy# hoặc *100#/*101#",
+                "gọi sao sao hai mươi mốt sao số máy thăng hoặc sao một trăm thăng trên sao một trăm lẻ một thăng",
+            ),
+            ("(a+b)*(c+d)*e", "a cộng bê, sao, xê cộng đê, sao e"),
+            ("lãi = [n]*giá*3", "lãi bằng [n] sao giá sao ba"),
+            ("**Bảo**đi", "bảo đi"),
+            ("+ 10% thuế", "cộng mười phần trăm thuế"),
+            ("+ 3 phòng ngủ", "ba phòng ngủ"),
+            ("[cười] -5 cm vải", "<|emotion_1|> năm xen ti mét vải"),
+        ] {
+            assert_eq!(read(text).trim_end_matches(['.', ',']), want.trim_end_matches('.'), "{text}");
+        }
+        for same in [
+            "Hà Nội - Huế",
+            "F-16",
+            "mã A5-10",
+            "5 -10 kg",
+            "x = -5",
+            "khoảng 3-4 tuần này",
+            "1-5 tuần này",
+            "khách sạn 5*",
+            "* 5 cái",
+        ] {
+            assert!(matches!(keep_signs(same), Cow::Borrowed(_)), "{same}");
         }
     }
 

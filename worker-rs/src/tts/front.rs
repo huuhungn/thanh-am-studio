@@ -2,7 +2,7 @@
 //! + `vietnamese_reading` + the engine's `Tokenizer.encode`).
 //!
 //! From spike S2's `Front` (row P1: 30,992/30,992 lines identical to Python), a port of `worker/main.py:164` and
-//! `vieneu_utils/phonemize_text.py:122`; sea-g2p-rs and tokenizers are pinned as in S2.
+//! `vieneu_utils/phonemize_text.py:122`; tokenizers is pinned as in S2, sea-g2p-rs at 0.13.1 (S2 had 0.10.0).
 
 use super::{pyuni, text};
 use crate::error::{Result, WorkerError};
