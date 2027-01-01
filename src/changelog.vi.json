@@ -1,6 +1,7 @@
 [
  {"version": "2.5.0", "date": "2027-01-01", "changes": [
   "Sách nói M4B có thêm ảnh bìa và tên tác giả. Mở sách EPUB thì Vang tự điền cả hai.",
+  "Thêm giọng của bạn bằng tối đa 5 bản thu: từ 3 bản, Vang tự chọn bản tiêu biểu nhất để đọc theo, và báo khi một bản nghe không giống cùng một người.",
   "Đọc đúng hơn khoảng ngày, tháng, tuần (\"ngày 5-7 tháng 3\", \"mỗi tuần 3-5 buổi\"), số âm sau dấu hai chấm, khối lượng ghi sau tên hàng và tỷ số từng set."
  ]},
  {"version": "2.4.0", "date": "2027-01-01", "changes": [
