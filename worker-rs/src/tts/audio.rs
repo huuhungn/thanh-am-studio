@@ -212,6 +212,12 @@ fn repeated_end(phonemes: &str) -> usize {
     (1..=n / 2).find(|unit| words[n - 2 * unit..n - unit] == words[n - unit..]).unwrap_or(0)
 }
 
+/// Whether the first reading of a text often is not the one that stays: a very short one, which the model babbles, one that ends by
+/// repeating itself, and one with a cue, which is none of the readings measured here.
+pub fn often_read_again(phonemes: &str) -> bool {
+    syllable_count(phonemes) <= 3 || repeated_end(phonemes) > 0 || phonemes.contains("<|emotion_")
+}
+
 /// Whether `env` ends in sound: the model sometimes stops inside a further word, which leaves a click at the end.
 fn clicks(env: &[f64]) -> bool {
     let max = |e: &[f64]| e.iter().copied().fold(0.0, f64::max);
@@ -299,32 +305,48 @@ const PAUSE_SPREAD: f64 = 0.27;
 /// The fade at both ends of a join: the model may start a chunk inside its own noise, which would tick after the silence.
 const JOIN_FADE: usize = SR / 200;
 
-/// The chunks with a pause between each two. With `draw`, a source of standard normal numbers, every pause is its own length around the
-/// median of its kind, never that of the one before; without it this is `join_audio_chunks(chunks, 48000,
-/// silence_ps=gaps_to_silence(gaps))`. The pad is silence because the model leaves the same: over 23 joins of preset and cloned voices the
-/// 20 ms before one were at least 79 dB below the speech.
-pub fn join_audio_chunks(chunks: &[Vec<f32>], gaps: &[&str], mut draw: Option<&mut dyn FnMut() -> f64>) -> Vec<f32> {
+/// The seconds of pause for `gaps`. With `draw`, a source of standard normal numbers, each is a length of its own around the median of its
+/// kind, never that of the one before; without it the medians.
+pub fn pauses(gaps: &[&str], mut draw: Option<&mut dyn FnMut() -> f64>) -> Vec<f64> {
+    let mut last = f64::NAN;
+    let pause = |gap: &&str| {
+        let Some(draw) = &mut draw else { return gap_silence(gap) };
+        let mut z = draw().clamp(-2.0, 2.0);
+        if (z - last).abs() < 0.2 {
+            z += if last > 0.0 { -0.5 } else { 0.5 };
+        }
+        last = z;
+        gap_silence(gap) * (PAUSE_SPREAD * z).exp()
+    };
+    gaps.iter().map(pause).collect()
+}
+
+/// Lets a chunk begin from silence, after a join.
+pub fn fade_in(wav: &mut [f32]) {
+    wav.iter_mut().take(JOIN_FADE).enumerate().for_each(|(k, x)| *x *= k as f32 / JOIN_FADE as f32);
+}
+
+/// Lets a chunk end in silence, before a join.
+pub fn fade_out(wav: &mut [f32]) {
+    wav.iter_mut().rev().take(JOIN_FADE).enumerate().for_each(|(k, x)| *x *= k as f32 / JOIN_FADE as f32);
+}
+
+/// The chunks with `pauses` between them: `join_audio_chunks(chunks, 48000, silence_ps=pauses)`, and with `fade` no step at a join. The pad
+/// is silence because the model leaves the same: over 23 joins of preset and cloned voices the 20 ms before one were at least 79 dB below
+/// the speech. `engine::Aloud` gives the same sound bit by bit.
+pub fn join_audio_chunks(chunks: &[Vec<f32>], pauses: &[f64], fade: bool) -> Vec<f32> {
     let Some(first) = chunks.first() else { return Vec::new() };
     let mut out = first.clone();
-    let mut last = f64::NAN;
     for i in 1..chunks.len() {
-        let mut pause_s = gaps.get(i - 1).map_or(0.0, |g| gap_silence(g));
-        let start = out.len();
-        if let Some(draw) = &mut draw {
-            let mut z = draw().clamp(-2.0, 2.0);
-            if (z - last).abs() < 0.2 {
-                z += if last > 0.0 { -0.5 } else { 0.5 };
-            }
-            last = z;
-            pause_s *= (PAUSE_SPREAD * z).exp();
+        if fade {
+            fade_out(&mut out);
         }
-        let pad = pause_pad_samples(&chunks[i - 1], &chunks[i], pause_s);
+        let pad = pause_pad_samples(&chunks[i - 1], &chunks[i], pauses.get(i - 1).copied().unwrap_or(0.0));
         out.extend(std::iter::repeat(0.0f32).take(pad));
+        let start = out.len();
         out.extend_from_slice(&chunks[i]);
-        if draw.is_some() {
-            let ramp = |k: usize| k as f32 / JOIN_FADE as f32;
-            out[..start].iter_mut().rev().take(JOIN_FADE).enumerate().for_each(|(k, x)| *x *= ramp(k));
-            out[start + pad..].iter_mut().take(JOIN_FADE).enumerate().for_each(|(k, x)| *x *= ramp(k));
+        if fade {
+            fade_in(&mut out[start..]);
         }
     }
     out
@@ -436,9 +458,9 @@ mod tests {
         let rests = |wav: &[f32]| -> Vec<usize> {
             wav.split(|x| x.abs() > 1e-4).map(<[f32]>::len).filter(|n| *n > 1000).collect()
         };
-        assert_eq!(rests(&join_audio_chunks(&chunks, &gaps, None)), [24000, 24000, 14400]);
+        assert_eq!(rests(&join_audio_chunks(&chunks, &pauses(&gaps, None), false)), [24000, 24000, 14400]);
         let mut zs = [0.0, 0.0, 5.0].into_iter();
-        let wav = join_audio_chunks(&chunks, &gaps, Some(&mut || zs.next().unwrap()));
+        let wav = join_audio_chunks(&chunks, &pauses(&gaps, Some(&mut || zs.next().unwrap())), true);
         let got = rests(&wav);
         assert!(
             got[0].abs_diff(24000) < 4 && got[1].abs_diff(27469) < 4,

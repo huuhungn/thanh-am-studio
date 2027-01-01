@@ -258,14 +258,14 @@ export function makeSegment(text=''):Segment{return {id:uid(),text,normalized_te
 const SPREAD=[559,636,682,717,748,774,799,822,844,866,887,907,928,948,969,989,1011,1032,1055,1078,1102,1128,1155,1184,1216,1251,1291,1338,1394,1466,1572,1789];
 /** The silence a listener hears, in ms (the median): where a sentence had to be cut, after one, after a paragraph or another speaker's words, after a title, at a break between scenes, before a chapter. */
 const REST={cut:300,sentence:500,paragraph:700,title:1000,scene:1200,chapter:1500};
-const EDGES_MS=160; // of that silence, what the two takes bring: 80 ms is kept at each speech edge
+export const EDGES_MS=160; // of that silence, what the two takes bring: 80 ms is kept at each speech edge
 const ENDED=/[.!?…]["'”’)\]]*$/u,marksOut=(s:string)=>s.replace(PAUSE_MARK,'\0').trim();
-interface Said {text:string;speaker:string;chapter?:string|null;scene?:boolean;cue_start_ms?:number|null}
-/** A natural `gap_ms` after each of `rows`, which follow each other. It depends on the words alone, so the same text always rests the same. Two rows are of one paragraph when they would not have fitted into one passage, when they come from subtitles, or when the caller says so (`joined`). Next to a pause mark it is 0: the pause is as long as the user wrote. */
-export function naturalGaps(rows:readonly Said[],joined=false):number[]{
+interface Said {text:string;speaker:string;chapter?:string|null;scene?:boolean;cue_start_ms?:number|null;goes_on?:boolean}
+/** A natural `gap_ms` after each of `rows`, which follow each other. It depends on the words alone, so the same text always rests the same. Two rows are of one paragraph when they would not have fitted into one passage, when they come from subtitles, or when the caller says so (`goes_on`). Next to a pause mark it is 0: the pause is as long as the user wrote. */
+export function naturalGaps(rows:readonly Said[]):number[]{
  let last=-9;
  return rows.map((a,i)=>{const b=rows[i+1];if(marksOut(a.text).endsWith('\0')||b&&marksOut(b.text).startsWith('\0'))return 0;
-  const same=!!b&&a.speaker===b.speaker&&(joined||a.cue_start_ms!=null||a.text.length+1+b.text.split(SENTENCE_END)[0].length>500);
+  const same=!!b&&a.speaker===b.speaker&&(a.goes_on||a.cue_start_ms!=null||a.text.length+1+b.text.split(SENTENCE_END)[0].length>500);
   const rest=b?.chapter?REST.chapter:a.scene?REST.scene:a.chapter&&a.chapter===a.text?REST.title:!same?REST.paragraph:ENDED.test(a.text.trim())?REST.sentence:REST.cut;
   let h=0x811c9dc5;const key=`${a.text}\n${b?.text??''}`;for(let k=0;k<key.length;k++)h=Math.imul(h^key.charCodeAt(k),0x01000193);
   let step=(h^(h>>>16))&31;if(Math.abs(step-last)<3)step=(step+11)&31;last=step; // never the same rest twice in a row
@@ -356,7 +356,7 @@ export function splitSegment(s:Segment,cursor?:number,dictionary:Record<string,s
  const at=wanted??closest(c.at(SENTENCE_END))??closest(c.at(/\s+/g));
  if(at===undefined)throw Error('Đoạn cần ít nhất hai từ để chia');
  const a=t.slice(0,at).trim(),b=t.slice(at).trim(),cut=s.cue_start_ms!=null&&s.cue_end_ms!=null?Math.round(s.cue_start_ms+(s.cue_end_ms-s.cue_start_ms)*a.length/(a.length+b.length)):undefined;
- return [{...s,text:a,normalized_text:normalizeText(a,dictionary),gap_ms:naturalGaps([{...s,text:a},{...s,chapter:undefined,text:b}],true)[0],...(cut!==undefined&&{cue_end_ms:cut})},{...s,id:uid(),chapter:undefined,text:b,...(cut!==undefined&&{cue_start_ms:cut}),normalized_text:normalizeText(b,dictionary),takes:[],selected_take_id:null,trim_start_ms:0,trim_end_ms:null,fade_in_ms:0,fade_out_ms:0}];
+ return [{...s,text:a,normalized_text:normalizeText(a,dictionary),gap_ms:naturalGaps([{...s,text:a,goes_on:true},{...s,chapter:undefined,text:b}])[0],...(cut!==undefined&&{cue_end_ms:cut})},{...s,id:uid(),chapter:undefined,text:b,...(cut!==undefined&&{cue_start_ms:cut}),normalized_text:normalizeText(b,dictionary),takes:[],selected_take_id:null,trim_start_ms:0,trim_end_ms:null,fade_in_ms:0,fade_out_ms:0}];
 }
 export function mergeSegments(a:Segment,b:Segment,dictionary:Record<string,string>={}):Segment{const text=[a.text.trim(),b.text.trim()].filter(Boolean).join(' ');return {...a,text,normalized_text:normalizeText(text,dictionary),gap_ms:b.gap_ms,...(a.cue_start_ms!=null&&a.cue_end_ms!=null&&b.cue_start_ms!=null&&b.cue_end_ms!=null&&{cue_start_ms:Math.min(a.cue_start_ms,b.cue_start_ms),cue_end_ms:Math.max(a.cue_end_ms,b.cue_end_ms)})};}
 // Takes are append-only and server-owned: restoring an older snapshot must keep every take of the current project, plus new segments that already own takes.

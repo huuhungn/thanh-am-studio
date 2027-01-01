@@ -1,5 +1,5 @@
 import {describe,expect,it,vi} from 'vitest';
-import {batchEnd,keepPlace,minutesLeft,placeOf,readingParts,resumeAt} from './reading';
+import {batchEnd,keepPlace,minutesLeft,placeOf,readingParts,readingRests,resumeAt} from './reading';
 describe('readingParts',()=>{
  it('starts with a short part and keeps every word in order',()=>{
   const text='Câu đầu ngắn thôi. '+'Câu này dài hơn một chút để đầy phần tiếp theo. '.repeat(12)+'\nĐoạn hai.',parts=readingParts(text);
@@ -9,6 +9,13 @@ describe('readingParts',()=>{
  it('joins the lines a PDF broke in the middle of a sentence, and only those',()=>{
   expect(readingParts('Một câu bị ngắt\nở giữa dòng.\nDòng mới')).toEqual(['Một câu bị ngắt ở giữa dòng.','Dòng mới']);
   expect(readingParts('Mục lục\nChương một')).toEqual(['Mục lục','Chương một']);
+ });
+ it('rests after each part as its place asks, never twice alike, and not for marks it does not read',()=>{
+  const text='\n'+Array.from({length:60},(_,i)=>`Câu thứ ${i} vừa đủ dài để hai câu đầy một phần của bài đọc này thôi nhé, cả nhà ơi.`).join(' ')+'\n***\n'+Array.from({length:40},(_,i)=>`Dòng thứ ${i} của bài.`).join('\n'),parts=readingParts(text),rests=readingRests(text);
+  expect(parts[0].length).toBeLessThanOrEqual(90);expect(rests.length).toBe(parts.length);expect(rests.every((r,i)=>r!==rests[i+1])).toBe(true);
+  const median=(l:number[])=>[...l].sort((a,b)=>a-b)[l.length>>1],lines=parts.findIndex(p=>p.startsWith('Dòng'));
+  expect(median(rests.slice(0,lines-1))).toBeGreaterThan(.4);expect(median(rests.slice(0,lines-1))).toBeLessThan(.6);expect(median(rests.slice(lines))).toBeGreaterThan(.6);
+  expect(readingRests('Câu đang đọc [nghỉ 2s]\nCâu sau.')[0]).toBeCloseTo(.16); // the mark has its own length
  });
  it('has nothing to read without letters or digits',()=>{for(const t of ['','  \n ','--- *** ---'])expect(readingParts(t)).toEqual([]);expect(readingParts('***\n7')).toEqual(['7']);});
  it('asks for enough short lines at a time to talk while the engine loads again',()=>{

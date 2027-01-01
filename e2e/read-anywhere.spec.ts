@@ -1,22 +1,23 @@
 import {test,expect,type Page} from '@playwright/test';
+import {readingRests} from '../src/reading';
 // As the app starts WebView2 (browser_args in lib.rs): sound without a click first.
 test.use({launchOptions:{args:['--autoplay-policy=no-user-gesture-required']}});
 // The host as the reader window and the settings see it: the test sets the selected text and how the reading goes, and can fire window events.
-const mock=(o:{text?:string|null;fail?:string;seconds?:number;settings?:any;active?:boolean;label?:string;project?:boolean;refused?:boolean})=>{
+const mock=(o:{text?:string|null;fail?:string;seconds?:number;settings?:any;active?:boolean;label?:string;project?:boolean;refused?:boolean;stays?:boolean;bits?:number})=>{
  const w=window as any,calls:any[]=[],callbacks:any[]=[];w.isTauri=true;w.__calls=calls;w.__text=o.text??null;let settings:any={dictionary:{TTS:'tê tê ét'},...o.settings};
  // Only the newest listener: the mock never drops one the page has removed.
  w.__fire=(event:string,payload:any)=>callbacks[calls.filter(c=>c.cmd==='plugin:event|listen'&&c.args.event===event).at(-1)?.args.handler]?.({event,id:1,payload});
- const wav=(s:number)=>{const n=Math.round(8000*s),v=new DataView(new ArrayBuffer(44+n*2)),str=(at:number,t:string)=>[...t].forEach((c,i)=>v.setUint8(at+i,c.charCodeAt(0)));str(0,'RIFF');v.setUint32(4,36+n*2,true);str(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);v.setUint32(28,16000,true);v.setUint16(32,2,true);v.setUint16(34,16,true);str(36,'data');v.setUint32(40,n*2,true);return v.buffer;};
+ const wav=(s:number,lead=0,tail=0)=>{const n=Math.round(8000*s),v=new DataView(new ArrayBuffer(44+n*2)),str=(at:number,t:string)=>[...t].forEach((c,i)=>v.setUint8(at+i,c.charCodeAt(0)));str(0,'RIFF');v.setUint32(4,36+n*2,true);str(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);v.setUint32(28,16000,true);v.setUint16(32,2,true);v.setUint16(34,16,true);str(36,'data');v.setUint32(40,n*2,true);for(let i=8000*lead;i<n-8000*tail;i++)v.setInt16(44+i*2,i&1?8000:-8000,true);return v.buffer;};
  const seg={id:'1',text:'Xin chào.',normalized_text:'Xin chào.',voice_id:null,speaker:'Người dẫn',gap_ms:300,takes:[],selected_take_id:null,trim_start_ms:0,trim_end_ms:null,fade_in_ms:0,fade_out_ms:0,gain_db:0},label=o.label??'reader';
  let project:any={id:'p1',name:'Bài',updated_at:new Date().toISOString(),revision:1,segments:[seg],transcript:[],dictionary:{},source_asset_id:null};
  w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:(cb:any)=>callbacks.push(cb)-1,unregisterCallback:()=>{},metadata:{currentWindow:{label},currentWebview:{label,windowLabel:label}},
   invoke:async(cmd:string,args:any)=>{calls.push({cmd,args});switch(cmd){
    case 'read_take':if(o.fail==='CLIPBOARD_KEPT')throw o.fail;return w.__text;case 'read_active':return o.active??true;
-   case 'read_speak':if(o.fail)throw o.fail;args.texts.forEach((_:string,i:number)=>callbacks[args.onAudio.id]({index:i,message:wav(o.seconds??.4)}));return null;
+   case 'read_speak':if(o.fail)throw o.fail;{let index=0;const say=(message:ArrayBuffer)=>callbacks[args.onAudio.id]({index:index++,message}),bits=o.bits??1;for(const _ of args.texts){for(let b=0;b<bits;b++)say(wav((o.seconds??.4)/bits,b?0:.05,b<bits-1?0:.1));say(new ArrayBuffer(0));}return null;}
    case 'list_jobs':case 'list_models':return [];case 'list_voices':return [{id:'Ngọc Linh',name:'Ngọc Linh',kind:'preset',reference_asset_id:null,consent:true,engine_voice_id:'Ngọc Linh'}];
    case 'list_projects':return o.project?[project]:[];case 'load_project':return project;case 'save_project':project={...args.project,revision:args.project.revision+1};return project;
    case 'get_settings':return settings;case 'save_settings':settings={...settings,...args.settings};if(o.refused)throw 'AUTOSTART: Access is denied. (os error 5)';return settings;
-   case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};default:return null;}}};
+   case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:'',reader_stays:!!o.stays};default:return null;}}};
 };
 const calls=(page:Page,cmd:string)=>page.evaluate(c=>(window as any).__calls.filter((x:any)=>x.cmd===c).map((x:any)=>x.args),cmd);
 const reader=async(page:Page,o:Parameters<typeof mock>[0])=>{await page.setViewportSize({width:460,height:84});await page.addInitScript(mock,o);await page.goto('/reader.html');};
@@ -29,6 +30,14 @@ test('reads the selected text with the last voice, shows the words being said an
  const [ask]=await calls(page,'read_speak');expect(ask.voiceId).toBe('Ngọc Linh');expect(ask.texts.at(-1)).toContain('tê tê ét');
  await expect.poll(()=>calls(page,'read_close')).toEqual([{openMain:false}]);expect((await calls(page,'read_done')).length).toBe(1);
  expect(await calls(page,'read_place')).toEqual([{scale:1}]);
+});
+test('a part that comes in bits sounds as one, and the quiet at its ends counts in the rest before the next part',async({page})=>{
+ await page.addInitScript(()=>{const w=window as any;w.__starts=[];const start=AudioBufferSourceNode.prototype.start;AudioBufferSourceNode.prototype.start=function(at=0){w.__starts.push([at,this.buffer!.duration,this.context.sampleRate]);return start.call(this,at);};});
+ await reader(page,{seconds:.6,bits:3,text:'Một câu khá dài để không gộp vào phần đầu tiên của bài đọc này. '.repeat(4)});
+ const rest=readingRests('Một câu khá dài để không gộp vào phần đầu tiên của bài đọc này. '.repeat(4))[0];expect(rest).toBeGreaterThan(.2);
+ const starts=()=>page.evaluate(()=>(window as any).__starts as number[][]);await expect.poll(async()=>(await starts()).length).toBeGreaterThanOrEqual(6);
+ const s=await starts(),pause=(i:number)=>s[i][0]-s[i-1][0]-s[i-1][1];expect(s[0][2]).toBe(48000);
+ for(const i of [1,2,4,5])expect(Math.abs(pause(i))).toBeLessThan(1e-6);expect(pause(3)).toBeCloseTo(rest-.05-.1,2);
 });
 test('asks for a long text in batches, not all at once',async({page})=>{
  await reader(page,{seconds:3,text:Array.from({length:24},(_,i)=>`Đoạn số ${i} ${'dài '.repeat(30)}`).join('\n')});
@@ -86,6 +95,12 @@ test('starting with Windows is offered only while Vang stays in the background',
  await expect(stay).not.toBeChecked();await expect(start).toHaveCount(0);await stay.check();await expect(start).not.toBeChecked();await start.check();
  await stay.uncheck();await expect(start).toHaveCount(0);await stay.check();await expect(start).toBeChecked();
  expect((await calls(page,'save_settings')).map((a:any)=>[a.settings.background,a.settings.autostart])).toEqual([[true,undefined],[undefined,true],[false,undefined],[true,undefined]]);
+});
+test('the voice stays in memory when the computer has room for it, until the user says otherwise',async({page,browser})=>{
+ await app(page,{stays:true});await page.getByRole('button',{name:'Cài đặt'}).click();const keep=page.locator('.read-anywhere').getByRole('checkbox',{name:/Giữ sẵn giọng đọc/});
+ await expect(keep).toBeChecked();await keep.uncheck();await expect(keep).not.toBeChecked();await keep.check();
+ expect((await calls(page,'save_settings')).map((a:any)=>a.settings.keep_reader)).toEqual([false,true]);
+ const small=await (await browser.newContext()).newPage();await app(small);await small.getByRole('button',{name:'Cài đặt'}).click();await expect(small.locator('.read-anywhere').getByRole('checkbox',{name:/Giữ sẵn giọng đọc/})).not.toBeChecked();await small.context().close();
 });
 test('a start entry that Windows refuses is explained, and the boxes show what was saved',async({page})=>{
  await app(page,{refused:true});await page.getByRole('button',{name:'Cài đặt'}).click();const stay=page.locator('.read-anywhere').getByRole('checkbox',{name:/chạy cạnh đồng hồ/});

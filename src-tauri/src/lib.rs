@@ -15,6 +15,7 @@ pub mod record;
 pub mod script;
 #[cfg(windows)] pub mod selection;
 pub mod update;
+pub mod voicefile;
 #[cfg(windows)] pub mod single_instance;
 use serde_json::{json,Value};
 use std::{path::{Path,PathBuf},sync::{Arc,atomic::Ordering}};
@@ -32,16 +33,18 @@ pub struct AppState {store:Arc<Store>,runtime:Arc<Runtime>}
 #[tauri::command(async)] fn list_project_versions(project_id:String,s:State<AppState>)->Result<Vec<Value>>{s.store.list_versions(&project_id)}
 #[tauri::command(async)] fn restore_project_version(project_id:String,version_id:String,revision:i64,s:State<AppState>)->Result<Value>{s.store.restore_version(&project_id,&version_id,revision)}
 #[tauri::command(async)] fn get_settings(s:State<AppState>)->Result<Value>{s.store.settings()}
-#[tauri::command(async)] fn save_settings(settings:Value,app:tauri::AppHandle,s:State<AppState>)->Result<Value>{let key=["hotkey","background","autostart"].iter().any(|k|!settings[*k].is_null());let asked=settings["autostart"]==true;let new=s.store.save_settings(settings)?;/* The same key again too: it may be free by now. */if key{read::apply(&app,&new);read::autostart(&new,asked)?;}Ok(new)}
+#[tauri::command(async)] fn save_settings(settings:Value,app:tauri::AppHandle,s:State<AppState>)->Result<Value>{let key=["hotkey","background","autostart"].iter().any(|k|!settings[*k].is_null());let asked=settings["autostart"]==true;let new=s.store.save_settings(settings)?;if s.runtime.apply(&new){s.runtime.warm(&s.store);}/* The same key again too: it may be free by now. */if key{read::apply(&app,&new);read::autostart(&new,asked)?;}Ok(new)}
 #[tauri::command(async)] fn list_jobs(s:State<AppState>)->Result<Vec<Value>>{s.store.list_jobs()}
 #[tauri::command(async)] fn enqueue_job(kind:String,project_id:Option<String>,payload:Value,s:State<AppState>)->Result<Value>{
  if kind=="tts" {let pid=project_id.as_deref().ok_or("PROJECT_REQUIRED")?;let p=s.store.load_project(pid)?;if !p["segments"].as_array().ok_or("INVALID_SEGMENTS")?.iter().any(|seg|seg["id"]==payload["segment_id"]){return Err("SEGMENT_NOT_FOUND".into())}}
- s.store.enqueue(&kind,project_id.as_deref(),payload)
+ let j=s.store.enqueue(&kind,project_id.as_deref(),payload)?;s.runtime.wake();Ok(j)
 }
+/// The sound of a take while it is made: see `Runtime::hear`.
+#[tauri::command(async)] fn hear_take(job_id:String,on_audio:tauri::ipc::Channel<tauri::ipc::Response>,s:State<AppState>)->Result<bool>{s.runtime.hear(&s.store,&job_id,Box::new(move|wav|{let _=on_audio.send(tauri::ipc::Response::new(wav));}))}
 #[tauri::command(async)] fn cancel_queued(s:State<AppState>)->Result<usize>{s.store.cancel_queued()}
 #[tauri::command(async)] fn cancel_job(id:String,s:State<AppState>)->Result<Value>{s.store.cancel(&id)}
-#[tauri::command(async)] fn retry_job(id:String,s:State<AppState>)->Result<Value>{if let Some(m)=s.store.job(&id)?["payload"]["model_id"].as_str(){not_in_cli(m)?;}s.store.retry(&id)}
-#[tauri::command(async)] fn runtime_status(s:State<AppState>)->Value{let mut v=s.runtime.status();v["fallback_count"]=json!(engine::fallback_count(&s.store.root));v}
+#[tauri::command(async)] fn retry_job(id:String,s:State<AppState>)->Result<Value>{if let Some(m)=s.store.job(&id)?["payload"]["model_id"].as_str(){not_in_cli(m)?;}let j=s.store.retry(&id)?;s.runtime.wake();Ok(j)}
+#[tauri::command(async)] fn runtime_status(s:State<AppState>)->Value{let mut v=s.runtime.status();v["reader_stays"]=json!(s.store.settings().is_ok_and(|x|runtime::reader_stays(&x)));v["fallback_count"]=json!(engine::fallback_count(&s.store.root));v}
 /// One UTF-8 text file with the settings, both worker logs, the startup error log and the version-write error log, for a bug report.
 #[tauri::command(async)] fn export_diagnostics(path:String,s:State<AppState>)->Result<()>{let p=Path::new(&path);if !p.is_absolute()||p.extension().and_then(|e|e.to_str()).unwrap_or("").to_lowercase()!="txt"{return Err("UNSUPPORTED_TEXT".into())}let text=s.store.diagnostics()?;save_over(p,|f|std::fs::write(f,&text)).map_err(|e|e.to_string())}
 #[tauri::command(async)] fn get_asset(id:String,s:State<AppState>)->Result<Value>{s.store.asset(&id)}
@@ -78,6 +81,9 @@ pub fn write_new(src:&mut impl std::io::Read,to:&Path)->std::io::Result<bool>{le
 pub fn with_presets(mut voices:Vec<Value>,runtime:&Runtime)->Vec<Value>{let f=runtime.worker().parent().unwrap().join("voices.json");if let Ok(data)=std::fs::read_to_string(f){if let Ok(v)=serde_json::from_str::<Value>(&data){let values=v.as_array().or_else(||v["voices"].as_array());if let Some(arr)=values {for v in arr{let id=v["id"].as_str().or(v["voice_id"].as_str()).unwrap_or("");if id.is_empty(){continue}if !voices.iter().any(|x|x["id"]==id){voices.push(json!({"id":id,"name":v["name"].as_str().unwrap_or(id),"kind":"preset","reference_asset_id":null,"consent":true,"engine_voice_id":id}));}}}}}voices}
 #[tauri::command(async)] fn save_voice(voice:Value,s:State<AppState>)->Result<Value>{s.store.save_voice(voice)}
 #[tauri::command(async)] fn delete_voice(id:String,s:State<AppState>)->Result<()>{s.store.delete_voice(&id)}
+/// One of the user's own voices as a file for another computer, and what such a file holds, for the form of a new voice (`voicefile`).
+#[tauri::command] async fn export_voice(id:String,path:String,s:State<'_,AppState>)->Result<()>{let store=s.store.clone();tauri::async_runtime::spawn_blocking(move||voicefile::export(&store,&id,Path::new(&path))).await.map_err(|e|e.to_string())?}
+#[tauri::command] async fn import_voice(path:String,s:State<'_,AppState>)->Result<Value>{let store=s.store.clone();tauri::async_runtime::spawn_blocking(move||voicefile::import(&store,Path::new(&path))).await.map_err(|e|e.to_string())?}
 /// Whether the recordings of one voice sound like one person, and which one to read from (`Runtime::match_recordings`).
 #[tauri::command(async)] fn match_recordings(asset_ids:Vec<String>,s:State<AppState>)->Result<Value>{s.runtime.match_recordings(&s.store,&asset_ids)}
 pub fn model_description(engine:&str)->&'static str{match engine{"tts"=>"TTS tiếng Việt • CPU ONNX • local","separation"=>"Tách giọng nói khỏi nhạc nền • CPU PyTorch • local","runtime"=>"Python và PyTorch để tách nhạc nền • tải một lần • local",_=>"Nhận dạng giọng nói • CPU INT8 • local"}}
@@ -148,9 +154,11 @@ pub fn run() {
   if hidden{window=window.visible(false);}
   window.build()?;if read::WANTED.load(Ordering::Relaxed){read::show_main(app.handle());}
   // Jobs start once the window is up, so none runs unseen behind a failed start's error box.
-  runtime.start(store.clone());
+  runtime.clone().start(store.clone());
+  // The voice is loaded before the first press of the key, but not while Windows or the page still starts.
+  {let store=store.clone();std::thread::spawn(move||if store.settings().is_ok_and(|v|runtime.apply(&v)){std::thread::sleep(std::time::Duration::from_secs(if hidden{20}else{2}));runtime.warm(&store);});}
   // The key can wait for its registration; the window cannot.
   let handle=app.handle().clone();std::thread::spawn(move||if let Ok(v)=store.settings(){read::apply(&handle,&v);if hidden&&handle.tray_by_id("vang").is_none(){read::show_main(&handle);}let _=read::autostart(&v,false);});Ok(())
- }).invoke_handler(tauri::generate_handler![list_projects,create_project,load_project,save_project,delete_project,list_project_versions,restore_project_version,get_settings,save_settings,list_jobs,enqueue_job,cancel_queued,cancel_job,retry_job,runtime_status,export_diagnostics,read_text_file,import_asset,import_cover,get_asset,list_models,download_model,export_text,export_asset,export_asset_new,list_voices,save_voice,match_recordings,delete_voice,reveal_path,update::update_check,update::update_download,update::update_stop,update::update_install,update::update_last_install,titlebar::set_titlebar,read::read_active,read::read_take,read::read_speak,read::read_place,read::read_done,read::read_close,record::record_start,record::record_stop,record::record_drop,record::record_audio,record::record_keep,record::open_mic_settings]).build(ctx).expect("Khởi tạo Vang");
+ }).invoke_handler(tauri::generate_handler![list_projects,create_project,load_project,save_project,delete_project,list_project_versions,restore_project_version,get_settings,save_settings,list_jobs,enqueue_job,hear_take,cancel_queued,cancel_job,retry_job,runtime_status,export_diagnostics,read_text_file,import_asset,import_cover,get_asset,list_models,download_model,export_text,export_asset,export_asset_new,list_voices,save_voice,match_recordings,delete_voice,export_voice,import_voice,reveal_path,update::update_check,update::update_download,update::update_stop,update::update_install,update::update_last_install,titlebar::set_titlebar,read::read_active,read::read_take,read::read_speak,read::read_place,read::read_done,read::read_close,record::record_start,record::record_stop,record::record_drop,record::record_audio,record::record_keep,record::open_mic_settings]).build(ctx).expect("Khởi tạo Vang");
  app.run(move|handle,event|match event{tauri::RunEvent::Ready=>{drop(std::panic::take_hook());if let Some(f)=started.take(){f()}},tauri::RunEvent::Exit=>{handle.state::<AppState>().runtime.shutdown.store(true,Ordering::Relaxed);std::thread::sleep(std::time::Duration::from_millis(250));},_=>{}});
 }
