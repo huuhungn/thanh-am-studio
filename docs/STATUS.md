@@ -1578,6 +1578,15 @@ Published on 2026-12-31. The sections "In v2.0.0" and "After v1.0.32" above desc
   (a click of at most 80 ms at the end aside). The counts come from spectrograms and Whisper, not from a listener.
 - Reading rules for ranges of days, months and weeks, negative numbers after a colon, a weight after the name of a product, and sets of a
   match: the application and `vang-cli` give the same answer on 14,000 random lines.
+- Published on 2027-01-01 from `ca3b15b`. The installed 2.4.0 on the development PC updated itself through the 21.5 MB package in 10 s; every
+  file of the application matches the release and the data is unchanged.
+- Packaged build, real models, on a hidden desktop of the development PC: three recordings of which one is another person, an M4B with cover,
+  author and chapters from the page and from `vang-cli`, the corrected readings, one passage that was read three times and was marked, and the
+  older phases `clone`, `features` (without V3, which needs the real screen), `export`, `reopen` and the gate with 60 segments. Speed and memory
+  of the worker are those of 2.4.0 (18.6 s and 1,335 MB for ten sentences, 18.7 s and 1,336 MB before).
+- Known and left for later: "make all" pressed within 2.5 s after the last take, with a new voice, leaves that passage out until it is pressed
+  again (2.4.0 does the same); a PDF whose author cannot be read could lose its text as well; a recording whose header lies about its length
+  can use more memory than it needs; the title of an M4B made from an EPUB is the name of the file.
 - Not covered: a real microphone on different days, a screen reader on the new controls, the new voice check in the Python fallback, a minus that
   looks like a dash in a stock list, and recordings in M4A or AAC, which still cannot make a voice.
 
