@@ -222,7 +222,8 @@ impl Store {
   let a=json!({"id":id,"path":dest.to_string_lossy(),"name":name,"duration_ms":null,"sample_rate":null});self.db.lock().map_err(err)?.execute("INSERT OR IGNORE INTO assets VALUES(?1,?2)",params![id,a.to_string()]).map_err(err)?;self.asset(&id)
  }
  pub fn asset(&self,id:&str)->Result<Value>{let d=self.db.lock().map_err(err)?.query_row("SELECT data FROM assets WHERE id=?1",[id],|r|r.get::<_,String>(0)).map_err(|_|"ASSET_NOT_FOUND".to_string())?;parse(d)}
- pub fn list_voices(&self)->Result<Vec<Value>>{let db=self.db.lock().map_err(err)?;let mut q=db.prepare("SELECT data FROM voices ORDER BY id").map_err(err)?;let r=q.query_map([],|r|r.get::<_,String>(0)).map_err(err)?;r.map(|v|parse(v.map_err(err)?)).collect()}
+ /// The newest first; a new name or recording leaves a voice at its place.
+ pub fn list_voices(&self)->Result<Vec<Value>>{let db=self.db.lock().map_err(err)?;let mut q=db.prepare("SELECT data FROM voices ORDER BY rowid DESC").map_err(err)?;let r=q.query_map([],|r|r.get::<_,String>(0)).map_err(err)?;r.map(|v|parse(v.map_err(err)?)).collect()}
  pub fn save_voice(&self,mut v:Value)->Result<Value>{if v["id"].as_str().unwrap_or("").is_empty(){v["id"]=json!(Uuid::new_v4().to_string())}ident(&v,"name")?;if v["kind"]=="reference"{if v["consent"]!=true{return Err("VOICE_CONSENT_REQUIRED".into())}self.check_recordings(&mut v)?;}else if v["kind"]!="preset"{return Err("INVALID_VOICE_KIND".into())}self.db.lock().map_err(err)?.execute("INSERT INTO voices VALUES(?1,?2) ON CONFLICT(id) DO UPDATE SET data=excluded.data",params![v["id"].as_str(),v.to_string()]).map_err(err)?;Ok(v)}
  /// A voice reads from the recording `reference_asset_id`, all an older version knows; the others of the same person are in `more_asset_ids`,
  /// which a voice of one recording does not have.

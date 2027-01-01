@@ -61,6 +61,7 @@ test('one of your own voices is renamed in place and deleted after a question',a
  await field.fill('Bỏ');await field.press('Escape');await expect(stage(page).getByRole('heading')).toHaveText('Giọng mẹ');expect(await calls(page,'save_voice')).toEqual([]);await expect(button(page,'Đổi tên giọng Giọng mẹ')).toBeFocused();
  await page.keyboard.press('Enter');await field.fill('Giọng bà');await field.press('Enter');await expect(stage(page).getByRole('heading')).toHaveText('Giọng bà');expect(await calls(page,'save_voice')).toMatchObject([{voice:{id:'own1',name:'Giọng bà',reference_asset_id:'a9'}}]);
  await button(page,'Xóa giọng Giọng bà').click();await expect(page.getByText('Đã xóa giọng Giọng bà.')).toBeVisible();await expect(stage(page).getByRole('heading')).toHaveText(first);expect(await calls(page,'delete_voice')).toEqual([{id:'own1'}]);await expect(button(page,/^Giọng bà/)).toHaveCount(0);await expect(button(page,/^Tạo giọng của chính bạn/)).toBeVisible();
+ await button(page,'Chép lời').click();await expect(page.getByText('Đã xóa giọng Giọng bà.'),'it was said where it was done').toHaveCount(0);
 });
 test('a voice stays when the question is answered no, or when a job still needs it',async({page})=>{
  await voices(page,{refuse:'VOICE_BUSY'});await page.evaluate(()=>{window.confirm=()=>false;});await button(page,/^Giọng mẹ/).click();await button(page,'Xóa giọng Giọng mẹ').click();await page.waitForTimeout(200);expect(await calls(page,'delete_voice')).toEqual([]);

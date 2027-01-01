@@ -1045,6 +1045,21 @@ fn a_start_removes_the_converted_samples_no_voice_reads_from() {
 }
 
 #[test]
+fn the_voice_made_last_is_listed_first_whatever_its_id_and_name() {
+    let t = tempfile::tempdir().unwrap();
+    let s = Store::open(t.path()).unwrap();
+    let save = |id: &str, name: &str| s.save_voice(json!({"id":id,"name":name,"kind":"preset"})).unwrap();
+    for id in ["b", "c", "a"] {
+        save(id, id);
+    }
+    save("b", "renamed");
+    s.delete_voice("c").unwrap();
+    save("d", "d");
+    let ids: Vec<_> = s.list_voices().unwrap().iter().map(|v| v["id"].as_str().unwrap().to_owned()).collect();
+    assert_eq!(ids, ["d", "a", "b"]);
+}
+
+#[test]
 fn a_voice_takes_one_to_five_recordings_that_are_all_there() {
     let tmp = tempfile::tempdir().unwrap();
     let s = Store::open(&tmp.path().join("data")).unwrap();
