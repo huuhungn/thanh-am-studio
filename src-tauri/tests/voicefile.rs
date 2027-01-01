@@ -24,7 +24,7 @@ impl Pc {
     fn voice(&self, name: &str, ids: &[&Value]) -> Value {
         self.store.save_voice(json!({"id":name,"name":name,"kind":"reference","reference_asset_id":ids[0],"more_asset_ids":ids[1..],"consent":true,"engine_voice_id":null})).unwrap()
     }
-    /// Everything an import could leave behind: the files in `assets`, and whether an asset of these bytes is listed.
+    /// The files in `assets`.
     fn left(&self) -> Vec<String> {
         let mut names: Vec<_> = fs::read_dir(self.dir.path().join("data/assets")).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).collect();
         names.sort();
@@ -136,6 +136,7 @@ fn a_damaged_or_foreign_file_is_refused_and_leaves_nothing() {
             assert!(a.store.asset(&sha(bytes)).is_err(), "{what}");
         }
     };
+    // Each of these holds every recording its list names, under that name, so that nothing but the named fault can refuse it.
     let many: Vec<Value> = (0..6).map(|i| json!({"file":format!("{i}.wav"),"name":"x.wav","sha256":sha(&[i])})).collect();
     for (m, why, what) in [
         (with("/version", json!(2)), "VOICE_FILE_NEWER", "a later version"),
@@ -144,21 +145,25 @@ fn a_damaged_or_foreign_file_is_refused_and_leaves_nothing() {
         (with("/name", json!(" \n")), "INVALID_VOICE_FILE", "no name"),
         (with("/recordings", json!([])), "INVALID_VOICE_FILE", "no recording"),
         (with("/recordings", json!(many)), "INVALID_VOICE_FILE", "too many recordings"),
-        (with("/recordings/1", good()["recordings"][0].clone()), "INVALID_VOICE_FILE", "a recording twice"),
+        (with("/recordings/1/sha256", json!(sha(ONE))), "INVALID_VOICE_FILE", "a recording twice"),
         (with("/recordings/1/sha256", json!(sha(b"other"))), "INVALID_VOICE_FILE", "a wrong sha256, after a good recording"),
         (with("/recordings/1/sha256", json!("../../x")), "INVALID_VOICE_FILE", "no sha256"),
         (with("/recordings/1/file", json!("../2.wav")), "INVALID_VOICE_FILE", "a path"),
         (with("/recordings/1/file", json!("C:\\2.wav")), "INVALID_VOICE_FILE", "a full path"),
         (with("/recordings/1/file", json!("2.exe")), "INVALID_VOICE_FILE", "no sound file"),
-        (with("/recordings/1/file", json!("3.wav")), "INVALID_VOICE_FILE", "a file that is not there"),
-        (with("/app", json!("x".repeat(70_000))), "INVALID_VOICE_FILE", "a list over 64 KB"),
     ] {
+        let bytes = |r: &Value| (0..6).map(|i| vec![i]).chain([ONE.to_vec()]).find(|b| r["sha256"] == sha(b)).unwrap_or(TWO.to_vec());
+        let held: Vec<(&str, Vec<u8>)> = m["recordings"].as_array().unwrap().iter().map(|r| (r["file"].as_str().unwrap(), bytes(r))).collect();
         let text = m.to_string();
-        zip(&to, &[&[("voice.json", text.as_bytes())], &both[..]].concat());
+        zip(&to, &std::iter::once(("voice.json", text.as_bytes())).chain(held.iter().map(|(n, b)| (*n, &b[..]))).collect::<Vec<_>>());
         refuse(why, what);
     }
 
     let text = good().to_string();
+    zip(&to, &[("voice.json", text.as_bytes()), ("1.m4a", ONE)]);
+    refuse("INVALID_VOICE_FILE", "a recording that is not there");
+    zip(&to, &[&[("voice.json", (text.clone() + &" ".repeat(64 * 1024)).as_bytes())], &both[..]].concat());
+    refuse("INVALID_VOICE_FILE", "a list over 64 KB");
     zip(&to, &[("1.m4a", ONE), ("voice.json", text.as_bytes()), ("2.wav", TWO)]);
     refuse("INVALID_VOICE_FILE", "the list is not first");
     zip(&to, &[("voice.json", text.as_bytes()), ("../2.wav", TWO), ("1.m4a", ONE)]);
