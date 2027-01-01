@@ -50,6 +50,7 @@ const check=(page:Page,label:string)=>page.getByRole('checkbox',{name:label}).ch
 // The fixture's exports are WAV, the default when it was written; the default is MP3 now, so every export here chooses its format.
 const exportOptions=async(page:Page,format='WAV')=>{await page.getByRole('button',{name:'Tùy chọn lưu',exact:true}).click();await page.getByRole('combobox',{name:'Định dạng âm thanh'}).selectOption({label:format});};
 const row=(page:Page,n:number)=>page.locator('article.segment').nth(n-1);
+const rest=async(page:Page)=>{if(!await page.getByLabel('Nghỉ sau (ms)').isVisible())await page.getByText('Chỉnh âm',{exact:true}).click();await type(page,'Nghỉ sau (ms)','300');};
 const pick=async(page:Page,n:number)=>{await row(page,n).locator('.segment-index').click();await expect(row(page,n)).toHaveClass(/selected/);};
 // A number field takes its value on Enter.
 const type=async(page:Page,label:string,value:string)=>{const f=page.getByRole('spinbutton',{name:label,exact:true});await f.fill(value);await f.press('Enter');};
@@ -102,8 +103,9 @@ const scenarios:Record<string,(page:Page)=>Promise<void>>={
   // Rows 1 and 2 share a speaker, so they become one line whose cue ends where row 2 now ends.
   await go(page,'Chép lời');await page.locator('.tr-time').nth(1).click();const end=page.getByRole('textbox',{name:'Kết thúc'});await end.fill('0:05,000');await end.press('Enter');await expect(page.locator('.tr-time').nth(1)).toHaveAccessibleName(/– 0:05,000$/);
   await page.getByRole('button',{name:'Đọc bản này'}).click();await expect(page.getByRole('textbox',{name:'Nội dung đoạn 9'})).toBeVisible();
+  // Since 2.8 a new segment rests as long as a person would; the fixture's rest 300 ms, which `rest` types for them (an export by cues uses no rest).
   // Since 2.0 each speaker gets a voice of their own; the fixture's segments have the default one, so it is chosen for them here.
-  for(const n of [8,9]){await pick(page,n);await page.getByRole('combobox',{name:`Giọng đoạn ${n}`}).selectOption('');await row(page,n).hover();await row(page,n).getByRole('button',{name:'Tạo giọng'}).click();await expect(row(page,n).getByRole('button',{name:'Tạo bản đọc mới'})).toBeVisible();}
+  for(const n of [8,9]){await pick(page,n);await page.getByRole('combobox',{name:`Giọng đoạn ${n}`}).selectOption('');await rest(page);await row(page,n).hover();await row(page,n).getByRole('button',{name:'Tạo giọng'}).click();await expect(row(page,n).getByRole('button',{name:'Tạo bản đọc mới'})).toBeVisible();}
   await exportOptions(page);await check(page,'Theo mốc phụ đề');await exported(page);
  },
  'edit (e): every inspector field of a segment, then export as MP3 without "Chuẩn hóa"':async page=>{
@@ -119,7 +121,7 @@ const scenarios:Record<string,(page:Page)=>Promise<void>>={
  'edit (f): split at the caret, merge with the next segment, move down, then generate all and export by subtitle cues':async page=>{
   const more=async(n:number,item:string)=>{await row(page,n).hover();await row(page,n).getByRole('button',{name:`Thao tác khác cho đoạn ${n}`,exact:true}).click();await row(page,n).getByRole('menuitem',{name:item}).click();};
   const text=page.getByRole('textbox',{name:'Nội dung đoạn 1'});await text.click();await text.press('Control+Home');for(let i=0;i<'Chào mừng đến TP.HCM. [nghỉ 0.5s]'.length;i++)await text.press('ArrowRight');
-  await more(1,'Chia đoạn tại con trỏ');await expect(text).toHaveValue('Chào mừng đến TP.HCM. [nghỉ 0.5s]');
+  await more(1,'Chia đoạn tại con trỏ');await expect(text).toHaveValue('Chào mừng đến TP.HCM. [nghỉ 0.5s]');await rest(page); // since 2.8 nothing is added after a pause mark
   await more(4,'Gộp với đoạn sau');await expect(page.getByRole('textbox',{name:'Nội dung đoạn 4'})).toHaveValue('Trí tuệ AI giúp làm sách nói. Tôi đã đọc 3 chương.');
   await more(6,'Đưa đoạn xuống');await expect(page.getByRole('textbox',{name:'Nội dung đoạn 6'})).toHaveValue('Hết.');
   // Most segments keep a take, which the render payload lists, so each one is generated from its own row, in order.
