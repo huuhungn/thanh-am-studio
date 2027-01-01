@@ -131,5 +131,5 @@ for(const [width,height,scale,n] of [[441,320,' (225 %)',2],[668,481,' (150 %)',
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth),`${name} scrolls sideways by`).toBeLessThanOrEqual(0);
  }
  await nav.getByRole('button',{name:'Đọc',exact:true}).click(); // the reading page's bar has the most controls
- await expect(page.locator('.topbar button:visible')).toHaveCount(width>920?10:9);expect(await barProblems(page)).toEqual([]); // the save state shows above 920 px only
+ await expect(page.locator('.topbar button:visible')).toHaveCount(width>920?11:10);expect(await barProblems(page)).toEqual([]); // the save state shows above 920 px only
 });

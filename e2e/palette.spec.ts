@@ -26,7 +26,7 @@ test('the shortcuts the sheet lists work: Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z and Ctrl+
 test('Ctrl+K opens the palette, filters without tone marks, runs with arrows and Enter, and Escape returns focus',async({page})=>{
  await withSegment(page);const text=page.getByRole('textbox',{name:'Nội dung đoạn 1'});
  await text.focus();await page.keyboard.press('Control+k');await expect(palette(page)).toBeVisible();await expect(box(page)).toBeFocused();
- await expect(palette(page).getByRole('option')).toHaveCount(19);await expect(palette(page)).not.toContainText('Nhấn ?');
+ await expect(palette(page).getByRole('option')).toHaveCount(20);await expect(palette(page)).not.toContainText('Nhấn ?');
  await box(page).fill('cai dat');await expect(palette(page).getByRole('option')).toHaveText(['Mở Cài đặt']);
  await box(page).fill('giong');await expect(palette(page).getByRole('option').locator('>span')).toHaveText(['Tạo giọng tất cả','Tạo giọng của bạn','Đi tới Giọng']);await expect(palette(page).getByRole('option').first()).toHaveAttribute('aria-selected','true');
  await box(page).fill('HANG doi');await expect(palette(page).getByRole('option')).toHaveText(['Mở Hàng đợi']);
@@ -40,7 +40,7 @@ test('Ctrl+K opens the palette, filters without tone marks, runs with arrows and
 });
 test('the palette goes to each page, opens the queue and the voice library, and adds a segment from any page',async({page})=>{
  await page.goto('/');await expect(page.getByRole('navigation')).toBeVisible();
- for(const [query,name] of [['chep loi','Chép lời'],['di toi giong','Giọng'],['tao giong cua ban','Giọng'],['hang doi','Cài đặt'],['mo thu vien','Thư viện'],['cai dat','Cài đặt'],['di toi doc','Đọc']]){
+ for(const [query,name] of [['chep loi','Chép lời'],['di toi giong','Giọng'],['tao giong cua ban','Giọng'],['hang doi','Giọng'],['mo thu vien','Thư viện'],['cai dat','Cài đặt'],['di toi doc','Đọc']]){
   await page.keyboard.press('Control+k');await box(page).fill(query);await page.keyboard.press('Enter');await expect(current(page)).toHaveAccessibleName(name);
   if(query==='hang doi')await expect(page.getByRole('complementary',{name:'Hàng đợi'})).toBeVisible(); // "Mở Hàng đợi" opens the queue drawer on the page the user is on
   if(query==='tao giong cua ban')await expect(page.getByRole('heading',{name:'Tạo giọng',exact:true})).toBeFocused();
