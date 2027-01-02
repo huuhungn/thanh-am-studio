@@ -81,7 +81,7 @@ pub struct Reader{
  trial:Arc<AtomicU64>,
 }
 impl Reader{
- fn stop(&self){self.end(&mut self.text.lock().unwrap());}
+ fn stop(&self){let mut text=self.text.lock().unwrap();self.end(&mut text);self.asked.store(false,Ordering::Relaxed);}
  fn end(&self,text:&mut Option<String>){self.run.fetch_add(1,Ordering::Relaxed);*text=None;}
 }
 
@@ -147,7 +147,9 @@ fn open(app:&AppHandle)->tauri::Result<()>{
  let reader=app.state::<Reader>();let _one=reader.opening.lock().unwrap();if app.get_webview_window(WINDOW).is_some(){return app.emit_to(WINDOW,"read",())}
  tauri::WebviewWindowBuilder::new(app,WINDOW,tauri::WebviewUrl::App("reader.html".into())).title("Vang đang đọc").inner_size(SIZE.0,SIZE.1)
   .decorations(false).transparent(true).shadow(false).resizable(false).maximizable(false).minimizable(false).always_on_top(true).skip_taskbar(true).focusable(false).focused(false).visible(false)
-  .additional_browser_args(&crate::browser_args()).build().map(|_|())
+  .additional_browser_args(&crate::browser_args()).build()?;
+ // The main window may have been closed while this one was made: it would keep an app without a window alive.
+ if app.get_webview_window("main").is_none(){if let Some(w)=app.get_webview_window(WINDOW){let _=w.destroy();}}Ok(())
 }
 /// Where the voice stays in memory its window stays too, hidden: making a new one can take longer than the first words.
 pub fn keep(app:&AppHandle,stays:bool){
@@ -195,7 +197,8 @@ pub fn window_gone(app:&AppHandle,label:&str){
    // Windows sizes the window anew when it comes to a screen with another scale.
    let scale=scale*m.scale_factor()/window.scale_factor()?;let (w,h)=(SIZE.0*scale,SIZE.1*scale);
    window.set_position(PhysicalPosition::new(a.position.x+(a.size.width as f64-w) as i32/2,a.position.y+a.size.height as i32-(h+24.0*scale) as i32))?;}
-  window.show()
+  // One that was closed in the meantime stays closed.
+  let _text=r.text.lock().unwrap();if r.asked.load(Ordering::Relaxed){window.show()}else{Ok(())}
  };
  place().map_err(|e:tauri::Error|e.to_string())
 }
