@@ -14,7 +14,7 @@ Vang on the command line: Vietnamese text to speech and speech to text, offline.
   vang-cli speak - -o OUT            read the UTF-8 text on standard input
       --voice ID                     a voice from `vang-cli voices`; the app's default otherwise
       --speed N                      0.5 to 2, 1 otherwise
-      --quick                        read every sentence once; otherwise it is read again until it sounds right, which takes longer
+      --quick                        read every sentence once; otherwise it is read again until it sounds right, which takes many times as long
       --author A, --cover F          of an .m4b: who wrote it, and its picture (.jpg or .png); those of an .epub otherwise
       --shape S                      of an .mp4, a video of the words, each lit as it is read: 9:16 (default), 16:9 or 1:1
   vang-cli transcribe AUDIO -o OUT   write what is said in a recording or video to OUT (.txt .srt .vtt)
