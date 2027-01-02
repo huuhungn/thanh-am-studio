@@ -8,12 +8,13 @@ your projects, voices and downloaded models.
 
 ![Vang reading a short story: the word being spoken is marked in yellow, with one play button and one save button below](docs/vang.png)
 
-- **Read.** 25 preset voices, or your own cloned voice, made on the voices page from audio or video files or with the microphone, and carried to another computer as one file. Paste text or open TXT, Word, PDF, EPUB, SRT or VTT (a book keeps its chapters); the word
+- **Read.** 25 preset voices, or your own cloned voice, made on the voices page from up to 20 recordings, files or the microphone, and carried to another computer as one file. Paste text or open TXT, Word, PDF, EPUB, SRT or VTT (a book keeps its chapters); the word
   being read lights up in the text. Save as MP3, WAV, M4A, FLAC, Opus, an M4B audiobook with chapters, or an MP4 video
-  with the words on screen, each lit as it is said (9:16, 16:9 or 1:1).
+  with the words on screen, each lit as it is said (9:16, 16:9 or 1:1). Vang reads each sentence several times and keeps the
+  best reading, or reads once when it has to be quick.
 - **Read anywhere.** Select text in any other application, press `Ctrl+Alt+G`, and Vang reads it. Press it again to stop. Vang can wait beside the clock for it, from the moment Windows starts.
   The key can be changed or turned off in the settings.
-- **Transcribe.** Audio or video to text, with speakers told apart. Save as TXT, SRT or VTT, or have it
+- **Transcribe.** Audio or video to text, with speakers told apart. Vietnamese is heard twice, and the words it is unsure of are marked. Save as TXT, SRT or VTT, or have it
   read back in other voices.
 - **Adjust, when you need to.** One voice per speaker, takes to compare, trim, fades, pauses, a pronunciation
   dictionary, and dubbing at subtitle times over the source video's own background.
@@ -43,7 +44,12 @@ check off or checks on request. Versions
 
 Models are downloaded from their original publishers and keep their licences (VieNeu v3 Turbo and
 the MOSS audio tokenizer: Apache-2.0; faster-whisper conversions: MIT; pyannote segmentation-3.0:
-MIT; 3D-Speaker CAM++: Apache-2.0). The preset voices come with the VieNeu model. Its model card
+MIT; 3D-Speaker CAM++: Apache-2.0; VietASR zipformer: Apache-2.0; viet-asr: Apache-2.0; VinAI PhoWhisper-small: BSD-3-Clause).
+The PhoWhisper weights in the pack "Nghe so bản đọc" do not come from VinAI's page, which asks for a login: they are the int8 conversion
+[mrdoanit/PhoWhisper-small-ct2-int8](https://huggingface.co/mrdoanit/PhoWhisper-small-ct2-int8) of another user of Hugging Face, which our own
+conversion of VinAI's weights reproduces byte for byte; the app checks the SHA-256 of every file, so that page cannot change what is installed. Should either page go away, packs that are installed go on working,
+a new installation of this pack fails with a message, and everything else, the careful way included, reads every sentence once as it does without the pack;
+a later release then has to name another source. The preset voices come with the VieNeu model. Its model card
 at the revision the app pins
 ([pnnbao-ump/VieNeu-TTS-v3-Turbo@61b85e3](https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/blob/61b85e3d937fbbacb387714180e8182823512523/README.md),
 "Usage Rights & Licensing FAQ") states that Apache-2.0 also covers the preset voices, that audio made
@@ -72,12 +78,14 @@ $vang = "$env:LOCALAPPDATA\Vang\vang-cli.exe"
 & $vang speak "Xin chào các bạn." -o hello.mp3
 & $vang speak --file book.epub -o book.m4b --voice "Trúc Ly" --speed 1.1   # with the title, author and cover of the book
 & $vang speak --file story.txt -o story.mp4 --shape 9:16
+& $vang speak "Xin chào các bạn." -o hello.mp3 --quick   # one reading; without it a passage is read up to twelve times and the best is kept
 & $vang transcribe meeting.m4a -o meeting.srt
 & $vang models install vieneu-v3 --accept-license
 ```
 
 `vang-cli --help` lists every option and exit code, and `--json` prints the result as JSON. An existing file is replaced only with
-`--force`. Windows PowerShell 5 does not pipe Vietnamese text as UTF-8: save it to a file and use `--file`.
+`--force`. `transcribe` says on standard error, and in `doubtful` of the JSON result, how many words it is unsure of and at what times;
+the written file does not mark them. Windows PowerShell 5 does not pipe Vietnamese text as UTF-8: save it to a file and use `--file`.
 
 `vang-cli mcp` serves the tools `list_voices`, `speak_to_file`, `transcribe_file` and `status` over MCP on standard input and output; it
 opens no port. To add it to Claude Code or Codex:

@@ -70,8 +70,11 @@ def number(value, name, low=0, high=86_400_000):
 PEAK_CEILING = 0.98
 # Preset voices sample at 0.5 instead of the engine's 0.8: on 20 sentences x 3 takes, word errors fell from
 # 1.01 % to 0.75 % (Whisper large-v3), 1.41 % to 1.01 % (turbo) and 4.40 % to 3.92 % (wav2vec2) with the same
-# pitch range. Reference-voice cloning keeps the engine default (not measured).
+# pitch range.
 PRESET_TEMPERATURE = 0.5
+# A cloned voice read once: on 115 sentences x 12 takes, errors fell from 22.6 to 20.3 per 100 words (wav2vec2) and from 7.5 to 6.1
+# (ChunkFormer) with the same pitch range and a closer likeness. At 0.3 some takes stop for seconds inside a sentence.
+CLONED_TEMPERATURE = 0.5
 # A new take's leading and trailing silence is left out by its segment's trim (non-destructive, editable): speech runs from the
 # first to the last sample above max(1e-3, 2 % of peak), plus this margin (cit-voice-studio's _trim_edges uses 40 ms). On 162
 # takes, Whisper Small heard the first or last word of short inputs differently more often at 40 ms ("lục" as "lúc", "không" as
@@ -250,11 +253,25 @@ def voice_kwargs(item):
         if not reference.is_file():
             raise WorkerError('INPUT_MISSING', 'Reference voice file is missing.')
         kwargs['ref_audio'] = str(reference)
+        kwargs['temperature'] = CLONED_TEMPERATURE
         return kwargs
     if item.get('voice_id'):
         kwargs['voice'] = item['voice_id']
     kwargs['temperature'] = PRESET_TEMPERATURE
     return kwargs
+
+
+def kept_voice(path, model_dir):
+    """The voice the native worker keeps in this file (clone.rs, `remember`), or None when it is missing, damaged or of another model pack."""
+    import numpy as np
+    try:
+        kept, pack = Path(path).read_bytes(), (Path(model_dir) / 'installed.json').read_bytes()
+    except (OSError, TypeError):
+        return None
+    body, size = kept[32:], int.from_bytes(kept[32:36], 'little') * 4
+    if len(kept) < 36 or hashlib.sha256(pack + body).digest() != kept[:32] or (len(body) - 4 - size) % 128:
+        return None
+    return {'speaker_emb': np.frombuffer(body, '<f4', size // 4, 4).copy(), 'codes': np.frombuffer(body, '<i8', offset=4 + size).reshape(-1, 16).copy()}
 
 
 CLONE_SECONDS = 8.0  # pinned VieNeu clones from the first 8 s of a reference (_MAX_REF_SECONDS)
@@ -883,6 +900,9 @@ def tts(payload, output_dir: Path, progress, emit_item=None):
         final = contained_path(output_dir, name)
         if final.exists():
             raise WorkerError('OUTPUT_EXISTS', 'A take already exists at that output name.')
+        if 'ref_audio' in kwargs and (kept := kept_voice(item.get('voice_cache'), model_dir)):
+            kwargs['voice'] = kept  # made of all the recordings of this person, when there are several
+            del kwargs['ref_audio']
         if 'ref_audio' in kwargs:
             if kwargs['ref_audio'] not in crops:
                 crops[kwargs['ref_audio']] = clone_reference(kwargs['ref_audio'])
@@ -925,6 +945,8 @@ def tts(payload, output_dir: Path, progress, emit_item=None):
             result.update(raw_path=str(raw), speed=speed)
         if item.get('check_model_path'):
             result['check'] = check_take(final, item['text'], Path(item['check_model_path']))
+        if item.get('careful'):
+            result['careful'] = False  # only the native worker compares several readings: the take says it was read once
         return result
 
     try:
@@ -1032,7 +1054,10 @@ def stt_window(model, audio, offset, lang, with_words, duration, progress):
     segments, info = model.transcribe(audio, language=lang,
         beam_size=5, vad_filter=True, condition_on_previous_text=False, word_timestamps=with_words)
     rows, words = [], []
+    frames = round(info.duration_after_vad * STT_RATE) // 160
     for segment in segments:
+        if segment.seek and frames - segment.seek < 20:
+            break  # under 0.2 s after the last row hold no word; Whisper makes a sentence up there (worker-rs: leftover)
         rows.append({'start': offset + segment.start, 'end': offset + segment.end, 'text': segment.text.strip()})
         words.append([{'start': offset + w.start, 'end': offset + w.end, 'text': w.word} for w in segment.words or []] if with_words else [])
         # Linear in audio time, so the queue's remaining-time estimate is not skewed early on.
@@ -1040,7 +1065,7 @@ def stt_window(model, audio, offset, lang, with_words, duration, progress):
     return rows, words, info.language  # an 'auto' detection from the first window applies to the rest
 
 
-def stt(payload, progress):
+def stt(payload, progress, output_dir=None):
     speakers, low, high = (payload.get(k) for k in ('num_speakers', 'min_speakers', 'max_speakers'))
     if any(n is not None and (isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= 8) for n in (speakers, low, high)):
         raise WorkerError('INVALID_RECIPE', 'Speaker counts must be whole numbers from 1 to 8.')
@@ -1079,6 +1104,8 @@ def stt(payload, progress):
             rows, row_words, lang = window(False)
         result += rows; words += row_words
     response = {'segments': result, 'language': lang}
+    if payload.get('hear_model_path') and lang == 'vi':  # only the native worker joins two hearings: say so instead of skipping it
+        response['hear_error'] = 'The second hearing needs the native worker.'
     if diarizing:
         progress(0.99, 'Separating speakers')
         try:
@@ -1090,7 +1117,7 @@ def stt(payload, progress):
             # clustering again at the count on AMI (DER 20.94 vs 23.57 %) and ViYT (17.84 vs 18.06 %), VIVOS 21.13 vs 21.00 %.
             if speakers:
                 low = high = speakers
-            response['segments'] = diarize.split_rows(result, words, diarize.diarize_isolated(audio, model, None, low, high))
+            response['segments'] = diarize.split_rows(result, words, diarize.diarize_isolated(audio, model, None, low, high, output_dir))
         except Exception as error:  # noqa: BLE001 - the transcript is still valid without speakers
             response['diarize_error'] = str(error)[:300]
     return response
@@ -1289,7 +1316,7 @@ def main():
             elif operation == 'tts': result = tts(payload, output_dir, progress, lambda index, **v: emit('item', index=index, **v))
             elif operation == 'clone_preview': result = clone_preview(payload, output_dir, progress)
             elif operation == 'separate': result = separate(payload, output_dir, progress)
-            else: result = stt(payload, progress)
+            else: result = stt(payload, progress, output_dir)
         emit('result', result=result)
         return 0
     except WorkerError as error:

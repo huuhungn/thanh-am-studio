@@ -8,6 +8,7 @@ pub mod pdf;
 pub mod engine;
 pub mod docx;
 pub mod epub;
+pub mod fitted;
 pub mod oldfont;
 pub mod titlebar;
 pub mod read;
@@ -79,7 +80,7 @@ pub fn write_new(src:&mut impl std::io::Read,to:&Path)->std::io::Result<bool>{le
 #[tauri::command(async)] fn list_voices(s:State<AppState>)->Result<Vec<Value>>{Ok(with_presets(s.store.list_voices()?,&s.runtime))}
 /// `voices` (the user's own) and the presets of the voice list beside the worker.
 pub fn with_presets(mut voices:Vec<Value>,runtime:&Runtime)->Vec<Value>{let f=runtime.worker().parent().unwrap().join("voices.json");if let Ok(data)=std::fs::read_to_string(f){if let Ok(v)=serde_json::from_str::<Value>(&data){let values=v.as_array().or_else(||v["voices"].as_array());if let Some(arr)=values {for v in arr{let id=v["id"].as_str().or(v["voice_id"].as_str()).unwrap_or("");if id.is_empty(){continue}if !voices.iter().any(|x|x["id"]==id){voices.push(json!({"id":id,"name":v["name"].as_str().unwrap_or(id),"kind":"preset","reference_asset_id":null,"consent":true,"engine_voice_id":id}));}}}}}voices}
-#[tauri::command(async)] fn save_voice(voice:Value,s:State<AppState>)->Result<Value>{s.store.save_voice(voice)}
+#[tauri::command(async)] fn save_voice(voice:Value,s:State<AppState>)->Result<Value>{let v=s.store.save_voice_to_make(voice)?;s.runtime.wake();Ok(v)}
 #[tauri::command(async)] fn delete_voice(id:String,s:State<AppState>)->Result<()>{s.store.delete_voice(&id)}
 /// One of the user's own voices as a file for another computer, and what such a file holds, for the form of a new voice (`voicefile`).
 #[tauri::command] async fn export_voice(id:String,path:String,s:State<'_,AppState>)->Result<()>{let store=s.store.clone();tauri::async_runtime::spawn_blocking(move||voicefile::export(&store,&id,Path::new(&path))).await.map_err(|e|e.to_string())?}

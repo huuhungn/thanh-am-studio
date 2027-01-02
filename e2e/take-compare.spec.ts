@@ -6,7 +6,7 @@ const tone=(seconds:number,level:number)=>{const rate=8000,n=rate*seconds,b=Buff
 const FILES:Record<string,Buffer>={'/t1.wav':tone(4,.3),'/t2.wav':tone(6,.9),'/t3.wav':tone(2,.6)};
 const mock=(o:{count:number;selected:string|null;fadeIn:number})=>{
  const w=window as any;w.isTauri=true;w.__starts=[];w.__keys=[];w.__ramps=0;
- const ramp=AudioParam.prototype.linearRampToValueAtTime;AudioParam.prototype.linearRampToValueAtTime=function(this:AudioParam,v:number,t:number){w.__ramps++;return ramp.call(this,v,t);};
+ const ramp=AudioParam.prototype.linearRampToValueAtTime;AudioParam.prototype.linearRampToValueAtTime=function(this:AudioParam,v:number,t:number){if(v>0)w.__ramps++; /* fades in; a cut end fades out */return ramp.call(this,v,t);};
  // Every start() of a buffer source, with its offset, the buffer length and when it happened; and when a digit key went down.
  const start=AudioBufferSourceNode.prototype.start;AudioBufferSourceNode.prototype.start=function(this:AudioBufferSourceNode,when?:number,offset?:number,duration?:number){w.__starts.push({offset,duration,len:Math.round(this.buffer!.duration),at:performance.now()});return start.call(this,when,offset,duration);};
  window.addEventListener('keydown',e=>{if(/^[1-9]$/.test(e.key))w.__keys.push({key:e.key,at:performance.now()});},true);

@@ -1,5 +1,6 @@
 r"""tts_op.py: rows P-op, P3, P4, P5 and K-cond. The seeded Python worker and the seeded Rust worker run the same `tts` request on this
-machine, and everything must be identical: exit code, every event (paths compared by file name), the bytes of every WAV and raw WAV,
+machine, and everything must be identical, but for the few takes the native worker reads again, which Python keeps (at most a tenth):
+exit code, every event (paths compared by file name), the bytes of every WAV and raw WAV,
 the files left in the output folder, per engine call the phonemes, token ids (P1), audio-head logits (P3), codes (P4) and decoded
 PCM (P5), and for cloned voices every step of reference enrollment (K-cond, VANG_CLONE_TRACE).
 
@@ -149,6 +150,12 @@ def compare(py, rs, py_dir, rs_dir, py_trace, rs_trace):
     if py[0] != rs[0]:
         diffs.append(f'exit code: python {py[0]}, rust {rs[0]}')
     pe, re_ = events(py[1], py_dir), events(rs[1], rs_dir)
+    # The native worker reads a sentence again when it hears more syllables than there are; Python keeps such a reading. Those takes are
+    # left out. Chance decides which they are, and it follows the CPU.
+    again = {e['index']: e['result']['path'] for e in re_ if e.get('event') == 'item' and e.get('result', {}).get('reread')}
+    if len(again) > max(2, sum(e.get('event') == 'item' for e in re_) // 10):
+        diffs.append(f'too many takes read again to compare the rest: {sorted(again.values())}')
+    pe, re_ = ([e for e in es if e.get('event') != 'item' or e['index'] not in again] for es in (pe, re_))
     for i in range(max(len(pe), len(re_))):
         a, b = (pe[i] if i < len(pe) else None), (re_[i] if i < len(re_) else None)
         if a != b:
@@ -157,13 +164,13 @@ def compare(py, rs, py_dir, rs_dir, py_trace, rs_trace):
     files_rs = sorted(p.name for p in rs_dir.iterdir())
     if files_py != files_rs:
         diffs.append(f'files: python {files_py}, rust {files_rs}')
-    wavs = [n for n in files_py if n in files_rs]
+    wavs = [n for n in files_py if n in files_rs and n.replace('.raw.wav', '.wav') not in again.values()]
     same_wavs = [n for n in wavs if sha(py_dir / n) == sha(rs_dir / n)]
     diffs += [f'bytes differ: {n}' for n in wavs if n not in same_wavs]
     items = [e for e in pe if e.get('event') == 'item']
     rows['P-op'] = {'items': len(items), 'results': sum('result' in e for e in items), 'errors': sum('error' in e for e in items),
-                    'files': len(wavs), 'files_identical': len(same_wavs), 'events': len(pe), 'events_identical': len(pe) == len(re_) and pe == re_}
-    pt, rt = traces(py_trace), traces(rs_trace)
+                    'files': len(wavs), 'files_identical': len(same_wavs), 'events': len(pe), 'events_identical': len(pe) == len(re_) and pe == re_, 'read_again': len(again)}
+    pt, rt = ({k: v for k, v in traces(t).items() if k[0] not in again.values()} for t in (py_trace, rs_trace))
     if set(pt) != set(rt):
         diffs.append(f'engine calls: only python {sorted(set(pt) - set(rt))[:5]}, only rust {sorted(set(rt) - set(pt))[:5]}')
     stages = {'P1': ('phonemes', 'ids'), 'P3': ('logits',), 'P4': ('gens',), 'P5': ('pcm',)}
@@ -257,7 +264,7 @@ def main():
                       **({'check_model_path': str(Path(args.checker).resolve() / ('none' if i['check'] == 'missing' else ''))} if 'check' in i else {})}
                      for i in items]
     audio_s = 0.0
-    env = {**os.environ, 'VANG_TTS_SEED': args.seed, 'VANG_FFMPEG': str(Path(args.ffmpeg).resolve()),
+    env = {**os.environ, 'VANG_TTS_SEED': args.seed, 'VANG_TTS_EVEN_PAUSES': '1', 'VANG_FFMPEG': str(Path(args.ffmpeg).resolve()),
            'VANG_PYTHON': str(Path(args.python).resolve()), 'PYTHONUTF8': '1', 'PYTHONIOENCODING': 'utf-8'}
     failed = False
     with open(out / 'ram.csv', 'a', encoding='utf-8', newline='\n') as ram:

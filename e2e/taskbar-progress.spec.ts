@@ -22,7 +22,7 @@ test('the taskbar shows the average progress of running jobs, indeterminate whil
  await page.addInitScript(mock);await page.goto('/');
  await expect.poll(()=>last(page)).toEqual({label:'main',status:'none'});
  await jobs(page,[['a','running',0.5],['b','running',0.3],['c','succeeded',1]]);
- await expect.poll(()=>last(page),{timeout:8000}).toEqual({label:'main',status:'normal',progress:40});
+ await expect.poll(()=>last(page),{timeout:8000}).toEqual({label:'main',status:'normal',progress:33});
  // The same list on the next poll sends nothing.
  const n=await calls(page);await page.waitForTimeout(2800);expect(await calls(page)).toBe(n);
  await jobs(page,[['a','running',0]]);

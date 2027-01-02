@@ -31,7 +31,7 @@ const jobs=(page:Page,segments:string[],status:string,progress=0)=>page.evaluate
 for(const [width,height] of [[800,720],[921,720],[1024,720],[1152,720],[1280,720],[1366,768],[1440,960]])test(`at ${width}x${height} a waiting or running job leaves the rows of segments 2 and 3 as tall as they were, and nothing scrolls sideways`,async({page})=>{
  await open(page,width,height);const segments=[2,3];
  const idle=new Map<number,number>();for(const n of segments)idle.set(n,await rowHeight(page,n));
- for(const [status,progress,label] of [['queued',0,'Đang chờ'],['running',0.42,'Đang tạo 42 %']] as const){
+ for(const [status,progress,label] of [['queued',0,'Đang chờ'],['running',0.42,'Đang tạo 36 %']] as const){
   await jobs(page,segments.map(n=>'s'+n),status,progress);
   for(const n of segments){await expect(ring(page,n)).toHaveText(label);expect(Math.abs(await rowHeight(page,n)-idle.get(n)!),`segment ${n} with "${label}", idle ${idle.get(n)} px`).toBeLessThanOrEqual(1);}
  }

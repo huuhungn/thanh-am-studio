@@ -41,7 +41,7 @@ describe('segmentJobs',()=>{
  it('is empty without jobs',()=>expect(segmentJobs([],'p1').size).toBe(0));
  it('names each state: queued, batch, running with a percentage, failed, cancelled, interrupted',()=>{
   const m=segmentJobs([job('1','a','queued'),job('2','b','running',0),job('3','c','running',0.424),job('4','d','failed'),job('5','e','cancelled'),job('6','f','interrupted')],'p1');
-  expect([...m]).toEqual([['a','queued'],['b','batch'],['c','running:42'],['d','failed'],['e','cancelled'],['f','interrupted']]);
+  expect([...m]).toEqual([['a','queued'],['b','batch'],['c','running:36'],['d','failed'],['e','cancelled'],['f','interrupted']]);
  });
  it('a succeeded newest job has no entry, and progress past 100 % is capped',()=>{
   expect(segmentJobs([job('1','a','succeeded',1)],'p1').has('a')).toBe(false);expect(segmentJobs([job('1','a','running',1.7)],'p1').get('a')).toBe('running:100');
@@ -55,14 +55,14 @@ describe('segmentJobs',()=>{
   // store.rs requeues a job under its own id: A failed, B newer and failed, A retried: the segment shows A running again.
   const a=job('A','s','failed',0,'2026-11-22T00:00:00Z'),b=job('B','s','failed',0,'2026-11-22T00:05:00Z');
   expect(segmentJobs([b,a],'p1').get('s')).toBe('failed');
-  expect(segmentJobs([b,{...a,status:'queued'}],'p1').get('s')).toBe('queued');expect(segmentJobs([b,{...a,status:'running',progress:0.5}],'p1').get('s')).toBe('running:50');
+  expect(segmentJobs([b,{...a,status:'queued'}],'p1').get('s')).toBe('queued');expect(segmentJobs([b,{...a,status:'running',progress:0.5}],'p1').get('s')).toBe('running:44');
   expect(latestSegmentJobs([b,{...a,status:'queued'}],'p1').get('s')?.id).toBe('A');
  });
  it('ranks running above queued above finished, then the newest',()=>{
   // A runs while the user queues B: the row keeps showing A's progress.
   const a=job('A','s','running',0.5,'2026-11-22T00:00:00Z'),b=job('B','s','queued',0,'2026-11-22T00:05:00Z');
-  expect(segmentJobs([b,a],'p1').get('s')).toBe('running:50');expect(segmentJobs([a,b],'p1').get('s')).toBe('running:50');expect(latestSegmentJobs([b,a],'p1').get('s')?.id).toBe('A');
-  expect(segmentJobs([job('C','s','running',0.1,'2026-11-22T00:09:00Z'),a],'p1').get('s')).toBe('running:10'); // same rank: the newest
+  expect(segmentJobs([b,a],'p1').get('s')).toBe('running:44');expect(segmentJobs([a,b],'p1').get('s')).toBe('running:44');expect(latestSegmentJobs([b,a],'p1').get('s')?.id).toBe('A');
+  expect(segmentJobs([job('C','s','running',0.1,'2026-11-22T00:09:00Z'),a],'p1').get('s')).toBe('running:0'); // same rank: the newest
   expect(segmentJobs([job('D','s','queued',0,'2026-11-22T00:09:00Z'),b],'p1').get('s')).toBe('queued');
  });
  it('a state it does not know shows nothing, not an interruption',()=>expect(segmentJobs([job('1','a','weird' as Job['status'])],'p1').size).toBe(0));

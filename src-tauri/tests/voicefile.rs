@@ -2,7 +2,7 @@
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{os::windows::fs::OpenOptionsExt, fs, io::{Read, Write}, path::{Path, PathBuf}};
-use vang::{store::Store, voicefile::{export, import, MAX_BYTES}};
+use vang::{store::{Store, MAX_RECORDINGS}, voicefile::{export, import, MAX_BYTES}};
 use zip::{write::SimpleFileOptions, ZipArchive, ZipWriter};
 
 /// The store goes first: Windows keeps a folder whose database is open.
@@ -91,6 +91,11 @@ fn a_voice_arrives_on_another_computer_as_it_was() {
 
     // Saved there, the same file again points at that voice, whatever it is called now and whichever recording leads.
     let ids: Vec<_> = got["recordings"].as_array().unwrap().iter().map(|a| a["id"].clone()).collect();
+    // As the window saves it: made of its recordings there, as the file holds none of that.
+    fs::create_dir_all(there.store.models.join("vieneu-v3")).unwrap();
+    fs::write(there.store.models.join("vieneu-v3/installed.json"), "{}").unwrap();
+    there.store.save_voice_to_make(json!({"id":"Má","name":"Má","kind":"reference","reference_asset_id":ids[1],"more_asset_ids":[ids[0]],"consent":true,"engine_voice_id":null})).unwrap();
+    assert_eq!(there.store.list_jobs().unwrap()[0]["payload"], json!({"voice_id":"Má","name":"Má"}));
     let saved = there.voice("Má", &[&ids[1], &ids[0]]);
     assert_eq!(import(&there.store, &to).unwrap(), json!({"voice": saved, "restored": false}));
     there.store.delete_voice("Má").unwrap();
@@ -138,9 +143,9 @@ fn a_damaged_or_foreign_file_is_refused_and_leaves_nothing() {
         }
     };
     // Each of these holds every recording its list names, under that name, so that nothing but the named fault can refuse it.
-    let many: Vec<Value> = (0..6).map(|i| json!({"file":format!("{i}.wav"),"name":"x.wav","sha256":sha(&[i])})).collect();
+    let many: Vec<Value> = (0..=MAX_RECORDINGS as u8).map(|i| json!({"file":format!("{i}.wav"),"name":"x.wav","sha256":sha(&[i])})).collect();
     for (m, why, what) in [
-        (with("/version", json!(2)), "VOICE_FILE_NEWER", "a later version"),
+        (with("/version", json!(3)), "VOICE_FILE_NEWER", "a later version"),
         (with("/version", json!("1")), "INVALID_VOICE_FILE", "no version"),
         (with("/format", json!("other")), "INVALID_VOICE_FILE", "another format"),
         (with("/name", json!(" \n")), "INVALID_VOICE_FILE", "no name"),
@@ -153,7 +158,7 @@ fn a_damaged_or_foreign_file_is_refused_and_leaves_nothing() {
         (with("/recordings/1/file", json!("C:\\2.wav")), "INVALID_VOICE_FILE", "a full path"),
         (with("/recordings/1/file", json!("2.exe")), "INVALID_VOICE_FILE", "no sound file"),
     ] {
-        let bytes = |r: &Value| (0..6).map(|i| vec![i]).chain([ONE.to_vec()]).find(|b| r["sha256"] == sha(b)).unwrap_or(TWO.to_vec());
+        let bytes = |r: &Value| (0..=MAX_RECORDINGS as u8).map(|i| vec![i]).chain([ONE.to_vec()]).find(|b| r["sha256"] == sha(b)).unwrap_or(TWO.to_vec());
         let held: Vec<(&str, Vec<u8>)> = m["recordings"].as_array().unwrap().iter().map(|r| (r["file"].as_str().unwrap(), bytes(r))).collect();
         let text = m.to_string();
         zip(&to, &std::iter::once(("voice.json", text.as_bytes())).chain(held.iter().map(|(n, b)| (*n, &b[..]))).collect::<Vec<_>>());
@@ -233,6 +238,22 @@ fn a_failed_import_keeps_what_was_there_and_labels_are_only_labels() {
     assert_eq!(got.as_object().unwrap().len(), 2, "no consent comes out of a file");
     assert_eq!(got["recordings"][0]["path"], mine["path"]);
     assert_eq!(a.store.asset(&sha(ONE)).unwrap(), mine, "a recording the user has keeps the name they know");
+}
+
+#[test]
+fn more_than_five_recordings_travel_in_a_file_2_7_0_refuses_as_newer() {
+    for (count, version) in [(5, 1), (6, 2), (MAX_RECORDINGS as u8, 2)] {
+        let (here, there) = (pc(), pc());
+        let added: Vec<Value> = (0..count).map(|i| here.add(&format!("{i}.wav"), &[i])["id"].clone()).collect();
+        here.voice("v", &added.iter().collect::<Vec<_>>());
+        let to = here.file("v.vangvoice");
+        export(&here.store, "v", &to).unwrap();
+        let mut text = String::new();
+        ZipArchive::new(fs::File::open(&to).unwrap()).unwrap().by_name("voice.json").unwrap().read_to_string(&mut text).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["version"], version);
+        let got = import(&there.store, &to).unwrap();
+        assert_eq!(got["recordings"].as_array().unwrap().iter().map(|a| a["id"].clone()).collect::<Vec<_>>(), added);
+    }
 }
 
 #[test]

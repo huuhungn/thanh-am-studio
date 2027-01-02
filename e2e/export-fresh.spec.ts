@@ -22,7 +22,7 @@ test('a save while the voices are being made waits for them, asks for no second 
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 2'})).toHaveValue('Câu 2.');
  const calls=(cmd:string)=>page.evaluate(c=>(window as any).__calls.filter((x:any)=>x.cmd===c).map((x:any)=>x.args),cmd);
  await page.getByRole('button',{name:'Lưu âm thanh',exact:true}).click();
- await expect(page.locator('.dock-time')).toHaveText('Đang tạo giọng, còn 2 đoạn');await page.waitForTimeout(1500);expect(await calls('enqueue_job'),'nothing is asked for while the voices are on their way').toEqual([]);
+ await expect(page.locator('.dock-time')).toHaveText('Đang tạo giọng, còn 2 đoạn, khoảng 1 phút');await page.waitForTimeout(1500);expect(await calls('enqueue_job'),'nothing is asked for while the voices are on their way').toEqual([]);
  await page.evaluate(()=>(window as any).__made());
  await expect.poll(async()=>(await calls('enqueue_job')).length,{timeout:8000}).toBe(1);
  const [sent]=await calls('enqueue_job');

@@ -21,8 +21,8 @@ fn worker(exe:&Path){
   "render"=>{let f=out.join(format!("out.{}",p["format"].as_str().unwrap()));let mut text:String=p["clips"].as_array().unwrap().iter().map(|c|read(&c["path"])).collect();if p["format"]=="m4b"{text+=&json!({"title":p["title"],"chapters":p["chapters"],"author":p["author"],"cover":p["cover_path"].as_str().map(|c|fs::read(c).unwrap().len())}).to_string();}
    if p["format"]=="mp4"{text+=&json!({"title":p["title"],"chapters":p["chapters"],"video":p["video"],"words":p["clips"].as_array().unwrap().iter().map(|c|&c["words"]).collect::<Vec<_>>()}).to_string();}
    fs::write(&f,text).unwrap();emit(json!({"event":"result","result":{"path":f,"duration_ms":2500,"sample_rate":48000}}));}
-  "stt"=>{let text=read(&p["input_path"]);if react(&text){refused("x")}
-   let two=p["diarize_model_path"].is_string();emit(json!({"event":"result","result":{"segments":if text.is_empty(){json!([])}else{json!([{"start":0.0,"end":1.25,"text":text,"speaker":if two{json!(0)}else{Value::Null}},{"start":1.25,"end":2.0,"text":"Hết.","speaker":if two{json!(1)}else{Value::Null}}])}}}));}
+  "stt"=>{let text=read(&p["input_path"]);if react(&text){refused("x")}/* what is behind a bar are its doubtful words */let (text,doubt)=text.split_once('|').map_or((text.clone(),vec![]),|(t,d)|(t.to_string(),d.split(' ').collect()));
+   let two=p["diarize_model_path"].is_string();emit(json!({"event":"result","result":{"segments":if text.is_empty(){json!([])}else{json!([{"start":0.0,"end":1.25,"text":text,"doubt":doubt,"speaker":if two{json!(0)}else{Value::Null}},{"start":1.25,"end":2.0,"text":"Hết.","speaker":if two{json!(1)}else{Value::Null}}])}}}));}
   "download"=>{let d=PathBuf::from(req["models_dir"].as_str().unwrap()).join(p["model_id"].as_str().unwrap());fs::create_dir_all(&d).unwrap();fs::write(d.join("installed.json"),"{}").unwrap();emit(json!({"event":"result","result":{"model_id":p["model_id"]}}));}
   other=>panic!("{other}")}
 }
@@ -154,6 +154,12 @@ fn a_recording_becomes_the_text_the_app_would_save(){
  let r=e.json(&["transcribe","a.wav","-o","a.srt"]);assert_eq!((&r["model"],&r["rows"],&r["speakers"]),(&json!("whisper-small"),&json!(2),&Value::Null));
  assert_eq!(e.read("a.srt"),"1\n00:00:00,000 --> 00:00:01,250\nXin chào.\n\n2\n00:00:01,250 --> 00:00:02,000\nHết.\n");
  assert_eq!(e.json(&["transcribe","a.wav","-o","a.txt","--speakers"])["speakers"],2);assert_eq!(e.read("a.txt"),"Người 1: Xin chào.\n\nNgười 2: Hết.");
+ // One recogniser alone says nothing about doubtful words; two name them, and the file stays clean.
+ assert_eq!((&r["second_hearing"],&r["doubtful"]),(&json!(false),&Value::Null));
+ let d=setup(&["whisper-small","zipformer-vi"]);fs::write(d.at("work/a.wav"),"Xin chào ba.|chào ba").unwrap();fs::write(d.at("work/c.wav"),"Xin chào.").unwrap();
+ let r=d.json(&["transcribe","a.wav","-o","a.srt"]);assert_eq!((&r["second_hearing"],&r["doubtful"]),(&json!(true),&json!({"count":2,"rows":[{"row":1,"start_ms":0,"count":2}]})));assert!(d.read("a.srt").contains("\nXin chào ba.\n"));
+ let (code,_,err)=d.run(&["transcribe","a.wav","-o","a.txt"]);assert!(code==0&&err.contains("doubtful words: 2; listen again at 0:00"),"{err}");assert!(!err.contains("chào"),"what was said stays in the file: {err}");
+ assert_eq!(d.json(&["transcribe","c.wav","-o","c.srt"])["doubtful"],json!({"count":0,"rows":[]}));assert!(!d.run(&["transcribe","c.wav","-o","c.txt"]).2.contains("doubtful"));
  fs::write(e.at("work/b.wav"),"").unwrap();let (code,_,err)=e.run(&["transcribe","b.wav","-o","b.vtt"]);assert!(code==1&&err.contains("NO_SPEECH"),"{err}");assert_eq!(e.private(),0);
 }
 fn an_existing_output_stays_and_a_failure_leaves_nothing(){
@@ -183,7 +189,7 @@ fn every_command_uses_the_engines_chosen_in_the_app(){
 }
 fn the_app_and_its_data_are_only_read(){
  let e=setup(&["vieneu-v3"]);let own=e.at("mẫu.wav");fs::write(&own,b"RIFF\0\0\0\0WAVE").unwrap();let second=e.at("mẫu 2.wav");fs::write(&second,"giọng 2").unwrap();
- let app=Store::open(&e.data()).unwrap();let asset=app.import_asset(&own).unwrap();app.save_voice(json!({"id":"v1","name":"Giọng tôi","kind":"reference","reference_asset_id":asset["id"],"more_asset_ids":[app.import_asset(&second).unwrap()["id"]],"consent":true})).unwrap(); // the second recording is the app's business: the CLI reads from the first
+ let app=Store::open(&e.data()).unwrap();let asset=app.import_asset(&own).unwrap();app.save_voice_to_make(json!({"id":"v1","name":"Giọng tôi","kind":"reference","reference_asset_id":asset["id"],"more_asset_ids":[app.import_asset(&second).unwrap()["id"]],"consent":true})).unwrap(); // what is made of both is the app's business, and waits here: until then the CLI reads from the first
  app.save_settings(json!({"dictionary":{"ERP":"i a pi"}})).unwrap();let running=app.enqueue("render",None,json!({})).unwrap();app.claim_next().unwrap();
  // Open, with a running job and changes only in the log. `-shm` is the lock table every reader shares, not data.
  let data=||tree(&e.data()).into_iter().filter(|(p,_)|!p.to_string_lossy().ends_with("-shm")).collect::<Vec<_>>();let speak=|out:&str|{e.json(&["speak","Hệ ERP.","-o",out,"--voice","giọng tôi"]);assert_eq!(e.read(out),"own|1.0|Hệ i a pi.\n");};

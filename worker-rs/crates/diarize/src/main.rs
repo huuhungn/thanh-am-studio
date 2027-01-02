@@ -7,11 +7,16 @@
 //! around them, on a float32 `.npy` and writes the turns as JSON. A failure prints `Type: message` to stderr and exits 1, as the
 //! Python child's traceback does. A native crash kills only this process, which is why diarization runs in one.
 //!
+//! With `hear` as the first argument it is the second hearing of a transcription instead (`hear.rs`).
+//!
 //! sherpa-onnx is the Python wheel's own `sherpa-onnx-c-api.dll` (same build as `_sherpa_onnx.pyd`, with sherpa's ONNX Runtime 1.28.2
 //! beside it), loaded by full path from the folder `VANG_SHERPA_LIB` names, else from this exe's folder.
 
+mod hear;
+
 use serde_json::{json, Value};
 use std::ffi::{c_char, c_void, CStr, CString, OsString};
+use std::io::Read;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
@@ -121,30 +126,38 @@ unsafe fn export<F: Copy>(module: *mut c_void, dll: &Path, name: &CStr) -> Resul
     Ok(unsafe { std::mem::transmute_copy::<*mut c_void, F>(&p) })
 }
 
-impl Sherpa {
-    /// Loads `sherpa-onnx-c-api.dll` 2.0.1 from `dir` and looks up the diarization calls. The DLL stays loaded until exit.
-    fn load(dir: &Path) -> Result<Sherpa, Fail> {
-        let dll = std::path::absolute(dir.join("sherpa-onnx-c-api.dll")).map_err(|e| Fail::new("OSError", e))?;
-        let wide: Vec<u16> = dll.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
-        // SAFETY: `wide` is a NUL-terminated absolute path that outlives the call; the file handle must be null.
-        let module = ortffi::without_error_dialogs(|| unsafe {
-            LoadLibraryExW(wide.as_ptr(), std::ptr::null_mut(), LOAD_FLAGS)
-        });
-        if module.is_null() {
-            // SAFETY: a thread-local error read right after the failed call.
-            let code = unsafe { GetLastError() };
-            return Err(Fail::new("OSError", format!("cannot load {} (Windows error {code})", dll.display())));
+/// Loads `sherpa-onnx-c-api.dll` 2.0.1 from `dir`. The DLL stays loaded until exit.
+fn load_dll(dir: &Path) -> Result<(*mut c_void, PathBuf), Fail> {
+    let dll = std::path::absolute(dir.join("sherpa-onnx-c-api.dll")).map_err(|e| Fail::new("OSError", e))?;
+    let wide: Vec<u16> = dll.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    // SAFETY: `wide` is a NUL-terminated absolute path that outlives the call; the file handle must be null.
+    let module =
+        ortffi::without_error_dialogs(|| unsafe { LoadLibraryExW(wide.as_ptr(), std::ptr::null_mut(), LOAD_FLAGS) });
+    if module.is_null() {
+        // SAFETY: a thread-local error read right after the failed call.
+        let code = unsafe { GetLastError() };
+        return Err(Fail::new("OSError", format!("cannot load {} (Windows error {code})", dll.display())));
+    }
+    // SAFETY: the type is the c-api.h prototype of the export.
+    unsafe {
+        let version: unsafe extern "C" fn() -> *const c_char = export(module, &dll, c"SherpaOnnxGetVersionStr")?;
+        let found = CStr::from_ptr(version()).to_string_lossy().into_owned();
+        if found != SHERPA_VERSION {
+            return Err(Fail::new(
+                "OSError",
+                format!("{} is sherpa-onnx {found}, not {SHERPA_VERSION}", dll.display()),
+            ));
         }
+    }
+    Ok((module, dll))
+}
+
+impl Sherpa {
+    /// Looks up the diarization calls.
+    fn load(dir: &Path) -> Result<Sherpa, Fail> {
+        let (module, dll) = load_dll(dir)?;
         // SAFETY: each type below is the c-api.h prototype of the export it names.
         unsafe {
-            let version: unsafe extern "C" fn() -> *const c_char = export(module, &dll, c"SherpaOnnxGetVersionStr")?;
-            let found = CStr::from_ptr(version()).to_string_lossy().into_owned();
-            if found != SHERPA_VERSION {
-                return Err(Fail::new(
-                    "OSError",
-                    format!("{} is sherpa-onnx {found}, not {SHERPA_VERSION}", dll.display()),
-                ));
-            }
             Ok(Sherpa {
                 create: export(module, &dll, c"SherpaOnnxCreateOfflineSpeakerDiarization")?,
                 destroy: export(module, &dll, c"SherpaOnnxDestroyOfflineSpeakerDiarization")?,
@@ -377,29 +390,41 @@ fn diarize(
     known(&sherpa, audio, model_dir, num.unwrap_or(1), threshold_cut.as_deref())
 }
 
-/// A 1-D little-endian float32 array as `np.save` writes it.
+/// A 1-D little-endian float32 array as `np.save` writes it, read piece by piece: hours of sound are not held twice.
 fn read_npy(path: &Path) -> Result<Vec<f32>, Fail> {
-    let bytes = std::fs::read(path).map_err(|e| Fail::new("OSError", e))?;
+    let os = |e| Fail::new("OSError", e);
     let bad = || Fail::new("ValueError", format!("{} is not a 1-D float32 .npy array", path.display()));
-    if bytes.len() < 12 || &bytes[..6] != b"\x93NUMPY" {
+    let mut file = std::fs::File::open(path).map_err(os)?;
+    let size = file.metadata().map_err(os)?.len();
+    let mut head = Vec::new();
+    file.by_ref().take(12).read_to_end(&mut head).map_err(os)?;
+    if head.len() < 12 || &head[..6] != b"\x93NUMPY" {
         return Err(bad());
     }
-    let (len, start) = match bytes[6] {
-        1 => (usize::from(u16::from_le_bytes([bytes[8], bytes[9]])), 10),
-        2 | 3 => (u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) as usize, 12),
+    let (len, start) = match head[6] {
+        1 => (u64::from(u16::from_le_bytes([head[8], head[9]])), 10),
+        2 | 3 => (u64::from(u32::from_le_bytes([head[8], head[9], head[10], head[11]])), 12),
         _ => return Err(bad()),
     };
-    let header = bytes.get(start..start + len).and_then(|h| std::str::from_utf8(h).ok()).ok_or_else(bad)?;
+    let data = (start + len).max(12); // where the samples start; a header is never shorter than the 12 bytes read
+    file.by_ref().take(data - 12).read_to_end(&mut head).map_err(os)?;
+    let header = head.get(start as usize..data as usize).and_then(|h| std::str::from_utf8(h).ok()).ok_or_else(bad)?;
     let shape = header.split("'shape': (").nth(1).and_then(|s| s.split(')').next()).ok_or_else(bad)?;
-    let n: usize = shape.strip_suffix(',').and_then(|s| s.trim().parse().ok()).ok_or_else(bad)?;
+    let n: u64 = shape.strip_suffix(',').and_then(|s| s.trim().parse().ok()).ok_or_else(bad)?;
     if !header.contains("'descr': '<f4'") || !header.contains("'fortran_order': False") {
         return Err(bad());
     }
-    let data = &bytes[start + len..];
-    if data.len() != n * 4 {
+    if n.checked_mul(4) != size.checked_sub(data) {
         return Err(bad());
     }
-    Ok(data.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
+    let mut samples = Vec::with_capacity(n as usize);
+    let mut piece = vec![0u8; 1 << 16];
+    for at in (0..n).step_by(piece.len() / 4) {
+        let want = 4 * (n - at).min(piece.len() as u64 / 4) as usize;
+        file.read_exact(&mut piece[..want]).map_err(os)?;
+        samples.extend(piece[..want].chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])));
+    }
+    Ok(samples)
 }
 
 /// `json.loads(argv[3])`: `[model_dir, num_speakers, min_speakers, max_speakers]`, the counts optional.
@@ -418,17 +443,22 @@ fn parse_spec(spec: &str) -> Result<(PathBuf, [Option<i64>; 3]), Fail> {
     Ok((PathBuf::from(model), counts))
 }
 
+fn sherpa_dir() -> PathBuf {
+    std::env::var_os("VANG_SHERPA_LIB").filter(|d| !d.is_empty()).map(PathBuf::from).unwrap_or_else(|| {
+        std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)).unwrap_or_default()
+    })
+}
+
 fn run(args: &[OsString]) -> Result<(), Fail> {
+    if args.get(1).is_some_and(|a| a == "hear") {
+        return hear::run(&args[1..]);
+    }
     let (Some(audio), Some(turns_path), Some(spec)) = (args.get(1), args.get(2), args.get(3)) else {
         return Err(Fail::new("IndexError", "list index out of range"));
     };
     let audio = read_npy(Path::new(audio))?;
     let (model_dir, [num, min, max]) = parse_spec(&spec.to_string_lossy())?;
-    let sherpa_dir =
-        std::env::var_os("VANG_SHERPA_LIB").filter(|d| !d.is_empty()).map(PathBuf::from).unwrap_or_else(|| {
-            std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)).unwrap_or_default()
-        });
-    let turns = diarize(&sherpa_dir, &audio, &model_dir, num, min, max)?;
+    let turns = diarize(&sherpa_dir(), &audio, &model_dir, num, min, max)?;
     let out: Vec<Value> = turns.iter().map(|t| json!({"start": t.start, "end": t.end, "speaker": t.speaker})).collect();
     std::fs::write(turns_path, Value::Array(out).to_string()).map_err(|e| Fail::new("OSError", e))
 }
@@ -502,6 +532,15 @@ mod tests {
         assert_eq!(read_npy(&path).unwrap(), vec![0.5, -1.0, 3.25]);
         std::fs::write(&path, &bytes[..bytes.len() - 1]).unwrap();
         assert!(read_npy(&path).is_err());
+        // More than one piece, and a last one that is not full.
+        let many: Vec<f32> = (0..40_000).map(|i| i as f32 / 7.0).collect();
+        let long = header.trim_end().replace("(3,)", &format!("({},)", many.len()));
+        let mut bytes = b"\x93NUMPY\x01\x00".to_vec();
+        bytes.extend_from_slice(&(long.len() as u16).to_le_bytes());
+        bytes.extend_from_slice(long.as_bytes());
+        bytes.extend(many.iter().flat_map(|v| v.to_le_bytes()));
+        std::fs::write(&path, &bytes).unwrap();
+        assert_eq!(read_npy(&path).unwrap(), many);
         std::fs::remove_dir_all(&dir).unwrap();
 
         let (model, counts) = parse_spec(r#"["C:\\m\\diarization", null, 2, 3]"#).unwrap();

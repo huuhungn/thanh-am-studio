@@ -7,6 +7,19 @@
 #include "kaldi-native-fbank/csrc/feature-fbank.h"
 #include "kaldi-native-fbank/csrc/online-feature.h"
 
+static int32_t fbank(const knf::FbankOptions &opts, const float *wav, int32_t n, float *out, int32_t max_frames) {
+  const int32_t n_mels = opts.mel_opts.num_bins;
+  knf::OnlineFbank fb(opts);
+  fb.AcceptWaveform(opts.frame_opts.samp_freq, wav, n);
+  fb.InputFinished();
+  int32_t frames = fb.NumFramesReady();
+  if (frames > max_frames) return -frames;
+  for (int32_t i = 0; i < frames; ++i) {
+    std::memcpy(out + static_cast<size_t>(i) * n_mels, fb.GetFrame(i), sizeof(float) * n_mels);
+  }
+  return frames;
+}
+
 // Writes up to `max_frames` rows of `n_mels` floats to `out`; returns the frame count, or minus it when `out` is too small.
 extern "C" int32_t vang_knf_fbank(const float *wav, int32_t n, int32_t sample_rate, int32_t n_mels, float *out,
                                   int32_t max_frames) {
@@ -20,13 +33,18 @@ extern "C" int32_t vang_knf_fbank(const float *wav, int32_t n, int32_t sample_ra
   opts.frame_opts.remove_dc_offset = true;
   opts.frame_opts.preemph_coeff = 0.97f;
   opts.mel_opts.num_bins = n_mels;
-  knf::OnlineFbank fb(opts);
-  fb.AcceptWaveform(static_cast<float>(sample_rate), wav, n);
-  fb.InputFinished();
-  int32_t frames = fb.NumFramesReady();
-  if (frames > max_frames) return -frames;
-  for (int32_t i = 0; i < frames; ++i) {
-    std::memcpy(out + static_cast<size_t>(i) * n_mels, fb.GetFrame(i), sizeof(float) * n_mels);
-  }
-  return frames;
+  return fbank(opts, wav, n, out, max_frames);
+}
+
+// The same for a recogniser trained with lhotse's fbank (sherpa-onnx's `FeatureExtractorConfig`): frames at the edges mirror the
+// sound, and the mel bins end at 7.6 kHz.
+extern "C" int32_t vang_knf_fbank_lhotse(const float *wav, int32_t n, int32_t sample_rate, int32_t n_mels, float *out,
+                                         int32_t max_frames) {
+  knf::FbankOptions opts;
+  opts.frame_opts.samp_freq = static_cast<float>(sample_rate);
+  opts.frame_opts.dither = 0.0f;
+  opts.frame_opts.snip_edges = false;
+  opts.mel_opts.num_bins = n_mels;
+  opts.mel_opts.high_freq = -400.0f;
+  return fbank(opts, wav, n, out, max_frames);
 }

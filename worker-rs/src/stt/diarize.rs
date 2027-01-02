@@ -4,6 +4,7 @@
 
 use super::glue::{py_strip, Row, Word};
 use serde_json::{json, Value};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// A run of words shorter than this joins a neighbour run (diarize.py MIN_RUN_S).
@@ -18,6 +19,12 @@ pub struct Turn {
     pub speaker: i64,
 }
 
+/// The doubtful words of a row, without the marks around them.
+pub fn doubts<'a>(words: impl IntoIterator<Item = &'a Word>) -> Vec<String> {
+    let bare = |w: &Word| w.text.trim_matches(|c: char| !c.is_alphanumeric()).to_string();
+    words.into_iter().filter(|w| w.doubt).map(bare).filter(|w| !w.is_empty()).collect()
+}
+
 /// A transcript row with its speaker, and `overlap` (the other speaker's id) when talked over.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SpeakerRow {
@@ -26,6 +33,7 @@ pub struct SpeakerRow {
     pub text: String,
     pub speaker: i64,
     pub overlap: Option<i64>,
+    pub doubt: Vec<String>,
 }
 
 impl SpeakerRow {
@@ -34,6 +42,9 @@ impl SpeakerRow {
         let mut row = json!({"start": self.start, "end": self.end, "text": self.text, "speaker": self.speaker});
         if let Some(other) = self.overlap {
             row["overlap"] = json!(other);
+        }
+        if !self.doubt.is_empty() {
+            row["doubt"] = json!(self.doubt);
         }
         row
     }
@@ -138,8 +149,14 @@ fn join_runs<'a>(pairs: impl IntoIterator<Item = (i64, Vec<&'a Word>)>) -> Vec<(
 pub fn split_rows(rows: &[Row], words: &[Vec<Word>], turns: &[Turn]) -> Vec<SpeakerRow> {
     let mut out = Vec::new();
     for (row, row_words) in rows.iter().zip(words) {
-        let whole =
-            |speaker| SpeakerRow { start: row.start, end: row.end, text: row.text.clone(), speaker, overlap: None };
+        let whole = |speaker| SpeakerRow {
+            start: row.start,
+            end: row.end,
+            text: row.text.clone(),
+            speaker,
+            overlap: None,
+            doubt: doubts(row_words),
+        };
         if row_words.is_empty() {
             out.push(whole(assign_speaker(row.start, row.end, turns)));
             continue;
@@ -166,6 +183,7 @@ pub fn split_rows(rows: &[Row], words: &[Vec<Word>], turns: &[Turn]) -> Vec<Spea
                     text: py_strip(&text).to_string(),
                     speaker,
                     overlap: None,
+                    doubt: doubts(run),
                 });
             }
         }
@@ -179,19 +197,19 @@ pub fn split_rows(rows: &[Row], words: &[Vec<Word>], turns: &[Turn]) -> Vec<Spea
     out
 }
 
-/// `np.save` of a 1-D float32 array (format 1.0, header padded to 64 bytes).
-fn write_npy(path: &Path, audio: &[f32]) -> std::io::Result<()> {
+/// `np.save` of a 1-D float32 array (format 1.0, header padded to 64 bytes), written piece by piece: hours of sound are not held twice.
+pub(super) fn write_npy(path: &Path, audio: &[f32]) -> std::io::Result<()> {
     let mut header = format!("{{'descr': '<f4', 'fortran_order': False, 'shape': ({},), }}", audio.len());
     header.push_str(&" ".repeat((64 - (10 + header.len() + 1) % 64) % 64));
     header.push('\n');
-    let mut bytes = Vec::with_capacity(10 + header.len() + 4 * audio.len());
-    bytes.extend_from_slice(b"\x93NUMPY\x01\x00");
-    bytes.extend_from_slice(&(header.len() as u16).to_le_bytes());
-    bytes.extend_from_slice(header.as_bytes());
+    let mut file = std::io::BufWriter::with_capacity(1 << 16, std::fs::File::create(path)?);
+    file.write_all(b"\x93NUMPY\x01\x00")?;
+    file.write_all(&(header.len() as u16).to_le_bytes())?;
+    file.write_all(header.as_bytes())?;
     for v in audio {
-        bytes.extend_from_slice(&v.to_le_bytes());
+        file.write_all(&v.to_le_bytes())?;
     }
-    std::fs::write(path, bytes)
+    file.flush()
 }
 
 /// `vang-diarize.exe` ships next to the worker exe.
@@ -209,6 +227,7 @@ pub fn diarize_isolated(
     model_dir: &str,
     min: Option<i64>,
     max: Option<i64>,
+    folder: &Path,
 ) -> Result<Vec<Turn>, Failure> {
     // `_check`; the speaker counts were checked by stt already.
     if audio.is_empty() || !audio.iter().all(|v| v.is_finite()) {
@@ -220,10 +239,34 @@ pub fn diarize_isolated(
             return Err(Failure::Other(format!("Diarization model file missing: {}", file.display())));
         }
     }
-    let tmp = std::env::temp_dir().join(format!("vang-diarize-{}", uuid::Uuid::new_v4().simple()));
-    let result = run_child(exe, sherpa_lib, audio, model_dir, min, max, &tmp);
+    in_temp_dir(folder, |tmp| run_child(exe, sherpa_lib, audio, model_dir, min, max, tmp))
+}
+
+/// Runs `f` with a new folder in `folder`, which is gone afterwards. It holds somebody's recording: in the folder of the job the
+/// desktop core removes it when this worker is killed.
+pub(super) fn in_temp_dir<T>(folder: &Path, f: impl FnOnce(&Path) -> Result<T, Failure>) -> Result<T, Failure> {
+    let tmp = folder.join(format!("vang-diarize-{}", uuid::Uuid::new_v4().simple()));
+    let result = std::fs::create_dir_all(&tmp).map_err(|e| Failure::Other(e.to_string())).and_then(|()| f(&tmp));
     let _ = std::fs::remove_dir_all(&tmp);
     result
+}
+
+/// `vang-diarize.exe` without a window, with sherpa-onnx from `sherpa_lib`.
+pub(super) fn child_command(exe: &Path, sherpa_lib: &Path) -> std::process::Command {
+    let mut child = std::process::Command::new(exe);
+    child.env("VANG_SHERPA_LIB", sherpa_lib).stdin(std::process::Stdio::null()); // the worker's stdin is the protocol
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut child, crate::media::CREATE_NO_WINDOW);
+    child
+}
+
+/// The failure of a child that ended with an error, with the end of what it wrote to stderr.
+pub(super) fn exit_failure(what: &str, status: std::process::ExitStatus, stderr: &[u8]) -> Failure {
+    let code = status.code().unwrap_or(-1) as u32;
+    let stderr = String::from_utf8_lossy(stderr);
+    let chars: Vec<char> = py_strip(&stderr).chars().collect();
+    let tail: String = chars[chars.len().saturating_sub(300)..].iter().collect();
+    Failure::Process(format!("{what} process failed with exit code {code} (0x{code:08X}): {tail}"))
 }
 
 fn run_child(
@@ -235,28 +278,16 @@ fn run_child(
     max: Option<i64>,
     tmp: &Path,
 ) -> Result<Vec<Turn>, Failure> {
-    let process = |e: std::io::Error| Failure::Process(e.to_string());
-    std::fs::create_dir(tmp).map_err(|e| Failure::Other(e.to_string()))?;
     let (audio_path, turns_path) = (tmp.join("audio.npy"), tmp.join("turns.json"));
     write_npy(&audio_path, audio).map_err(|e| Failure::Other(e.to_string()))?;
-    let mut child = std::process::Command::new(exe);
-    child
+    let run = child_command(exe, sherpa_lib)
         .arg(&audio_path)
         .arg(&turns_path)
         .arg(json!([model_dir, null, min, max]).to_string())
-        .env("VANG_SHERPA_LIB", sherpa_lib)
-        .stdin(std::process::Stdio::null()); // the worker's stdin is the protocol
-    #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(&mut child, crate::media::CREATE_NO_WINDOW);
-    let run = child.output().map_err(process)?;
-    let code = run.status.code().unwrap_or(-1) as u32;
-    if code != 0 {
-        let stderr = String::from_utf8_lossy(&run.stderr);
-        let chars: Vec<char> = py_strip(&stderr).chars().collect();
-        let tail: String = chars[chars.len().saturating_sub(300)..].iter().collect();
-        return Err(Failure::Process(format!(
-            "Diarization process failed with exit code {code} (0x{code:08X}): {tail}"
-        )));
+        .output()
+        .map_err(|e| Failure::Process(e.to_string()))?;
+    if !run.status.success() {
+        return Err(exit_failure("Diarization", run.status, &run.stderr));
     }
     let unusable =
         |e: String| Failure::Process(format!("Diarization process returned no usable turns (exit code 0): {e}"));
@@ -309,7 +340,7 @@ mod tests {
                     ws.as_array()
                         .unwrap()
                         .iter()
-                        .map(|w| Word { start: f(w, "start"), end: f(w, "end"), text: s(w) })
+                        .map(|w| Word { start: f(w, "start"), end: f(w, "end"), text: s(w), p: 1.0, doubt: false })
                         .collect()
                 })
                 .collect();
@@ -335,16 +366,17 @@ mod tests {
         let model = dir.to_string_lossy().into_owned();
         let audio = [0.1f32; 160];
         assert_eq!(
-            diarize_isolated(&exe, &dir, &[], &model, None, None),
+            diarize_isolated(&exe, &dir, &[], &model, None, None, &dir),
             Err(Failure::Other("audio_16k must be a non-empty finite mono float array".into()))
         );
         assert!(matches!(
-            diarize_isolated(&dir.join("missing.exe"), &dir, &audio, &model, None, None),
+            diarize_isolated(&dir.join("missing.exe"), &dir, &audio, &model, None, None, &dir),
             Err(Failure::Process(_))
         ));
         if exe.is_file() {
             // No sherpa-onnx in `dir`: the child exits 1 after its own checks, with its error on stderr.
-            let Err(Failure::Process(message)) = diarize_isolated(&exe, &dir, &audio, &model, Some(2), Some(2)) else {
+            let Err(Failure::Process(message)) = diarize_isolated(&exe, &dir, &audio, &model, Some(2), Some(2), &dir)
+            else {
                 panic!("expected a process failure")
             };
             assert!(

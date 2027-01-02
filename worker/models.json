@@ -232,6 +232,96 @@
       ]
     },
     {
+      "id": "reading-check",
+      "name": "viet-asr + PhoWhisper Small",
+      "engine": "onnxruntime + faster-whisper",
+      "revision": "49150f8afd7d27527420fd172ae84d965e1b55d4",
+      "license": "Apache-2.0, BSD-3-Clause",
+      "description": "Two local CPU models that compare the readings of a careful voice job. Download verified artifacts before offline use.",
+      "artifacts": [
+        {
+          "path": "ear/decoder.int8.onnx",
+          "repo": "coflar-ai/viet-asr",
+          "revision": "49150f8afd7d27527420fd172ae84d965e1b55d4",
+          "filename": "int8/decoder.int8.onnx",
+          "size": 4478997,
+          "sha256": "7158b5a057fc56a03df5a95ebc5307d5a58bd67c3180b80c4068056104a9d41c"
+        },
+        {
+          "path": "ear/encoder.int8.onnx",
+          "repo": "coflar-ai/viet-asr",
+          "revision": "49150f8afd7d27527420fd172ae84d965e1b55d4",
+          "filename": "int8/encoder.int8.onnx",
+          "size": 72828389,
+          "sha256": "571b7801b887b1ec65630ef3adcf6c3fed610ccdaf4b8c4f8af9d2bbe558331d"
+        },
+        {
+          "path": "ear/joiner.int8.onnx",
+          "repo": "coflar-ai/viet-asr",
+          "revision": "49150f8afd7d27527420fd172ae84d965e1b55d4",
+          "filename": "int8/joiner.int8.onnx",
+          "size": 4228494,
+          "sha256": "857ed7495ac0d7b109fe881a45ed56e0b54de279adc35c9364bfc721358f599a"
+        },
+        {
+          "path": "ear/tokens.txt",
+          "repo": "coflar-ai/viet-asr",
+          "revision": "49150f8afd7d27527420fd172ae84d965e1b55d4",
+          "filename": "int8/tokens.txt",
+          "size": 106912,
+          "sha256": "bcf511255ff5a63c6572885accac84265203fba0be304b7243cb912c3975d1e4"
+        },
+        {
+          "path": "vote/LICENSE",
+          "repo": "mrdoanit/PhoWhisper-small-ct2-int8",
+          "revision": "b22e27c9824bf6b02149606be8c4411ceb5dd59f",
+          "filename": "LICENSE",
+          "size": 1492,
+          "sha256": "6ba6977f0a21f70170fac152bb5d7ef9c136ee708007f49efb9a8729883b60cd"
+        },
+        {
+          "path": "vote/config.json",
+          "repo": "mrdoanit/PhoWhisper-small-ct2-int8",
+          "revision": "b22e27c9824bf6b02149606be8c4411ceb5dd59f",
+          "filename": "config.json",
+          "size": 2370,
+          "sha256": "b55496ac7940a7ae47d2c01eab40edfd8701feec1229d9cce3b40014383fb828"
+        },
+        {
+          "path": "vote/model.bin",
+          "repo": "mrdoanit/PhoWhisper-small-ct2-int8",
+          "revision": "b22e27c9824bf6b02149606be8c4411ceb5dd59f",
+          "filename": "model.bin",
+          "size": 248203797,
+          "sha256": "25c9e77010ce22372d6c12831d2f33fb1a86bdceb9fa9cd41f4596fd37b71db1"
+        },
+        {
+          "path": "vote/preprocessor_config.json",
+          "repo": "mrdoanit/PhoWhisper-small-ct2-int8",
+          "revision": "b22e27c9824bf6b02149606be8c4411ceb5dd59f",
+          "filename": "preprocessor_config.json",
+          "size": 339,
+          "sha256": "a6a76d28c93edb273669eb9e0b0636a2bddbb1272c3261e47b7ca6dfdbac1b8d"
+        },
+        {
+          "path": "vote/tokenizer.json",
+          "repo": "mrdoanit/PhoWhisper-small-ct2-int8",
+          "revision": "b22e27c9824bf6b02149606be8c4411ceb5dd59f",
+          "filename": "tokenizer.json",
+          "size": 2204003,
+          "sha256": "c218b12acbc2168cad951ae8a8c8d345df09dfa63b787214d4ac27762170fd7b"
+        },
+        {
+          "path": "vote/vocabulary.json",
+          "repo": "mrdoanit/PhoWhisper-small-ct2-int8",
+          "revision": "b22e27c9824bf6b02149606be8c4411ceb5dd59f",
+          "filename": "vocabulary.json",
+          "size": 1068103,
+          "sha256": "5ad28279db5e546349708b9a74736e2c018737ac5a600f1048f1f26c99b85b47"
+        }
+      ]
+    },
+    {
       "id": "diarization",
       "name": "Speaker separation (pyannote segmentation 3.0 + 3D-Speaker CAM++)",
       "engine": "sherpa-onnx",
@@ -262,6 +352,48 @@
           "filename": "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
           "size": 28281164,
           "sha256": "aa3cfc16963a10586a9393f5035d6d6b57e98d358b347f80c2a30bf4f00ceba2"
+        }
+      ]
+    },
+    {
+      "id": "zipformer-vi",
+      "name": "Zipformer Vietnamese (VietASR)",
+      "engine": "sherpa-onnx",
+      "revision": "e827965a37aab92a4455566fac49c0e80a23afef",
+      "license": "Apache-2.0",
+      "description": "Local CPU model. VietASR zipformer transducer for Vietnamese (Apache-2.0, int8 ONNX export by its authors), the second hearing of a transcription. Download verified artifacts before offline use.",
+      "artifacts": [
+        {
+          "path": "encoder.int8.onnx",
+          "repo": "zzasdf/viet_iter3_pseudo_label",
+          "revision": "e827965a37aab92a4455566fac49c0e80a23afef",
+          "filename": "exp/encoder-epoch-12-avg-8.int8.onnx",
+          "size": 70876129,
+          "sha256": "b3abdef7a660fea7faf5e076b3c7613b0fc98406707103784d018189bb522124"
+        },
+        {
+          "path": "decoder.onnx",
+          "repo": "zzasdf/viet_iter3_pseudo_label",
+          "revision": "e827965a37aab92a4455566fac49c0e80a23afef",
+          "filename": "exp/decoder-epoch-12-avg-8.onnx",
+          "size": 5165084,
+          "sha256": "d1d27cca84c824a8acf5ce6edf0f2c0880cfe295d2e69b95134de1707e1d9998"
+        },
+        {
+          "path": "joiner.int8.onnx",
+          "repo": "zzasdf/viet_iter3_pseudo_label",
+          "revision": "e827965a37aab92a4455566fac49c0e80a23afef",
+          "filename": "exp/joiner-epoch-12-avg-8.int8.onnx",
+          "size": 1033417,
+          "sha256": "38ec49e1c18e4feb0cad4de13e25c83a866cf56f4a66f22e8ff579d591a69a46"
+        },
+        {
+          "path": "tokens.txt",
+          "repo": "zzasdf/viet_iter3_pseudo_label",
+          "revision": "e827965a37aab92a4455566fac49c0e80a23afef",
+          "filename": "data/Vietnam_bpe_2000_new/tokens.txt",
+          "size": 25847,
+          "sha256": "f536d03c2e95ebd2930cf0abec88e823bd17d3c1933da7ae6a82db3b80605e15"
         }
       ]
     },

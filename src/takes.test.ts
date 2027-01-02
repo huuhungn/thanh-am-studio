@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest';
-import {checkWords,estimatedParts,karaokeAt,karaokeParts,madeWith,makeSegment,otherVoice,readingOrigin,sourceSpelling,switchOffset,takeDiff} from './domain';
-import {clampTrim} from './audio';
+import {checkWords,estimatedParts,karaokeAt,karaokeParts,madeWith,makeSegment,mixedVoices,olderVoice,otherVoice,readingOrigin,sourceSpelling,switchOffset,takeDiff} from './domain';
+import {clampTrim,endFade} from './audio';
 import {validateRecipe} from './domain';
 // Offsets are measured from the start of speech, so switching take keeps the same place in the speech.
 const r=(trim_start_ms:number,trim_end_ms:number|null,duration_ms:number)=>({trim_start_ms,trim_end_ms,duration_ms});
@@ -120,6 +120,26 @@ describe('estimatedParts',()=>{
  });
 });
 // Pressing play remakes a take whose voice or speed was changed since; a take with no known job is left alone.
+describe('olderVoice',()=>{
+ const voice=(data?:string)=>({id:'me',name:'Mẹ',kind:'reference' as const,reference_asset_id:'r1',consent:true,engine_voice_id:null,...data&&{fitted:{from:['r1'],data,recordings:[]}}}),seg=(voice_id:string|null)=>({...makeSegment('Xin chào'),voice_id,selected_take_id:'t',takes:[{id:'t',asset_id:'a',path:'',duration_ms:1,sample_rate:48000,created_at:''}]});
+ const made=(voice_id:string,voice_state?:string)=>madeWith([{id:'j',kind:'tts',project_id:null,payload:{voice_id,speed:1},status:'succeeded',progress:1,error:null,result:{asset_id:'a',...voice_state&&{voice_state}},created_at:'',updated_at:''}]);
+ const one='0123456789abcdef'.repeat(5),two='fedcba9876543210'.repeat(5);
+ it('finds a take read before its voice was made better',()=>{
+  expect(olderVoice(seg('me'),made('me','r1'),[voice()])).toBe(false);expect(olderVoice(seg('me'),made('me','r1'),[voice(one)])).toBe(true);
+  expect(olderVoice(seg('me'),made('me',one.slice(0,16)),[voice(one)])).toBe(false);expect(olderVoice(seg('me'),made('me',one.slice(0,16)),[voice(two)])).toBe(true);
+ });
+ it('says nothing of a take from before this was kept, of another voice, or of a voice that is gone',()=>{
+  expect(olderVoice(seg('me'),made('me'),[voice(one)])).toBe(false);expect(olderVoice(seg('An'),made('me','r1'),[voice(one)])).toBe(false);expect(olderVoice(seg('me'),made('me','r1'),[])).toBe(false);expect(olderVoice(seg('me'),new Map(),[voice(one)])).toBe(false);
+ });
+});
+describe('mixedVoices',()=>{
+ it('names a voice only when these segments were read with it in more than one state',()=>{
+  const seg=(n:number,voice_id='me')=>({...makeSegment('Xin chào'),voice_id,selected_take_id:'t',takes:[{id:'t',asset_id:'a'+n,path:'',duration_ms:1,sample_rate:48000,created_at:''}]});
+  const made=madeWith((['r1','r1','ab',undefined] as const).map((voice_state,n)=>({id:'j'+n,kind:'tts',project_id:null,payload:{voice_id:'me',speed:1},status:'succeeded',progress:1,error:null,result:{asset_id:'a'+n,voice_state},created_at:'',updated_at:''})));
+  expect([...mixedVoices([seg(0),seg(1)],made)]).toEqual([]);expect([...mixedVoices([seg(0),seg(1),seg(2)],made)]).toEqual(['me']);
+  expect([...mixedVoices([seg(0),seg(3)],made)],'a take from before this was kept says nothing').toEqual([]);expect([...mixedVoices([seg(0),seg(2,'An')],made)]).toEqual([]);
+ });
+});
 describe('otherVoice',()=>{
  const seg=(voice_id:string|null,speed?:number)=>({...makeSegment('Xin chào'),voice_id,speed,selected_take_id:'t',takes:[{id:'t',asset_id:'a',path:'',duration_ms:1,sample_rate:48000,created_at:''}]});
  const made=(payload:Record<string,unknown>)=>madeWith([{id:'j',kind:'tts',project_id:null,payload,status:'succeeded',progress:1,error:null,result:{asset_id:'a'},created_at:'',updated_at:''}]);
@@ -158,5 +178,8 @@ describe('clampTrim',()=>{
  it('changes nothing for a take without a usable length or an `ms` that is NaN, so no NaN reaches the store',()=>{
   for(const duration_ms of [0,NaN,-1])for(const which of ['start','end'] as const)expect(clampTrim(seg(500,null),{duration_ms},which,100)).toEqual({});
   for(const which of ['start','end'] as const)expect(clampTrim(seg(500,3500),take,which,NaN)).toEqual({});
+ });
+ it('fades a cut end for 5 ms, an end with a fade of its own as it says, and an end of the take not at all',()=>{
+  expect([endFade(0,true),endFade(40,true),endFade(40,false),endFade(0,false)]).toEqual([5,40,40,0]);
  });
 });

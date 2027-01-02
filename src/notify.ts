@@ -4,7 +4,7 @@ import {addPluginListener} from '@tauri-apps/api/core';
 import {call,desktop} from './bridge';
 import type {Asset,Job,ModelInfo,ProjectSummary} from './types';
 
-const KINDS=['stt','render','separate','model_download'],LONG_MS=30000;
+const KINDS=['stt','render','separate','model_download','voice_fit'],LONG_MS=30000;
 /** The jobs of the notified kinds that ended in this poll after running (or waiting) for at least 30 s, each with `ms`, how long that was. `seen` maps a job id to when the app took it to have started,
  * and is updated in place: a job counts once it has been seen queued or running in an earlier poll (the app may never see "running" between two polls), starting at
  * its `updated_at` when first seen running and at the poll time when first seen queued. A job that is cancelled, interrupted or already over at the first poll counts for nothing. */
@@ -18,9 +18,9 @@ export function jobNotices(seen:Map<string,number>,jobs:Job[],now:number):(Job&{
  }
  return done;
 }
-const DONE:Record<string,string>={stt:'Đã chép lời xong',render:'Đã lưu tệp xong',separate:'Đã tách nhạc nền xong',model_download:'Đã tải gói xong',model_check:'Đã kiểm tra gói xong'};
-const FAILED:Record<string,string>={stt:'Chép lời không thành công',render:'Lưu tệp không thành công',separate:'Tách nhạc nền không thành công',model_download:'Tải gói không thành công',model_check:'Kiểm tra gói không thành công'};
-const KIND_NAME:Record<string,string>={stt:'Chép lời',render:'Lưu tệp',separate:'Tách nhạc nền',model_download:'Tải gói',model_check:'Kiểm tra gói'};
+const DONE:Record<string,string>={stt:'Đã chép lời xong',render:'Đã lưu tệp xong',separate:'Đã tách nhạc nền xong',voice_fit:'Đã nâng cấp giọng xong',model_download:'Đã tải gói xong',model_check:'Đã kiểm tra gói xong'};
+const FAILED:Record<string,string>={stt:'Chép lời không thành công',render:'Lưu tệp không thành công',separate:'Tách nhạc nền không thành công',voice_fit:'Nâng cấp giọng không thành công',model_download:'Tải gói không thành công',model_check:'Kiểm tra gói không thành công'};
+const KIND_NAME:Record<string,string>={stt:'Chép lời',render:'Lưu tệp',separate:'Tách nhạc nền',voice_fit:'Nâng cấp giọng',model_download:'Tải gói',model_check:'Kiểm tra gói'};
 const duration=(ms:number)=>{const s=Math.round(ms/1000);if(s<60)return `${s} giây`;const m=Math.round(s/60),h=Math.floor(m/60);return h?`${h} giờ${m%60?` ${m%60} phút`:''}`:`${m} phút`;};
 export interface Ended{kind:string;status:string;name:string;ms:number;check?:boolean}
 const kindOf=(e:Ended)=>e.check&&e.kind==='model_download'?'model_check':e.kind; // a re-check of an installed model ends as a check, not a download

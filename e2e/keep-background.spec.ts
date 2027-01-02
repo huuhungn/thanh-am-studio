@@ -54,7 +54,7 @@ test('with a source, checking separates that source without asking for a file',a
  await keep(page).click();await expect(keep(page)).toBeChecked();
  expect(await calls(page,'enqueue_job')).toEqual([{kind:'separate',projectId:'p1',payload:{asset_id:'src',name:'nguồn có nhạc.mp4'}}]);
  expect(await calls(page,'plugin:dialog|open')).toEqual([]);
- await expect(page.getByRole('status').filter({hasText:'Đang tách nhạc nền từ nguồn có nhạc.mp4: có thể lâu hơn độ dài tệp và chạy sau các việc khác trong Hàng đợi.'})).toBeVisible();
+ await expect(page.getByRole('status').filter({hasText:'Đang tách nhạc nền từ nguồn có nhạc.mp4: có thể lâu hơn độ dài tệp. Xem tiến độ trong Hàng đợi.'})).toBeVisible();
  await page.locator('.topbar').getByRole('button',{name:/^Hàng đợi/}).click();
  await expect(page.locator('article',{hasText:'Tách nhạc nền'})).toContainText('nguồn có nhạc.mp4');
 });

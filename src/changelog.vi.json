@@ -1,4 +1,13 @@
 [
+ {"version": "2.8.0", "date": "2027-01-03", "changes": [
+  "Đọc kỹ: Vang đọc mỗi câu nhiều lần, tự nghe lại rồi giữ bản đúng chữ, đúng dấu nhất. Lâu hơn nhiều lần và có báo trước thời gian; cần nhanh thì chọn “Đọc nhanh”. Lần đầu cần tải gói “Nghe so bản đọc” (333 MB).",
+  "Từ nào đọc mãi vẫn chưa rõ thì được đánh dấu. Nghe thấy ổn thì bấm “Bản này ổn”, chưa ổn thì sửa cách đọc ngay tại đó.",
+  "Khoảng nghỉ giữa các câu và các đoạn dài ngắn khác nhau như người đọc. Bài cũ giữ khoảng nghỉ cũ; muốn đổi thì bấm “Tự nhiên” trong Chỉnh âm.",
+  "Giọng của bạn làm được từ tối đa 20 bản thu (trước đây là 5), có nhiều bản thu thì giống người thật hơn. Giọng đã có thì bấm “Nâng cấp giọng”. Vang cũng báo khi bản thu có nhiều tiếng ồn.",
+  "Chép lời nghe mỗi bản ghi tiếng Việt hai lần rồi ghép lại: trên các bản ghi thử, số chữ sai giảm hơn một nửa với bộ “Nhanh”, khoảng một phần ba với bộ “Chính xác”. Từ chưa chắc được đánh dấu để bạn xem lại. Cần tải thêm một gói 77 MB.",
+  "Đọc đúng hơn số, ngày tháng, đơn vị và chữ viết tắt thường gặp: “25.000đ/c” là “hai mươi lăm nghìn đồng một chiếc”, “đ/c Nam” là “đồng chí Nam”, “5² = 25” là “năm bình phương bằng hai mươi lăm”, chữ P là “pê”.",
+  "Trình đọc màn hình nay đọc các thông báo tự hiện lên, như khi lưu xong giọng hay khi có bản cập nhật."
+ ]},
  {"version": "2.7.0", "date": "2027-01-02", "changes": [
   "Bấm là nghe ngay: trên máy thử, câu đầu phát ra sau khoảng nửa giây thay vì 2,5 giây hoặc lâu hơn, kể cả lúc máy đang bận. Phím đọc ở ứng dụng khác cũng nhanh như vậy sau khi lấy được chữ. Vang giữ sẵn giọng đọc trong bộ nhớ (khoảng 1,3 GB) trên máy từ 16 GB RAM; bật hoặc tắt trong Cài đặt.",
   "Mang giọng của bạn sang máy khác: lưu giọng ra một tệp, rồi mở tệp đó trong Vang ở máy kia.",

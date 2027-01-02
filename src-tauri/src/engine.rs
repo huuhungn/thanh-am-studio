@@ -4,7 +4,7 @@ use std::{fs,io::Write,path::Path};
 
 /// Operations routed to `vang-worker.exe`. An operation of an unreleased bundle is absent, so main stays releasable;
 /// `worker_engines` in the settings can still send a listed operation back to Python.
-pub const RUST_OPS:&[&str]=&["render","download","tts","clone_preview","stt"];
+pub const RUST_OPS:&[&str]=&["render","download","tts","clone_preview","stt","voice_fit"];
 /// The operations a job can run, and so the keys `worker_engines` accepts.
 pub const OPS:&[&str]=&["tts","stt","render","download","clone_preview","separate"];
 /// Exit codes before any `result` or `error` that mean the native worker itself broke: DLL not found, access violation,
@@ -31,7 +31,7 @@ fn native_reference(path:&Value)->bool{
 /// What the native worker can run of a routed operation: `tts` with only preset voices or references in a proven
 /// format (a batch with one other item runs whole on Python), and `clone_preview` of such a reference. Every
 /// `stt` runs natively, speakers included (`vang-diarize.exe`); a result whose diarization child failed
-/// (`DIARIZE_PROCESS`) reruns on Python (`fallback_reason` in runtime.rs).
+/// (`DIARIZE_PROCESS`) reruns on Python unless it was heard twice (`fallback_reason` in runtime.rs).
 pub fn native_can_run(request:&Value)->bool{
  let p=&request["payload"];
  match request["operation"].as_str().unwrap_or(""){
@@ -41,8 +41,8 @@ pub fn native_can_run(request:&Value)->bool{
 }
 
 /// A video is drawn, and the author and cover of an audiobook are written, by the native worker alone: whatever the settings say such a
-/// render runs there, and no failure sends it to Python, which would leave them out.
-pub fn native_only(request:&Value)->bool{let p=&request["payload"];request["operation"]=="render"&&(p["format"]=="mp4"||!p["author"].is_null()||!p["cover_path"].is_null())}
+/// render runs there, and no failure sends it to Python, which would leave them out. Only it can make a voice of many recordings.
+pub fn native_only(request:&Value)->bool{let p=&request["payload"];request["operation"]=="voice_fit"||request["operation"]=="render"&&(p["format"]=="mp4"||!p["author"].is_null()||!p["cover_path"].is_null())}
 
 fn cpu()->String{
  let brand=std::env::var("PROCESSOR_IDENTIFIER").unwrap_or_default();

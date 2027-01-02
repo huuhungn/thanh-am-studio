@@ -1,5 +1,5 @@
 //! `vang-worker.exe`: the native worker. Reads one protocol-v1 request on stdin and writes JSON-lines events on stdout,
-//! like `worker/main.py`. It serves `health`, `probe`, `render`, `download`, `tts`, `clone_preview`, `voice_match` and, built with
+//! like `worker/main.py`. It serves `health`, `probe`, `render`, `download`, `tts`, `clone_preview`, `voice_match`, `voice_fit` and, built with
 //! the STT engine, `stt` and the take checks of `tts`; the other operations arrive in later phases and, until then, never reach this
 //! exe (the desktop does not route them here). `vang-worker serve <seconds>` is the kept reader: it answers one request after another
 //! and keeps the speech engine between them.
@@ -68,8 +68,9 @@ fn serve(request: &Request, out: &Arc<Emitter>, kept: &RefCell<tts::Kept>) -> Re
             tts::clone_preview(payload, &request.output_dir, &|value, message| out.progress(value, message))
         }
         "voice_match" => tts::voice_match(payload, &|value, message| out.progress(value, message)),
+        "voice_fit" => tts::voice_fit(payload, &request.output_dir, &|value, message| out.progress(value, message)),
         #[cfg(feature = "ct2")]
-        "stt" => stt::stt(payload, &|value, message| out.progress(value, message)),
+        "stt" => stt::stt(payload, &request.output_dir, &|value, message| out.progress(value, message)),
         other => {
             Err(WorkerError::py("NotImplementedError", format!("the Rust worker does not implement '{other}' yet")))
         }

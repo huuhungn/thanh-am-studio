@@ -5,8 +5,9 @@
 //! Python's own tables ([`super::pyuni`]). Lengths and indices count code points, as Python's `str` does.
 
 use super::pyuni::{self, is_space};
+use super::spoken::{self, spoken};
 use crate::error::{Result, WorkerError};
-use regex::Regex;
+use regex::{Captures, Regex};
 use sea_g2p_rs::lang::vi::resources::{BRAND_NAMES_VI, CURRENCY_KEY, MEASUREMENT_KEY_VI};
 use sea_g2p_rs::lang::vi::Normalizer;
 use sea_g2p_rs::punc::apply_punc_norm;
@@ -298,8 +299,65 @@ pub fn emotion_split(text: &str) -> Vec<&str> {
 
 /// The normaliser on a text as the app sent it, with the readings of sea-g2p 0.10 that newer versions make worse.
 pub(super) fn normalize(text: &str, norm: &Normalizer, punc_norm: bool) -> String {
-    let text = keep_emphasis(&keep_signs(text)).into_owned();
-    keep_english(&text, normalize_capitals(&text, norm, punc_norm))
+    let longest = if text.split_whitespace().any(|word| word.len() > LONGEST_WORD) { 200 } else { LONGEST };
+    if text.len() > longest {
+        let pieces = pieces(text, longest).into_iter().map(|piece| normalize(piece, norm, punc_norm));
+        return pieces.filter(|piece| !piece.is_empty()).collect::<Vec<_>>().join(" ");
+    }
+    // The normaliser's name of the letter P is "phê"; people say "pê". The word itself ("phê duyệt") waits as "phể", which is no word.
+    let text = spoken(text);
+    let text = words().replace_all(&text, |c: &Captures| match &c[0] {
+        "phê" => "phể".to_string(),
+        "Phê" => "Phể".to_string(),
+        "PHÊ" => "PHỂ".to_string(),
+        word => word.to_string(),
+    });
+    let text = keep_emphasis(&keep_signs(&text)).into_owned();
+    let read = spoken::in_vietnamese(&text, |text| keep_english(text, normalize_capitals(text, norm, punc_norm)));
+    words()
+        .replace_all(&read, |c: &Captures| match &c[0] {
+            "phê" => "pê".to_string(),
+            "phể" => "phê".to_string(),
+            "nghành" => "ngành".to_string(),
+            word => word.to_string(),
+        })
+        .into_owned()
+}
+
+/// Runs of letters: "phê" alone, not in "phểu", "phên" or "Phêrô", but in "cà_phê".
+fn words() -> &'static Regex {
+    static P: OnceLock<Regex> = OnceLock::new();
+    P.get_or_init(|| Regex::new(r"\p{L}+").unwrap())
+}
+
+/// Bytes of a text the normaliser takes at once: its patterns reach their backtrack limit, which is a panic, in a row of numbers of some
+/// 12,000 bytes and in a sentence of some 80,000, and the app sends up to 100,000 characters.
+const LONGEST: usize = 6_000;
+
+/// Without a space they reach it, or take minutes, from some 2,000 bytes on. No word or address is that long.
+const LONGEST_WORD: usize = 1_000;
+
+/// The text cut into pieces of at most `longest` bytes: behind the last sentence of the second half, else a comma, else a space, else anywhere.
+fn pieces(mut text: &str, longest: usize) -> Vec<&str> {
+    let mut out = Vec::new();
+    while text.len() > longest {
+        let end = (0..=longest).rev().find(|at| text.is_char_boundary(*at)).unwrap();
+        let head = &text[..end];
+        let behind = |marks: &[&str]| {
+            marks.iter().filter_map(|m| head.rfind(m)).max().map(|at| at + 1).filter(|at| *at > longest / 2)
+        };
+        let cut = behind(&[". ", "! ", "? ", "\n"])
+            .or(behind(&[", "]))
+            .or(head.rfind(' '))
+            .filter(|at| *at > 0)
+            .unwrap_or(head.len());
+        // Not inside <en> tags.
+        let open = head[..cut].rfind("<en>").filter(|at| *at > 0 && !head[*at..cut].contains("</en>"));
+        out.push(&text[..open.unwrap_or(cut)]);
+        text = &text[open.unwrap_or(cut)..];
+    }
+    out.push(text);
+    out
 }
 
 /// The sentences as the normaliser parts them to tell a line in capitals; a quote or a bracket may hold several.
@@ -420,16 +478,14 @@ fn keep_signs(text: &str) -> String {
     tagged.replace_all(&kept, |_: &regex::Captures| spans.next().map_or("", |m| m.as_str())).into_owned()
 }
 
-/// Since 0.13 "Đ/c" is always an address; 0.10 read only "đ/c" as one. Here "Đ/c" is an address before a colon, a number or a word of an
-/// address ("Đ/c số 5 Lê Lợi"), and reads as in 0.10 before a person ("Đ/c Nguyễn Văn A", "Đ/c Huyện ủy viên"). Glued to an amount it is a
-/// price for one ("25.000đ/c"), which both versions get wrong. So is the "P/S:" of a postscript, read as a unit.
+/// Since 0.13 "Đ/c" is always an address (a person's is "đồng chí" by now: `spoken`), and the "P/S:" of a postscript is read as a unit.
 fn keep_slashes(text: &str) -> Cow<'_, str> {
     static P: OnceLock<Regex> = OnceLock::new();
     let rule = P.get_or_init(|| {
         Regex::new(concat!(
-            r"(?i)(?:(\dk?)|\b)(đ/c)(?:(?:\s+\p{L}+){1,2}\s+(?:ủy|uỷ|đội|đoàn|trưởng)\b|(\s*[:\d]|\s+(?:(?:số|đại lộ|ngõ|ngách|hẻm|phường|xã|",
+            r"(?i)(?:(\dk?)|\b)(đ/c)(?:(\s*[:\d]|\s+(?:(?:số|đại lộ|ngõ|ngách|hẻm|phường|xã|",
             r"thị trấn|thị xã|thôn|ấp|xóm|khu|tòa|toà|tầng|quận|huyện|thành phố|chung cư|tp|kcn|kđt|kdc)\b|(?:lô|kiệt|km|ql)\s*\p{L}{0,2}\d|",
-            r"(?:đường|phố|tỉnh)\s+(?:số|(?-i:[\p{Lu}\d]))))|\b)|\bp/s(\s*:)|(?-i:_đ/c(?:\b|_|\d)|đ/c_)", // also names of people: "Đ/c Tỉnh phát biểu"
+            r"(?:đường|phố|tỉnh)\s+(?:số|(?-i:[\p{Lu}\d]))))|\b)|\bp/s(\s*:)|(?-i:_đ/c(?:\b|_|\d)|đ/c_)",
         ))
         .unwrap()
     });
@@ -444,9 +500,7 @@ fn keep_slashes(text: &str) -> Cow<'_, str> {
         match (c.get(1), c.get(3)) {
             (Some(digit), _) => format!("{} đồng/c{rest}", digit.as_str()),
             (_, Some(address)) if &c[2] == "đ/c" => format!("đ/c {}", address.as_str().trim_start()), // "đ/c5"
-            (_, Some(_)) => c[0].to_string(),
-            _ if &c[2] == "đ/c" => c[0].to_string(),
-            _ => format!("_đ trên xê{rest}"), // "5 đ" would be an amount
+            _ => c[0].to_string(),
         }
     })
 }
@@ -598,7 +652,7 @@ fn normalize_sentence_keep_cues(sentence: &str, norm: &Normalizer) -> String {
 pub(super) fn normalized_sentences_by_para(text: &str, keep_cues: bool, norm: &Normalizer) -> Vec<Vec<String>> {
     let mut out = Vec::new();
     for para in patterns().newline.split(text).filter(|p| !pyuni::strip(p).is_empty()) {
-        let sentences = split_into_sentences(para);
+        let sentences = split_into_sentences(&spoken(para));
         if sentences.is_empty() {
             continue;
         }
@@ -724,8 +778,8 @@ fn minor_punct_split(sentence: &str) -> Vec<&str> {
     parts
 }
 
-/// `pack_sentences_into_chunks(sentences, max_chars)`.
-fn pack_sentences_into_chunks(sentences: &[String], max_chars: usize) -> Vec<String> {
+/// `pack_sentences_into_chunks(sentences, max_chars)`; `seam` is the space put between two sentences.
+fn pack_sentences_into_chunks(sentences: &[String], max_chars: usize, seam: char) -> Vec<String> {
     let mut final_chunks: Vec<String> = Vec::new();
     let mut buffer = String::new();
     for sentence in sentences {
@@ -759,7 +813,7 @@ fn pack_sentences_into_chunks(sentences: &[String], max_chars: usize) -> Vec<Str
         } else if !buffer.is_empty() && !fits(pyuni::len(&buffer), pyuni::len(sentence), max_chars) {
             final_chunks.push(std::mem::replace(&mut buffer, sentence.to_string()));
         } else {
-            buffer = if buffer.is_empty() { sentence.to_string() } else { format!("{buffer} {sentence}") };
+            buffer = if buffer.is_empty() { sentence.to_string() } else { format!("{buffer}{seam}{sentence}") };
         }
     }
     if !buffer.is_empty() {
@@ -781,9 +835,14 @@ pub fn strip_frame_markup(s: &str) -> String {
     patterns().frame_markup.replace_all(s, "").into_owned()
 }
 
+/// `s` without emotion tokens.
+pub fn strip_emotions(s: &str) -> String {
+    patterns().emotion_token.replace_all(s, "").into_owned()
+}
+
 /// `_effective_len(chunk)`.
 fn effective_len(chunk: &str) -> usize {
-    pyuni::len(pyuni::strip(&patterns().emotion_token.replace_all(chunk, "")))
+    pyuni::len(pyuni::strip(&strip_emotions(chunk)))
 }
 
 /// `_merge_short_chunks(chunks, gaps, min_chars)`.
@@ -821,16 +880,40 @@ fn merge_short_chunks(
     (chunks, gaps)
 }
 
+/// The space between two sentences of a chunk that is to be taken apart again. It is white space to the rules for punctuation.
+const SEAM: char = '\u{2029}';
+
+/// The sentences of a finished chunk, each on its own when it is long enough, so that every sentence gets the best of its own readings.
+/// The chunk is only cut, so the voice gets the same words and marks as in a quick reading.
+fn sentences_alone(chunk: &str) -> Vec<String> {
+    // The front end applies the rules for punctuation once more, which would change the marks of some sentences that stand alone.
+    let holds = |s: &str| effective_len(s) >= 20 && classify_gap(s) == "sentence" && apply_punc_norm(s) == s;
+    let mut alone: Vec<String> = Vec::new();
+    for s in chunk.split(SEAM) {
+        let words = s.split(' ').filter(|w| w.contains(char::is_alphanumeric)).count();
+        match alone.last_mut() {
+            // A full stop after one or two words becomes a comma where a text begins with them.
+            Some(last) if !holds(last) || (words < 3 && s.ends_with('.')) => *last = format!("{last} {s}"),
+            _ => alone.push(s.to_string()),
+        }
+    }
+    while alone.len() > 1 && !alone.last().is_some_and(|s| holds(s)) {
+        let end = alone.pop().unwrap_or_default();
+        alone.last_mut().unwrap().push_str(&format!(" {end}"));
+    }
+    alone
+}
+
 /// `normalize_to_chunks_v3_with_gaps(text, max_chars=256, min_chunk_chars=20)`: the chunks the engine reads and the boundary kind after
-/// each (`para`, `sentence`, `minor`).
-pub fn chunks_with_gaps(text: &str, norm: &Normalizer) -> (Vec<String>, Vec<&'static str>) {
+/// each (`para`, `sentence`, `minor`). `alone`: a chunk for every sentence that is long enough.
+pub fn chunks_with_gaps(text: &str, norm: &Normalizer, alone: bool) -> (Vec<String>, Vec<&'static str>) {
     if text.is_empty() {
         return (Vec::new(), Vec::new());
     }
     let keep_cues = text.contains('[') || text.contains("<|emotion_");
     let (mut chunks, mut gaps): (Vec<String>, Vec<&'static str>) = (Vec::new(), Vec::new());
     for sentences in normalized_sentences_by_para(text, keep_cues, norm) {
-        let para_chunks = pack_sentences_into_chunks(&sentences, 256);
+        let para_chunks = pack_sentences_into_chunks(&sentences, 256, if alone { SEAM } else { ' ' });
         if para_chunks.is_empty() {
             continue;
         }
@@ -846,12 +929,103 @@ pub fn chunks_with_gaps(text: &str, norm: &Normalizer) -> (Vec<String>, Vec<&'st
     }
     let chunks: Vec<String> = chunks.iter().map(|c| apply_punc_norm(c)).collect();
     let gaps = gaps.iter().enumerate().map(|(i, &g)| if g == "para" { g } else { classify_gap(&chunks[i]) }).collect();
-    merge_short_chunks(chunks, gaps, 20)
+    let (chunks, gaps) = merge_short_chunks(chunks, gaps, 20);
+    if !alone {
+        return (chunks, gaps);
+    }
+    let (mut cut, mut between) = (Vec::new(), Vec::new());
+    for (i, chunk) in chunks.iter().enumerate() {
+        let whole = chunk.replace(SEAM, " ");
+        let sentences = Some(sentences_alone(chunk))
+            // How a lone letter or digit is read hangs on the words around it: such a chunk is read as in a quick reading.
+            .filter(|s| {
+                s.iter().map(|s| normalize(s, norm, true)).collect::<Vec<_>>().join(" ")
+                    == normalize(&whole, norm, true)
+            })
+            .unwrap_or(vec![whole]);
+        between.extend(vec!["sentence"; sentences.len() - 1]);
+        between.extend(gaps.get(i));
+        cut.extend(sentences);
+    }
+    (cut, between)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn norm() -> Normalizer {
+        Normalizer::new("vi", None)
+    }
+
+    #[test]
+    fn what_a_listener_writes_in_letters_or_digits_is_compared_as_it_is_read() {
+        let norm = norm();
+        let speak = |t: &str| normalize(t, &norm, false);
+        let missed = |heard: &str, speak: Option<&dyn Fn(&str) -> String>| {
+            crate::tts::check::missed_words("bản pê đê ép này dài mười lăm trang.", heard, &Default::default(), speak)
+                .words
+        };
+        assert!(missed("Bản PDF này dài 15 trang.", Some(&speak)).is_empty());
+        assert!(!missed("Bản PDF này dài 15 trang.", None).is_empty(), "as written they differ");
+        assert_eq!(missed("Bản PDF này dài 15 bang.", Some(&speak)), ["trang"]);
+    }
+
+    #[test]
+    fn a_short_form_before_a_name_does_not_end_the_sentence() {
+        let norm = norm();
+        let alone = |t: &str| chunks_with_gaps(t, &norm, true).0;
+        for (text, read) in [
+            ("Tôi sống ở TP. HCM từ nhỏ.", "tôi sống ở thành phố hồ chí minh từ nhỏ."),
+            ("Chị Lan sống ở Tp. Thủ Đức.", "chị lan sống ở thành phố thủ đức."),
+            ("Gặp TS. Nguyễn Văn An ở phòng bên.", "gặp tiến sĩ nguyễn văn an ở phòng bên."),
+            ("PGS. TS. Lê Văn Bình dạy lớp này.", "phó giáo sư tiến sĩ lê văn bình dạy lớp này."),
+            ("PGS.TS. Lê Văn Bình dạy lớp này.", "phó giáo sư tiến sĩ lê văn bình dạy lớp này."),
+            ("Mời ThS. Hoa và BS. Minh vào phòng họp.", "mời thạc sĩ hoa và bác sĩ minh vào phòng họp."),
+            ("Nhà tôi ở P. 5, Q. 1 từ lâu rồi.", "nhà tôi ở phường năm, quận một từ lâu rồi."),
+            ("Nhà tôi ở Q. Bình Thạnh từ lâu rồi.", "nhà tôi ở quận bình thạnh từ lâu rồi."),
+        ] {
+            assert_eq!(alone(text), [read], "{text}");
+        }
+        // Initials and the end of a sentence stay what they are.
+        assert_eq!(alone("Hôm đó tôi đã gặp bà P. Sau đó tôi đi về nhà ngay.").len(), 2);
+        assert_eq!(alone("Năm ngoái anh ấy nhận bằng TS. Hôm sau anh về quê thăm mẹ.").len(), 2);
+        assert_eq!(alone("Tôi sống ở TP. Năm ngoái tôi mới về quê.").len(), 2);
+        assert_eq!(alone("Năm ngoái anh ấy đã là TS. rồi.").len(), 1);
+        assert_eq!(alone("Cô ấy vừa nhận bằng ThS.\nChúng tôi đến chúc mừng cô ấy.").len(), 2);
+    }
+
+    #[test]
+    fn sentences_read_alone_keep_the_words_and_marks_of_a_quick_reading() {
+        let norm = norm();
+        let alone = |t: &str| chunks_with_gaps(t, &norm, true);
+        let (two, gaps) = alone("Hôm nay trời rất đẹp. Chúng ta đi chơi nhé!");
+        assert_eq!(
+            (two, gaps),
+            (vec!["hôm nay trời rất đẹp.".into(), "chúng ta đi chơi nhé!".into()], vec!["sentence"])
+        );
+        assert_eq!(alone("Sao? Anh không biết chuyện đó à?").0, ["sao? anh không biết chuyện đó à?"]);
+        for text in [
+            "Sao? Anh không biết chuyện đó à?",
+            "Trời ơi! Con làm vỡ cái bình của bà rồi.",
+            "Anh đi đâu đấy? Em đang tìm anh",
+            "Mẹ về rồi! Các con ra mở cửa",
+            "Cô ngẩng lên, rồi cười. Em ăn cơm chưa? Tôi lắc đầu, chẳng biết nói gì.",
+            "– Thật không?\n– Thật mà! Em nói dối anh làm gì...\n– Thôi… Anh tin em.",
+            "Chuyện nghiêm trọng thế? Vậy mà không ai nói gì với tôi cả. Ừ. Thôi, về.",
+            "1. Mở hộp ra. 2. Lắp pin vào… Xong!",
+            "Chúng ta bắt đầu ngay bây giờ nhé! Thôi. Vâng ạ! Anh đi đâu đấy? Em đây. Con chào bà ạ!",
+            "Ca khúc thứ hai là bài này. ... Sau đó tới phần của chị ấy.",
+            "Chúng ta bắt đầu ngay bây giờ nhé! Segment S went with the take.",
+            &format!("{}. Xong chưa? Xong rồi!", ["một hai ba"; 60].join(", ")),
+        ] {
+            // What the front end makes of the chunks: it normalises each once more, with its own rules for the marks.
+            let said = |c: &[String]| c.iter().map(|c| normalize(c, &norm, true)).collect::<Vec<_>>().join(" ");
+            let (quick, careful) = (chunks_with_gaps(text, &norm, false), alone(text));
+            assert_eq!(said(&careful.0), said(&quick.0), "{text}");
+            assert_eq!(careful.0.len(), careful.1.len() + 1);
+        }
+    }
 
     #[test]
     fn token_cap_counts_code_points_between_python_whitespace() {
@@ -883,21 +1057,26 @@ mod tests {
             ("INBOX ZALO ĐỂ NHẬN VOUCHER", "inbox da lô để nhận voucher"),
             (
                 "Mua ngay. FLASH SALE ZALO PAY + MOMO! Nhanh tay lên.",
-                "mua ngay. ép lờ a ét hát ét a lờ e da lô pay cộng mô mô! nhanh tay lên",
+                "mua ngay. flash sale da lô pay cộng mô mô! nhanh tay lên",
             ),
             ("\"FLASH SALE ZALOPAY! Mua ngay hôm nay.\"", "flash sale da lô pay! mua ngay hôm nay"),
             ("(HIGHLANDS COFFEE. Chi nhánh Quận 1.)", "highlands coffee. chi nhánh quận một"),
             (
                 "\"SALE 50% ZALOPAY! MUA HIGHLANDS COFFEE NGAY!\"",
-                "ét a lờ e năm mươi phần trăm da lô pay! mua highlands coffee ngay!",
+                "sale năm mươi phần trăm da lô pay! mua highlands coffee ngay!",
             ),
             ("__SALE ZALOPAY__", "sale zalopay"),
             ("VNPAY QR", "vê en pay qr"),
-            ("ATM TPBANK", "atm tê phê bank"),
+            ("ATM TPBANK", "atm tê pê bank"),
+            ("Phê duyệt file PDF, cà phê phin, cái phễu", "phê duyệt file pê đê ép, cà phê phin, cái phễu"),
+            ("CÀ PHÊ VÀ PV PHÊRÔ", "cà phê và pv phêrô"),
             ("\"FLASH SALE ZALOPAY… Mua ngay hôm nay.\"", "flash sale da lô pay. mua ngay hôm nay"),
             ("_SALE_ mua ngay", "sale mua ngay"),
             ("__CTKM THÁNG 5__ mua ngay", "ctkm tháng năm mua ngay"),
-            ("P/S: nhớ nhé", "phê ét, nhớ nhé"),
+            ("P/S: nhớ nhé", "pê ét, nhớ nhé"),
+            ("Cái phểu, họ Phểu, rau phên", "cái phểu, họ phểu, rau phên"),
+            ("cà_phê", "cà phê"),
+            ("Máy in HP và kem P/S", "máy in hát pê và kem pê ét"),
             // an emphasis neither spells a word out nor makes the numbers English
             ("_SALE_ 50% mua ngay", "sale năm mươi phần trăm mua ngay"),
             ("_ÁO SƠMI_ giảm 50%", "áo sơmi giảm năm mươi phần trăm"),
@@ -905,7 +1084,7 @@ mod tests {
             ("IPHONE 15 _TPHCM_", "iphone mười lăm tphcm"),
             ("_Flash sale_ 50% mua ngay", "flash sale năm mươi phần trăm mua ngay"),
             ("_BEST-SELLER_ 50% mua ngay", "best seller năm mươi phần trăm mua ngay"),
-            ("_Zalo_ 50% mua ngay", "<en>zalo</en> năm mươi phần trăm mua ngay"),
+            ("_Zalo_ 50% mua ngay", "zalo năm mươi phần trăm mua ngay"),
             ("Khuyến mãi _ZALOPAY_ mua ngay", "khuyến mãi zalopay mua ngay"),
             ("IPHONE 15 _256 GB_ GIÁ TỐT", "iphone mười lăm hai trăm năm mươi sáu gb giá tốt"),
             ("_Nguồn: bao.vn/the-thao_", "nguồn, bao chấm vê nờ gạch chéo the gạch nối thao gạch dưới"),
@@ -922,29 +1101,29 @@ mod tests {
             ),
             ("Shop ở _đ/c12 Nguyễn Huệ_ nhé", "shop ở địa chỉ mười hai nguyễn huệ nhé"),
             ("_SALE_.mua ngay hôm nay", "sale. mua ngay hôm nay"),
-            ("__init__.py là tệp đầu tiên", "init chấm phê y là tệp đầu tiên"),
+            ("__init__.py là tệp đầu tiên", "init chấm pê y là tệp đầu tiên"),
             ("THE VIETTEL APP IS FAST", "<en>the</en> việt theo app is fast"),
             ("Dịch câu: I use the Zalo app", "dịch câu, i use <en>the</en> da lô app"),
-            ("Làm the TPBank miễn phí", "làm the tê phê bank miễn phí"),
+            ("Làm the TPBank miễn phí", "làm the tê pê bank miễn phí"),
             ("Nghe <en>over the highlands</en> nhé", "nghe <en>over the highlands</en> nhé"),
             ("Open the Zalo Pay app on my phone", "open the <en>zalo</en> <en>pay</en> app on my phone"),
             ("CSKH ZALO", "cskh da lô"),
             ("ZALOPAY TP.HCM", "da lô pay thành phố hồ chí minh"),
-            ("SALE 50% ZALOPAY", "ét a lờ e năm mươi phần trăm da lô pay"),
+            ("SALE 50% ZALOPAY", "sale năm mươi phần trăm da lô pay"),
             ("ZALO.ME/SHOP", "<en>z a l o</en> chấm <en>m e</en> gạch <en>s h o p</en>"),
             ("FLASH SALE SHOPEE", "flash sale shopee"),
             ("Flash sale ZaloPay", "flash sale <en>zalo</en> <en>pay</en>"),
-            ("Đ/c Nguyễn Văn A - Bí thư", "đ trên xê nguyễn văn a, bí thư"),
-            ("Đ/c Bí thư", "đ trên xê bí thư"),
-            ("Đ/c Huyện ủy viên", "đ trên xê huyện ủy viên"),
-            ("Đ/c Tỉnh phát biểu", "đ trên xê tỉnh phát biểu"),
-            ("Tổ 5 Đ/c Nam", "tổ năm đ trên xê nam"),
-            ("gặp đ/c Nam", "gặp địa chỉ nam"),
+            ("Đ/c Nguyễn Văn A - Bí thư", "đồng chí nguyễn văn a, bí thư"),
+            ("Đ/c Bí thư", "đồng chí bí thư"),
+            ("Đ/c Huyện ủy viên", "đồng chí huyện ủy viên"),
+            ("Đ/c Tỉnh phát biểu", "đồng chí tỉnh phát biểu"),
+            ("Tổ 5 Đ/c Nam", "tổ năm đồng chí nam"),
+            ("gặp đ/c Nam", "gặp đồng chí nam"),
             ("Đ/c: 5 Lê Lợi", "địa chỉ, năm lê lợi"),
             ("Đ/c số 5 Lê Lợi", "địa chỉ số năm lê lợi"),
             ("Đ/C TỈNH LONG AN", "địa chỉ tỉnh long an"),
             ("đ/c5 Lê Lợi", "địa chỉ năm lê lợi"),
-            ("Áo 25.000đ/c", "áo hai mươi lăm nghìn đồng trên xê"),
+            ("Áo 25.000đ/c", "áo hai mươi lăm nghìn đồng một chiếc"),
         ] {
             let read = normalized_sentences_by_para(text, true, &norm).concat().join(" ");
             assert_eq!(read.trim_end_matches('.'), want, "{text}");
@@ -968,11 +1147,12 @@ mod tests {
             ("Áo sơ mi -15 USD", "áo sơ mi mười lăm <en>u s d</en>"),
             ("Màn hình -16:9", "màn hình mười sáu trên chín"),
             ("Lịch: \u{2212} 5-7 người", "lịch, năm đến bảy người"),
-            ("Nghỉ -5' rồi chạy", "nghỉ năm phẩy rồi chạy"),
-            ("Nghỉ -45' rồi chạy", "nghỉ âm bốn mươi lăm phẩy rồi chạy"),
+            ("Nghỉ -5' rồi chạy", "nghỉ năm phút rồi chạy"),
+            ("Nghỉ -45' rồi chạy", "nghỉ bốn mươi lăm phút rồi chạy"),
+            ("Kinh độ -45' tây", "kinh độ âm bốn mươi lăm phút tây"),
             ("Sale 10/10 -$5", "sale mười trên mười năm <en>u s d</en>"),
             ("Mở bán -5—10 kg", "mở bán, năm đến mười ki lô gam"),
-            ("Lucretius (98?-55 TCN)", "lucretius, chín mươi tám? năm mươi lăm tê xê nờ"),
+            ("Lucretius (98?-55 TCN)", "lucretius, chín mươi tám? năm mươi lăm trước công nguyên"),
             ("Nước muối 0,9%-10 chai", "nước muối không phẩy chín phần trăm mười chai"),
             ("lịch 1-5 tuần này", "lịch ngày một tháng năm tuần này"),
             ("xuống -5", "xuống âm năm"),
@@ -1031,7 +1211,7 @@ mod tests {
             ("Khách (5-10)*85.000đ", "khách, năm đến mười, sao tám mươi lăm nghìn đồng"),
             (r"Mở D:\Data\*.xlsx", "mở đê hai chấm gạch chéo data sao. xlsx"),
             (r"Mở D:\Hình\*.jpg và *.png", "mở đê, hình sao. jpg và sao. png"),
-            ("Xoá /tmp/** ngay", "xoá gạch chéo tê mờ phê trên sao sao ngay"),
+            ("Xoá /tmp/** ngay", "xoá gạch chéo tê mờ pê trên sao sao ngay"),
             ("Xem src/**/*.ts nhé", "xem src trên sao sao trên sao. ts nhé"),
             ("Xem /tmp/*.log, *.txt", "xem slash tmp trên sao. log, sao. txt"),
             ("Xem (/var/log/*.log) ở trang 5-7", "xem, gạch chéo var gạch chéo log trên sao. log, ở trang năm đến bảy"),
@@ -1075,6 +1255,30 @@ mod tests {
         assert_eq!(split_pauses("Hôm nay [nghỉ abc], trời").unwrap().0, [("Hôm nay, trời".to_string(), 0.0)]);
         assert_eq!(split_pauses("[nghỉ 1s]").unwrap_err().message, "Đoạn chỉ có khoảng nghỉ, chưa có lời để đọc.");
         assert_eq!(split_pauses("A [nghỉ 0] B").unwrap_err().message, "Khoảng nghỉ phải từ 0,05 đến 10 giây.");
+    }
+
+    /// The normaliser panics in a sentence of some 80,000 characters, and from 20,000 on without a space.
+    #[test]
+    fn a_very_long_sentence_is_read_in_pieces() {
+        let text = format!("một hai, {}", "ba bốn ".repeat(5));
+        for longest in 8..text.len() + 1 {
+            assert_eq!(pieces(&text, longest).concat(), text);
+            assert!(pieces(&text, longest).iter().all(|p| !p.is_empty() && p.len() <= longest));
+        }
+        assert_eq!(pieces("một hai, ba bốn năm", 14), ["một hai,", " ba bốn năm"]);
+        assert_eq!(pieces("một hai. ba, bốn năm", 19), ["một hai.", " ba, bốn năm"]);
+        assert_eq!(pieces("aaaa <en>bb cc</en> d", 14), ["aaaa ", "<en>bb", " cc</en> d"]);
+        let sp = crate::tts::site_packages().join("sea_g2p").join("sea_g2p.bin");
+        if !sp.is_file() {
+            return; // the normaliser needs the runtime's dictionary (parity.yml runs this)
+        }
+        let norm = Normalizer::new("vi", sp.to_str());
+        // v2.7.0 panicked in each.
+        let words = normalize(&"12 ".repeat(5_000), &norm, false);
+        assert_eq!(words.matches("mười hai").count(), 5_000);
+        for unit in ["a-b", "1.", "1,", "/", "ab."] {
+            normalize(&unit.repeat(4_500 / unit.len()), &norm, false);
+        }
     }
 
     /// Long runs that a backtracking engine retries at every position (CI row P1 found `a` + spaces + `bê`); answers from Python.

@@ -26,6 +26,8 @@ const LINKED:&str=r"|(?:từ|đến|tới|và|hay|là|còn|xuống|bằng)[ \t]+
 const MEASURE:&str=r"(?:(?:lỗ|biển|thay đổi|biến động)(?:[ \t]+|[ \t]*[:(][ \t]*)|(?:lệch|độ sâu|độ cao|mực nước|số dư|nhuận|sai số|cân bằng dịch)(?:[ \t]+|(?:[ \t]+\p{L}+){0,4}[ \t]*[:(][ \t]*))";
 const LOOSE:&str=r"(?<![\p{L}\p{M}\d.,/_–—)%°²³-])(?<!\d[ \t]?(?!(?:đến|tới|và|hay|là|còn)[ \t])[\p{L}°%²³$€]{0,4}[ \t])";
 const MARK_AHEAD:&str=r"(?=\[[^\]]{0,60}\])";
+const SUM:&str="[=+×÷≈≠≤≥±√]";
+const POWER_NUM:&str=r"(?<![\p{L}\p{M}\p{N}.,/:_])(?!(?:1[5-9]|20)\d\d[²³])\d{1,4}(?:[.,]\d{1,2})?|(?<![\p{L}\p{M}])[A-Z]{1,2}";
 pub const NARRATOR:&str="Người dẫn";
 /// Characters a segment holds at most, counted as JavaScript does (UTF-16 units).
 const MAX:usize=500;
@@ -45,8 +47,20 @@ fn has(re:&Regex,s:&str)->bool{re.find(s).is_some()}
 // ---- What the engine is given to say ---------------------------------------------------------------------------------------------------
 fn pause()->&'static Regex{re!("iu",PAUSE)}
 fn spoken_text(s:&str)->String{trim(&collapse(&put(re!("iu",CUE),&put(pause(),s," ")," "))).to_string()}
+/// What stands for a break between scenes until `chunks` has marked the one before it.
+const SCENE:&str="⁂";
+fn scene_break()->&'static Regex{re!("mu",r"^[ \t]*(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,}|⁂)[ \t\r]*$")}
+fn read_powers(s:&str)->String{
+ if !s.contains(['²','³']){return s.into()}
+ let s=put(re!("u",r"(?<=(?<![\p{L}\p{M}])m\/s)²"),s," bình phương");
+ let power=re!("u","(?:(?:",POWER_NUM,r")(?=[²³][ \t]{0,3}(?:",SUM,"|[−–-]))|(?<=",SUM,r"[ \t]{0,3}|[ \t][−–-][ \t]{1,3})(?!\d{3})(?:",POWER_NUM,r")|(?<![\p{L}\p{M}])[a-ln-zα-ω]|(?<=",SUM,r"[ \t]{0,3}[\d.,/½]{0,6}[ \t]?)(?![cdk]?m[²³])[a-zα-ω]{2,3}|(?<=[+×÷−–-][ \t]{0,3}[\p{L}\d]{1,6}[ \t]{0,3}|\([a-zα-ω\d]{1,3})\))[²³](?![¹²³⁰⁴-⁹])(?=([\p{L}\p{N}(])?)");
+ sub(re!("mu",r"^[^\n]*[²³][^\n]*$"),&s,|line|if !has(re!("u",r"[^\s=+][ \t]{0,3}",SUM,"|√"),&line(0)){line(0)}else{sub(power,&line(0),|g|{
+  let m=g(0);let (base,square)=m.strip_suffix('²').map_or_else(||(m.trim_end_matches('³'),false),|b|(b,true));
+  let base=if has(re!("u","^[a-zα-ω]+$"),base){base.chars().map(String::from).collect::<Vec<_>>().join(" ")}else{base.into()};
+  format!("{base} {}{}",if square{"bình phương"}else{"mũ ba"},if g(1).is_empty(){""}else{" "})})})
+}
 fn strip_book(s:&str)->String{
- let s=put(re!("mu",r"^[ \t]*(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,}|⁂)[ \t\r]*$"),s,"");
+ let s=put(scene_break(),&read_powers(s),"");
  let s=put(re!("u",r#"(?<=[\p{L}\p{N}.,;:!?"'”’…)])\[\d{1,3}\]"#),&s,"");
  put(re!("u",r"[¹⁰⁴-⁹]|(?<!(?<![\p{L}\p{M}])[kcdm]?m)[²³]"),&s,"")
 }
@@ -142,6 +156,7 @@ fn read_ranges(s:&str)->String{
 }
 fn normalize_spoken(s:&str,dictionary:&Dictionary)->String{
  let s=dictionary.apply(&strip_markup(&nfc(s)));
+ let s=sub(re!("iu",r"(?<![\p{L}\p{M}])((?:mỗi[ \t]+(?:câu|ý|bài)[ \t]+\(?|(?:câu|ý|bài)[ \t]+\d{1,2}[ \t]*[(:][ \t]*)(?:10|\d(?:[.,]\d{1,2})?))[ \t]?đ(?![\p{L}\p{M}\d/])"),&s,|g|format!("{} điểm",g(1)));
  let s=sub(re!("imu",r"(?=\p{L})(?<![\p{L}\p{M}])(?<!(?:mỗi|giá|đóng)[ \t]+)((?:(size)|combo|gói|set|mẫu|deal|sp|sản phẩm|(?<=(?:^|[^\p{L}\p{M}\d \t])[ \t]*)(?:mã|loại|bộ|hộp|hạng|phòng|bàn|món|phần|lô|căn))[ \t]+(?:số[ \t]+)?(\d{1,2}))[ \t]+[-–—][ \t]+(?=(\d+)(?:([.,]\d{3})+|[.,]\d{1,2})?[ \t]*(?:k|nghìn|ngàn|tr|triệu|tỷ|tỉ|[đ₫]|đồng)(?![\p{L}\p{M}]))"),&s,|g|{
   let (n,price)=(g(3).parse::<f64>().unwrap_or(0.),g(4).parse::<f64>().unwrap_or(0.));if !g(2).is_empty()||!g(5).is_empty()||price<n||price>10.*n{format!("{}, ",g(1))}else{g(0)}});
  let s=if s.contains('\u{2212}'){put(re!("u",r"\u2212(?<=(?:[\d)%°²³][ \t]*|[\p{L}\p{M}])\u2212|[\p{L}\p{M}][ \t]+\u2212(?=[ \t]))"),&s,"-")}else{s};let s=read_ranges(&read_numbers(&s));
@@ -154,7 +169,7 @@ fn normalize_spoken(s:&str,dictionary:&Dictionary)->String{
  let s=if s.contains('-'){put(re!("iu",r"(?=-\d)(?<=\p{L}[\p{L}\p{M}\d]*[ \t]+)(?<!(?<![\p{L}\p{M}])(?:",MEASURE,r"|(?:từ|đến|tới|là|còn|xuống|bằng)[ \t]+))-(?=\d+\s*kg\b(?!",UNIT_TAIL,"))"),&s,"")}else{s};
  let s=sub(re!("iu",r"\b(\d+(?:[.,]\d+)?)\s*kg\b(?!",UNIT_TAIL,")"),&s,|g|format!("{} ki lô gam",g(1)));
  let s=sub(re!("iu",r"\b(\d+(?:[.,]\d+)?)\s*km\b(?!",UNIT_TAIL,")"),&s,|g|format!("{} ki lô mét",g(1)));
- let s=sub(re!("u",r"(?<!\p{L})(\d?)\s*đ\/(c\p{L}+)"),&s,|g|format!("{}{}đồng trên {}",g(1),if g(1).is_empty(){""}else{" "},if g(2)=="cp"{"cổ phiếu".into()}else{g(2)}));
+ let s=sub(re!("u",r"(?<!\p{L})(\d?)\s*đ\/(c\p{L}+)"),&s,|g|match(g(1),g(2)){(d,u)if u=="cp"=>format!("{d}{}đồng trên cổ phiếu",if d.is_empty(){""}else{" "}),(d,u)if d.is_empty()=>format!("đồng trên {u}"),(d,u)=>format!("{d} đồng/{u}")});
  let s=put(re!("u",r"(?<![\p{L}\d])[-\u2212](?=\d+,\d|\d[\d.,]*\s*đ(?!\p{L}))"),&s,"âm ");
  let s=sub(re!("u",r"(?<![\p{L}\d.,])(\d[\d.,]*)k(?![\p{L}\d])"),&s,|g|format!("{} nghìn",g(1)));
  let s=sub(re!("u",r"(?<![\p{L}\d.,])(\d+)[.,](\d+)B(?![\p{L}\d])"),&s,|g|format!("{},{} tỷ",g(1),g(2)));
@@ -172,10 +187,11 @@ fn split_words(s:&str)->Vec<String>{
  if !current.is_empty(){out.push(current);}out
 }
 /// Each line is a paragraph; its sentences are packed up to `MAX` characters and only an over-long sentence is cut, at a word.
+fn sentence_end()->&'static Regex{re!("u",r#"(?<=[.!?…]["'”’)\]]*)\s+"#)}
 fn split_text(s:&str)->Vec<String>{
  let mut out=Vec::new();
  for para in trim(s).split('\n'){let para=collapse(trim(para));let (mut current,mut at,mut sentences)=(String::new(),0,Vec::new());
-  for m in re!("u",r#"(?<=[.!?…]["'”’)\]]*)\s+"#).find_iter(&para){sentences.push(&para[at..m.start()]);at=m.end();}sentences.push(&para[at..]);
+  for m in sentence_end().find_iter(&para){sentences.push(&para[at..m.start()]);at=m.end();}sentences.push(&para[at..]);
   for sentence in sentences.into_iter().filter(|s|!s.is_empty()){
    if !current.is_empty()&&len(&current)+1+len(sentence)<=MAX{current.push(' ');current.push_str(sentence);continue}
    if !current.is_empty(){out.push(std::mem::take(&mut current));}
@@ -183,7 +199,8 @@ fn split_text(s:&str)->Vec<String>{
   if !current.is_empty(){out.push(current);}}
  out
 }
-#[derive(Debug,Clone,PartialEq)] pub struct Chunk{pub speaker:String,pub text:String,pub chapter:Option<String>}
+#[derive(Debug,Clone,PartialEq)] pub struct Chunk{pub speaker:String,pub text:String,pub chapter:Option<String>,/// A break between scenes follows.
+ pub scene:bool}
 fn chapter()->&'static Regex{re!("i",r"^\s*\[\s*P(\d+)\s*\](.*)$")}
 /// `LABEL` of src/domain.ts, which is written out here so that a line with very many spaces takes one pass.
 #[cfg(test)] const LABEL:&str=r"^\s*(?:\[([^\][:\n]+)\]|([^:[\]\n]{1,30}?))\s*[:：](?!\/\/)\s*(.*)$";
@@ -210,6 +227,7 @@ pub fn chunks(text:&str,book:bool)->Vec<Chunk>{
  for (i,l) in text.split('\n').enumerate(){let l=if i<ends{l.strip_suffix('\r').unwrap_or(l)}else{l};
   if trim(l).is_empty(){rows.push(l.into());}
   else if has_words(l){last=Some(rows.len());rows.push(l.into());title=has(heading,l);}
+  else if has(scene_break(),l){rows.push(SCENE.into());}
   else if let (Some(k),false)=(last,title){let l=nfc(l);for m in pause().find_iter(&l){rows[k].push(' ');rows[k].push_str(&l[m.range()]);}}}
  struct Line{line:String,label:Option<(String,String)>,chapter:Option<String>}
  let lines:Vec<Line>=rows.iter().map(|raw|{
@@ -220,15 +238,30 @@ pub fn chunks(text:&str,book:bool)->Vec<Chunk>{
   if let (None,Some((name,rest)))=(&mark,label.clone()){if let Some(a)=chapter().find(&rest){mark=Some(format!("P{}",group(&a,&rest,1)));label=Some((name,trim(group(&a,&rest,2)).into()));if let Some(p)=re!("i",r"\[\s*P\d+\s*\]\s*").find(raw){line=format!("{}{}",&raw[..p.start()],&raw[p.end()..]);}}}
   Line{line,label,chapter:mark}
  }).collect();
- let labels=lines.iter().filter(|l|l.label.is_some()).count();let labelled=labels>1&&!book&&labels*4>=lines.iter().filter(|l|!trim(&l.line).is_empty()).count();
+ let labels=lines.iter().filter(|l|l.label.is_some()).count();let labelled=labels>1&&!book&&labels*4>=lines.iter().filter(|l|!trim(&l.line).is_empty()&&l.line!=SCENE).count();
  let mut blocks:Vec<(String,Vec<String>,Option<String>)>=vec![(NARRATOR.into(),Vec::new(),None)];
  for Line{line,label,chapter} in lines{match label.filter(|_|labelled){
   Some((name,rest))=>blocks.push((name,vec![rest],chapter)),
   None if chapter.is_some()=>blocks.push((blocks[blocks.len()-1].0.clone(),vec![line],chapter)),
   None=>blocks.last_mut().unwrap().1.push(line)}}
- let (mut out,mut pending)=(Vec::new(),None); // a marker with no text yet waits for the next chunk
- for (speaker,lines,chapter) in blocks{pending=chapter.or(pending);for text in split_text(&lines.join("\n")){out.push(Chunk{speaker:speaker.clone(),text,chapter:pending.take()});}}
+ let (mut out,mut pending)=(Vec::<Chunk>::new(),None); // a marker with no text yet waits for the next chunk
+ for (speaker,lines,chapter) in blocks{pending=chapter.or(pending);for text in split_text(&lines.join("\n")){if text==SCENE{if let Some(c)=out.last_mut(){c.scene=true;}continue}out.push(Chunk{speaker:speaker.clone(),text,chapter:pending.take(),scene:false});}}
  out
+}
+
+/// `SPREAD` of src/domain.ts: a pause around its median, in thousandths.
+const SPREAD:[u32;32]=[559,636,682,717,748,774,799,822,844,866,887,907,928,948,969,989,1011,1032,1055,1078,1102,1128,1155,1184,1216,1251,1291,1338,1394,1466,1572,1789];
+/// `naturalGaps` of src/domain.ts, where the rule is explained: the `gap_ms` after each chunk.
+pub fn natural_gaps(rows:&[Chunk])->Vec<u32>{
+ let marks_out=|s:&str|trim(&put(pause(),&nfc(s),"\0")).to_string();let (mut last,mut seen)=(-9i32,std::collections::HashMap::new());
+ rows.iter().enumerate().map(|(i,a)|{let b=rows.get(i+1);if has(re!("u",r#"\x00[\s.!?…,;:"'”’)\]]*$"#),&marks_out(&a.text))||b.is_some_and(|b|marks_out(&b.text).starts_with('\0')){return 0}
+  let Some(b)=b else{return 300};let ended=has(re!("u",r#"[.!?…]["'”’)\]]*$"#),trim(&a.text));
+  let same=a.speaker==b.speaker&&(!ended&&has(re!("u",r"^\p{Ll}"),trim(&b.text))||len(&a.text)+1+len(sentence_end().find(&b.text).map_or(b.text.as_str(),|m|&b.text[..m.start()]))>MAX);
+  let rest=if b.chapter.is_some(){1500}else if a.scene{1200}else if a.chapter.as_deref()==Some(a.text.as_str()){1000}else if !same{700}else if ended{500}else{300};
+  let again=seen.entry((&a.text,&b.text)).or_insert(0);let nth=if *again>0{format!("\n{again}")}else{String::new()};*again+=1;
+  let h=a.text.encode_utf16().chain([10]).chain(b.text.encode_utf16()).chain(nth.encode_utf16()).fold(0x811c_9dc5u32,|h,c|(h^u32::from(c)).wrapping_mul(0x0100_0193));
+  let mut step=((h^(h>>16))&31) as i32;if (step-last).abs()<3{step=(step+11)&31;}last=step;
+  (rest*SPREAD[step as usize]+500)/1000-160}).collect()
 }
 
 // ---- The words of a take and when each is said -----------------------------------------------------------------------------------------
