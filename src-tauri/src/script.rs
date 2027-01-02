@@ -26,6 +26,8 @@ const LINKED:&str=r"|(?:từ|đến|tới|và|hay|là|còn|xuống|bằng)[ \t]+
 const MEASURE:&str=r"(?:(?:lỗ|biển|thay đổi|biến động)(?:[ \t]+|[ \t]*[:(][ \t]*)|(?:lệch|độ sâu|độ cao|mực nước|số dư|nhuận|sai số|cân bằng dịch)(?:[ \t]+|(?:[ \t]+\p{L}+){0,4}[ \t]*[:(][ \t]*))";
 const LOOSE:&str=r"(?<![\p{L}\p{M}\d.,/_–—)%°²³-])(?<!\d[ \t]?(?!(?:đến|tới|và|hay|là|còn)[ \t])[\p{L}°%²³$€]{0,4}[ \t])";
 const MARK_AHEAD:&str=r"(?=\[[^\]]{0,60}\])";
+const SUM:&str="[=+×÷≈≠≤≥±√]";
+const POWER_NUM:&str=r"(?<![\p{L}\p{M}\p{N}.,/:_])(?!(?:1[5-9]|20)\d\d[²³])\d{1,4}(?:[.,]\d{1,2})?|(?<![\p{L}\p{M}])[A-Z]{1,2}";
 pub const NARRATOR:&str="Người dẫn";
 /// Characters a segment holds at most, counted as JavaScript does (UTF-16 units).
 const MAX:usize=500;
@@ -48,8 +50,17 @@ fn spoken_text(s:&str)->String{trim(&collapse(&put(re!("iu",CUE),&put(pause(),s,
 /// What stands for a break between scenes until `chunks` has marked the one before it.
 const SCENE:&str="⁂";
 fn scene_break()->&'static Regex{re!("mu",r"^[ \t]*(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,}|⁂)[ \t\r]*$")}
+fn read_powers(s:&str)->String{
+ if !s.contains(['²','³']){return s.into()}
+ let s=put(re!("u",r"(?<=(?<![\p{L}\p{M}])m\/s)²"),s," bình phương");
+ let power=re!("u","(?:(?:",POWER_NUM,r")(?=[²³][ \t]{0,3}(?:",SUM,"|[−–-]))|(?<=",SUM,r"[ \t]{0,3}|[ \t][−–-][ \t]{1,3})(?!\d{3})(?:",POWER_NUM,r")|(?<![\p{L}\p{M}])[a-ln-zα-ω]|(?<=",SUM,r"[ \t]{0,3}[\d.,/½]{0,6}[ \t]?)(?![cdk]?m[²³])[a-zα-ω]{2,3}|(?<=[+×÷−–-][ \t]{0,3}[\p{L}\d]{1,6}[ \t]{0,3}|\([a-zα-ω\d]{1,3})\))[²³](?![¹²³⁰⁴-⁹])(?=([\p{L}\p{N}(])?)");
+ sub(re!("mu",r"^[^\n]*[²³][^\n]*$"),&s,|line|if !has(re!("u",r"[^\s=+][ \t]{0,3}",SUM,"|√"),&line(0)){line(0)}else{sub(power,&line(0),|g|{
+  let m=g(0);let (base,square)=m.strip_suffix('²').map_or_else(||(m.trim_end_matches('³'),false),|b|(b,true));
+  let base=if has(re!("u","^[a-zα-ω]+$"),base){base.chars().map(String::from).collect::<Vec<_>>().join(" ")}else{base.into()};
+  format!("{base} {}{}",if square{"bình phương"}else{"mũ ba"},if g(1).is_empty(){""}else{" "})})})
+}
 fn strip_book(s:&str)->String{
- let s=put(scene_break(),s,"");
+ let s=put(scene_break(),&read_powers(s),"");
  let s=put(re!("u",r#"(?<=[\p{L}\p{N}.,;:!?"'”’…)])\[\d{1,3}\]"#),&s,"");
  put(re!("u",r"[¹⁰⁴-⁹]|(?<!(?<![\p{L}\p{M}])[kcdm]?m)[²³]"),&s,"")
 }
@@ -145,6 +156,7 @@ fn read_ranges(s:&str)->String{
 }
 fn normalize_spoken(s:&str,dictionary:&Dictionary)->String{
  let s=dictionary.apply(&strip_markup(&nfc(s)));
+ let s=sub(re!("iu",r"(?<![\p{L}\p{M}])((?:mỗi[ \t]+(?:câu|ý|bài)[ \t]+\(?|(?:câu|ý|bài)[ \t]+\d{1,2}[ \t]*[(:][ \t]*)(?:10|\d(?:[.,]\d{1,2})?))[ \t]?đ(?![\p{L}\p{M}\d/])"),&s,|g|format!("{} điểm",g(1)));
  let s=sub(re!("imu",r"(?=\p{L})(?<![\p{L}\p{M}])(?<!(?:mỗi|giá|đóng)[ \t]+)((?:(size)|combo|gói|set|mẫu|deal|sp|sản phẩm|(?<=(?:^|[^\p{L}\p{M}\d \t])[ \t]*)(?:mã|loại|bộ|hộp|hạng|phòng|bàn|món|phần|lô|căn))[ \t]+(?:số[ \t]+)?(\d{1,2}))[ \t]+[-–—][ \t]+(?=(\d+)(?:([.,]\d{3})+|[.,]\d{1,2})?[ \t]*(?:k|nghìn|ngàn|tr|triệu|tỷ|tỉ|[đ₫]|đồng)(?![\p{L}\p{M}]))"),&s,|g|{
   let (n,price)=(g(3).parse::<f64>().unwrap_or(0.),g(4).parse::<f64>().unwrap_or(0.));if !g(2).is_empty()||!g(5).is_empty()||price<n||price>10.*n{format!("{}, ",g(1))}else{g(0)}});
  let s=if s.contains('\u{2212}'){put(re!("u",r"\u2212(?<=(?:[\d)%°²³][ \t]*|[\p{L}\p{M}])\u2212|[\p{L}\p{M}][ \t]+\u2212(?=[ \t]))"),&s,"-")}else{s};let s=read_ranges(&read_numbers(&s));
@@ -157,7 +169,7 @@ fn normalize_spoken(s:&str,dictionary:&Dictionary)->String{
  let s=if s.contains('-'){put(re!("iu",r"(?=-\d)(?<=\p{L}[\p{L}\p{M}\d]*[ \t]+)(?<!(?<![\p{L}\p{M}])(?:",MEASURE,r"|(?:từ|đến|tới|là|còn|xuống|bằng)[ \t]+))-(?=\d+\s*kg\b(?!",UNIT_TAIL,"))"),&s,"")}else{s};
  let s=sub(re!("iu",r"\b(\d+(?:[.,]\d+)?)\s*kg\b(?!",UNIT_TAIL,")"),&s,|g|format!("{} ki lô gam",g(1)));
  let s=sub(re!("iu",r"\b(\d+(?:[.,]\d+)?)\s*km\b(?!",UNIT_TAIL,")"),&s,|g|format!("{} ki lô mét",g(1)));
- let s=sub(re!("u",r"(?<!\p{L})(\d?)\s*đ\/(c\p{L}+)"),&s,|g|format!("{}{}đồng trên {}",g(1),if g(1).is_empty(){""}else{" "},if g(2)=="cp"{"cổ phiếu".into()}else{g(2)}));
+ let s=sub(re!("u",r"(?<!\p{L})(\d?)\s*đ\/(c\p{L}+)"),&s,|g|match(g(1),g(2)){(d,u)if u=="cp"=>format!("{d}{}đồng trên cổ phiếu",if d.is_empty(){""}else{" "}),(d,u)if d.is_empty()=>format!("đồng trên {u}"),(d,u)=>format!("{d} đồng/{u}")});
  let s=put(re!("u",r"(?<![\p{L}\d])[-\u2212](?=\d+,\d|\d[\d.,]*\s*đ(?!\p{L}))"),&s,"âm ");
  let s=sub(re!("u",r"(?<![\p{L}\d.,])(\d[\d.,]*)k(?![\p{L}\d])"),&s,|g|format!("{} nghìn",g(1)));
  let s=sub(re!("u",r"(?<![\p{L}\d.,])(\d+)[.,](\d+)B(?![\p{L}\d])"),&s,|g|format!("{},{} tỷ",g(1),g(2)));

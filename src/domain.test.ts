@@ -74,7 +74,7 @@ describe('subtitle and text contracts',()=>{
   const rows=[{id:'a',start_ms:0,end_ms:1000,text:'\nMột\n\nhai\r\n \r\nba\n'},{id:'b',start_ms:1000,end_ms:2000,text:'Bốn'}];
   for(const ext of ['srt','vtt'] as const)expect(parseSubtitles(exportSubtitles(rows,ext)).map(r=>r.text)).toEqual(['Một\nhai\nba','Bốn']);
  });
- it('reads đ/c… units as đồng trên but leaves the ambiguous bare đ/c',()=>{expect(normalizeText('giá 25.000đ/cp, vàng 7.500.000 đ/cây',{})).toBe('giá 25.000 đồng trên cổ phiếu, vàng 7.500.000 đồng trên cây');expect(normalizeText('đ/c Lan, 25.000 đ/kg',{})).toBe('đ/c Lan, 25.000 đ/kg');});
+ it('writes đ/c… units with đồng but leaves the bare đ/c to the worker',()=>{expect(normalizeText('giá 25.000đ/cp, vàng 7.500.000 đ/cây',{})).toBe('giá 25.000 đồng trên cổ phiếu, vàng 7.500.000 đồng/cây');expect(normalizeText('đ/c Lan, 25.000 đ/kg',{})).toBe('đ/c Lan, 25.000 đ/kg');});
  it('keeps the minus sign of comma decimals but not of ranges',()=>{expect(normalizeText('-2,5°C, nhiệt độ −0,5 độ',{})).toBe('âm 2,5°C, nhiệt độ âm 0,5 độ');expect(normalizeText('từ 1,5-2,5 độ, -2.5, -3',{})).toBe('từ 1,5-2,5 độ, -2.5, -3');});
  it('reads a lowercase k after a number as nghìn',()=>{expect(normalizeText('Cà phê 50k, trà 1,5k, 100k/tháng',{})).toBe('Cà phê 50 nghìn, trà 1,5 nghìn, 100 nghìn/tháng');expect(normalizeText('màn hình 4K, 5kg, 3km, mã ak47k',{})).toBe('màn hình 4K, 5 ki lô gam, 3 ki lô mét, mã ak47k');});
  it('reads a decimal B as tỷ but leaves class names',()=>{expect(normalizeText('doanh thu 1.2B, 0,5B',{})).toBe('doanh thu 1,2 tỷ, 0,5 tỷ');expect(normalizeText('lớp 12B, tầng 3B',{})).toBe('lớp 12B, tầng 3B');});
@@ -440,6 +440,11 @@ describe('chapters',()=>{
   expect(a.chapter).toBe('P2');expect(b.chapter).toBeUndefined();
   expect(mergeSegments(a,{...b,chapter:'P3'}).chapter).toBe('P2');
  });
+ it('reads a raised 2 or 3 of a calculation and drops the one of a footnote',()=>{
+  for(const [t,to] of [['5² = 25','5 bình phương = 25'],['Ta có 3² + 4² = 5².','Ta có 3 bình phương + 4 bình phương = 5 bình phương.'],['2x² - 5x + 3 = 0','2x bình phương - 5x + 3 = 0'],['x³ + x²y','x mũ ba + x bình phương y'],['E = mc²','E = m c bình phương'],['AB² + AC² = BC²','AB bình phương + AC bình phương = BC bình phương'],['(a + b)² = 4','(a + b) bình phương = 4'],['Gia tốc 9,8 m/s².','Gia tốc 9,8 m/s bình phương.'],
+   ['Năm 1945² là mốc.','Năm 1945 là mốc.'],['GDP 2019² = 200 tỷ','GDP 2019 = 200 tỷ'],['Doanh thu = 500²','Doanh thu = 500'],['Hà Nội² + Huế³','Hà Nội + Huế'],['Ông A² nói 3 + 5 = 8','Ông A nói 3 + 5 = 8'],['x²³ + 1','x + 1'],['Cạnh a²','Cạnh a'],['S = 5 m² + 3 cm²','S = 5 m² + 3 cm²']])expect(normalizeText(t,{}),t).toBe(to);
+ });
+ it('reads the marks of an exam question as marks',()=>{for(const [t,to] of [['Mỗi câu 2đ.','Mỗi câu 2 điểm.'],['Câu 1 (1,5đ): Tính','Câu 1 (1,5 điểm): Tính'],['Làm bài 5đ','Làm bài 5 đồng'],['Mỗi bài 20.000đ','Mỗi bài 20.000 đồng']])expect(normalizeText(t,{}),t).toBe(to);});
  it('drops footnote markers and superscript digits the engine would read aloud',()=>{expect(normalizeText('Ông nói thế.[1] Rồi đi[12], về nhà.',{})).toBe('Ông nói thế. Rồi đi, về nhà.');expect(normalizeText('Từ khóa[3] và "trích"[2].',{})).toBe('Từ khóa và "trích".');expect(normalizeText('Chú thích¹ ở đây²³ và năm 2020⁴.',{})).toBe('Chú thích ở đây và năm 2020.');expect(normalizeText('Nhà rộng 50 m² và 3 dm², thể tích 5 cm³.',{})).toBe('Nhà rộng 50 m² và 3 dm², thể tích 5 cm³.');for(const t of ['[1]','Mục [1] là số','Giá 3.5*2 và (12)','Mua [12 cái] nhé'])expect(normalizeText(t,{})).toBe(t);});
  it('starts a chapter at a heading of the first two levels and never reads the marks',()=>{
   expect(scriptChunks('# Chương 1: Cơn bão\nMột.\n### Mục nhỏ\nHai.\n## Chương 2 ##\nBa.')).toEqual([{speaker:'Người dẫn',text:'Chương 1: Cơn bão',chapter:'Chương 1: Cơn bão'},{speaker:'Người dẫn',text:'Một.'},{speaker:'Người dẫn',text:'Mục nhỏ'},{speaker:'Người dẫn',text:'Hai.'},{speaker:'Người dẫn',text:'Chương 2',chapter:'Chương 2'},{speaker:'Người dẫn',text:'Ba.'}]);
