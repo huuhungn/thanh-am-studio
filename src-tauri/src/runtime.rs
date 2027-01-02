@@ -432,8 +432,10 @@ fn fallback_reason(run:&Attempt,request:&Value,is_tts:bool)->Option<(String,Opti
  let verdict=run.code.as_deref().is_some_and(|c|!engine::eligible_code(c));
  if is_tts&&!run.deferred.is_empty()&&!verdict{return Some((run.item_code.clone().unwrap_or_default(),run.exit))}
  if let Some(r)=&run.result{
-  // Diarization that failed as a process (not a model check) while speakers were asked for: the whole transcription reruns.
-  let diarize=request["operation"]=="stt"&&request["payload"]["diarize_model_path"].is_string()&&r["diarize_error_code"]=="DIARIZE_PROCESS";
+  // Diarization that failed as a process (not a model check) while speakers were asked for: the whole transcription reruns. Not when it was
+  // heard twice: Python hears once, and would put a worse transcript in the place of this one.
+  let twice=request["payload"]["hear_model_path"].is_string()&&r["language"]=="vi"&&r["hear_error"].is_null();
+  let diarize=request["operation"]=="stt"&&request["payload"]["diarize_model_path"].is_string()&&r["diarize_error_code"]=="DIARIZE_PROCESS"&&!twice;
   return diarize.then(||("DIARIZE_PROCESS".into(),run.exit))}
  match &run.code{Some(c)=>engine::eligible_code(c).then(||(c.clone(),run.exit)),None=>engine::eligible_exit(run.exit).then(||("WORKER_EXIT".into(),run.exit))}
 }

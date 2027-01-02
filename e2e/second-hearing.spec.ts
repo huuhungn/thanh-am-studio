@@ -44,10 +44,22 @@ test('a doubtful word is named on its row until it is corrected',async({page})=>
  await open(page,{installed:['whisper-small','zipformer-vi'],result:{transcript:[{start_ms:0,end_ms:2000,text:'Sau khi cấy quê tránh thai',doubt:['quê']},{start_ms:2000,end_ms:3000,text:'Dạ vâng'}]}});
  await apply(page);
  const rows=page.locator('.transcript-row'),chip=rows.first().locator('.suspect-chip'),text=rows.first().getByRole('textbox',{name:/^Lời nói tại/});
- await expect(chip).toContainText('Chưa chắc: quê');await expect(rows.nth(1).locator('.suspect-chip')).toHaveCount(0);
+ await expect(chip).toContainText('Chưa chắc:quê');await expect(rows.nth(1).locator('.suspect-chip')).toHaveCount(0);
  await expect(text).toHaveAccessibleDescription(/Nghe lại để kiểm/);
  await expect(page.getByRole('button',{name:'1 dòng đáng ngờ'})).toBeVisible();
  await text.fill('Sau khi cấy que tránh thai');await expect(chip).toHaveCount(0);
+});
+test('a marked word that is right is confirmed on its row, from the keyboard, and the mark can come back',async({page})=>{
+ await open(page,{installed:['whisper-small','zipformer-vi'],result:{transcript:[{start_ms:0,end_ms:2000,text:'Bác Lan trả ba triệu',doubt:['Lan','ba','triệu']}]}});
+ await apply(page);
+ const row=page.locator('.transcript-row').first(),chip=row.locator('.suspect-chip'),word=(w:string)=>chip.getByRole('button',{name:`“${w}” đúng rồi`}),text=row.getByRole('textbox',{name:/^Lời nói tại/});
+ await word('Lan').focus();await page.keyboard.press('Enter');
+ await expect(word('Lan')).toHaveCount(0);await expect(word('ba')).toBeFocused();
+ await expect(page.getByText('Đã bỏ dấu chưa chắc ở “Lan”.')).toBeVisible();await page.getByRole('button',{name:'Hoàn tác',exact:true}).last().click();
+ await expect(word('Lan')).toBeVisible();
+ await chip.getByRole('button',{name:'Đúng hết'}).click();
+ await expect(chip).toHaveCount(0);await expect(text).toBeFocused();await expect(text).toHaveValue('Bác Lan trả ba triệu');
+ await expect(page.getByRole('button',{name:/dòng đáng ngờ/})).toHaveCount(0);
 });
 test('a second hearing that did not run is said',async({page})=>{
  await open(page,{installed:['whisper-small','zipformer-vi'],result:{transcript:[{start_ms:0,end_ms:2000,text:'Xin chào'}],hear_error:'Second hearing process failed with exit code 3'}});

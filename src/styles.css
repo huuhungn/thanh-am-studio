@@ -394,6 +394,9 @@ html:has(.transcript-panel .search input:not(:placeholder-shown)){scroll-padding
 @media(hover:none){.transcript-actions{opacity:1}}
 .overlap-chip,.suspect-chip{display:inline-flex;align-items:center;gap:4px;color:var(--muted);font-size:13px;cursor:help}
 .suspect-chip{color:var(--danger)}
+.suspect-chip:has(button){flex-wrap:wrap;cursor:auto}
+.doubt-word{min-height:28px;gap:4px;padding:0 8px;border:1px solid currentColor;font-size:13px}
+.doubt-word:hover{background:var(--surface)}
 /* The font has no equal-width digits: the column keeps the width of "00:00". */
 .tr-time{flex:none;min-width:calc(5ch + 12px);min-height:28px;padding:0 6px;justify-content:flex-end;border-radius:8px;color:var(--muted);font-size:13px}
 .tr-time:hover{background:var(--surface);color:var(--ink)}

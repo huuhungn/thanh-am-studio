@@ -73,9 +73,11 @@ impl Env{
   let ids:Vec<String>=(0..n).map(|i|self.store.enqueue("tts",None,json!({"text":format!("câu {i}")})).unwrap()["id"].as_str().unwrap().to_string()).collect();
   let first=self.store.claim_next().unwrap().unwrap();let mut jobs=vec![first];jobs.extend(self.store.claim_queued("tts",31).unwrap());
   let r=self.rt.execute(&self.store,&jobs);(ids.iter().map(|i|self.store.job(i).unwrap()).collect(),r)}
- fn stt(&self)->(Value,Result<(),String>){
+ fn stt(&self)->(Value,Result<(),String>){self.stt_with(json!({}))}
+ fn stt_with(&self,more:Value)->(Value,Result<(),String>){
   let wav=self.dir.path().join("in.wav");fs::write(&wav,b"RIFF0000WAVE").unwrap();let a=self.store.import_asset(&wav).unwrap();
-  let j=self.store.enqueue("stt",None,json!({"asset_id":a["id"],"model_id":"whisper-small","language":"vi","diarize":true})).unwrap();
+  let mut payload=json!({"asset_id":a["id"],"model_id":"whisper-small","language":"vi","diarize":true});payload.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+  let j=self.store.enqueue("stt",None,payload).unwrap();
   let job=self.store.claim_next().unwrap().unwrap();let r=self.rt.execute(&self.store,&[job]);let id=j["id"].as_str().unwrap();if let Err(e)=&r{self.store.fail(id,e).unwrap()} // as the queue loop
   (self.store.job(id).unwrap(),r)}
 }
@@ -300,6 +302,15 @@ fn a_failed_diarization_process_reruns_the_whole_transcription_on_python(){
  assert_eq!((job["status"].as_str(),job["result"]["engine"].as_str(),job["result"]["fallback"].as_bool()),(Some("succeeded"),Some("python"),Some(true)));
  assert!(e.calls("python")[0]["diarize"].as_bool().unwrap());let log=e.log();assert_eq!((log.len(),log[0]["code"].as_str()),(1,Some("DIARIZE_PROCESS")));
 }
+fn a_transcript_heard_twice_stays_when_only_the_speakers_failed(){
+ let result=|more:Value|{let mut r=json!({"segments":[{"start":0.0,"end":1.0,"text":"xin chào","doubt":["chào"]}],"language":"vi","diarize_error_code":"DIARIZE_PROCESS","diarize_error":"spawn failed"});r.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());ok(r)};
+ let python=||json!([ok(json!({"segments":[{"start":0.0,"end":1.0,"text":"xin chao"}]}))]);
+ let e=setup(json!([result(json!({}))]),python());let (job,r)=e.stt_with(json!({"hear":true}));r.unwrap();
+ assert_eq!((job["result"]["engine"].as_str(),job["result"]["fallback"].as_bool(),job["result"]["diarize_error"].as_str()),(Some("rust"),Some(false),Some("spawn failed")));
+ assert_eq!((job["result"]["transcript"][0]["text"].as_str(),&job["result"]["transcript"][0]["doubt"]),(Some("xin chào"),&json!(["chào"])));assert!(e.log().is_empty()&&e.calls("python").is_empty());
+ // Heard once after all: the other language, or a second hearing that failed. Python does as well, with the speakers.
+ for more in [json!({"language":"en"}),json!({"hear_error":"exit code 3"})]{let e=setup(json!([result(more.clone())]),python());let (job,r)=e.stt_with(json!({"hear":true}));r.unwrap();assert_eq!(job["result"]["engine"],"python","{more}");}
+}
 fn a_model_check_failure_keeps_the_transcript_without_speakers(){
  for code in ["MODEL_NOT_READY","MODEL_CHECKSUM"]{
   let seg=json!([{"start":0.0,"end":1.0,"text":"xin chào"}]);
@@ -520,6 +531,7 @@ fn main(){
   ("an_invalid_text_item_does_not_rerun",an_invalid_text_item_does_not_rerun),
   ("a_first_job_that_cannot_be_prepared_fails_alone",a_first_job_that_cannot_be_prepared_fails_alone),
   ("a_failed_diarization_process_reruns_the_whole_transcription_on_python",a_failed_diarization_process_reruns_the_whole_transcription_on_python),
+  ("a_transcript_heard_twice_stays_when_only_the_speakers_failed",a_transcript_heard_twice_stays_when_only_the_speakers_failed),
   ("a_model_check_failure_keeps_the_transcript_without_speakers",a_model_check_failure_keeps_the_transcript_without_speakers),
   ("an_undecodable_transcription_input_is_final_while_a_worker_error_reruns_on_python",an_undecodable_transcription_input_is_final_while_a_worker_error_reruns_on_python),
   ("the_user_can_pin_an_operation_to_python_and_the_change_is_logged",the_user_can_pin_an_operation_to_python_and_the_change_is_logged),
