@@ -267,8 +267,8 @@ pub fn holes(wav: &[f32], least: f64) -> Vec<(f64, f64)> {
         return Vec::new();
     };
     let (mut found, mut from) = (Vec::new(), first);
-    for i in first..=last {
-        if env[i] >= 0.01 * peak {
+    for (i, e) in env.iter().enumerate().take(last + 1).skip(first) {
+        if *e >= 0.01 * peak {
             if (i - from) as f64 / 100.0 >= least {
                 found.push((from as f64 / 100.0, i as f64 / 100.0));
             }
