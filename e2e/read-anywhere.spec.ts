@@ -11,7 +11,7 @@ const mock=(o:{text?:string|null;fail?:string;seconds?:number;settings?:any;acti
  let project:any={id:'p1',name:'Bài',updated_at:new Date().toISOString(),revision:1,segments:[seg],transcript:[],dictionary:{},source_asset_id:null};
  w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:(cb:any)=>callbacks.push(cb)-1,unregisterCallback:()=>{},metadata:{currentWindow:{label},currentWebview:{label,windowLabel:label}},
   invoke:async(cmd:string,args:any)=>{calls.push({cmd,args});switch(cmd){
-   case 'read_take':if(o.fail==='CLIPBOARD_KEPT')throw o.fail;return w.__text;case 'read_active':return o.active??true;
+   case 'read_take':if(w.__waiting)throw 'NOT_ASKED';if(o.fail==='CLIPBOARD_KEPT')throw o.fail;return w.__text;case 'read_active':return o.active??true;
    case 'read_speak':if(o.fail)throw o.fail;{let index=0;const say=(message:ArrayBuffer)=>callbacks[args.onAudio.id]({index:index++,message}),bits=o.bits??1;for(const _ of args.texts){for(let b=0;b<bits;b++)say(wav((o.seconds??.4)/bits));say(new ArrayBuffer(0));}return null;}
    case 'list_jobs':case 'list_models':return [];case 'list_voices':return [{id:'Ngọc Linh',name:'Ngọc Linh',kind:'preset',reference_asset_id:null,consent:true,engine_voice_id:'Ngọc Linh'}];
    case 'list_projects':return o.project?[project]:[];case 'load_project':return project;case 'save_project':project={...args.project,revision:args.project.revision+1};return project;
@@ -58,6 +58,17 @@ test('pauses and goes on, and a new press reads the new text',async({page})=>{
  await page.getByRole('button',{name:'Đọc tiếp'}).click();await expect(page.locator('.reader p')).toHaveText('Hai.');
  await page.evaluate(()=>{(window as any).__text='Khác hẳn.';(window as any).__fire('read',null);});await expect(page.locator('.reader p')).toHaveText('Khác hẳn.');
  await page.waitForTimeout(400);await page.getByRole('button',{name:'Đóng'}).click();expect((await calls(page,'read_close')).length).toBeGreaterThan(0);
+});
+test('a window made before the press waits in silence, and again once it is put away',async({page})=>{
+ await page.addInitScript(()=>{(window as any).__waiting=true;});await reader(page,{seconds:3,text:'Một câu để nghe.'});const line=page.locator('.reader p');
+ const press=(waiting:boolean)=>page.evaluate(on=>{const w=window as any;w.__waiting=on;w.__fire('read');},waiting);
+ await expect.poll(async()=>(await calls(page,'read_take')).length).toBe(1);await expect(line).toHaveText('Đang lấy chữ…');
+ // What was chosen in Vang meanwhile counts: the voice and the theme.
+ await page.evaluate(()=>{localStorage.setItem('thanh-am-voice','Ngọc Linh');localStorage.setItem('thanh-am-theme','dark');});
+ await press(false);await expect(line).toHaveText('Một câu để nghe.');expect((await calls(page,'read_speak')).map((a:any)=>a.voiceId)).toEqual(['Ngọc Linh']);await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
+ const placed=(await calls(page,'read_place')).length;expect(placed).toBeGreaterThanOrEqual(2);
+ await press(true);await expect(line).toHaveText('Đang lấy chữ…');await expect(page.getByRole('button',{name:'Tạm dừng'})).toHaveCount(0);await page.waitForTimeout(600);
+ expect(await calls(page,'read_speak')).toHaveLength(1);expect(await calls(page,'read_close')).toHaveLength(0);
 });
 test('says why nothing is read',async({page,browser})=>{
  await reader(page,{text:null});await expect(page.getByRole('alert')).toHaveText('Không thấy chữ nào được bôi đen.');await expect.poll(async()=>(await calls(page,'read_close')).length).toBe(1);

@@ -111,7 +111,7 @@ async function launch() {
   for (let i = 0; i < 120 && !browser; i++) { try { browser = await chromium.connectOverCDP('http://127.0.0.1:9222'); } catch { await new Promise((r) => setTimeout(r, 500)); } }
   if (!browser) throw Error('app did not expose WebView2 CDP');
   if (app.exitCode !== null) throw Error(`the launched process exited with ${app.exitCode}: CDP is served by another instance`);
-  page = browser.contexts()[0].pages()[0];
+  page = browser.contexts()[0].pages().find(p => !p.url().includes('reader.html'));
   await page.getByRole('navigation', {name: 'Điều hướng chính'}).waitFor({timeout: 60000});
   const ms = Date.now() - started;
   staleJobs ??= new Set((await invoke('list_jobs')).filter((j) => j.status !== 'succeeded').map((j) => j.id));
@@ -940,7 +940,7 @@ try {
         let reconnected;
         for (let i = 0; i < 30 && !reconnected; i++) { try { reconnected = await chromium.connectOverCDP('http://127.0.0.1:9222'); } catch { await sleep(500); } }
         if (!reconnected) throw Error('harness: could not reconnect to WebView2 CDP after V3');
-        page = reconnected.contexts()[0].pages()[0];
+        page = reconnected.contexts()[0].pages().find(p => !p.url().includes('reader.html'));
         log('V3 CDP client reconnected');
       } catch (e) { failure ??= e; }
       if (failure) {
