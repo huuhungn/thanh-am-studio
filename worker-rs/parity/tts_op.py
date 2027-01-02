@@ -149,6 +149,12 @@ def compare(py, rs, py_dir, rs_dir, py_trace, rs_trace):
     if py[0] != rs[0]:
         diffs.append(f'exit code: python {py[0]}, rust {rs[0]}')
     pe, re_ = events(py[1], py_dir), events(rs[1], rs_dir)
+    # The native worker reads a sentence again when it hears more syllables than there are; Python keeps such a reading. Those takes are
+    # left out. Chance decides which they are, and it follows the CPU.
+    again = {e['index']: e['result']['path'] for e in re_ if e.get('event') == 'item' and e.get('result', {}).get('reread')}
+    if len(again) > max(2, sum(e.get('event') == 'item' for e in re_) // 10):
+        diffs.append(f'too many takes read again to compare the rest: {sorted(again.values())}')
+    pe, re_ = ([e for e in es if e.get('event') != 'item' or e['index'] not in again] for es in (pe, re_))
     for i in range(max(len(pe), len(re_))):
         a, b = (pe[i] if i < len(pe) else None), (re_[i] if i < len(re_) else None)
         if a != b:
@@ -157,13 +163,13 @@ def compare(py, rs, py_dir, rs_dir, py_trace, rs_trace):
     files_rs = sorted(p.name for p in rs_dir.iterdir())
     if files_py != files_rs:
         diffs.append(f'files: python {files_py}, rust {files_rs}')
-    wavs = [n for n in files_py if n in files_rs]
+    wavs = [n for n in files_py if n in files_rs and n not in again.values()]
     same_wavs = [n for n in wavs if sha(py_dir / n) == sha(rs_dir / n)]
     diffs += [f'bytes differ: {n}' for n in wavs if n not in same_wavs]
     items = [e for e in pe if e.get('event') == 'item']
     rows['P-op'] = {'items': len(items), 'results': sum('result' in e for e in items), 'errors': sum('error' in e for e in items),
-                    'files': len(wavs), 'files_identical': len(same_wavs), 'events': len(pe), 'events_identical': len(pe) == len(re_) and pe == re_}
-    pt, rt = traces(py_trace), traces(rs_trace)
+                    'files': len(wavs), 'files_identical': len(same_wavs), 'events': len(pe), 'events_identical': len(pe) == len(re_) and pe == re_, 'read_again': len(again)}
+    pt, rt = ({k: v for k, v in traces(t).items() if k[0] not in again.values()} for t in (py_trace, rs_trace))
     if set(pt) != set(rt):
         diffs.append(f'engine calls: only python {sorted(set(pt) - set(rt))[:5]}, only rust {sorted(set(rt) - set(pt))[:5]}')
     stages = {'P1': ('phonemes', 'ids'), 'P3': ('logits',), 'P4': ('gens',), 'P5': ('pcm',)}
