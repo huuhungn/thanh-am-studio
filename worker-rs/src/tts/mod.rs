@@ -678,7 +678,7 @@ mod tests {
                 let chunks: Vec<Value> = parts
                     .iter()
                     .map(|(part, _)| {
-                        let (chunks, gaps) = text::chunks_with_gaps(part, front.normalizer());
+                        let (chunks, gaps) = text::chunks_with_gaps(part, front.normalizer(), false);
                         let readings: Vec<Value> = chunks.iter().map(|c| read(c)).collect();
                         json!({"chunks": chunks, "gaps": gaps, "readings": readings})
                     })

@@ -537,16 +537,24 @@ fn merge_short_chunks(
     (chunks, gaps)
 }
 
+/// The sentences of a paragraph as the wrapper packs them, or each one `alone`, so that every sentence gets the best of its own readings.
+fn pack(sentences: &[String], alone: bool) -> Vec<String> {
+    if !alone {
+        return pack_sentences_into_chunks(sentences, 256);
+    }
+    sentences.chunks(1).flat_map(|s| pack_sentences_into_chunks(s, 256)).collect()
+}
+
 /// `normalize_to_chunks_v3_with_gaps(text, max_chars=256, min_chunk_chars=20)`: the chunks the engine reads and the boundary kind after
-/// each (`para`, `sentence`, `minor`).
-pub fn chunks_with_gaps(text: &str, norm: &Normalizer) -> (Vec<String>, Vec<&'static str>) {
+/// each (`para`, `sentence`, `minor`). `alone`: a chunk for every sentence that is long enough.
+pub fn chunks_with_gaps(text: &str, norm: &Normalizer, alone: bool) -> (Vec<String>, Vec<&'static str>) {
     if text.is_empty() {
         return (Vec::new(), Vec::new());
     }
     let keep_cues = text.contains('[') || text.contains("<|emotion_");
     let (mut chunks, mut gaps): (Vec<String>, Vec<&'static str>) = (Vec::new(), Vec::new());
     for sentences in normalized_sentences_by_para(text, keep_cues, norm) {
-        let para_chunks = pack_sentences_into_chunks(&sentences, 256);
+        let para_chunks = pack(&sentences, alone);
         if para_chunks.is_empty() {
             continue;
         }
@@ -568,6 +576,15 @@ pub fn chunks_with_gaps(text: &str, norm: &Normalizer) -> (Vec<String>, Vec<&'st
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sentences_are_packed_together_or_read_alone() {
+        let two = ["Hôm nay trời đẹp.".to_string(), "Chúng ta đi chơi nhé!".to_string()];
+        assert_eq!(pack(&two, false), ["Hôm nay trời đẹp. Chúng ta đi chơi nhé!"]);
+        assert_eq!(pack(&two, true), two);
+        let long = [format!("{}.", ["một hai ba"; 40].join(", "))];
+        assert!(pack(&long, true).len() > 1 && pack(&long, true) == pack(&long, false));
+    }
 
     #[test]
     fn token_cap_counts_code_points_between_python_whitespace() {

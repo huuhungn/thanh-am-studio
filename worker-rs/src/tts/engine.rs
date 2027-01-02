@@ -721,7 +721,8 @@ impl Engine {
 
     /// The wrapper's `infer(text, voice=..., temperature=...)`: chunk the text, phonemise every chunk, one engine call per chunk (the
     /// draws re-seeded first under `VANG_TTS_SEED`), then join with the boundary pauses. `call` counts the engine calls of the take.
-    /// `aloud` hears the chunks and the pauses between them while they are made, or is None afterwards when it heard nothing.
+    /// `aloud` hears the chunks and the pauses between them while they are made, or is None afterwards when it heard nothing. With
+    /// `care` every sentence is a chunk of its own.
     #[allow(clippy::too_many_arguments)] // as the wrapper's own, plus the draws
     pub fn infer(
         &self,
@@ -734,7 +735,7 @@ impl Engine {
         aloud: &mut Option<Aloud>,
         care: Option<&Care>,
     ) -> Result<Reading> {
-        let (chunks, gaps) = text::chunks_with_gaps(text, self.front.normalizer());
+        let (chunks, gaps) = text::chunks_with_gaps(text, self.front.normalizer(), care.is_some());
         let mut reading = Reading::default();
         let phs: Vec<String> = chunks.iter().map(|c| self.front.phonemes(c)).collect();
         let mut wavs: Vec<Vec<f32>> = Vec::new();
