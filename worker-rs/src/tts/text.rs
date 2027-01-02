@@ -325,9 +325,9 @@ fn keep_words(text: &str) -> Cow<'_, str> {
     }
     let [emphasis, glued_before, glued_after] = P.get_or_init(|| {
         [
-            r"(?is)<en>.*?</en>|\b_{1,3}([^\s_](?:[^_\n]*?[^\s_])?)_{1,3}\b(\s+[-–—]\s+)?",
-            r"[\p{L}\p{N}][.@]?$",   // "_shop@a.vn_"
-            r"^_*[.@]?[\p{L}\p{N}]", // "__init__.py"
+            r"(?is)<en>.*?</en>|\b_{1,3}“?([^\s_](?:[^_\n]*?[^\s_])?)”?_{1,3}\b(\s+[-–—]\s+)?",
+            r"[\p{L}\p{N}][.@]?$",        // "_shop@a.vn_"
+            r"^\p{N}*_*[.@][\p{L}\p{N}]", // "__init__.py"
         ]
         .map(|rule| Regex::new(rule).unwrap())
     });
@@ -337,28 +337,45 @@ fn keep_words(text: &str) -> Cow<'_, str> {
         };
         let (body, at) = (body.as_str(), body.start());
         let no_letter = |c: char| !c.is_alphabetic() && c != '-';
-        let (first, last) = (body.split(no_letter).next().unwrap(), body.rsplit(no_letter).next().unwrap());
+        let digit = |c: char| c.is_ascii_digit();
+        let end = body.trim_end_matches(digit).len();
+        let (mut first, mut last) =
+            (body.split(no_letter).next().unwrap(), body[..end].rsplit(no_letter).next().unwrap());
+        if VI_ABBREV.replacement(body).is_some() {
+            (first, last) = (body, ""); // "_TP.HCM_"
+        }
         let brand = |name: &str| BRAND_NAMES_VI.contains_key(&name.to_lowercase());
         let line = || sentence_rule().find_iter(text).find(|s| s.end() > at).map_or("", |s| s.as_str());
-        let digit = |c: char| c.is_ascii_digit();
         let mut words = body.to_string();
         let mut mark = |word: &str, start: usize| {
             let (before, after) = (&body[..start], &text[at + start + word.len()..]);
-            if word.chars().count() < 2 || glued_before.is_match(before) || glued_after.is_match(after) {
-                return;
-            }
-            let capitals = !line().contains(char::is_lowercase);
-            let full = if before.trim_end().ends_with(digit) {
-                MEASUREMENT_KEY_VI.get(word.to_lowercase().as_str()).copied()
+            let unit = word.to_lowercase();
+            let unit = if before.trim_end().ends_with(digit) {
+                MEASUREMENT_KEY_VI.get(unit.as_str()).or_else(|| CURRENCY_KEY.get(unit.as_str()))
             } else {
                 None
             };
-            if let Some(full) = full.or_else(|| VI_ABBREV.replacement(word)) {
-                if capitals {
+            let least = if unit.is_some() {
+                1
+            } else if after.starts_with(digit) {
+                3 // "_CO2_"
+            } else {
+                2
+            };
+            if word.chars().count() < least || glued_before.is_match(before) || glued_after.is_match(after) {
+                return;
+            }
+            let capitals = !line().contains(char::is_lowercase);
+            if let Some(full) = unit.copied().or_else(|| VI_ABBREV.replacement(word)) {
+                if !capitals {
+                    return;
+                }
+                if !full.contains("__") {
+                    // not "NVIDIA" and "PSI", whose readings hold tags
                     let full = format!("_{}", full.to_uppercase().replace(' ', " _"));
                     words.replace_range(start..start + word.len(), &full); // left to 0.13 it has the whole headline spelled out
+                    return;
                 }
-                return;
             }
             let letters = word.chars().all(|c| "BCDĐFGHJKLMNPQRSTVWXZ-".contains(c));
             if letters && !capitals || (brand(word) || brand(body)) && !is_english(line()) {
@@ -369,8 +386,8 @@ fn keep_words(text: &str) -> Cow<'_, str> {
             }
             words.insert(start, '_');
         };
-        if last.len() < body.len() {
-            mark(last, body.len() - last.len());
+        if last.len() < end {
+            mark(last, end - last.len());
         }
         mark(first, 0);
         let dash = c.get(2).map_or("", |m| m.as_str());
@@ -480,7 +497,7 @@ fn keep_slashes(text: &str) -> Cow<'_, str> {
         Regex::new(concat!(
             r"(?i)(?:(\dk?)|\b)(đ/c)(?:(?:\s+\p{L}+){1,2}\s+(?:ủy|uỷ|đội|đoàn|trưởng)\b|(\s*[:\d]|\s+(?:(?:số|đại lộ|ngõ|ngách|hẻm|phường|xã|",
             r"thị trấn|thị xã|thôn|ấp|xóm|khu|tòa|toà|tầng|quận|huyện|thành phố|chung cư|tp|kcn|kđt|kdc)\b|(?:lô|kiệt|km|ql)\s*\p{L}{0,2}\d|",
-            r"(?:đường|phố|tỉnh)\s+(?:số|(?-i:[\p{Lu}\d]))))|\b)|(\b|_)p/s(\s*:)", // also names of people: "Đ/c Tỉnh phát biểu"
+            r"(?:đường|phố|tỉnh)\s+(?:số|(?-i:[\p{Lu}\d]))))|\b)|(\b|_)p/s(_*\s*:|_+)", // also names of people: "Đ/c Tỉnh phát biểu"
         ))
         .unwrap()
     });
@@ -953,6 +970,15 @@ mod tests {
             ("_Combo 2_ - 99 nghìn", "combo hai, chín mươi chín nghìn"),
             ("IPHONE 15 _TPHCM_", "iphone mười lăm thành phố hồ chí minh"),
             ("GIAO HÀNG _5 KG_ SALE", "giao hàng năm ki lô gam sale"),
+            ("IPHONE 15 _TP.HCM_", "iphone mười lăm thành phố hồ chí minh"),
+            ("CARD _NVIDIA_ GIẢM GIÁ", "card nvidia giảm giá"),
+            ("SALE _199.000 VNĐ_", "sale một trăm chín mươi chín nghìn việt nam đồng"),
+            ("BƠM _30 PSI_ LÀ ĐỦ", "bơm ba mươi psi là đủ"),
+            ("Nhập mã _SALE50_ nhé", "nhập mã sale năm mươi nhé"),
+            ("Nhập mã _SHOP50K_ nhé", "nhập mã shop năm mươi ca nhé"),
+            ("Khí _CO2_ trong phòng", "khí xê ô hai trong phòng"),
+            ("Hôm nay _“SALE”_ lớn", "hôm nay sale lớn"),
+            ("_P/S_: nhớ nhé", "phê ét, nhớ nhé"),
             ("_500 ml_ nước", "năm trăm mi li lít nước"),
             ("_P/S: nhớ nhé_", "phê ét, nhớ nhé"),
             ("_Flash sale_ 50% mua ngay", "flash sale năm mươi phần trăm mua ngay"),
