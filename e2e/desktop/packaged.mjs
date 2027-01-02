@@ -107,11 +107,13 @@ async function launch() {
   if (await held()) throw Error('port 9222 still held; another instance of the app is running');
   // Releases up to 2.0.0 (the update phase's -From, the NVDA baseline) read the THANHAM_ name.
   app = spawn(exe, [], {env: {...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9222', VANG_E2E_CDP_PORT: '9222', THANHAM_E2E_CDP_PORT: '9222'}, stdio: 'ignore'});
-  let browser;
+  let browser; page = undefined;
   for (let i = 0; i < 120 && !browser; i++) { try { browser = await chromium.connectOverCDP('http://127.0.0.1:9222'); } catch { await new Promise((r) => setTimeout(r, 500)); } }
   if (!browser) throw Error('app did not expose WebView2 CDP');
   if (app.exitCode !== null) throw Error(`the launched process exited with ${app.exitCode}: CDP is served by another instance`);
-  page = browser.contexts()[0].pages().find(p => !p.url().includes('reader.html'));
+  // A slow first start answers on the port before it has a page.
+  for (let i = 0; i < 120 && !page; i++) { page = browser.contexts()[0]?.pages().find(p => !p.url().includes('reader.html')); if (!page) await new Promise((r) => setTimeout(r, 500)); }
+  if (!page) throw Error('the app showed no page within 60 s');
   await page.getByRole('navigation', {name: 'Điều hướng chính'}).waitFor({timeout: 60000});
   const ms = Date.now() - started;
   staleJobs ??= new Set((await invoke('list_jobs')).filter((j) => j.status !== 'succeeded').map((j) => j.id));
@@ -658,7 +660,7 @@ try {
         const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
         if (!r.width || cs.visibility === 'hidden') continue;
         if (r.right > w + 1) out.push(`${el.tagName.toLowerCase()} "${(el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 30)}" overflows the window by ${Math.round(r.right - w)} px`);
-        else if (el.scrollWidth > el.clientWidth + 1 && cs.overflow !== 'visible' && el.tagName !== 'TEXTAREA' && el.tagName !== 'SELECT') out.push(`${el.tagName.toLowerCase()}${el.type ? `[${el.type}]` : ''} "${(el.textContent || el.getAttribute('aria-label') || el.closest('label')?.textContent || '').trim().slice(0, 30)}" text is clipped (${el.scrollWidth}>${el.clientWidth})`);
+        else if (el.scrollWidth > el.clientWidth + 1 && cs.overflow !== 'visible' && el.tagName !== 'TEXTAREA' && el.tagName !== 'SELECT' && !(cs.textOverflow === 'ellipsis' && el.title) /* cut on purpose, whole in the tooltip */) out.push(`${el.tagName.toLowerCase()}${el.type ? `[${el.type}]` : ''} "${(el.textContent || el.getAttribute('aria-label') || el.closest('label')?.textContent || '').trim().slice(0, 30)}" text is clipped (${el.scrollWidth}>${el.clientWidth})`);
       }
       return [...new Set(out)].slice(0, 8);
     });
@@ -1285,6 +1287,8 @@ try {
       return `stereo ${mixed.result.duration_ms} ms; envelope lag ${shift} ms; gap ${gap.map(Math.round).join('-')} ms at ${diff >= 0 ? '+' : ''}${diff.toFixed(2)} dB vs the bed`;
     });
     await step('a separation can be cancelled and leaves no process or partial behind', async () => {
+      const running = () => [JSON.parse(execFileSync('powershell', ['-NoProfile', '-Command', `@(Get-Process python,vang-worker,ffmpeg -EA SilentlyContinue | Where-Object { $_.Path -like '${dirname(exe)}\\*' -or $_.Path -like '*\\models\\separation-runtime\\*' } | Select-Object ProcessName,Id) | ConvertTo-Json -Compress`], {encoding: 'utf8'}) || '[]')].flat();
+      const before = new Set(running().map((p) => p.Id)); // the reader kept in memory
       const again = await invoke('enqueue_job', {kind: 'separate', projectId: project.id, payload: {asset_id: project.source_asset_id}});
       let j;
       for (const end = Date.now() + 5 * 60000; ; await page.waitForTimeout(250)) {
@@ -1295,7 +1299,7 @@ try {
       await invoke('cancel_job', {id: again.id});
       await page.waitForTimeout(10000);
       j = (await invoke('list_jobs')).find((x) => x.id === again.id);
-      const workers = [JSON.parse(execFileSync('powershell', ['-NoProfile', '-Command', `@(Get-Process python,vang-worker,ffmpeg -EA SilentlyContinue | Where-Object { $_.Path -like '${dirname(exe)}\\*' -or $_.Path -like '*\\models\\separation-runtime\\*' } | Select-Object ProcessName,Id) | ConvertTo-Json -Compress`], {encoding: 'utf8'}) || '[]')].flat();
+      const workers = running().filter((p) => !before.has(p.Id));
       const folder = join(process.env.LOCALAPPDATA, 'studio.thanham.desktop', 'jobs', again.id), files = existsSync(folder) ? readdirSync(folder) : [];
       if (j.status !== 'cancelled' || workers.length || files.some((f) => /\.flac$/i.test(f))) throw Error(JSON.stringify({status: j.status, workers, files}));
       return `cancelled at ${Math.round(j.progress * 100)} %; no worker python or ffmpeg after 10 s; job folder: ${files.join(', ') || 'none'}`;
