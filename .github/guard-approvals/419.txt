@@ -1,4 +1,4 @@
-reviewed 74a62c4a4d8c217eea0902489562da605dd51542
+reviewed 8a12259453c2615cd4c642131075c586f06ebc40
 .github/workflows/parity.yml 83dd3790f11a769c34e5fbafab5db073ac8eba29
 worker-rs/Cargo.lock 5847355dfdafecd7b867ecaaf2ad085dd142b0c0
 worker-rs/Cargo.toml 10560160ca978675d3d9f23f4e9f5517c3b5f351
@@ -7,4 +7,4 @@ worker-rs/parity/tts/sea-g2p.txt e7a4354d8fc5ea45b1493dd276b009665b859be8
 worker-rs/parity/tts_cases.py e2d75e695f6783519812ca020073f19a468197be
 worker-rs/src/tts/front.rs e18b325319ccbeec061912f48c2eaed4207ec2de
 worker-rs/src/tts/mod.rs 84778701520542d767c570dc1d2b73ef6552f0dc
-worker-rs/src/tts/text.rs 8df67e54e41d7f87a115b3d704ba017663492da0
+worker-rs/src/tts/text.rs dbfb2f913f019bc529d2d334b7e4054ca7aba06d
