@@ -811,7 +811,6 @@ mod tests {
                 "\"SALE 50% ZALOPAY! MUA HIGHLANDS COFFEE NGAY!\"",
                 "ét a lờ e năm mươi phần trăm da lô pay! mua highlands coffee ngay!",
             ),
-            ("[FREESHIP VIETTEL POST]", "freeship việt theo post"),
             ("__SALE ZALOPAY__", "sale da lô pay"),
             ("VNPAY QR", "vê en pay qr"),
             ("ATM TPBANK", "atm tê phê bank"),

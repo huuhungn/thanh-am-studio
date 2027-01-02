@@ -448,6 +448,12 @@ mod tests {
         let voices = std::fs::read(sp.join("vieneu").join("assets").join("voices_v3_turbo.json")).unwrap();
         let (described, default_voice) = engine::describe_voices(&serde_json::from_slice(&voices).unwrap());
         assert_eq!(json!({"voices": described, "default_voice": default_voice}), head, "preset voices");
+        // The worker's own rules where the text becomes sounds: a bracket that is no cue, and the article before a brand.
+        assert_eq!(
+            front.phonemes("[FREESHIP VIETTEL POST] Hôm nay"),
+            front.phonemes("freeship việt theo post hôm nay")
+        );
+        assert!(front.phonemes("Thế đó. The TPBank app is fast.").contains(" ðə "));
         let (mut total, mut differ, mut kept) = (0, 0, 0);
         for line in lines {
             let want: Value = serde_json::from_str(line).unwrap();
