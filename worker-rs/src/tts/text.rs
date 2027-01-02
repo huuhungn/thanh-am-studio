@@ -310,17 +310,26 @@ fn sentence_rule() -> &'static Regex {
 
 /// Since 0.13 the "_" of an emphasis is stripped, and its words count like any other: one in capitals is spelled out ("_SALE_ 50%"), and one
 /// without an accent can make the line an English one, numbers included ("_Hotline_: 1900 1234 mua ngay"). One "_" more in front keeps the
-/// pair from being stripped, so the text is read as in 0.10; all of them are dropped at the end.
+/// pair from being stripped, so the text is read as in 0.10; all of them are dropped at the end. Where that one would be spoken, "ʼ" stands in
+/// for it: a letter without a sound.
 fn keep_emphasis(text: &str) -> Cow<'_, str> {
     static P: OnceLock<Regex> = OnceLock::new();
-    let rule =
-        P.get_or_init(|| Regex::new(r"(?is)<en>.*?</en>|\b(_{1,3})[^\s_](?:[^_\n]*?[^\s_])?(_{1,3})\b").unwrap());
+    let rule = P.get_or_init(|| {
+        Regex::new(concat!(
+            r"(?is)<en>.*?</en>|\b(_{1,3})[^\s_](?:[^_\n]*?[^\s_])?(_{1,3})\b",
+            r"(\.(?:txt|log|tar|gz|zip|sh|py|js|cpp|h|json|xml|yaml|yml|md|csv|pdf|docx|xlsx|exe|dll|so|config)\b)?",
+        ))
+        .unwrap()
+    });
     rule.replace_all(text, |c: &regex::Captures| {
         let (before, after) = (&text[..c.get(0).unwrap().start()], &text[c.get(0).unwrap().end()..]);
         let pair = c.get(1).is_some_and(|open| open.as_str() == &c[2]);
-        let name = matches!(after.as_bytes(), [b'.', next, ..] if next.is_ascii_lowercase()); // "__init__.py"
-        let more = match pair && !name {
-            true if before.ends_with(['/', '@']) => "ʼ", // in an address the "_" are read
+        let address = before.rsplit(char::is_whitespace).next().is_some_and(|word| word.contains(['/', '@']));
+        let joined = after.strip_prefix('.').is_some_and(|rest| rest.starts_with(char::is_alphanumeric)); // "_SALE_.mua ngay"
+        let more = match pair {
+            true if address => "ʼ",           // in an address the "_" are read
+            true if c.get(3).is_some() => "", // the name of a file: "__init__.py"
+            true if joined => "ʼ",
             true => "_",
             false => "",
         };
@@ -420,7 +429,7 @@ fn keep_slashes(text: &str) -> Cow<'_, str> {
         Regex::new(concat!(
             r"(?i)(?:(\dk?)|\b)(đ/c)(?:(?:\s+\p{L}+){1,2}\s+(?:ủy|uỷ|đội|đoàn|trưởng)\b|(\s*[:\d]|\s+(?:(?:số|đại lộ|ngõ|ngách|hẻm|phường|xã|",
             r"thị trấn|thị xã|thôn|ấp|xóm|khu|tòa|toà|tầng|quận|huyện|thành phố|chung cư|tp|kcn|kđt|kdc)\b|(?:lô|kiệt|km|ql)\s*\p{L}{0,2}\d|",
-            r"(?:đường|phố|tỉnh)\s+(?:số|(?-i:[\p{Lu}\d]))))|\b)|\bp/s(\s*:)|(?-i:_đ/c(?:\b|_)|đ/c_)", // also names of people: "Đ/c Tỉnh phát biểu"
+            r"(?:đường|phố|tỉnh)\s+(?:số|(?-i:[\p{Lu}\d]))))|\b)|\bp/s(\s*:)|(?-i:_đ/c(?:\b|_|\d)|đ/c_)", // also names of people: "Đ/c Tỉnh phát biểu"
         ))
         .unwrap()
     });
@@ -903,6 +912,16 @@ mod tests {
             ("_đ/c: 12 Lê Lợi_", "địa chỉ, mười hai lê lợi"),
             ("_The Viettel Way_ rất hay", "<en>the</en> việt theo way rất hay"),
             ("instagram.com/_shop_", "instagram chấm com gạch chéo ʼ gạch dưới shop gạch dưới"),
+            (
+                "Theo dõi tiktok.com/@_linh_.official nhé",
+                "theo dõi tiktok chấm com gạch chéo a còng ʼ gạch dưới linh gạch dưới chấm official nhé",
+            ),
+            (
+                "Theo dõi instagram.com/mai._linh_ nhé",
+                "theo dõi instagram chấm com gạch chéo mai chấm ʼ gạch dưới linh gạch dưới nhé",
+            ),
+            ("Shop ở _đ/c12 Nguyễn Huệ_ nhé", "shop ở địa chỉ mười hai nguyễn huệ nhé"),
+            ("_SALE_.mua ngay hôm nay", "sale. mua ngay hôm nay"),
             ("__init__.py là tệp đầu tiên", "init chấm phê y là tệp đầu tiên"),
             ("THE VIETTEL APP IS FAST", "<en>the</en> việt theo app is fast"),
             ("Dịch câu: I use the Zalo app", "dịch câu, i use <en>the</en> da lô app"),
