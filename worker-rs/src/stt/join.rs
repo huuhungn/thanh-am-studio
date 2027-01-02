@@ -26,6 +26,8 @@ const FOREIGN: f32 = 0.4;
 /// A row Whisper is this sure of, with at least this share of words that cannot be Vietnamese, is in another language: the
 /// recogniser cannot judge it, and its own words there mean nothing.
 const OTHER_LANGUAGE: (f32, f64) = (0.5, 0.4);
+/// Heard words this far from every word Whisper's writing replaces them with were said beside it, not instead of it.
+const NEAR_S: f64 = 0.5;
 /// Words only Whisper heard: at most this many together, and at least this sure.
 const ADDED: (usize, f32) = (3, 0.8);
 /// A pause that starts a new row among the words no Whisper row holds.
@@ -338,7 +340,20 @@ pub fn join(
             (m, n) => n <= m + 1 && (pb > pa + SURER || pb > FOREIGN && foreign()),
         };
         if take {
+            // What was heard while Whisper wrote nothing was said as well: a whole sentence can lie between two English ones. A
+            // few such words are only the foreign ones, heard at another moment.
+            let apart = |i: usize| {
+                let at = heard[i].start;
+                them.iter().all(|w| at < w.start - NEAR_S || at > w.end + NEAR_S)
+            };
+            let beside: Vec<usize> = mine.iter().copied().filter(|&i| apart(i)).collect();
+            let first = out.len();
             out.extend(theirs.iter().map(|&t| as_written(t, written[t].1.p)));
+            if beside.len() > FEW {
+                let kept = |i: usize| Joined { row: None, word: plain_word(i, heard[i].text.clone()) };
+                out.extend(beside.into_iter().map(kept));
+                out[first..].sort_by(|a, b| a.word.start.total_cmp(&b.word.start));
+            }
         } else {
             let texts = dress(&mine.iter().map(|&i| &heard[i]).collect::<Vec<_>>(), &them);
             for (n, (&i, text)) in mine.iter().zip(texts).enumerate() {
@@ -456,6 +471,25 @@ mod tests {
         assert_eq!(texts(&rows), ["Tôi trả 24% tiền, nhà ở Hà Nội."]);
         assert_eq!(rows[0].start, 0.0);
         assert!(words[0].iter().all(|w| w.text.starts_with(' ') && !w.doubt));
+    }
+
+    #[test]
+    fn a_sentence_whisper_missed_between_two_english_ones_stays() {
+        let rows = [
+            row("The painting is of a different quality", 0.0, 0.9),
+            row("And finish in art is adding more fact", 8.0, 0.9),
+        ];
+        let said = "tôi về nhà ăn cơm với mẹ";
+        let h = [heard("đờ pen tinh", 0.2), heard(said, 4.0), heard("phi nít in át", 8.3)].concat();
+        let (rows, _) = joined(&h, &rows);
+        assert_eq!(
+            texts(&rows),
+            [
+                "The painting is of a different quality",
+                "Tôi về nhà ăn cơm với mẹ",
+                "And finish in art is adding more fact"
+            ]
+        );
     }
 
     #[test]
