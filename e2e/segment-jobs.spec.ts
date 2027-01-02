@@ -40,7 +40,7 @@ const ALL:J[]=[{segment:'s1',status:'queued'},{segment:'s2',status:'running',pro
 
 test('each state reads in the row of its own segment only, in words of its own, so colour is not the only signal',async({page})=>{
  await open(page,ALL);
- const texts=['Đang chờ','Chờ tới lượt','Đang tạo 42 %','Lỗi','Đã hủy','Gián đoạn'];expect(new Set(texts).size).toBe(6);
+ const texts=['Đang chờ','Chờ tới lượt','Đang tạo 36 %','Lỗi','Đã hủy','Gián đoạn'];expect(new Set(texts).size).toBe(6);
  for(const [i,t] of texts.entries())await expect(ring(page,i+1)).toHaveText(t);
  for(const [n,todo] of [[4,'Xem lý do trong Hàng đợi'],[5,'Thử lại trong Hàng đợi'],[6,'Thử lại trong Hàng đợi']] as const)await expect(ring(page,n)).toHaveAttribute('title',todo);
  await expect(ring(page,7)).toHaveCount(0);await expect(page.locator('.segment .job-ring')).toHaveCount(6);
@@ -54,7 +54,7 @@ test('a segment whose newest job succeeded shows no ring, and a newer job replac
 
 test('the ring follows its job live: queued, then running with a percentage, then gone when it succeeds',async({page})=>{
  await open(page,[{segment:'s3',status:'queued'}]);await expect(ring(page,3)).toHaveText('Đang chờ');
- await set(page,'j0',{status:'running',progress:0.5});await expect(ring(page,3)).toHaveText('Đang tạo 50 %',{timeout:8000});
+ await set(page,'j0',{status:'running',progress:0.5});await expect(ring(page,3)).toHaveText('Đang tạo 44 %',{timeout:8000});
  await finish(page,'j0');await expect(ring(page,3)).toHaveCount(0,{timeout:8000});
 });
 
@@ -64,7 +64,7 @@ test('a finished job is announced once, with its segment number, and opening a p
  await finish(page,'j0');await expect(region(page).filter({hasText:'Đã tạo xong đoạn 3'})).toHaveCount(1,{timeout:8000});
  await page.waitForTimeout(7000); // the line clears after 6 s
  await set(page,'j1',{status:'running',progress:0.6}); // a later poll that changes the list must not announce the old job again
- await expect(ring(page,5)).toHaveText('Đang tạo 60 %',{timeout:8000});await page.waitForTimeout(3000);
+ await expect(ring(page,5)).toHaveText('Đang tạo 56 %',{timeout:8000});await page.waitForTimeout(3000);
  expect(await announced(page)).toEqual(['Đã tạo xong đoạn 3']);
 });
 
@@ -78,7 +78,7 @@ test('the live region is in the page before its text, polite and atomic, and has
 test('the same segment finishing twice within 6 s is announced twice, not swallowed as unchanged text',async({page})=>{
  await open(page,[{segment:'s3',status:'running',progress:0.3},{segment:'s7',status:'succeeded'}]);
  await finish(page,'j0');await expect.poll(()=>announced(page),{timeout:8000}).toHaveLength(1);
- await addJob(page,{segment:'s3',status:'running',progress:0.2,created:'2026-11-22T00:00:09Z'});await expect(ring(page,3)).toHaveText('Đang tạo 20 %',{timeout:8000});
+ await addJob(page,{segment:'s3',status:'running',progress:0.2,created:'2026-11-22T00:00:09Z'});await expect(ring(page,3)).toHaveText('Đang tạo 11 %',{timeout:8000});
  await finish(page,'j2');await expect.poll(()=>announced(page),{timeout:8000}).toHaveLength(2);
  expect(await announced(page)).toEqual(['Đã tạo xong đoạn 3','Đã tạo xong đoạn 3']);
 });
@@ -113,7 +113,7 @@ for(const theme of ['light','dark'])test(`every state's label has AA contrast ag
 
 test('a segment that is running one job keeps showing it when another is queued, and the first one finishing is still announced',async({page})=>{
  await open(page,[{segment:'s3',status:'running',progress:0.4,created:'2026-11-22T00:00:01Z'},{segment:'s3',status:'queued',created:'2026-11-22T00:00:05Z'},{segment:'s7',status:'succeeded'}]);
- await expect(ring(page,3)).toHaveText('Đang tạo 40 %');
+ await expect(ring(page,3)).toHaveText('Đang tạo 33 %');
  await finish(page,'j0');await expect.poll(()=>announced(page),{timeout:8000}).toEqual(['Đã tạo xong đoạn 3']);await expect(ring(page,3)).toHaveText('Đang chờ');
 });
 

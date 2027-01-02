@@ -16,8 +16,11 @@ const mock=(o:{project:string;ear:boolean}):void=>{
    case 'enqueue_job':w.__sent.push({kind:args.kind,...ipc(args.payload)});return null;
    default:return null;}}};
 };
-const open=async(page:Page,ear=true)=>{
- await page.addInitScript(mock,{project:JSON.stringify(PROJECT),ear});await page.goto('/');
+/** A take whose readings were compared: `misread` is what both listeners miss in it. */
+const take=(id:string,more:object)=>({id,asset_id:id,path:`${id}.wav`,duration_ms:4000,sample_rate:48000,created_at:'2027-01-01T00:00:00Z',...more});
+const open=async(page:Page,ear=true,first?:object)=>{
+ const project={...PROJECT,segments:PROJECT.segments.map((s:object,i:number)=>!i&&first?{...s,takes:[take('t1',first)],selected_take_id:'t1'}:s)};
+ await page.addInitScript(mock,{project:JSON.stringify(project),ear});await page.goto('/');
  await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();await expect(page.getByRole('textbox',{name:'Nội dung đoạn 12'})).toBeAttached();
 };
 const choice=(page:Page)=>page.getByRole('combobox',{name:'Độ kỹ'});
@@ -31,8 +34,21 @@ test('takes are read the careful way until the quick one is picked, and the choi
  for(const j of await ask(page))expect('careful' in j,'the quick way asks as before').toBe(false);
 });
 
-test('the careful way offers the listening pack and goes on without it; the quick way does not ask for it',async({page})=>{
- await open(page,false);const offer=page.locator('.inspector').getByText('Nghe so bản đọc');await expect(offer).toBeVisible();
+test('without the listening pack the careful way says that it reads once and offers the pack; the quick way does not ask for it',async({page})=>{
+ await open(page,false);const offer=page.locator('.inspector').getByRole('region',{name:'Nghe so bản đọc'});await expect(offer).toBeVisible();
+ await expect(choice(page)).toHaveAccessibleDescription(/Chưa có gói “Nghe so bản đọc” nên mỗi câu vẫn chỉ đọc một lần/);
  expect((await ask(page)).every(j=>j.kind==='tts'&&j.careful),'nothing is downloaded unasked').toBe(true);
  await choice(page).selectOption({label:'Đọc nhanh'});await expect(offer).toHaveCount(0);
+});
+
+test('the time a careful reading takes is told before it starts',async({page})=>{
+ await open(page);const time=page.getByText(/^Còn 9 đoạn chưa có giọng, đọc mất khoảng/);await expect(time).toHaveText(/khoảng 2\d phút\.$/);
+ await choice(page).selectOption({label:'Đọc nhanh'});await expect(time,'the quick way is done in a minute').toHaveCount(0);
+});
+
+test('a marked take can be called fine, which can be undone, or its word taken to the dictionary',async({page})=>{
+ await open(page,true,{careful:true,misread:['chiếu']});const row=page.locator('article').first(),fine=row.getByRole('button',{name:'Bản này ổn, đoạn 1'});
+ await row.getByRole('button',{name:'Sửa cách đọc'}).click();await expect(page.locator('.inspector details[open]').getByRole('textbox').first()).toHaveValue('chiếu');
+ await fine.focus();await page.keyboard.press('Enter');await expect(fine).toHaveCount(0);await expect(row.getByRole('button',{name:'Sửa cách đọc'})).toHaveCount(0);await expect(row.locator('textarea')).toBeFocused();
+ await page.getByRole('button',{name:'Hoàn tác',exact:true}).click();await expect(fine).toBeVisible();
 });

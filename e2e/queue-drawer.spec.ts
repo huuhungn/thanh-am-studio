@@ -56,7 +56,7 @@ test('Hàng đợi opens the drawer beside the current page; Escape inside close
 
 test('the Queue button keeps the running count and toggles the drawer; "Đóng hàng đợi" closes it and gives focus back to the button',async({page})=>{
  await open(page);const button=queueButton(page),drawer=drawerOf(page);
- await expect(button).toHaveAccessibleName('Hàng đợi (1): Đang tạo giọng 40 %');await expect(button).toHaveText('Đang tạo giọng 40 %');await expect(button).not.toHaveAttribute('aria-current');
+ await expect(button).toHaveAccessibleName('Hàng đợi (1): Đang tạo giọng 33 %');await expect(button).toHaveText('Đang tạo giọng 33 %');await expect(button).not.toHaveAttribute('aria-current');
  await button.click();await expect(drawer).toBeVisible();
  await drawer.getByRole('button',{name:'Đóng hàng đợi',exact:true}).click();
  await expect(drawer).toBeHidden();await expect(button).toBeFocused();await expect(button).toHaveAttribute('aria-expanded','false');

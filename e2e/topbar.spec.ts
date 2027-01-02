@@ -39,7 +39,7 @@ test('with nothing running the queue button is just "Hàng đợi": no ring, no 
  await open(page,{jobs:[{kind:'tts',status:'succeeded'},{kind:'stt',status:'failed'}]});await expect(queue(page)).toHaveAccessibleName('Hàng đợi');await expect(queue(page)).toHaveText('Hàng đợi');await expect(queue(page).locator('.ring')).toHaveCount(0);
 });
 for(const [what,jobs,says,count,ring] of [
- ['a voice',[{kind:'tts'}],'Đang tạo giọng 40 %',1,0.4],
+ ['a voice',[{kind:'tts'}],'Đang tạo giọng 33 %',1,(0.4-.1)/.9],
  ['a transcription, with its file',[{kind:'stt',payload:{name:'phong-van.wav'},progress:0.62}],'Đang chép lời phong-van.wav 62 %',1,0.62],
  ['a file being written',[{kind:'render',payload:{name:'Chương 1'},progress:0.125}],'Đang lưu tệp Chương 1 13 %',1,0.125],
  ['the background music being taken out',[{kind:'separate',progress:0.5}],'Đang tách nhạc nền 50 %',1,0.5],

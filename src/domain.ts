@@ -95,9 +95,11 @@ export function takeSummary(take:Take|undefined):{tone:'ok'|'warn';label:string;
  const madeUp=!!take&&wordTokens(take.check?.heard??'').length>take.duration_ms*(take.speed??1)/100,check=madeUp?null:checkSummary(take?.check),places=take?.doubtful??[],misread=take?.misread??[];
  if(check)return check;
  if(!places.length&&misread.length)return {tone:'warn',label:`Có thể đọc sai ${misread.slice(0,2).map(w=>`“${w}”`).join(', ')}${misread.length>2?` +${misread.length-2}`:''}`,detail:'Đã đọc nhiều lần mà chỗ này vẫn nghe chưa rõ.',again:true};
- if(!places.length)return take?.careful===false?{tone:'warn',label:'Mới đọc một lần',detail:'Lần này máy phải dùng cách đọc dự phòng nên chưa đọc kỹ được.',again:true}:null;
+ if(!places.length)return take?.careful===false?{tone:'warn',label:'Mới đọc một lần',detail:take.reading_check?`Gói “Nghe so bản đọc” ${take.reading_check==='missing'?'chưa có trên máy':'bị hỏng hoặc đã cũ'}. Tải gói ở mục Cách đọc rồi đọc lại.`:'Lần này máy phải dùng cách đọc dự phòng nên chưa đọc kỹ được.',again:true}:null;
  return {tone:'warn',label:'Có thể lặp chữ',detail:`Nghe như có tiếng thừa ở: ${places.map(p=>`“${p}”`).join(', ')}.`,again:true};
 }
+/** The selected take of a segment without its marks: the user listened and it is fine. */
+export const acceptTake=(s:Segment):Segment=>({...s,takes:s.takes.map(t=>{if(t.id!==s.selected_take_id)return t;const {misread:_,doubtful:__,...fine}=t;return fine;})});
 /** Speaker choices for a row: every speaker in the transcript plus one new one. */
 export function speakerSlots(rows:TranscriptSegment[]):number{let top=-1;for(const r of rows)top=Math.max(top,r.speaker??-1);return top+2;} // a loop: spreading 200k rows into Math.max overflows the stack
 /** Script lines from a transcript: consecutive rows of one speaker are joined (up to `max` characters). */
@@ -404,15 +406,17 @@ export function suspiciousRows(rows:TranscriptSegment[]):Map<string,SuspectReaso
 }
 // A running job's updated_at is when it started: progress writes do not touch it.
 export function progressLabel(progress:number,startedAt:string,now=Date.now()):string{const pct=`${Math.floor(progress*100)} %`;const elapsed=now-Date.parse(startedAt);if(!(progress>=0.15&&progress<1&&elapsed>0))return pct;return `${pct} · còn ~${Math.max(1,Math.round(elapsed*(1-progress)/progress/60000))} phút`;}
+/** How much of a running job is done: a tts worker reports 0.1 when it begins to read. */
+export const jobPart=({kind,progress}:{kind?:string;progress:number})=>kind==='tts'?Math.max(0,(progress-.1)/.9):progress;
 /** Taskbar progress for the job list: nothing while idle, the average of the running jobs (percent) once one reports progress, else indeterminate. */
-export function taskbarProgress(jobs:{status:string;progress:number}[]):{status:'none'|'normal'|'indeterminate';progress?:number}{
+export function taskbarProgress(jobs:{kind?:string;status:string;progress:number}[]):{status:'none'|'normal'|'indeterminate';progress?:number}{
  const running=jobs.filter(j=>j.status==='running');
  if(!running.length&&!jobs.some(j=>j.status==='queued'))return {status:'none'};
  if(!running.some(j=>j.progress>0))return {status:'indeterminate'};
- return {status:'normal',progress:Math.round(100*running.reduce((n,j)=>n+Math.min(1,Math.max(0,j.progress)),0)/running.length)};
+ return {status:'normal',progress:Math.round(100*running.reduce((n,j)=>n+Math.min(1,Math.max(0,jobPart(j))),0)/running.length)};
 }
 // A TTS batch marks all its jobs running but reports progress only for the one being synthesized.
-export const jobProgressLabel=(kind:string,progress:number,startedAt:string,now=Date.now())=>kind==='tts'&&progress<=0?'Chờ trong lô':progressLabel(progress,startedAt,now);
+export const jobProgressLabel=(kind:string,progress:number,startedAt:string,now=Date.now())=>kind==='tts'&&progress<=0?'Chờ trong lô':progressLabel(jobPart({kind,progress}),startedAt,now);
 /** The job of each segment of a project that its row shows, matched on payload.segment_id: running beats queued beats finished (a retry keeps its id and created_at, so it can be older than a job that failed after it, and a segment already running one job keeps showing it when the user queues another), then the newest by created_at; the list comes newest first, so a tie keeps the first. */
 const rank=(j:Job)=>j.status==='running'?2:j.status==='queued'?1:0;
 export function latestSegmentJobs(jobs:Job[],projectId:string|undefined):Map<string,Job>{
@@ -426,7 +430,7 @@ export const failedSegments=(jobs:Job[],project:Project|null):Segment[]=>{const 
 export function segmentJobs(jobs:Job[],projectId:string|undefined):Map<string,string>{
  const out=new Map<string,string>();
  for(const [id,j] of latestSegmentJobs(jobs,projectId)){
-  const state=j.status==='running'?(j.progress>0?`running:${Math.round(100*Math.min(1,j.progress))}`:'batch'):j.status==='queued'||j.status==='failed'||j.status==='cancelled'||j.status==='interrupted'?j.status:null;
+  const state=j.status==='running'?(j.progress>0?`running:${Math.round(100*Math.min(1,jobPart(j)))}`:'batch'):j.status==='queued'||j.status==='failed'||j.status==='cancelled'||j.status==='interrupted'?j.status:null;
   if(state)out.set(id,state);
  }
  return out;

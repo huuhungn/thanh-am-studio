@@ -1,3 +1,4 @@
+import type {Job} from './types';
 import {EDGES_MS,naturalGaps,normalizeText,splitText} from './domain';
 /** Lines a PDF or an e-mail broke at the page's width, joined again: a line that ends in the middle of a sentence and is followed by a small letter goes on. */
 const joinLines=(text:string)=>text.replace(/([\p{L}\p{N},;:])-?[ \t]*\n[ \t]*(?=\p{Ll})/gu,'$1 ');
@@ -24,5 +25,14 @@ export const placeOf=(project:string):Place|null=>places().find(([id])=>id===pro
 export function keepPlace(project:string,place:Place|null){try{const rest=places().filter(([id])=>id!==project);localStorage.setItem(PLACES,JSON.stringify((place?[[project,place],...rest]:rest).slice(0,MOST)));}catch{/* the place just does not persist */}}
 /** How far after the trimmed start to go on: 0 when it is not the take that was left, or when so little was heard, or is left, that it reads better from its start. */
 export function resumeAt(place:Place|null,seg:string|undefined,take:string|undefined,startMs:number,endMs:number):number{return place&&seg===place.seg&&!!take&&take===place.take&&place.ms-startMs>=1500&&endMs-place.ms>=1000?place.ms-startMs:0;}
+// Seconds of work for a second of sound, until this computer has made takes of its own: measured on a PC with 8 cores.
+const CAREFUL_PACE=20,QUICK_PACE=.8,CHARS_PER_S=17;
+/** About how many minutes it takes to read `chars` aloud, by how long the latest takes read the same way took. */
+export function makingMinutes(chars:number,careful:boolean,jobs:Job[]):number{
+ let took=0,sound=0;
+ for(const {kind,status,result:r} of jobs){if(sound>=120e3)break;if(kind==='tts'&&status==='succeeded'&&(r?.careful===true)===careful&&Number(r?.took_ms)>0&&Number(r?.duration_ms)>0){took+=Number(r!.took_ms);sound+=Number(r!.duration_ms);}}
+ return chars/CHARS_PER_S*(sound?took/sound:careful?CAREFUL_PACE:QUICK_PACE)/60;
+}
+export const spokenMinutes=(m:number)=>{const n=Math.max(1,Math.round(m<30?m:Math.round(m/5)*5));return n<60?`${n} phút`:`${Math.floor(n/60)} giờ${n%60?` ${n%60} phút`:''}`;};
 /** Whole minutes until the rest of the text is made, at the speed so far; null while that is only a guess. */
 export function minutesLeft(total:number,left:number,elapsedMs:number):number|null{const done=total-left;return left>0&&done>0&&done/total>=0.02&&elapsedMs>=20e3?Math.max(1,Math.round(elapsedMs*left/done/60e3)):null;}

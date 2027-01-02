@@ -1,7 +1,7 @@
 import {describe,it,expect} from 'vitest';
 import {doubtWords,fileName,titleFrom,jsonEqual,matchWords,audiobook,videoTitles,chapterFileName,chapterGroups,dubPlan,dubSummary,dubOverruns,takeTrim,progressLabel,jobProgressLabel,taskbarProgress,parseSubtitles,exportSubtitles,normalizeText,splitText,splitTranscript,mergeTranscript,clipDuration,validateRecipe,ttsTranscript,makeSegment,splitSegment,mergeSegments,restoreSnapshot,addTranscriptRow,validRange,replaceInTranscript,searchParts,suspiciousRows,rowAt,spokenText,insertAtCursor,checkSummary,normalizedParts,transcriptToScript,barState,speakerSlots,scriptChunks,seconds,timestamp} from './domain';
-import {appendSegments,chunkSegments,fuzzyRank,hasWords,naturalGaps,takeSummary} from './domain';
-import type {Project,Take} from './types';
+import {acceptTake,appendSegments,chunkSegments,fuzzyRank,hasWords,naturalGaps,takeSummary} from './domain';
+import type {Project,Segment,Take} from './types';
 describe('subtitle and text contracts',()=>{
  it('reads BOM SRT and multiline Vietnamese',()=>{expect(parseSubtitles('\uFEFF1\r\n00:00:01,250 --> 00:00:03,500\r\nXin chào\r\nViệt Nam\r\n')).toMatchObject([{start_ms:1250,end_ms:3500,text:'Xin chào\nViệt Nam'}]);});
  it('drops the time tags of automatic captions and decodes entities once, so neither is read aloud',()=>{
@@ -254,7 +254,7 @@ describe('transcript rows',()=>{
   expect(taskbarProgress([j('running',2),j('running',0)])).toEqual({status:'normal',progress:50});expect(taskbarProgress([j('running',0.5),j('running',-1)])).toEqual({status:'normal',progress:25});
   expect(taskbarProgress([j('running')])).toEqual({status:'indeterminate'});expect(taskbarProgress([j('queued'),j('queued')])).toEqual({status:'indeterminate'});
  });
- it('marks batched TTS jobs that have not started as waiting',()=>{const start='2026-11-11T06:00:00Z',t=Date.parse(start);expect(jobProgressLabel('tts',0,start,t)).toBe('Chờ trong lô');expect(jobProgressLabel('tts',0.5,start,t+60000)).toBe('50 % · còn ~1 phút');expect(jobProgressLabel('stt',0,start,t)).toBe('0 %');});
+ it('marks batched TTS jobs that have not started as waiting',()=>{const start='2026-11-11T06:00:00Z',t=Date.parse(start);expect(jobProgressLabel('tts',0,start,t)).toBe('Chờ trong lô');expect(jobProgressLabel('tts',0.1,start,t+60000),'0.1 is where the reading begins').toBe('0 %');expect(jobProgressLabel('tts',0.28,start,t+10*60000)).toBe('20 % · còn ~40 phút');expect(jobProgressLabel('stt',0.5,start,t+60000)).toBe('50 % · còn ~1 phút');expect(jobProgressLabel('stt',0,start,t)).toBe('0 %');});
  it('searches ignoring case, tone marks and the stroke of đ, and maps hits back to the original text',()=>{
   const hits=(t:string,q:string)=>searchParts(t,q).filter(p=>p.hit).map(p=>p.text);
   expect(hits('Mua cá thu và Cá Thu.','ca thu')).toEqual(['cá thu','Cá Thu']);
@@ -298,6 +298,9 @@ describe('transcript rows',()=>{
   const wrong={...ok,heard:'Xa xa xa',mismatches:[{expected:'',heard:'xa',soft:false}]};expect(take({doubtful:['Xa xa.'],check:wrong})?.label).toBe('Giọng lặp lại “xa”: nên tạo lại');
   expect(take({careful:true})).toBeNull();expect(take({careful:true,misread:['chiếu','ngả','cột']})).toEqual({tone:'warn',label:'Có thể đọc sai “chiếu”, “ngả” +1',detail:'Đã đọc nhiều lần mà chỗ này vẫn nghe chưa rõ.',again:true});
   expect(take({careful:true,misread:['chiếu'],check:ok}),'the check heard the right words').toEqual(take({check:ok}));expect(take({careful:false})?.label,'the Python worker reads once').toBe('Mới đọc một lần');
+  expect(take({careful:false,reading_check:'missing'})?.detail).toMatch(/chưa có trên máy. Tải gói/);expect(take({careful:false,reading_check:'damaged'})?.detail).toMatch(/bị hỏng hoặc đã cũ. Tải gói/);
+  const marked=(id:string)=>({id,misread:['bã'],doubtful:['a a'],careful:true,path:`${id}.wav`}) as unknown as Take,row=acceptTake({id:'s',selected_take_id:'t',takes:[marked('t'),marked('u')]} as unknown as Segment);
+  expect(row.takes[0],'only the marks go').toEqual({id:'t',careful:true,path:'t.wav'});expect(takeSummary(row.takes[0])).toBeNull();expect(row.takes[1]).toEqual(marked('u'));
   // What whisper-small heard in a 0.6 s take of "Thật sao?".
   const heard='Hãy subscribe cho kênh Ghiền Mì Gõ Để không bỏ lỡ những video hấp dẫn',madeUp={...ok,heard,mismatches:[{expected:'thật sao',heard:heard.toLowerCase(),soft:false}]};
   expect(take({check:madeUp})).toBeNull();expect(take({duration_ms:6000,check:madeUp})?.tone).toBe('warn');expect(take({duration_ms:1000,speed:2,check:madeUp})?.tone,'two seconds of speech before the speed').toBe('warn');

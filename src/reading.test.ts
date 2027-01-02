@@ -1,5 +1,6 @@
 import {describe,expect,it,vi} from 'vitest';
-import {batchEnd,keepPlace,minutesLeft,placeOf,readingParts,readingRests,resumeAt} from './reading';
+import {batchEnd,keepPlace,makingMinutes,minutesLeft,placeOf,readingParts,readingRests,resumeAt,spokenMinutes} from './reading';
+import type {Job} from './types';
 describe('readingParts',()=>{
  it('starts with a short part and keeps every word in order',()=>{
   const text='Câu đầu ngắn thôi. '+'Câu này dài hơn một chút để đầy phần tiếp theo. '.repeat(12)+'\nĐoạn hai.',parts=readingParts(text);
@@ -31,5 +32,13 @@ describe('the place in a project',()=>{
  it('is kept per project, newest first and at most 200, and survives a broken store',()=>{const store=new Map<string,string>();vi.stubGlobal('localStorage',{getItem:(k:string)=>store.get(k)??null,setItem:(k:string,v:string)=>void store.set(k,v)});
   for(let i=0;i<205;i++)keepPlace(`p${i}`,{seg:'s',take:null,ms:i});expect(placeOf('p204')?.ms).toBe(204);expect(placeOf('p0')).toBeNull();expect(placeOf('p5')?.ms).toBe(5);keepPlace('p204',null);expect(placeOf('p204')).toBeNull();
   for(const bad of ['{oops','[null,7,["p5"]]']){store.set('vang-places',bad);expect(placeOf('p5')).toBeNull();}keepPlace('p5',{seg:'s',take:null,ms:1});expect(placeOf('p5')?.ms).toBe(1);vi.unstubAllGlobals();});
+});
+it('judges how long a text takes by the latest takes read the same way, and by a usual pace before there are any',()=>{
+ const job=(careful:boolean,took_ms:number,duration_ms=60e3)=>({kind:'tts',status:'succeeded',result:{careful,took_ms,duration_ms}}) as unknown as Job;
+ expect(makingMinutes(1020,true,[])).toBe(20);expect(makingMinutes(1020,false,[])).toBeCloseTo(.8);
+ expect(makingMinutes(1020,true,[job(false,30e3),job(true,600e3)]),'only the careful takes count').toBe(10);expect(makingMinutes(1020,false,[job(false,30e3),job(true,600e3)])).toBe(.5);
+ expect(makingMinutes(1020,true,[job(true,300e3),job(true,300e3),job(true,9e6)]),'two minutes of sound are enough').toBe(5);
+ expect(makingMinutes(1020,true,[{...job(true,1),status:'failed'} as Job,{kind:'tts',status:'succeeded',result:{careful:true,duration_ms:5}} as unknown as Job])).toBe(20);
+ expect([.2,7.4,42,58,61,130].map(spokenMinutes)).toEqual(['1 phút','7 phút','40 phút','1 giờ','1 giờ','2 giờ 10 phút']);
 });
 it('says how long the rest takes only once the speed is known',()=>{expect(minutesLeft(1000,900,60e3)).toBe(9);expect(minutesLeft(1000,1000,60e3)).toBeNull();expect(minutesLeft(1000,995,60e3)).toBeNull();expect(minutesLeft(1000,500,5e3)).toBeNull();expect(minutesLeft(1000,0,60e3)).toBeNull();expect(minutesLeft(1000,10,60e3)).toBe(1);});
