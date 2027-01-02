@@ -1635,7 +1635,7 @@ Published on 2026-12-31. The sections "In v2.0.0" and "After v1.0.32" above desc
   PhoWhisper Small together, pack `reading-check`. On 538 passages that no setting was chosen on (5,872 words) the errors per 100 words go from
   15.91 to 14.60 (wav2vec2) and from 5.96 to 4.68 (ChunkFormer); neither judge is in the app. The first numbers, 15.44 to 12.62, came from the
   passages the settings were chosen on and flattered it. It takes about 15 s for 1 s of sound (quick way 1 s). Without the pack a passage is read once.
-- The mark "may be misread" is right about three times in four (14 of 19 by wav2vec2), so a take can be called fine.
+- The mark "may be misread" is right about three times in four (14 of 19 by wav2vec2, 11 by ChunkFormer), so a take can be called fine.
 - Tried for the readings and left out: best of twelve at a lower temperature, the sentence before as context, zipformer-vi instead of viet-asr, one
   recogniser alone for the mark, asking PhoWhisper less often. Neither recogniser can tell "pê" from "bê": one P in four is heard as "b" in both ways.
 - Pauses are drawn from a log-normal spread (0.27) measured on 113 minutes of human readings, one genre. The length of the phrase and room tone were

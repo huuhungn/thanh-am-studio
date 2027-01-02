@@ -8,12 +8,12 @@ const mock=(o:{project:string;ear:boolean}):void=>{
  w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:()=>1,unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},
   invoke:async(cmd:string,args:any)=>{switch(cmd){
    case 'list_projects':return [{id:project.id,name:project.name,updated_at:project.updated_at,revision:project.revision}];case 'load_project':return ipc(project);
-   case 'list_voices':case 'list_jobs':return [];
+   case 'list_voices':return [];case 'list_jobs':return ipc(w.__jobs??[]);
    case 'list_models':return [model('vieneu-v3','tts',true),model('reading-check','tts',o.ear),model('whisper-small','stt',true)];
-   case 'get_settings':return {dictionary:{}};
+   case 'get_settings':return {dictionary:{},worker_engines:w.__engines};
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,native_worker_ready:true,python_path:null,ffmpeg_path:null,native_worker_path:null,fallback_count:0,message:''};
    case 'save_project':return {...ipc(args.project),revision:args.project.revision+1};
-   case 'enqueue_job':w.__sent.push({kind:args.kind,...ipc(args.payload)});return null;
+   case 'enqueue_job':w.__sent.push({kind:args.kind,...ipc(args.payload)});if(w.__jobs)w.__jobs.push({id:`j${w.__jobs.length}`,kind:args.kind,project_id:args.projectId??project.id,payload:ipc(args.payload),status:'queued',progress:0,error:null,result:null,created_at:'',updated_at:''});return null;
    default:return null;}}};
 };
 /** A take whose readings were compared: `misread` is what both listeners miss in it. */
@@ -46,9 +46,15 @@ test('the time a careful reading takes is told before it starts',async({page})=>
  await choice(page).selectOption({label:'Đọc nhanh'});await expect(time,'the quick way is done in a minute').toHaveCount(0);
 });
 
-test('listening to a text that is read the careful way says how long the first passage takes',async({page})=>{
- await open(page);await page.locator('.play-button').click();await expect(page.getByText(/^Đang đọc kỹ đoạn này, khoảng \d+ phút…$/).first()).toBeVisible();
- await choice(page).selectOption({label:'Đọc nhanh'});await expect(page.getByText('Đang tạo giọng…',{exact:true}).first()).toBeVisible();
+test('listening to a text that is read the careful way says how long the first passage takes once its turn has come',async({page})=>{
+ await open(page);await page.evaluate(()=>{(window as any).__jobs=[];});await page.locator('.play-button').click();
+ await expect(page.getByText('Chờ đến lượt đọc kỹ đoạn này…',{exact:true}).first()).toBeVisible();
+ const time=page.getByText(/^Đang đọc kỹ đoạn này, khoảng \d+ phút…$/).first();await page.evaluate(()=>{for(const j of (window as any).__jobs)j.status='running';});await expect(time).toBeVisible();
+ await choice(page).selectOption({label:'Đọc nhanh'});await expect(choice(page)).toHaveAccessibleDescription('Mỗi câu chỉ đọc một lần.');await expect(time,'this passage was asked for the careful way').toBeVisible();
+});
+test('the Python engine, which reads a sentence once, promises no careful reading',async({page})=>{
+ await page.addInitScript(()=>{(window as any).__engines={tts:'python'};});await open(page);await expect(choice(page)).toHaveAccessibleDescription(/^Bộ đọc Python chỉ đọc mỗi câu một lần\./);
+ await page.evaluate(()=>{(window as any).__jobs=[];});await page.locator('.play-button').click();await expect(page.getByText('Đang tạo giọng…',{exact:true}).first()).toBeVisible();
 });
 test('a marked take can be called fine, which can be undone, or its word taken to the dictionary',async({page})=>{
  await open(page,true,{careful:true,misread:['ừm','chiều']});const row=page.locator('article').first(),fine=row.getByRole('button',{name:'Bản này ổn, đoạn 1'});

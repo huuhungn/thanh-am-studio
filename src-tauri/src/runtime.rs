@@ -165,7 +165,7 @@ pub fn remove_imported_copies(root:&Path){
 const HEARING_AGE:Duration=Duration::from_secs(86_400);
 /// Up to 2.7.0 a killed worker left the recording it was listening to in the temp folder, as `vang-diarize-<id>`. Deletes those `older` than that: only folders with such a
 /// name that hold nothing but the files the workers write there. A folder in use goes on: its open file cannot be deleted. The same for the few seconds of
-/// a voice's recording (`clone-trim-<id>.wav`) that a worker killed while it read them leaves there.
+/// a voice's recording (`clone-trim-<id>.wav`) that a worker killed while it read them leaves there; only the native one's, as the short names of the Python one could be a person's own.
 pub fn remove_old_hearings(temp:&Path,older:Duration){
  let ours=|n:&str|n.strip_prefix("vang-diarize-").is_some_and(|id|(id.len()==32&&id.bytes().all(|b|b.is_ascii_hexdigit()))||(id.len()==8&&id.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||b==b'_')));
  let old=|m:&fs::Metadata|m.modified().ok().and_then(|t|t.elapsed().ok()).is_some_and(|a|a>=older);
@@ -173,7 +173,7 @@ pub fn remove_old_hearings(temp:&Path,older:Duration){
   let Ok(files)=fs::read_dir(dir.path()).and_then(|r|r.collect::<std::io::Result<Vec<_>>>()) else{continue};
   if files.iter().all(|f|["audio.npy","turns.json","words.json","pieces.json"].iter().any(|n|f.file_name()==*n)&&f.metadata().is_ok_and(|m|m.is_file()&&old(&m))){let _=fs::remove_dir_all(dir.path());}
  }
- let crop=|n:&str|n.strip_prefix("clone-trim-").and_then(|n|n.strip_suffix(".wav")).is_some_and(|id|uuid::Uuid::parse_str(id).is_ok()||(id.len()==8&&id.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||b==b'_')));
+ let crop=|n:&str|n.strip_prefix("clone-trim-").and_then(|n|n.strip_suffix(".wav")).is_some_and(|id|uuid::Uuid::parse_str(id).is_ok());
  for f in fs::read_dir(temp).into_iter().flatten().flatten().filter(|f|crop(&f.file_name().to_string_lossy())&&f.metadata().is_ok_and(|m|m.is_file()&&old(&m))){let _=fs::remove_file(f.path());}
 }
 pub fn validate_output(output_dir:&Path,path:&Path)->Result<PathBuf>{let root=output_dir.canonicalize().map_err(|e|e.to_string())?;let file=path.canonicalize().map_err(|e|e.to_string())?;if !file.starts_with(root)||!file.is_file(){return Err("INVALID_OUTPUT: Worker returned a path outside its job directory".into())}Ok(file)}

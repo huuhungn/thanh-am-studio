@@ -66,6 +66,15 @@ test('an unfinished upgrade of a voice is not what the making of a new voice ope
  await page.getByRole('navigation').getByRole('button',{name:'Đọc'}).click();await button(page,'Tất cả giọng').click();await page.getByRole('button',{name:/^Thêm giọng|^Tạo giọng/}).click();
  await expect(page.locator('#maker-title')).toBeFocused();await expect(page.getByRole('heading',{name:'Nâng cấp giọng'})).toHaveCount(0);await expect(rows(page)).toHaveCount(0);
 });
+test('recordings added to a voice are not left behind for a new voice without a question',async({page})=>{
+ await page.addInitScript(()=>{(window as any).__voices=[{id:'me',name:'Mẹ',kind:'reference',reference_asset_id:'a8',consent:true,engine_voice_id:null}];});
+ await page.addInitScript(mock);await page.goto('/');await button(page,'Giọng').click();await page.getByRole('button',{name:/Mẹ/}).first().click();await button(page,'Nâng cấp giọng').click();await add(page,2);
+ await page.getByRole('navigation').getByRole('button',{name:'Đọc'}).click();
+ const asked:string[]=[],another=async(yes:boolean)=>{page.once('dialog',d=>{asked.push(d.message());void(yes?d.accept():d.dismiss());});await button(page,'Tất cả giọng').click();await page.getByRole('button',{name:/^Thêm giọng|^Tạo giọng/}).click();await expect.poll(()=>asked.length).toBeGreaterThan(0);};
+ await another(false);await page.keyboard.press('Escape');await button(page,'Giọng').click();await expect(rows(page),'both are still there').toHaveCount(2);
+ await page.getByRole('navigation').getByRole('button',{name:'Đọc'}).click();await another(true);expect(asked).toEqual(Array(2).fill('Phần nâng cấp giọng Mẹ chưa được lưu và sẽ bị bỏ. Tiếp tục?'));
+ await expect(page.locator('#maker-title')).toBeFocused();await expect(rows(page)).toHaveCount(0);
+});
 
 test('a voice there already is made better with more recordings, and can be used and the work stopped meanwhile',async({page})=>{
  await page.addInitScript(()=>{const w=window as any;w.__voices=[{id:'me',name:'Mẹ',kind:'reference',reference_asset_id:'a8',consent:true,engine_voice_id:null,fitted:{from:['a8'],data:'ab'.repeat(40),recordings:[{id:'a8',used:true,why:null}]}}];});

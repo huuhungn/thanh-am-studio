@@ -136,7 +136,7 @@ fn a_take_whose_readings_are_compared_runs_alone_after_the_others(){
  assert_eq!([&first,&second].map(|i|state(i)),["cancelled","queued"]);e.rt.run_next(&e.store).unwrap();assert_eq!(state(&second),"succeeded");
  assert!(e.calls("rust").iter().all(|c|c["outputs"].as_array().unwrap().len()==1));
  // Without the models they are read as the others are, many at once, and go before what the others go before.
- let e=setup(json!([item(0),item(1),ok(json!({}))]),json!([]));let long=e.store.enqueue("separate",None,json!({})).unwrap();for careful in [true,false]{e.store.enqueue("tts",None,json!({"text":"câu","careful":careful})).unwrap();}e.rt.run_next(&e.store).unwrap();assert_eq!(e.calls("rust")[0]["outputs"].as_array().unwrap().len(),2);
+ let e=setup(json!([item(0),item(1),ok(json!({}))]),json!([]));let long=e.store.enqueue("separate",None,json!({})).unwrap();for _ in 0..2{e.store.enqueue("tts",None,json!({"text":"câu","careful":true})).unwrap();}e.rt.run_next(&e.store).unwrap();assert_eq!(e.calls("rust")[0]["outputs"].as_array().unwrap().len(),2);
  assert_eq!(e.store.job(long["id"].as_str().unwrap()).unwrap()["status"],"queued");
 }
 fn models_that_cannot_compare_readings_are_offered_again(){

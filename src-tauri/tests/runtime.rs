@@ -355,9 +355,9 @@ fn recordings_an_older_version_left_in_the_temp_folder_are_removed(){
  make(rust,&["audio.npy","pieces.json","words.json"]);make(python,&["audio.npy","turns.json"]);
  // Not ours: another name, or something else inside.
  let others=["vang-diarize-00000000000000000000000000000000","vang-diarize-model-77","vang-diarize-test-1","vang-diarized"];make(others[0],&["audio.npy","mine.txt"]);for o in &others[1..]{make(o,&["audio.npy"]);}
- for f in ["clone-trim-0f8fad5b-d9cb-469f-a165-70867728950e.wav","clone-trim-a1_bc2de.wav"]{std::fs::write(t.path().join(f),b"x").unwrap();}
- let mine="clone-trim-my voice.wav";std::fs::write(t.path().join(mine),b"x").unwrap();
- vang::runtime::remove_old_hearings(t.path(),Duration::from_secs(3600));assert_eq!(left().len(),9,"a new one may be in use");
+ std::fs::write(t.path().join("clone-trim-0f8fad5b-d9cb-469f-a165-70867728950e.wav"),b"x").unwrap();
+ let mine="clone-trim-my_voice.wav";std::fs::write(t.path().join(mine),b"x").unwrap();
+ vang::runtime::remove_old_hearings(t.path(),Duration::from_secs(3600));assert_eq!(left().len(),8,"a new one may be in use");
  vang::runtime::remove_old_hearings(t.path(),Duration::ZERO);assert_eq!(left(),[&[mine],&others[..]].concat());
  vang::runtime::remove_old_hearings(&t.path().join("missing"),Duration::ZERO);
 }
