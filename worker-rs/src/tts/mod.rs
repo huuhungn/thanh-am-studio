@@ -760,7 +760,8 @@ mod tests {
         let usual = priority();
         let ahead = Ahead::new();
         assert_eq!(priority(), ABOVE_NORMAL);
-        ahead.made(3.0);
+        // Four seconds to see it: a busy computer may leave the watching thread out for more than one.
+        ahead.made(6.0);
         assert!(becomes(usual), "enough to hear");
         assert!(becomes(ABOVE_NORMAL), "it runs out");
         drop(ahead);

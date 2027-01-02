@@ -989,7 +989,7 @@ mod tests {
         }
         // Initials and the end of a sentence stay what they are.
         assert_eq!(alone("Hôm đó tôi đã gặp bà P. Sau đó tôi đi về nhà ngay.").len(), 2);
-        assert_eq!(alone("Năm ngoái anh ấy nhận bằng TS. Hôm sau anh về quê.").len(), 2);
+        assert_eq!(alone("Năm ngoái anh ấy nhận bằng TS. Hôm sau anh về quê thăm mẹ.").len(), 2);
         assert_eq!(alone("Tôi sống ở TP. Năm ngoái tôi mới về quê.").len(), 2);
         assert_eq!(alone("Năm ngoái anh ấy đã là TS. rồi.").len(), 1);
         assert_eq!(alone("Cô ấy vừa nhận bằng ThS.\nChúng tôi đến chúc mừng cô ấy.").len(), 2);
