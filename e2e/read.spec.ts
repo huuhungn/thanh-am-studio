@@ -83,7 +83,7 @@ test('a stop while a take is heard that is still being made is a stop, and anoth
 test('reading from another place gives up what the older reading still waited for',async({page})=>{
  await start(page,{jobMs:400});await box(page).fill(Array.from({length:30},(_,i)=>`Câu số ${i+1} của bài đọc.`).join('\n\n'));await page.locator('.composer').getByRole('button',{name:'Đọc'}).click();
  await expect.poll(()=>db(page,d=>d.jobs.length)).toBe(8);await row(page,20).getByRole('button',{name:/^Nghe/}).click();
- await expect.poll(()=>db(page,d=>d.jobs.filter((j:any)=>j.status==='cancelled').length)).toBeGreaterThan(5);await expect.poll(()=>db(page,d=>d.played.at(-1))).toBe('j9');
+ await expect.poll(()=>db(page,d=>d.jobs.filter((j:any)=>j.status==='cancelled').length)).toBeGreaterThan(5);await expect.poll(()=>db(page,d=>d.played.find((id:string)=>+id.slice(1)>8))).toBe('j9'); // the first it plays: a slow computer may be parts further by now
 });
 test('the parts after the one being heard are made ahead, eight at a time',async({page})=>{
  await start(page,{jobMs:300});await box(page).fill(Array.from({length:14},(_,i)=>`Câu số ${i+1} của một bài dài.`).join('\n\n'));await page.locator('.composer').getByRole('button',{name:'Đọc'}).click();
