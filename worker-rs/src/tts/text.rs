@@ -299,33 +299,53 @@ pub fn emotion_split(text: &str) -> Vec<&str> {
 /// The normaliser on a text as the app sent it, with the readings of sea-g2p 0.10 that newer versions make worse (`keep_signs`).
 ///
 /// Since 0.13 a brand waits in a lower-case placeholder, so a line in capitals that names one is no longer taken for prose and its foreign
-/// words are spelled out ("HIGHLANDS COFFEE", "FLASH SALE ZALOPAY"). Such a line is read with a capital token instead, which then gets the
-/// brand's reading. Where the token is spelled out too ("SALE 50% ZALOPAY"), 0.10 did the same to the other words, and the line stays.
+/// words are spelled out ("HIGHLANDS COFFEE", "FLASH SALE ZALOPAY"). Such a sentence is read with a capital token instead, which then gets
+/// the brand's reading. Where the token is spelled out too ("SALE 50% ZALOPAY"), 0.10 did the same to the other words.
 pub(super) fn normalize(text: &str, norm: &Normalizer) -> String {
-    static BRANDS: OnceLock<Regex> = OnceLock::new();
+    static P: OnceLock<[Regex; 3]> = OnceLock::new();
     let text = keep_signs(text);
     let plain = norm.normalize(&text, false);
-    if text.contains(char::is_lowercase) {
-        return plain;
-    }
-    let brands = BRANDS.get_or_init(|| {
+    let [sentence, brands, token] = P.get_or_init(|| {
         let mut names: Vec<_> = BRAND_NAMES_VI.keys().map(|k| regex::escape(&k.to_uppercase())).collect();
         names.sort_by_key(|k| std::cmp::Reverse(k.len())); // "ZALO PAY" before "ZALO"
-        Regex::new(&format!(r"(\b|_)({})(\b|_)", names.join("|"))).unwrap() // "_": "__SALE ZALOPAY__"
+        [
+            r"(?s).+?(?:[.!?]+(?:\s+|$)|\n+|$)", // a quote or a bracket may hold several, and each is judged alone
+            &format!(r"(\b|_)({})(\b|_)", names.join("|")), // "_": "__SALE ZALOPAY__"
+            "qzq|qui dét qui",
+        ]
+        .map(|rule| Regex::new(rule).unwrap())
     });
     let mut readings = Vec::new();
-    let hidden = brands.replace_all(&text, |c: &regex::Captures| {
-        readings.push(BRAND_NAMES_VI[&c[2].to_lowercase()].as_str());
-        format!("{}QZQ{}", &c[1], &c[3])
+    let hidden = sentence.replace_all(&text, |s: &regex::Captures| {
+        if s[0].contains(char::is_lowercase) {
+            return s[0].to_string();
+        }
+        let hide = |c: &regex::Captures| {
+            readings.push(BRAND_NAMES_VI[&c[2].to_lowercase()].as_str());
+            format!("{}QZQ{}", &c[1], &c[3])
+        };
+        brands.replace_all(&s[0], hide).into_owned()
     });
     if readings.is_empty() || !readings.iter().all(|r| plain.contains(r)) {
         return plain; // no brand, or one in an address ("ZALO.ME/SHOP")
     }
     let line = norm.normalize(&hidden, false);
-    if line.matches("qzq").count() != readings.len() {
+    if token.find_iter(&line).count() != readings.len() {
         return plain;
     }
-    readings.iter().fold(line, |line, reading| line.replacen("qzq", reading, 1))
+    let mut next = readings.iter();
+    token.replace_all(&line, |_: &regex::Captures| next.next().unwrap().to_string()).into_owned()
+}
+
+/// The English article before a brand, in normalised text: beside a Vietnamese reading ("the tê phê bank app") the engine would take it for
+/// the Vietnamese word.
+pub(super) fn keep_article(text: &str) -> Cow<'_, str> {
+    static THE: OnceLock<Regex> = OnceLock::new();
+    let the = THE.get_or_init(|| {
+        let readings: Vec<_> = BRAND_NAMES_VI.values().map(|v| regex::escape(v)).collect();
+        Regex::new(&format!(r"\bthe ({})\b", readings.join("|"))).unwrap()
+    });
+    the.replace_all(text, "<en>the</en> $1")
 }
 
 /// Keeps the readings of sea-g2p 0.10 that the app's own text rules are built on (`SIGN` in `src/domain.ts`), where newer versions read
@@ -384,12 +404,20 @@ fn keep_marks(text: &str) -> Cow<'_, str> {
     let text = start.replace(text, "${1}_$2");
     // A "_" would hide from the normaliser that "S = (c-d)*a" is a formula, whose dash is a minus. Emphasis does not start before a space either.
     let formula = text.contains('=') && text.contains(['-', '–', '\u{2212}']);
+    let lone = text.matches('*').count() == 1;
+    let code = |rest: &str| rest.starts_with(|c: char| "*#".contains(c) || c.is_ascii_digit()); // "*100#/*101#"
     let shield = |c: &regex::Captures| {
         let rest = &text[c.get(0).unwrap().end()..];
         match &c[1] {
             _ if !read.is_match(rest) => c[0].to_string(),
-            // In a path or an address ("D:\\Data\\*.xlsx", "?q=*") the "_" would be read.
-            "/" | "\\" | "=" if !rest.starts_with(|c: char| "*#".contains(c) || c.is_ascii_digit()) => c[0].to_string(),
+            // In a path or an address ("D:\\Data\\*.xlsx", "https://a.vn/*.html", "?q=*") the "_" would be read.
+            _ if text[..c.get(1).unwrap().end()].rsplit(is_space).next().is_some_and(|w| w.contains("://")) => {
+                c[0].to_string()
+            }
+            "=" if !code(rest) => c[0].to_string(),
+            "/" | "\\" if lone && !code(rest) => c[0].to_string(), // emphasis needs a second star
+            "/" if !code(rest) => "/* ".to_string(),
+            "\\" => "\\* ".to_string(),
             ")" if formula => ")* ".to_string(),
             before => format!("{before}_*"),
         }
@@ -777,6 +805,13 @@ mod tests {
                 "Mua ngay. FLASH SALE ZALO PAY + MOMO! Nhanh tay lên.",
                 "mua ngay. ép lờ a ét hát ét a lờ e da lô pay cộng mô mô! nhanh tay lên",
             ),
+            ("\"FLASH SALE ZALOPAY! Mua ngay hôm nay.\"", "flash sale da lô pay! mua ngay hôm nay"),
+            ("(HIGHLANDS COFFEE. Chi nhánh Quận 1.)", "highlands coffee. chi nhánh quận một"),
+            (
+                "\"SALE 50% ZALOPAY! MUA HIGHLANDS COFFEE NGAY!\"",
+                "ét a lờ e năm mươi phần trăm da lô pay! mua highlands coffee ngay!",
+            ),
+            ("[FREESHIP VIETTEL POST]", "freeship việt theo post"),
             ("__SALE ZALOPAY__", "sale da lô pay"),
             ("VNPAY QR", "vê en pay qr"),
             ("ATM TPBANK", "atm tê phê bank"),
@@ -882,6 +917,9 @@ mod tests {
             ("Tính (5-3)*2", "tính, năm đến ba, sao hai"),
             ("Khách (5-10)*85.000đ", "khách, năm đến mười, sao tám mươi lăm nghìn đồng"),
             (r"Mở D:\Data\*.xlsx", "mở đê hai chấm gạch chéo data sao. xlsx"),
+            (r"Mở D:\Hình\*.jpg và *.png", "mở đê, hình sao. jpg và sao. png"),
+            ("Xem /tmp/*.log, *.txt", "xem slash tmp trên sao. log, sao. txt"),
+            ("Xem (/var/log/*.log) ở trang 5-7", "xem, gạch chéo var gạch chéo log trên sao. log, ở trang năm đến bảy"),
             ("Tổng [A] + [B]", "tổng [A] cộng [B]"),
             ("+ <en>5 points</en>", "cộng <en>5 points</en>"),
             ("Gõ <en>*args</en> và <en>-64GB</en>", "gõ <en>*args</en> và <en>-64GB</en>"),
@@ -906,6 +944,15 @@ mod tests {
         ] {
             assert_eq!(keep_signs(same), same);
         }
+    }
+
+    #[test]
+    fn the_article_before_a_brand_stays_english() {
+        assert_eq!(
+            keep_article("thế đó. the tê phê bank app is fast."),
+            "thế đó. <en>the</en> tê phê bank app is fast."
+        );
+        assert_eq!(keep_article("the end, vải the da lộn"), "the end, vải the da lộn");
     }
 
     #[test]

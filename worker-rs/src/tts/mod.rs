@@ -453,8 +453,8 @@ mod tests {
             let want: Value = serde_json::from_str(line).unwrap();
             let text = want["text"].as_str().unwrap();
             let norm = front.normalizer();
-            let sentences = text.split('\n').flat_map(text::split_into_sentences);
-            if sentences.into_iter().any(|s| text::normalize(&s, norm) != norm.normalize(&s, false)) {
+            let ours = |s: &str| text::keep_article(&text::normalize(s, norm)) != norm.normalize(s, false);
+            if text.split('\n').flat_map(text::split_into_sentences).any(|s| ours(&s)) {
                 kept += 1; // the worker's own rules, tested in text.rs: Python reads these sentences otherwise
                 continue;
             }
