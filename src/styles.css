@@ -246,7 +246,7 @@ button.take-check{text-decoration:underline;text-decoration-color:var(--border);
 .inspector .check+.primary,.inspector .check+.outlined{margin-top:16px}
 .field{display:flex;flex-direction:column;gap:6px;margin-bottom:14px;color:var(--muted);font-size:13px}
 .field :is(input,select){width:100%;font-size:14px;color:var(--ink)}
-.field-row{margin-bottom:14px}.field-row .field{margin-bottom:4px}.field-row .quiet{margin-left:-12px}
+.field-row{margin-bottom:14px}.field-row .field{margin-bottom:4px}.field-row .quiet{margin-left:-12px}.field-row .quiet+.quiet{margin-left:0}
 .field-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
 .field-error{color:var(--danger);font-size:12px;line-height:1.35}
 input[aria-invalid=true]{border-color:var(--danger)}

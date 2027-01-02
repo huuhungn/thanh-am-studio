@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest';
 import {checkWords,estimatedParts,karaokeAt,karaokeParts,madeWith,makeSegment,otherVoice,readingOrigin,sourceSpelling,switchOffset,takeDiff} from './domain';
-import {clampTrim} from './audio';
+import {clampTrim,endFade} from './audio';
 import {validateRecipe} from './domain';
 // Offsets are measured from the start of speech, so switching take keeps the same place in the speech.
 const r=(trim_start_ms:number,trim_end_ms:number|null,duration_ms:number)=>({trim_start_ms,trim_end_ms,duration_ms});
@@ -158,5 +158,8 @@ describe('clampTrim',()=>{
  it('changes nothing for a take without a usable length or an `ms` that is NaN, so no NaN reaches the store',()=>{
   for(const duration_ms of [0,NaN,-1])for(const which of ['start','end'] as const)expect(clampTrim(seg(500,null),{duration_ms},which,100)).toEqual({});
   for(const which of ['start','end'] as const)expect(clampTrim(seg(500,3500),take,which,NaN)).toEqual({});
+ });
+ it('fades a cut end for 5 ms, an end with a fade of its own as it says, and an end of the take not at all',()=>{
+  expect([endFade(0,true),endFade(40,true),endFade(40,false),endFade(0,false)]).toEqual([5,40,40,0]);
  });
 });

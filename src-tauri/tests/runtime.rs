@@ -163,6 +163,16 @@ fn render_format_is_allowlisted_to_the_export_formats(){
  assert_eq!(prepare_request(&s,&s.enqueue("render",None,json!({"segments":[seg]})).unwrap(),None).unwrap()["payload"]["format"],"wav"); // no format: WAV as before
 }
 #[test]
+fn a_cut_end_of_a_clip_fades_for_five_milliseconds_unless_its_passage_says_otherwise(){
+ let t=tempfile::tempdir().unwrap();let s=Store::open(t.path()).unwrap();
+ let p=t.path().join("take.wav");std::fs::write(&p,b"RIFF0000WAVE").unwrap();let a=s.import_asset(&p).unwrap();
+ let fades=|cut:serde_json::Value|{let mut seg=json!({"selected_take_id":"t1","takes":[{"id":"t1","asset_id":a["id"]}]});for(k,v) in cut.as_object().unwrap(){seg[k]=v.clone()}
+  let r=prepare_request(&s,&s.enqueue("render",None,json!({"segments":[seg]})).unwrap(),None).unwrap();let c=&r["payload"]["clips"][0];(c["fade_in_ms"].as_f64().unwrap(),c["fade_out_ms"].as_f64().unwrap())};
+ assert_eq!(fades(json!({"trim_start_ms":0,"trim_end_ms":null,"fade_in_ms":0,"fade_out_ms":0})),(0.0,0.0));
+ assert_eq!(fades(json!({"trim_start_ms":120,"trim_end_ms":2400,"fade_in_ms":0,"fade_out_ms":0})),(5.0,5.0));
+ assert_eq!(fades(json!({"trim_start_ms":120,"trim_end_ms":2400,"fade_in_ms":30,"fade_out_ms":2})),(30.0,2.0));
+}
+#[test]
 fn audiobook_title_and_chapters_are_validated_and_forwarded_only_for_m4b(){
  let t=tempfile::tempdir().unwrap();let s=Store::open(t.path()).unwrap();
  let p=t.path().join("take.wav");std::fs::write(&p,b"RIFF0000WAVE").unwrap();let a=s.import_asset(&p).unwrap();

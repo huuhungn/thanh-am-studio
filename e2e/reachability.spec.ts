@@ -139,6 +139,7 @@ const ROWS:Row[]=[
  ['panel: Chỉnh âm','studio','tts',[],TUNE],
  ['panel: Chương','studio','tts',[TUNE],['textbox','Chương',INSP]],
  ...each(['Nghỉ sau (ms)','Âm lượng (dB)','Cắt đầu (ms)','Cắt cuối (ms)','To dần (ms)','Nhỏ dần (ms)'],n=>[`panel: ${n}`,'studio','tts',[TUNE],['spinbutton',n,INSP]]),
+ ...each(['Tự nhiên','Đều như đoạn này'],n=>[`panel: ${n}`,'studio','tts',[TUNE],['button',n,INSP]]),
  ['panel: Chữ sẽ được đọc','studio','tts',[],['text','Chữ sẽ được đọc',INSP]],
  ['panel: Phân vai, giọng','studio','tts',[],['combobox','Giọng của Nhân vật 1',INSP]],
  ['panel: Phân vai, nghe giọng','studio','tts',[],['button','Nghe giọng của Nhân vật 1',INSP]],

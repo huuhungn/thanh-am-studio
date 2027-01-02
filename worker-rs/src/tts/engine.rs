@@ -100,6 +100,14 @@ impl Draws {
             }
         }
     }
+
+    /// The stream for `what`: under a seed one of its own, kept in `own`.
+    fn stream<'a>(&'a mut self, what: &str, own: &'a mut Option<Mt19937>) -> &'a mut Mt19937 {
+        match self {
+            Draws::Seeded(seed) => own.insert(Mt19937::seed(crc32(format!("{seed}|{what}").as_bytes()))),
+            Draws::Global(g) => g,
+        }
+    }
 }
 
 /// `VANG_TTS_TRACE=<file>`: one JSON line per engine call (phonemes, token ids, the codes of every decoded generation, a SHA-256 over
@@ -130,19 +138,43 @@ pub struct Aloud<'a> {
     begun: bool,
     /// The chunk before and the seconds of pause after it, until the first sound of this chunk.
     join: Option<(Vec<f32>, f64)>,
+    /// This chunk fades in, and it fades out, as `audio::join_audio_chunks` has it.
+    fades: (bool, bool),
 }
 
 impl<'a> Aloud<'a> {
     pub fn new(hear: &'a mut dyn FnMut(&[f32]) -> Result<()>, again: bool) -> Self {
-        Self { hear, again, begun: false, join: None }
+        Self { hear, again, begun: false, join: None, fades: (false, false) }
     }
 
-    pub fn give(&mut self, more: &[f32]) -> Result<()> {
+    /// The next chunk, which stands after `join`.
+    fn next(&mut self, join: Option<(Vec<f32>, f64)>, fades: (bool, bool)) -> Result<()> {
+        self.end()?;
+        (self.join, self.fades) = (join, fades);
+        Ok(())
+    }
+
+    /// The chunk is over. One that made no sound leaves the pause before it, as in the take.
+    fn end(&mut self) -> Result<()> {
+        if self.join.is_some() {
+            self.give(Vec::new(), false)?;
+        }
+        Ok(())
+    }
+
+    /// `last`: the chunk ends with it.
+    pub fn give(&mut self, mut more: Vec<f32>, last: bool) -> Result<()> {
         self.begun = true;
         if let Some((before, pause)) = self.join.take() {
-            (self.hear)(&vec![0.0; audio::pause_pad_samples(&before, more, pause)])?;
+            (self.hear)(&vec![0.0; audio::pause_pad_samples(&before, &more, pause)])?;
         }
-        (self.hear)(more)
+        if std::mem::take(&mut self.fades.0) {
+            audio::fade_in(&mut more);
+        }
+        if last && self.fades.1 {
+            audio::fade_out(&mut more);
+        }
+        (self.hear)(&more)
     }
 }
 
@@ -633,7 +665,7 @@ impl Engine {
                 return Ok(());
             }
             let now = early.len().saturating_sub(HELD);
-            aloud_now.give(&early[heard..now])?;
+            aloud_now.give(early[heard..now].to_vec(), false)?;
             heard = now;
             Ok(())
         })?;
@@ -647,7 +679,7 @@ impl Engine {
                     self.decode_window(&frames[decoded..], &mut state, &mut early)?;
                 }
                 let said = audio::without_click(&early).unwrap_or_else(|| early.clone());
-                aloud.give(&said[heard..])?;
+                aloud.give(said[heard..].to_vec(), true)?;
                 if !aloud.again {
                     let doubtful = audio::surplus(&said, phonemes) > 0;
                     return Ok((ph_ids, said, 0, doubtful));
@@ -693,14 +725,15 @@ impl Engine {
             wav = w2;
         }
         if let Some(aloud) = aloud.as_mut().filter(|_| heard == 0) {
-            aloud.give(&wav)?;
+            aloud.give(wav.clone(), true)?;
         }
         Ok((ph_ids, wav, reread, surplus > 0))
     }
 
     /// The wrapper's `infer(text, voice=..., temperature=...)`: chunk the text, phonemise every chunk, one engine call per chunk (the
-    /// draws re-seeded first under `VANG_TTS_SEED`), then join with the boundary pauses. `call` counts the engine calls of the take.
-    /// `aloud` hears the chunks and the pauses between them while they are made, or is None afterwards when it heard nothing.
+    /// draws re-seeded first under `VANG_TTS_SEED`), then join with pauses drawn around the median of each boundary. `call` counts the
+    /// engine calls of the take. `beside`: whether the user wrote a pause before the text, and after it. `aloud` hears the chunks and the pauses between them while they are made, or is None afterwards when it
+    /// heard nothing.
     #[allow(clippy::too_many_arguments)] // as the wrapper's own, plus the draws
     pub fn infer(
         &self,
@@ -710,26 +743,35 @@ impl Engine {
         draws: &mut Draws,
         output_name: &str,
         call: &mut usize,
+        beside: (bool, bool),
         aloud: &mut Option<Aloud>,
     ) -> Result<Reading> {
         let (chunks, gaps) = text::chunks_with_gaps(text, self.front.normalizer());
         let mut reading = Reading::default();
         let phs: Vec<String> = chunks.iter().map(|c| self.front.phonemes(c)).collect();
+        // Drawn before the first chunk is made, so that the pause is known as soon as the next one is heard. VANG_TTS_EVEN_PAUSES joins as
+        // the Python worker does, for the parity harness, and is not heard early.
+        let even = std::env::var_os("VANG_TTS_EVEN_PAUSES").is_some();
+        if even {
+            *aloud = None;
+        }
+        let calls = *call + chunks.len();
+        let mut own = None;
+        let rng = draws.stream(&format!("{output_name}|{calls}|pauses"), &mut own);
+        // Box-Muller
+        let mut normal =
+            || (-2.0 * (1.0 - rng.random_sample()).ln()).sqrt() * (std::f64::consts::TAU * rng.random_sample()).cos();
+        let pauses = audio::pauses(&gaps, (!even).then_some(&mut normal as &mut dyn FnMut() -> f64));
         let mut wavs: Vec<Vec<f32>> = Vec::new();
         for (chunk, ph) in chunks.into_iter().zip(&phs) {
             *call += 1;
-            if let (Some(aloud), Some(before)) = (aloud.as_mut(), wavs.last()) {
-                aloud.join = Some((before.clone(), gaps.get(wavs.len() - 1).map_or(0.0, |g| audio::gap_silence(g))));
+            if let Some(aloud) = aloud.as_mut() {
+                let join =
+                    wavs.last().map(|before| (before.clone(), pauses.get(wavs.len() - 1).copied().unwrap_or(0.0)));
+                aloud.next(join, (!wavs.is_empty() || beside.0, wavs.len() + 1 < phs.len() || beside.1))?;
             }
-            let mut seeded = match draws {
-                Draws::Seeded(seed) => Some(Mt19937::seed(crc32(format!("{seed}|{output_name}|{call}").as_bytes()))),
-                Draws::Global(_) => None,
-            };
-            let rng = match (&mut seeded, &mut *draws) {
-                (Some(r), _) => r,
-                (None, Draws::Global(g)) => &mut **g,
-                (None, Draws::Seeded(_)) => unreachable!("a seeded stream is created above"),
-            };
+            let mut own = None;
+            let rng = draws.stream(&format!("{output_name}|{call}"), &mut own);
             let mut trace =
                 self.trace.as_ref().map(|_| Trace { logits: Sha256::new(), gens: Vec::new(), pcm: Vec::new() });
             let (ph_ids, wav, reread, doubtful) =
@@ -748,7 +790,10 @@ impl Engine {
             reading.reread += reread;
             reading.doubtful.extend(doubtful.then_some(chunk));
         }
-        reading.audio = audio::join_audio_chunks(&wavs, &gaps);
+        if let Some(aloud) = aloud.as_mut() {
+            aloud.end()?;
+        }
+        reading.audio = audio::join_audio_chunks(&wavs, &pauses, (!even).then_some(beside));
         Ok(reading)
     }
 }
@@ -819,6 +864,37 @@ mod tests {
     fn crc32_is_zlib_crc32() {
         assert_eq!(super::crc32(b"123456789"), 0xCBF4_3926);
         assert_eq!(super::crc32(b""), 0);
+    }
+
+    /// The chunks as `Engine::infer` lets them be heard, each in bits, against the same chunks as they are kept.
+    #[test]
+    fn what_is_heard_is_what_is_kept() {
+        let chunk = |n: usize| -> Vec<f32> { (0..n).map(|i| 0.3 + (i % 7) as f32 / 100.0).collect() };
+        let pauses = [0.4, 0.3, 0.001, 0.5];
+        for lens in [vec![9000], vec![9000, 7000], vec![9000, 0, 7000], vec![0, 9000, 0, 0, 7000], vec![9000, 7000, 0]]
+        {
+            let chunks: Vec<Vec<f32>> = lens.iter().map(|n| chunk(*n)).collect();
+            for beside in [(false, false), (true, false), (false, true), (true, true)] {
+                let mut heard = Vec::new();
+                let mut hear = |more: &[f32]| {
+                    heard.extend_from_slice(more);
+                    Ok(())
+                };
+                let mut aloud = super::Aloud::new(&mut hear, false);
+                for (i, wav) in chunks.iter().enumerate() {
+                    let join = (i > 0).then(|| (chunks[i - 1].clone(), pauses[i - 1]));
+                    aloud.next(join, (i > 0 || beside.0, i + 1 < chunks.len() || beside.1)).unwrap();
+                    if !wav.is_empty() {
+                        aloud.give(wav[..4000].to_vec(), false).unwrap();
+                        aloud.give(wav[4000..].to_vec(), true).unwrap();
+                    }
+                }
+                aloud.end().unwrap();
+                let kept = super::audio::join_audio_chunks(&chunks, &pauses, Some(beside));
+                assert!(heard == kept, "{lens:?} {beside:?}: {} samples heard, {} kept", heard.len(), kept.len());
+                assert_eq!(kept.len(), super::audio::join_audio_chunks(&chunks, &pauses, None).len());
+            }
+        }
     }
 
     #[test]

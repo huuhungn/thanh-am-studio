@@ -159,7 +159,7 @@ const onlyEnglish=(w:string)=>w!==w.toUpperCase()&&/[aeiouy]/i.test(w)&&(/[fjwz]
 const tagEnglish=(text:string)=>text.split(/(?<=[.!?…])(\s+)/u).map((s,i)=>i%2||!/\p{M}|đ/iu.test(s.normalize('NFD'))?s:s.replace(EN_TOKEN,(m,kept)=>kept||!onlyEnglish(m)?m:`<en>${m}</en>`)).join('').replace(/<\/en>(\s+)<en>/g,'$1');
 // Book text the engine reads aloud ("một," for [1], "sao sao sao" for ***): a numeric footnote [1] right after a letter, digit or punctuation (a lone [1] is kept), superscript digits except the ² and ³ of units like m² and cm³, and lines that are only a scene break. Footnote idea after bunyu/VieNeu-TTS 1dd0a8d0 VietnameseText.kt (Apache-2.0).
 // A scene break is dropped, not turned into [nghỉ]: the worker rejects a segment of nothing but a pause, and the 300 ms gap between segments already separates the scenes.
-const SCENE_BREAK=/^[ \t]*(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,}|⁂)[ \t\r]*$/gmu;
+const SCENE='⁂',SCENE_BREAK=/^[ \t]*(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,}|⁂)[ \t\r]*$/gmu;
 /** Whether there is anything to say: the engine refuses marks alone ("…", "❦"), markup alone ("<br>") and pauses alone. Text longer than a segment is not searched for markup, which takes long on made-up input. */
 export const hasWords=(text:string)=>/[\p{L}\p{N}]/u.test(text)&&(text.length>500||/^\s*[\p{L}\p{N}]/u.test(text)||/[\p{L}\p{N}]/u.test(stripMarkup(text.normalize('NFC')).replace(PAUSE_MARK,'')));
 const stripBook=(s:string)=>s.replace(SCENE_BREAK,'').replace(/(?<=[\p{L}\p{N}.,;:!?"'”’…)])\[\d{1,3}\]/gu,'').replace(/[¹⁰⁴-⁹]|(?<!(?<![\p{L}\p{M}])[kcdm]?m)[²³]/gu,'');
@@ -250,6 +250,36 @@ export function switchOffset(playedMs:number,from:Pick<Recipe,'trim_start_ms'|'t
 /** Trim for a take: its speech edges as the worker found them; the whole take when it has none (older takes) or when the segment's fades (`fade_ms`, in + out) would not fit inside them. */
 export function takeTrim(take?:Take,fade_ms=0){const start=take?.speech_start_ms??0,end=take?.speech_end_ms??null;return take&&(end??take.duration_ms)-start>=fade_ms?{trim_start_ms:start,trim_end_ms:end}:{trim_start_ms:0,trim_end_ms:null};}
 export function makeSegment(text=''):Segment{return {id:uid(),text,normalized_text:text,voice_id:null,speaker:'Người dẫn',gap_ms:300,takes:[],selected_take_id:null,trim_start_ms:0,trim_end_ms:null,fade_in_ms:0,fade_out_ms:0,gain_db:0};}
+// ---- Pauses between passages -------------------------------------------------------------------------------------------------------------
+// People never rest twice for the same time. Measured in long Vietnamese readings (five recordings, 113 minutes): around its median a pause
+// spreads by 0.27 on a log scale, and a paragraph or another speaker's words rest 1.2 to 1.4 times as long as a sentence. The rests at titles,
+// scenes and chapters are chosen, since those recordings have too few. `SPREAD` is that spread as 32 equally likely
+// steps in thousandths of the median, whole numbers so that src-tauri/src/script.rs, which has the same rule, gives the same gaps.
+const SPREAD=[559,636,682,717,748,774,799,822,844,866,887,907,928,948,969,989,1011,1032,1055,1078,1102,1128,1155,1184,1216,1251,1291,1338,1394,1466,1572,1789];
+/** The silence a listener hears, in ms (the median): where a sentence had to be cut, after one, after a paragraph or another speaker's words, after a title, at a break between scenes, before a chapter. */
+const REST={cut:300,sentence:500,paragraph:700,title:1000,scene:1200,chapter:1500};
+export const EDGES_MS=160; // of that silence, what the two takes bring: 80 ms is kept at each speech edge
+const ENDED=/[.!?…]["'”’)\]]*$/u,MARK_LAST=/\0[\s.!?…,;:"'”’)\]]*$/u,marksOut=(s:string)=>s.normalize('NFC').replace(PAUSE_MARK,'\0').trim();
+interface Said {text:string;speaker:string;chapter?:string|null;scene?:boolean;cue_start_ms?:number|null;goes_on?:boolean}
+/** A natural `gap_ms` after each of `rows`, which follow each other. It depends on the words alone, so the same text always rests the same. Two rows are of one paragraph when they would not have fitted into one passage, when they come from subtitles, when the second goes on with a small letter in the middle of a sentence, or when the caller says so (`goes_on`): two sentences of a passage that was split look like two paragraphs later. Next to a pause mark it is 0: the pause is as long as the user wrote. After the last row it is the 300 ms it always was. */
+export function naturalGaps(rows:readonly Said[]):number[]{
+ let last=-9;const seen=new Map<string,number>();
+ return rows.map((a,i)=>{const b=rows[i+1];if(MARK_LAST.test(marksOut(a.text))||b&&marksOut(b.text).startsWith('\0'))return 0;if(!b)return 300;
+  const ended=ENDED.test(a.text.trim()),same=a.speaker===b.speaker&&(a.goes_on||a.cue_start_ms!=null||!ended&&/^\s*\p{Ll}/u.test(b.text)||a.text.length+1+b.text.split(SENTENCE_END)[0].length>500);
+  const rest=b.chapter?REST.chapter:a.scene?REST.scene:a.chapter&&a.chapter===a.text?REST.title:!same?REST.paragraph:ended?REST.sentence:REST.cut;
+  const pair=`${a.text}\n${b.text}`,again=seen.get(pair)??0,key=again?`${pair}\n${again}`:pair;seen.set(pair,again+1); // the same two lines again rest for another time
+  let h=0x811c9dc5;for(let k=0;k<key.length;k++)h=Math.imul(h^key.charCodeAt(k),0x01000193);
+  let step=(h^(h>>>16))&31;if(Math.abs(step-last)<3)step=(step+11)&31;last=step; // never the same rest twice in a row
+  return Math.round(rest*SPREAD[step]/1000)-EDGES_MS;});
+}
+/** New segments of the chunks of a text, with natural pauses between them, to stand after the segments `old`. */
+export function chunkSegments<T extends Said>(chunks:readonly T[],old:readonly Segment[]=[]):Segment[]{const gaps=naturalGaps([...old,...chunks]).slice(old.length);return chunks.map(({scene:_,...c},i)=>({...makeSegment(c.text),...c,gap_ms:gaps[i]}));}
+/** `old` and then `added`. The last old segment had nothing after it, so its rest is worked out again, but only when it is still the one it got for that: not one the user typed, nor one that is the same as the rest before it, where the whole text rests evenly. */
+export function appendSegments(old:readonly Segment[],added:readonly Segment[]):Segment[]{
+ const n=old.length-1,last=old[n],all=[...old,...added];
+ if(last&&added.length&&last.gap_ms===naturalGaps([last])[0]&&old[n-1]?.gap_ms!==last.gap_ms)all[n]={...last,gap_ms:naturalGaps(all)[n]};
+ return all;
+}
 // A line "Tên: lời" or "[Tên]: lời" names its speaker. The name is at most 30 characters with no digits or URL (so "8:30" and "http://…" are not labels),
 // except the app's own "Người 2: …", which a TXT export of a transcript with speakers writes: in either Unicode spelling and only with a
 // space after the colon, so "Người 8:30 sáng" stays text.
@@ -264,9 +294,9 @@ const CHAPTER=/^\s*\[\s*P(\d+)\s*\](.*)$/i;
 const HEADING=/^\s*(#{1,6})\s+(.*)$/s,bare=(s:string)=>{let n=s.length;while(n&&/[\s#]/.test(s[n-1]))n--;return s.slice(0,n);}; // a loop, since a pattern for the closing marks takes quadratic time on a long run of them
 const labelOf=(line:string)=>{const m=line.trim().match(LABEL),name=(m?.[1]??m?.[2])?.trim();if(!m||!name||name.length>30)return null;if(!/\d|www\.|@/i.test(name))return {name,rest:m[3]};return OWN_LABEL.test(line.normalize('NFC'))?{name:name.normalize('NFC'),rest:m[3]}:null;};
 /** Script chunks of pasted text. A cast has at least two labelled lines and, unless `cast` says so, one in four lines labelled, so a "Lưu ý:" here and there in a long text stays text: each label then starts a block (continuing until the next label) spoken by that name. Otherwise, or with `cast` false, one speaker reads everything. */
-export function scriptChunks(text:string,{dash=false,cast}:{dash?:boolean;cast?:boolean}={}):{speaker:string;text:string;chapter?:string}[]{
+export function scriptChunks(text:string,{dash=false,cast}:{dash?:boolean;cast?:boolean}={}):{speaker:string;text:string;chapter?:string;/** A break between scenes follows. */scene?:boolean}[]{
  // Lines without words are left out; a pause on a line of its own belongs to the text before it, unless that is a title.
- const rows:string[]=[];let last=-1,title=false;for(const l of text.split(/\r?\n/)){if(!l.trim())rows.push(l);else if(hasWords(l)){last=rows.push(l)-1;title=HEADING.test(l);}else if(last>=0&&!title)rows[last]+=(l.normalize('NFC').match(PAUSE_MARK)??[]).map(m=>` ${m}`).join('');}
+ const rows:string[]=[];let last=-1,title=false;for(const l of text.split(/\r?\n/)){if(!l.trim())rows.push(l);else if(hasWords(l)){last=rows.push(l)-1;title=HEADING.test(l);}else if(l.search(SCENE_BREAK)>=0)rows.push(SCENE);else if(last>=0&&!title)rows[last]+=(l.normalize('NFC').match(PAUSE_MARK)??[]).map(m=>` ${m}`).join('');}
  const lines=rows.map(raw=>{
   // "[P1] text" or "[P1]: text", or the marker right after a speaker label: "Lan: [P1] text"
   const h=raw.match(HEADING);if(h){const name=bare(h[2]);return {line:name,label:null,chapter:h[1].length<3&&name?name:undefined};}
@@ -274,10 +304,12 @@ export function scriptChunks(text:string,{dash=false,cast}:{dash?:boolean;cast?:
   const after=!chapter&&label?label.rest.match(CHAPTER):null;
   if(after&&label){chapter=`P${after[1]}`;label={...label,rest:after[2].trim()};line=raw.replace(/\[\s*P\d+\s*\]\s*/i,'');}
   return {line,label,chapter};
- }),labels=lines.filter(l=>l.label).length,labelled=labels>1&&(cast??labels*4>=lines.filter(l=>l.line.trim()).length),blocks=[{speaker:'Người dẫn',lines:[] as string[],chapter:undefined as string|undefined}];
+ }),labels=lines.filter(l=>l.label).length,labelled=labels>1&&(cast??labels*4>=lines.filter(l=>l.line.trim()&&l.line!==SCENE).length),blocks=[{speaker:'Người dẫn',lines:[] as string[],chapter:undefined as string|undefined}];
  for(const {line,label,chapter} of lines){if(labelled&&label)blocks.push({speaker:label.name,lines:[label.rest],chapter});else if(chapter)blocks.push({speaker:blocks.at(-1)!.speaker,lines:[line],chapter});else blocks.at(-1)!.lines.push(line);}
  let pending:string|undefined;// a marker with no text yet waits for the next chunk
- return blocks.flatMap(b=>{pending=b.chapter??pending;const texts=splitText(b.lines.join('\n'));if(!texts.length)return [];const chapter=pending;pending=undefined;return texts.map((text,i)=>({speaker:b.speaker,text,...(i===0&&chapter&&{chapter})}));});
+ const out:ReturnType<typeof scriptChunks>=[];
+ for(const b of blocks){pending=b.chapter??pending;for(const text of splitText(b.lines.join('\n'))){if(text===SCENE){if(out.length)out[out.length-1].scene=true;continue;}out.push({speaker:b.speaker,text,...(pending&&{chapter:pending})});pending=undefined;}}
+ return out;
 }
 /** A pasted cast: two or more lines in which, with dash labels on, someone other than the narrator speaks. */
 export const castLines=(text:string)=>text.trim().includes('\n')&&scriptChunks(text,{dash:true}).some(c=>c.speaker!=='Người dẫn');
@@ -331,7 +363,7 @@ export function splitSegment(s:Segment,cursor?:number,dictionary:Record<string,s
  const at=wanted??closest(c.at(SENTENCE_END))??closest(c.at(/\s+/g));
  if(at===undefined)throw Error('Đoạn cần ít nhất hai từ để chia');
  const a=t.slice(0,at).trim(),b=t.slice(at).trim(),cut=s.cue_start_ms!=null&&s.cue_end_ms!=null?Math.round(s.cue_start_ms+(s.cue_end_ms-s.cue_start_ms)*a.length/(a.length+b.length)):undefined;
- return [{...s,text:a,normalized_text:normalizeText(a,dictionary),...(cut!==undefined&&{cue_end_ms:cut})},{...s,id:uid(),chapter:undefined,text:b,...(cut!==undefined&&{cue_start_ms:cut}),normalized_text:normalizeText(b,dictionary),takes:[],selected_take_id:null,trim_start_ms:0,trim_end_ms:null,fade_in_ms:0,fade_out_ms:0}];
+ return [{...s,text:a,normalized_text:normalizeText(a,dictionary),gap_ms:naturalGaps([{...s,text:a,goes_on:true},{...s,chapter:undefined,text:b}])[0],...(cut!==undefined&&{cue_end_ms:cut})},{...s,id:uid(),chapter:undefined,text:b,...(cut!==undefined&&{cue_start_ms:cut}),normalized_text:normalizeText(b,dictionary),takes:[],selected_take_id:null,trim_start_ms:0,trim_end_ms:null,fade_in_ms:0,fade_out_ms:0}];
 }
 export function mergeSegments(a:Segment,b:Segment,dictionary:Record<string,string>={}):Segment{const text=[a.text.trim(),b.text.trim()].filter(Boolean).join(' ');return {...a,text,normalized_text:normalizeText(text,dictionary),gap_ms:b.gap_ms,...(a.cue_start_ms!=null&&a.cue_end_ms!=null&&b.cue_start_ms!=null&&b.cue_end_ms!=null&&{cue_start_ms:Math.min(a.cue_start_ms,b.cue_start_ms),cue_end_ms:Math.max(a.cue_end_ms,b.cue_end_ms)})};}
 // Takes are append-only and server-owned: restoring an older snapshot must keep every take of the current project, plus new segments that already own takes.

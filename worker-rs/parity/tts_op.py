@@ -257,7 +257,7 @@ def main():
                       **({'check_model_path': str(Path(args.checker).resolve() / ('none' if i['check'] == 'missing' else ''))} if 'check' in i else {})}
                      for i in items]
     audio_s = 0.0
-    env = {**os.environ, 'VANG_TTS_SEED': args.seed, 'VANG_FFMPEG': str(Path(args.ffmpeg).resolve()),
+    env = {**os.environ, 'VANG_TTS_SEED': args.seed, 'VANG_TTS_EVEN_PAUSES': '1', 'VANG_FFMPEG': str(Path(args.ffmpeg).resolve()),
            'VANG_PYTHON': str(Path(args.python).resolve()), 'PYTHONUTF8': '1', 'PYTHONIOENCODING': 'utf-8'}
     failed = False
     with open(out / 'ram.csv', 'a', encoding='utf-8', newline='\n') as ram:
