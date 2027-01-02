@@ -79,7 +79,8 @@ $vang = "$env:LOCALAPPDATA\Vang\vang-cli.exe"
 ```
 
 `vang-cli --help` lists every option and exit code, and `--json` prints the result as JSON. An existing file is replaced only with
-`--force`. Windows PowerShell 5 does not pipe Vietnamese text as UTF-8: save it to a file and use `--file`.
+`--force`. `transcribe` says on standard error, and in `doubtful` of the JSON result, how many words it is unsure of and at what times;
+the written file does not mark them. Windows PowerShell 5 does not pipe Vietnamese text as UTF-8: save it to a file and use `--file`.
 
 `vang-cli mcp` serves the tools `list_voices`, `speak_to_file`, `transcribe_file` and `status` over MCP on standard input and output; it
 opens no port. To add it to Claude Code or Codex:

@@ -44,9 +44,10 @@ pub fn hear_isolated(
     sherpa_lib: &Path,
     audio: &[f32],
     model_dir: &str,
+    folder: &Path,
     progress: &dyn Fn(f64),
 ) -> Result<Vec<Heard>, Failure> {
-    in_temp_dir(|tmp| {
+    in_temp_dir(folder, |tmp| {
         let process = |e: std::io::Error| Failure::Process(e.to_string());
         let (audio_path, words_path, spec_path) =
             (tmp.join("audio.npy"), tmp.join("words.json"), tmp.join("pieces.json"));
@@ -128,7 +129,7 @@ mod tests {
     #[test]
     fn a_child_that_cannot_run_is_a_process_failure() {
         let missing = Path::new("no-such-child.exe");
-        let got = hear_isolated(missing, Path::new("."), &[0.0; 16], "model", &|_| {});
+        let got = hear_isolated(missing, Path::new("."), &[0.0; 16], "model", &std::env::temp_dir(), &|_| {});
         assert!(matches!(got, Err(Failure::Process(_))), "{got:?}");
     }
 }

@@ -1,3 +1,4 @@
+use std::time::Duration;
 use vang::{store::Store,runtime::{prepare_request,transcript_rows,validate_output}};
 use serde_json::json;
 use sha2::{Digest,Sha256};
@@ -312,6 +313,18 @@ fn separate_resolves_the_asset_and_the_htdemucs_model_and_never_trusts_payload_p
  // The Model page can download it.
  assert!(prepare_request(&s,&s.enqueue("model_download",None,json!({"model_id":"htdemucs"})).unwrap(),None).is_ok());
  assert_eq!(vang::model_description("separation"),"Tách giọng nói khỏi nhạc nền • CPU PyTorch • local");
+}
+#[test]
+fn recordings_an_older_version_left_in_the_temp_folder_are_removed(){
+ let t=tempfile::tempdir().unwrap();let (rust,python)=("vang-diarize-0123456789abcdef0123456789abcdef","vang-diarize-a1_bc2de");
+ let make=|dir:&str,files:&[&str]|{std::fs::create_dir(t.path().join(dir)).unwrap();for f in files{std::fs::write(t.path().join(dir).join(f),b"x").unwrap();}};
+ let left=||{let mut v:Vec<_>=std::fs::read_dir(t.path()).unwrap().map(|e|e.unwrap().file_name().into_string().unwrap()).collect();v.sort();v};
+ make(rust,&["audio.npy","pieces.json","words.json"]);make(python,&["audio.npy","turns.json"]);
+ // Not ours: another name, or something else inside.
+ let others=["vang-diarize-00000000000000000000000000000000","vang-diarize-model-77","vang-diarize-test-1","vang-diarized"];make(others[0],&["audio.npy","mine.txt"]);for o in &others[1..]{make(o,&["audio.npy"]);}
+ vang::runtime::remove_old_hearings(t.path(),Duration::from_secs(3600));assert_eq!(left().len(),6,"a new one may be in use");
+ vang::runtime::remove_old_hearings(t.path(),Duration::ZERO);assert_eq!(left(),others);
+ vang::runtime::remove_old_hearings(&t.path().join("missing"),Duration::ZERO);
 }
 #[test]
 fn a_separation_or_a_render_leaves_only_its_log_in_the_job_folder(){

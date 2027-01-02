@@ -80,11 +80,14 @@ def diarize(audio_16k: np.ndarray, model_dir: Path, num_speakers: int | None = N
 
 
 def diarize_isolated(audio_16k: np.ndarray, model_dir: Path, num_speakers: int | None = None,
-                     min_speakers: int | None = None, max_speakers: int | None = None) -> list[dict]:
+                     min_speakers: int | None = None, max_speakers: int | None = None,
+                     folder: Path | None = None) -> list[dict]:
     """diarize() in a child process: a native crash (sherpa-onnx 2.0.1 pyannote heap-use-after-free, PR #3826) then
     kills the child, not the caller. Raises RuntimeError with the exit code when the child dies or returns garbage."""
     audio = _check(audio_16k, model_dir, num_speakers, min_speakers, max_speakers)
-    with tempfile.TemporaryDirectory(prefix='vang-diarize-') as tmp:
+    if folder:  # the folder of the job: the desktop core removes the recording in it when this process is killed
+        Path(folder).mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='vang-diarize-', dir=folder) as tmp:
         audio_path, turns_path = Path(tmp) / 'audio.npy', Path(tmp) / 'turns.json'
         np.save(audio_path, audio)
         run = subprocess.run([sys.executable, '-I', '-X', 'utf8', str(Path(__file__).resolve()), str(audio_path), str(turns_path),

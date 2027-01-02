@@ -226,6 +226,7 @@ pub fn diarize_isolated(
     model_dir: &str,
     min: Option<i64>,
     max: Option<i64>,
+    folder: &Path,
 ) -> Result<Vec<Turn>, Failure> {
     // `_check`; the speaker counts were checked by stt already.
     if audio.is_empty() || !audio.iter().all(|v| v.is_finite()) {
@@ -237,13 +238,14 @@ pub fn diarize_isolated(
             return Err(Failure::Other(format!("Diarization model file missing: {}", file.display())));
         }
     }
-    in_temp_dir(|tmp| run_child(exe, sherpa_lib, audio, model_dir, min, max, tmp))
+    in_temp_dir(folder, |tmp| run_child(exe, sherpa_lib, audio, model_dir, min, max, tmp))
 }
 
-/// Runs `f` with a new folder in the temp folder, which is gone afterwards.
-pub(super) fn in_temp_dir<T>(f: impl FnOnce(&Path) -> Result<T, Failure>) -> Result<T, Failure> {
-    let tmp = std::env::temp_dir().join(format!("vang-diarize-{}", uuid::Uuid::new_v4().simple()));
-    let result = std::fs::create_dir(&tmp).map_err(|e| Failure::Other(e.to_string())).and_then(|()| f(&tmp));
+/// Runs `f` with a new folder in `folder`, which is gone afterwards. It holds somebody's recording: in the folder of the job the
+/// desktop core removes it when this worker is killed.
+pub(super) fn in_temp_dir<T>(folder: &Path, f: impl FnOnce(&Path) -> Result<T, Failure>) -> Result<T, Failure> {
+    let tmp = folder.join(format!("vang-diarize-{}", uuid::Uuid::new_v4().simple()));
+    let result = std::fs::create_dir_all(&tmp).map_err(|e| Failure::Other(e.to_string())).and_then(|()| f(&tmp));
     let _ = std::fs::remove_dir_all(&tmp);
     result
 }
@@ -363,16 +365,17 @@ mod tests {
         let model = dir.to_string_lossy().into_owned();
         let audio = [0.1f32; 160];
         assert_eq!(
-            diarize_isolated(&exe, &dir, &[], &model, None, None),
+            diarize_isolated(&exe, &dir, &[], &model, None, None, &dir),
             Err(Failure::Other("audio_16k must be a non-empty finite mono float array".into()))
         );
         assert!(matches!(
-            diarize_isolated(&dir.join("missing.exe"), &dir, &audio, &model, None, None),
+            diarize_isolated(&dir.join("missing.exe"), &dir, &audio, &model, None, None, &dir),
             Err(Failure::Process(_))
         ));
         if exe.is_file() {
             // No sherpa-onnx in `dir`: the child exits 1 after its own checks, with its error on stderr.
-            let Err(Failure::Process(message)) = diarize_isolated(&exe, &dir, &audio, &model, Some(2), Some(2)) else {
+            let Err(Failure::Process(message)) = diarize_isolated(&exe, &dir, &audio, &model, Some(2), Some(2), &dir)
+            else {
                 panic!("expected a process failure")
             };
             assert!(

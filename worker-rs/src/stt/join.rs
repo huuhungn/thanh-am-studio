@@ -4,7 +4,7 @@
 //! agree. The limits below were chosen on recordings with human transcripts (docs/CONTRACT.md, "Second hearing").
 
 use super::glue::{Row, Word};
-use super::numbers::{goes_on, has_digits, numeral, said, sounds};
+use super::numbers::{begins, goes_on, has_digits, numeral, said, says, sounds, MONEY};
 use std::ops::Range;
 
 /// A word of the Vietnamese recogniser: its start in seconds and the probability of its least sure token.
@@ -40,8 +40,10 @@ const FEW: usize = 4;
 const SURE: f32 = 0.9;
 /// A row over this many seconds or words is cut at a pause.
 const LONG: (f64, usize) = (12.0, 30);
-/// A heard word with a pause on both sides, less sure than this, is a breath or a noise: in silence the recogniser writes "ừm".
+/// One of these sounds with a pause on both sides, less sure than this, is a breath or a noise: in silence the recogniser writes
+/// "ừm". Any other word stays and is marked: a "không" left out turns the sentence round.
 const ALONE: f32 = 0.6;
+const BREATH: [&str; 11] = ["ừm", "ừ", "ờ", "à", "ơ", "ờm", "ạ", "a", "á", "ồ", "ô"];
 /// A joined word below this probability is marked as doubtful.
 const DOUBT: f32 = 0.5;
 /// The recogniser gives starts only: a word lasts to the next one, at most this long and at least the other.
@@ -200,17 +202,45 @@ fn whole(spans: &[Span], a: &[Sound], b: &[Sound], heard: &[Heard], written: &[W
         s.b.clone().zip(s.a.clone()).for_each(|(j, i)| pair[j] = Some(i));
     }
     let names: Vec<String> = written.iter().map(|(_, w)| inner(&w.text)).collect();
+    let raw = |i: usize| heard[a[i].token].text.as_str();
+    let mut number = vec![false; written.len()];
+    // Words that sound alike here and are different numbers: "hai mươi năm" is not 25, "hai mươi lăm" not "20 năm", and "bảy mươi"
+    // not "7, 10".
+    for j in 0..b.len() {
+        let Some(i) = pair[j] else { continue };
+        let (name, inside) = (&names[b[j].token], j > 0 && b[j - 1].token == b[j].token);
+        let differs = match raw(i) {
+            "năm" => has_digits(name) && inside && b[j - 1].word == "mười" && i > 0 && a[i - 1].word == "mười",
+            "lăm" | "nhăm" | "mốt" if has_digits(name) => !inside,
+            "mươi" if has_digits(name) && !inside => {
+                // "Năm 14" and "năm mươi bốn" are one sound: Whisper's writing stays, and is to be looked at.
+                number[b[j].token] = true;
+                j > 0 && pair[j - 1].is_some() && has_digits(&names[b[j - 1].token])
+            }
+            "lăm" | "nhăm" => name == "năm",
+            _ => false,
+        };
+        if differs {
+            pair[j] = None;
+        }
+    }
+    // The written numbers beside each heard word before any number is taken apart. A word that begins a number and stands for one of
+    // them does not go on with the number before it: of "12, 25, 48" only the last is wrong when 49 was heard.
+    let mut stands_for = vec![0..0; a.len()];
+    for s in spans {
+        for i in s.a.clone() {
+            stands_for[i] = if s.same { s.b.start + i - s.a.start..s.b.start + i - s.a.start + 1 } else { s.b.clone() };
+        }
+    }
     let together = |t: usize| {
         let ((row, x), (next, _)) = (&written[t], &written[t + 1]);
         row == next
             && x.text.ends_with(|c: char| c.is_alphanumeric() || c == '%')
             && goes_on(&names[t], &names[t + 1], false)
     };
-    let raw = |i: usize| heard[a[i].token].text.as_str();
     let more = |i: usize, k: usize, by_digit: bool| {
         a[k].at - a[i].at <= PAUSE_S && a[i].token != a[k].token && goes_on(raw(i), raw(k), by_digit)
     };
-    let mut number = vec![false; written.len()];
     loop {
         let (mut from, mut changed) = (0, false);
         while from < b.len() {
@@ -227,11 +257,23 @@ fn whole(spans: &[Span], a: &[Sound], b: &[Sound], heard: &[Heard], written: &[W
             let all =
                 unit.clone().all(|j| pair[j].is_some_and(|i| Some(i) == pair[unit.start].map(|i| i + j - unit.start)));
             let (i, k) = (pair[unit.start].unwrap_or(0), pair[unit.end - 1].unwrap_or(0));
-            let free = |i: usize| !pair.contains(&Some(i));
+            // Whether the heard word `i` beside this number, of which `second` is the later one, was not taken for another number.
+            let free = |i: usize, second: usize| {
+                let elsewhere = |j: usize| {
+                    let t = b[j].token;
+                    (t < first || t > last) && (has_digits(&names[t]) || numeral(&names[t]))
+                };
+                !pair.contains(&Some(i))
+                    && !(begins(raw(second - 1), raw(second), a.get(second + 1).map_or("", |_| raw(second + 1)))
+                        && stands_for[i].clone().any(elsewhere))
+            };
             let digits = (first..=last).any(|t| has_digits(&names[t]));
+            // Only a number read digit by digit goes on with any digit.
+            let by_digit =
+                digits && all && (i..=k).all(|i| begins("", raw(i), "") && raw(i) != "mười" && raw(i) != "hăm");
             let on = all
-                && (i > 0 && more(i - 1, i, digits) && free(i - 1)
-                    || k + 1 < a.len() && more(k, k + 1, digits) && free(k + 1));
+                && (i > 0 && more(i - 1, i, by_digit) && free(i - 1, i)
+                    || k + 1 < a.len() && more(k, k + 1, by_digit) && free(k + 1, k + 1));
             if all && !on {
                 continue;
             }
@@ -294,6 +336,12 @@ fn ends_sentence(word: &str) -> bool {
     word.ends_with(['.', '?', '!']) && !word[..word.len() - 1].contains('.')
 }
 
+/// Whether a mark around a written word may stand around the heard word in its place: a dash only when it stands free, and no sign
+/// that is part of a number ("-5", "38°").
+fn mark(c: char) -> bool {
+    !c.is_alphanumeric() && says(c).is_empty() && !matches!(c, '/' | '#' | '*')
+}
+
 /// Heard words with the capitals and the marks around the written words they replace.
 fn dress(heard: &[&Heard], written: &[&Word]) -> Vec<String> {
     let mut out: Vec<String> = heard.iter().map(|h| h.text.clone()).collect();
@@ -310,11 +358,18 @@ fn dress(heard: &[&Heard], written: &[&Word]) -> Vec<String> {
             if text.chars().find(|c| c.is_alphanumeric()).is_some_and(char::is_uppercase) {
                 *word = capital(word);
             }
-            let marks = text.len() - text.trim_start_matches(|c: char| !c.is_alphanumeric()).len();
-            word.insert_str(0, &text[..marks]);
+            let marks = &text[..text.len() - text.trim_start_matches(|c: char| !c.is_alphanumeric()).len()];
+            let dash = marks.trim_end().ends_with(['-', '–', '—']) && marks.ends_with(' ');
+            word.insert_str(0, &if dash { marks.into() } else { marks.trim_end().replace(|c| !mark(c), "") });
         }
-        if let Some(text) = last {
-            word.push_str(&text[text.trim_end_matches(|c: char| !c.is_alphanumeric() && c != '%').len()..]);
+        // No comma inside a heard number: "bảy mươi" for "7, 10".
+        let inside = heard.get(i + 1).is_some_and(|next| goes_on(&heard[i].text, &next.text, false));
+        if let Some(text) = last.filter(|_| !inside) {
+            let marks = &text[text.trim_end_matches(|c: char| !c.is_alphanumeric()).len()..];
+            // A mark that stands free stays ("Hà Nội - Huế"); `once` removes it when it was said.
+            let (near, free) = marks.split_at(marks.find(' ').unwrap_or(marks.len()));
+            word.push_str(&near.replace(|c| !mark(c), ""));
+            word.push_str(if free.contains(|c| c == '°' || c == '₫' || MONEY.contains(c)) { "" } else { free });
         }
     }
     out
@@ -350,7 +405,10 @@ fn tokens_of(rows: &[Row], words: &[Vec<Word>]) -> Vec<Written> {
         for w in words.iter().filter(|w| !w.text.trim().is_empty()) {
             let mark = !w.text.contains(|c: char| c.is_alphanumeric() || c == '%' || c == '&');
             let joins = mark || !w.text.starts_with(char::is_whitespace);
-            match out[from..].last_mut().filter(|_| joins) {
+            // "$" belongs to the number behind it, unless it stands behind one.
+            let money = mark && w.text.trim().chars().all(|c| MONEY.contains(c));
+            let last = out[from..].last_mut();
+            match last.filter(|(_, l)| joins && !(money && !l.text.ends_with(|c: char| c.is_ascii_digit()))) {
                 Some((_, last)) => {
                     last.text.push_str(&w.text);
                     (last.end, last.p) = (w.end, last.p.min(w.p));
@@ -388,16 +446,24 @@ pub fn join(
     let digits = |t: Option<usize>| {
         t.and_then(|t| written.get(t)).is_some_and(|(_, w)| !inner(&w.text).contains(|c: char| !c.is_ascii_digit()))
     };
-    let sound = |t: usize| -> Vec<String> {
+    let sound = |t: usize| -> Vec<Sound> {
         let w = &written[t].1;
         let near = a.partition_point(|s| s.at < w.start - BAND_S)..a.partition_point(|s| s.at <= w.start + BAND_S);
         let row_of_digits = digits(t.checked_sub(1)) || digits(Some(t + 1));
-        near.filter(|_| has_digits(&w.text))
-            .filter_map(|i| Some((i, said(&w.text, &names[i..], row_of_digits)?)))
-            .min_by(|x, y| (a[x.0].at - w.start).abs().total_cmp(&(a[y.0].at - w.start).abs()))
-            .map_or_else(|| sounds(&w.text, spell), |(i, n)| a[i..i + n].iter().map(|s| s.word.clone()).collect())
+        let ways: Vec<Range<usize>> = near
+            .filter(|_| has_digits(&w.text))
+            .filter_map(|i| Some(i..i + said(&w.text, &names[i..], row_of_digits)?))
+            .collect();
+        let nearest =
+            ways.iter().min_by(|x, y| (a[x.start].at - w.start).abs().total_cmp(&(a[y.start].at - w.start).abs()));
+        // "một trăm hai mươi" rather than its end, "trăm hai mươi", however late Whisper's time is. A number takes the times of the
+        // heard words: read digit by digit it may last longer than the alignment looks around.
+        match nearest.and_then(|n| ways.iter().filter(|w| w.end == n.end).min_by_key(|w| w.start)) {
+            Some(way) => a[way.clone()].iter().map(|s| Sound { word: s.word.clone(), token: t, at: s.at }).collect(),
+            None => list(t, sounds(&w.text, spell), w.start).collect(),
+        }
     };
-    let b: Vec<Sound> = (0..written.len()).flat_map(|t| list(t, sound(t), written[t].1.start)).collect();
+    let b: Vec<Sound> = (0..written.len()).flat_map(sound).collect();
     let spans = align(&a, &b);
 
     #[derive(Clone, Default)]
@@ -459,6 +525,7 @@ pub fn join(
                     if (word.word.start - heard[of[0]].start).abs() > NEAR_S {
                         (word.word.start, word.word.end) = (heard[of[0]].start, end(of[of.len() - 1]));
                     }
+                    word.word.doubt |= disputed[t];
                     out.push(Joined { heard: true, ..word });
                 } else {
                     out.extend(of.iter().skip(usize::from(again)).map(|&i| as_heard(i, heard[i].text.clone(), None)));
@@ -471,6 +538,16 @@ pub fn join(
         let number = theirs.iter().any(|&t| disputed[t] || has_digits(&written[t].1.text))
             || mine.iter().any(|&i| numeral(&heard[i].text))
                 && theirs.iter().any(|&t| numeral(&inner(&written[t].1.text)));
+        // Numbers among the heard words here ("không" alone is "no").
+        let counted = |i: usize| numeral(&heard[i].text);
+        let mut runs: Vec<Vec<usize>> = Vec::new();
+        for &i in mine.iter().filter(|&&i| counted(i)) {
+            match runs.last_mut().filter(|r| r[r.len() - 1] + 1 == i) {
+                Some(run) => run.push(i),
+                None => runs.push(vec![i]),
+            }
+        }
+        runs.retain(|r| r.iter().any(|&i| begins("", &heard[i].text, "") && heard[i].text != "không"));
         let strange = theirs.iter().any(|&t| {
             let (row, word) = &written[t];
             share(counts[*row].foreign, &counts[*row]) >= OTHER_LANGUAGE[1].1 && word.p > FOREIGN
@@ -485,19 +562,55 @@ pub fn join(
             // A number in the place of other words is Whisper's guess ("100 trong những" for "một trong những").
             (m, n) => n <= m + 1 && (pb > pa + SURER && !number || pb > FOREIGN && theirs.iter().any(foreign)),
         };
-        if take {
-            // What was heard while Whisper wrote nothing was said as well: a whole sentence can lie between two English ones. A
-            // few such words are only the foreign ones, heard at another moment, unless they are sure.
-            let apart = |i: usize| {
-                let at = heard[i].start;
-                them.iter().all(|w| at < w.start - NEAR_S || at > w.end + NEAR_S)
-            };
-            let beside: Vec<usize> = mine.iter().copied().filter(|&i| apart(i)).collect();
-            out.extend(theirs.iter().map(|&t| as_written(t, written[t].1.p)));
-            if beside.len() > FEW || !beside.is_empty() && mean(beside.iter().map(|&i| heard[i].p)) >= SURE {
-                out.extend(beside.into_iter().map(|i| as_heard(i, heard[i].text.clone(), None)));
-                out[first..].sort_by(|a, b| a.word.start.total_cmp(&b.word.start));
+        // Foreign words with a number beside them: "hai mươi ai phôn" is "hai mươi iPhone". The number is never Whisper's alone.
+        let is_number = |t: usize| has_digits(&written[t].1.text) || numeral(&inner(&written[t].1.text));
+        let in_words = |t: usize| {
+            let name = inner(&written[t].1.text);
+            let of = name.trim_start_matches(|c: char| !c.is_ascii_digit());
+            let want = if of.is_empty() { vec![name.clone()] } else { sounds(of, spell) };
+            // All that was heard of a number, not its beginning: "hai mươi ai phôn" is not "2 iPhone".
+            runs.iter().any(|r| a[span.a.clone()].iter().filter(|s| r.contains(&s.token)).map(|s| &s.word).eq(&want))
+        };
+        // What was heard while Whisper wrote nothing was said as well: a whole sentence can lie between two English ones. A few such
+        // words are only the foreign ones, heard at another moment, unless they are sure.
+        let apart = |i: usize| {
+            let at = heard[i].start;
+            them.iter().all(|w| at < w.start - NEAR_S || at > w.end + NEAR_S)
+        };
+        let mut beside: Vec<usize> = mine.iter().copied().filter(|&i| apart(i)).collect();
+        if beside.len() <= FEW && (beside.is_empty() || mean(beside.iter().map(|&i| heard[i].p)) < SURE) {
+            beside.clear();
+        }
+        // A row that is foreign all through has no Vietnamese numbers, only sounds like them.
+        let all_foreign =
+            |t: usize| other[written[t].0] && share(counts[written[t].0].both, &counts[written[t].0]) < UNHEARD;
+        let mixed = take && !runs.is_empty() && !theirs.iter().all(|&t| all_foreign(t));
+        let agreed =
+            mixed && theirs.iter().any(|&t| is_number(t)) && theirs.iter().all(|&t| !is_number(t) || in_words(t));
+        let words: Vec<usize> = theirs.iter().copied().filter(|&t| !is_number(t)).collect();
+        if mixed && !agreed && !words.is_empty() {
+            let (mut left, end_of_mine) = (words.iter().peekable(), mine.last());
+            let kept: Vec<usize> =
+                mine.iter().copied().filter(|i| beside.contains(i) || runs.iter().flatten().any(|r| r == i)).collect();
+            for run in kept.chunk_by(|a, b| a + 1 == *b) {
+                // At an end of the stretch it stays there; inside it, its first word says where it stands.
+                let all = run.last() == end_of_mine && run.first() != mine.first();
+                while let Some(&&t) = left
+                    .peek()
+                    .filter(|&&&t| run.first() != mine.first() && (all || written[t].1.start < heard[run[0]].start))
+                {
+                    out.push(as_written(t, written[t].1.p));
+                    left.next();
+                }
+                out.extend(
+                    run.iter().map(|&i| as_heard(i, heard[i].text.clone(), words.first().map(|&t| written[t].0))),
+                );
             }
+            out.extend(left.map(|&t| as_written(t, written[t].1.p)));
+        } else if take && (agreed || !mixed) {
+            out.extend(theirs.iter().map(|&t| as_written(t, written[t].1.p)));
+            out.extend(beside.into_iter().map(|i| as_heard(i, heard[i].text.clone(), None)));
+            out[first..].sort_by(|a, b| a.word.start.total_cmp(&b.word.start));
         } else {
             let texts = dress(&mine.iter().map(|&i| &heard[i]).collect::<Vec<_>>(), &them);
             for (n, (&i, text)) in mine.iter().zip(texts).enumerate() {
@@ -507,8 +620,15 @@ pub fn join(
             // Whisper wrote something else there that the recogniser cannot know.
             out[first..].iter_mut().filter(|j| strange && j.word.p < SURE).for_each(|j| j.word.doubt = true);
         }
+        // Only one side has a number, in a row that is real.
+        let inside = |i: usize| {
+            let at = heard[i].start;
+            rows.iter().zip(&real).any(|(r, &real)| real && at > r.start - NEAR_S && at < r.end + NEAR_S)
+        };
+        let alone =
+            !runs.is_empty() && !theirs.iter().any(|&t| is_number(t)) && runs.iter().flatten().any(|&i| inside(i));
         // Two numbers were understood: whichever is written, it is to be looked at.
-        if number {
+        if (number || alone) && !agreed {
             let some = out[first..].iter().any(|j| has_number(&inner(&j.word.text)));
             for j in &mut out[first..] {
                 j.word.doubt |= !some || has_number(&inner(&j.word.text));
@@ -516,7 +636,25 @@ pub fn join(
         }
     }
     in_order(&mut out);
+    once(&mut out);
     into_rows(out, rows)
+}
+
+/// A sign and the word that says it are one: "2 + cộng 3" is "2 cộng 3", "$5 tỷ đô la" is "5 tỷ đô la".
+fn once(words: &mut [Joined]) {
+    for i in 0..words.len() {
+        let word = |k: usize| words.get(k).map_or(String::new(), |j| inner(&j.word.text));
+        let said = |c: char, k: usize| says(c).contains(&word(k).as_str());
+        let text = words[i].word.text.trim();
+        let (first, last) = (text.chars().next().unwrap_or(' '), text.chars().last().unwrap_or(' '));
+        let rest = (i + 1..words.len()).take_while(|&k| k == i + 1 || numeral(&word(k - 1))).any(|k| said(first, k));
+        let opening =
+            !says(first).is_empty() && (said(first, i) || i > 0 && said(first, i - 1) || MONEY.contains(first) && rest);
+        let closing = !says(last).is_empty() && text.chars().count() > 1 && said(last, i + 1);
+        let text = if opening { text[first.len_utf8()..].trim_start() } else { text };
+        let text = if closing { text[..text.len() - last.len_utf8()].trim_end() } else { text };
+        words[i].word.text = text.to_string();
+    }
 }
 
 /// Every word after the one before it. The recogniser's times hold: Whisper's may be seconds off.
@@ -566,7 +704,7 @@ fn cut(words: &[Joined]) -> Vec<Range<usize>> {
 }
 
 /// Words no Whisper row holds join the row they sit in, or the one beside them when few; the others become rows, cut at pauses.
-fn into_rows(words: Vec<Joined>, rows: &[Row]) -> (Vec<Row>, Vec<Vec<Word>>) {
+fn into_rows(mut words: Vec<Joined>, rows: &[Row]) -> (Vec<Row>, Vec<Vec<Word>>) {
     let n = words.len();
     let mut owner: Vec<Option<usize>> = words.iter().map(|w| w.row).collect();
     let (mut i, mut new) = (0, rows.len());
@@ -584,8 +722,11 @@ fn into_rows(words: Vec<Joined>, rows: &[Row]) -> (Vec<Row>, Vec<Vec<Word>>) {
             let apart = |a: usize, b: usize| words[b].word.start - words[a].word.start > PAUSE_S;
             let alone = cut == i + 1 && (i == 0 || apart(i - 1, i)) && (cut == n || apart(i, cut));
             if alone && words[i].word.p < ALONE {
-                i = cut; // stays without a row, which leaves it out
-                continue;
+                if BREATH.contains(&words[i].word.text.as_str()) {
+                    i = cut; // stays without a row, which leaves it out
+                    continue;
+                }
+                words[i].word.doubt = true;
             }
             let row = match (before, after) {
                 (Some(r), Some(s)) if r == s => r,
@@ -762,6 +903,215 @@ mod tests {
         assert_eq!((texts(&rows), marked(&words).join(" ").as_str()), (vec!["Giá là 50 đồng"], "50"));
     }
 
+    /// Joins each pair at 0.3 s a word and lists the ones that do not come out as wanted: heard, written, wanted, marked words.
+    fn check_pairs(pairs: &[(&str, &str, &str, &str)]) {
+        let mut wrong = Vec::new();
+        for &(said, written, want, doubt) in pairs {
+            let (rows, words) = joined(&heard(said, 0.0), &[row(written, 0.0, 0.8)]);
+            let got = (texts(&rows).join(" / "), marked(&words).join(" "));
+            if got != (want.to_string(), doubt.to_string()) {
+                wrong.push(format!("{said} | {written}\n   want {want} [{doubt}]\n   got  {} [{}]", got.0, got.1));
+            }
+        }
+        assert!(wrong.is_empty(), "{} of {}:\n{}", wrong.len(), pairs.len(), wrong.join("\n"));
+    }
+
+    #[test]
+    fn a_sign_or_a_currency_is_written_once() {
+        check_pairs(&[
+            // Money.
+            ("nó giá năm mươi đô la thôi", "Nó giá $50 thôi", "Nó giá $50 thôi", ""),
+            ("nó giá năm mươi đô thôi", "Nó giá $50 thôi", "Nó giá $50 thôi", ""),
+            ("nó giá năm mươi thôi", "Nó giá $50 thôi", "Nó giá $50 thôi", ""),
+            ("nó giá năm mươi đô la thôi", "Nó giá 50$ thôi", "Nó giá 50$ thôi", ""),
+            ("nó giá năm mươi đô la thôi", "Nó giá 50 $ thôi", "Nó giá 50 $ thôi", ""),
+            ("nó giá năm mươi đô la thôi", "Nó giá $ 50 thôi", "Nó giá $ 50 thôi", ""),
+            ("nó giá năm mươi đô la thôi", "Nó giá $50 đô la thôi", "Nó giá $50 thôi", ""),
+            ("nó giá sáu mươi đô la thôi", "Nó giá $50 thôi", "Nó giá sáu mươi đô la thôi", "sáu mươi"),
+            ("nó lãi năm tỷ đô la rồi", "Nó lãi $5 tỷ rồi", "Nó lãi 5 tỷ đô la rồi", ""),
+            ("nó giá mười lăm nghìn đồng thôi", "Nó giá 15.000₫ thôi", "Nó giá 15.000₫ thôi", ""),
+            ("nó giá mười lăm nghìn đồng thôi", "Nó giá 15.000 đ thôi", "Nó giá 15.000 đ thôi", ""),
+            ("nó giá hai mươi euro thôi", "Nó giá €20 thôi", "Nó giá €20 thôi", ""),
+            ("nó giá hai mươi ơ rô thôi", "Nó giá 20€ thôi", "Nó giá 20€ thôi", ""),
+            // Minus and plus before a number.
+            ("trời lạnh âm năm độ nhé", "Trời lạnh -5 độ nhé", "Trời lạnh -5 độ nhé", ""),
+            ("trời lạnh trừ năm độ nhé", "Trời lạnh -5 độ nhé", "Trời lạnh -5 độ nhé", ""),
+            ("trời lạnh âm năm độ nhé", "Trời lạnh −5°C nhé", "Trời lạnh −5°C nhé", ""),
+            ("trời lạnh năm độ nhé", "Trời lạnh -5 độ nhé", "Trời lạnh năm độ nhé", "năm"),
+            ("trời lạnh âm sáu độ nhé", "Trời lạnh -5 độ nhé", "Trời lạnh âm sáu độ nhé", "sáu"),
+            ("kết quả là trừ hai nhé", "Kết quả là -2 nhé", "Kết quả là -2 nhé", ""),
+            ("kết quả là âm hai nhé", "Kết quả là âm 2 nhé", "Kết quả là âm 2 nhé", ""),
+            ("gọi số cộng tám mươi tư nhé", "Gọi số +84 nhé", "Gọi số +84 nhé", ""),
+            ("gọi số tám mươi tư nhé", "Gọi số +84 nhé", "Gọi số +84 nhé", ""),
+            ("gọi số cộng tám mươi lăm nhé", "Gọi số +84 nhé", "Gọi số cộng tám mươi lăm nhé", "tám mươi lăm"),
+            // Signs between numbers.
+            ("hai cộng ba bằng năm", "2 + 3 = 5", "2 cộng 3 bằng 5", ""),
+            ("hai cộng ba bằng năm", "2+3=5", "2+3=5", ""),
+            ("hai cộng ba bằng sáu", "2 + 3 = 5", "2 cộng 3 bằng sáu", "sáu"),
+            ("mười trừ ba còn bảy", "10 - 3 còn 7", "10 trừ 3 còn 7", ""),
+            ("ba nhân bốn là mười hai", "3 × 4 là 12", "3 nhân 4 là 12", ""),
+            ("từ năm đến mười người", "Từ 5 - 10 người", "Từ 5 đến 10 người", ""),
+            ("từ năm đến mười người", "Từ 5-10 người", "Từ 5-10 người", ""),
+            ("từ năm tới mười người", "Từ 5 – 10 người", "Từ 5 tới 10 người", ""),
+            ("từ năm đến mười người", "Từ 5 đến 10 người", "Từ 5 đến 10 người", ""),
+            ("từ năm đến mười hai người", "Từ 5 - 10 người", "Từ 5 đến mười hai người", "mười hai"),
+            ("nhà có năm mười người", "Nhà có 5-10 người", "Nhà có 5-10 người", ""),
+            // Degrees and percentages.
+            ("sốt ba mươi tám độ rồi", "Sốt 38° rồi", "Sốt 38° rồi", ""),
+            ("sốt ba mươi tám độ rồi", "Sốt 38 ° rồi", "Sốt 38 ° rồi", ""),
+            ("sốt ba mươi tám độ rồi", "Sốt 38° độ rồi", "Sốt 38° rồi", ""),
+            ("sốt ba mươi tám độ xê rồi", "Sốt 38°C rồi", "Sốt 38°C rồi", ""),
+            ("sốt ba mươi tám độ rồi", "Sốt 39° rồi", "Sốt ba mươi tám độ rồi", "ba mươi tám"),
+            ("giảm mười phần trăm rồi", "Giảm 10% rồi", "Giảm 10% rồi", ""),
+            ("giảm mười phần trăm rồi", "Giảm 10 % rồi", "Giảm 10 % rồi", ""),
+            ("giảm mười hai phần trăm rồi", "Giảm 10% rồi", "Giảm mười hai phần trăm rồi", "mười hai phần trăm"),
+            // Marks that say nothing stay.
+            ("đường hà nội huế dài lắm", "Đường Hà Nội - Huế dài lắm", "Đường Hà Nội - Huế dài lắm", ""),
+            ("đường hà nội đến huế dài lắm", "Đường Hà Nội - Huế dài lắm", "Đường Hà Nội đến Huế dài lắm", ""),
+            ("năm quả táo nhé", "- 5 quả táo nhé", "- 5 quả táo nhé", ""),
+            ("mẹ và con đi chợ", "Mẹ & con đi chợ", "Mẹ & con đi chợ", ""),
+            ("anh ấy ba mươi lăm tuổi", "Anh ấy \"25\" tuổi", "Anh ấy \"ba mươi lăm\" tuổi", "ba mươi lăm"),
+        ]);
+    }
+
+    #[test]
+    fn a_wrong_number_leaves_the_numbers_beside_it_alone() {
+        check_pairs(&[
+            (
+                "các số mười hai hai mươi lăm ba mươi bảy bốn mươi chín",
+                "Các số 12, 25, 37, 48",
+                "Các số 12, 25, 37, bốn mươi chín",
+                "bốn mươi chín",
+            ),
+            (
+                "năm hai nghìn không trăm hai mươi ba hai nghìn không trăm hai mươi tư",
+                "Năm 2023, 2025",
+                "Năm 2023, hai nghìn không trăm hai mươi tư",
+                "hai nghìn không trăm hai mươi tư",
+            ),
+            (
+                "giá mười lăm hai mươi ba mươi sáu nghìn",
+                "Giá 15, 20, 35 nghìn",
+                "Giá 15, 20, ba mươi sáu nghìn",
+                "ba mươi sáu nghìn",
+            ),
+            ("đếm một hai ba", "Đếm 1, 2, 4", "Đếm 1, 2, ba", "ba"),
+            // The heard number is one, and only seems to begin with the written one.
+            ("còn hai mươi bốn người", "Còn 20, 3 người", "Còn hai mươi bốn người", "hai mươi bốn"),
+            ("còn bảy mươi người", "Còn 7, 10 người", "Còn bảy mươi người", "bảy mươi"),
+        ]);
+    }
+
+    #[test]
+    fn a_heard_number_beside_a_foreign_word_stays_whole_and_is_marked() {
+        for p in [0.6, 0.95] {
+            for (said, written, want, doubt) in [
+                ("tôi mua hai mươi ai phôn", "Tôi mua iPhone", "Tôi mua hai mươi iPhone", "hai mươi"),
+                ("tôi mua hai mươi ai phôn", "Tôi mua 2 iPhone", "Tôi mua hai mươi iPhone", "hai mươi"),
+                ("mở cho tôi ba mươi phai éc xeo", "Mở cho tôi file Excel", "Mở cho tôi ba mươi file Excel", "ba mươi"),
+                ("tôi mua ai phôn mười sáu", "Tôi mua iPhone", "Tôi mua iPhone mười sáu", "mười sáu"),
+                ("tiêm vắc xin cô vít mười chín", "Tiêm vắc xin Covid-19", "Tiêm vắc xin Covid-19", ""),
+                ("tôi mua ai phôn nhé", "Tôi mua iPhone nhé", "Tôi mua iPhone nhé", ""),
+            ] {
+                let mut h = heard(said, 0.0);
+                h.iter_mut().for_each(|h| h.p = p);
+                // Whisper's last word lasts as long as it was heard.
+                let (mut whisper, mut words) = row(written, 0.0, 0.97);
+                whisper.end = h[h.len() - 1].start + 0.3;
+                words.last_mut().unwrap().end = whisper.end;
+                let (rows, words) = joined(&h, &[(whisper, words)]);
+                assert_eq!(texts(&rows), [want], "{said} / {written}");
+                assert_eq!(marked(&words).join(" "), doubt, "{said} / {written}");
+            }
+        }
+    }
+
+    #[test]
+    fn numbers_that_sound_nearly_alike_are_different() {
+        check_pairs(&[
+            ("chờ hai mươi năm rồi", "Chờ 25 rồi", "Chờ hai mươi năm rồi", "hai mươi năm"),
+            ("từ năm mươi bốn rồi", "Từ năm 14 rồi", "Từ năm 14 rồi", "14"),
+            ("vào năm mười bảy ba ga", "Vào năm 17 Baga", "Vào năm 17 ba Baga", "ba"),
+            ("chờ mười năm rồi", "Chờ 15 rồi", "Chờ mười năm rồi", "mười năm"),
+            ("chờ hai mươi lăm rồi", "Chờ 25 rồi", "Chờ 25 rồi", ""),
+            ("chờ hai mươi lăm rồi", "Chờ 20 năm rồi", "Chờ hai mươi lăm rồi", "hai mươi lăm"),
+            ("lúc mười hai giờ nhé", "Lúc 10:02 nhé", "Lúc mười hai giờ nhé", "mười hai"),
+            ("lúc mười giờ nhé", "Lúc 10:00 nhé", "Lúc 10:00 nhé", ""),
+            ("lúc mười giờ hai phút nhé", "Lúc 10:02 nhé", "Lúc 10:02 nhé", ""),
+            // Only the recogniser has it.
+            ("nhà có năm người", "Nhà có người", "Nhà có năm người", "năm"),
+            ("nhà có hai mươi người", "Nhà có nhiều người", "Nhà có hai mươi người", "hai mươi"),
+            ("nhà không có người", "Nhà có người", "Nhà không có người", ""),
+        ]);
+    }
+
+    #[test]
+    fn a_number_heard_by_both_stays_however_late_or_slow_it_is() {
+        // Whisper's times behind the heard ones, as in a real clip.
+        for (said, written) in [
+            ("nồng độ một trăm năm mươi đơn vị", "Nồng độ 150 đơn vị"),
+            ("nồng độ một trăm hai mươi đơn vị", "Nồng độ 120 đơn vị"),
+            ("nồng độ một trăm đơn vị", "Nồng độ 100 đơn vị"),
+            ("nồng độ một nghìn năm trăm đơn vị", "Nồng độ 1.500 đơn vị"),
+            ("nồng độ một triệu hai trăm nghìn đơn vị", "Nồng độ 1.200.000 đơn vị"),
+            ("nồng độ một trăm phần trăm đơn vị", "Nồng độ 100% đơn vị"),
+        ] {
+            for late in [0.0, 0.15, 0.4, 0.9] {
+                let (rows, words) = joined(&heard(said, 0.0), &[row(written, late, 0.8)]);
+                assert_eq!((texts(&rows), marked(&words).len()), (vec![written], 0), "{late} s late");
+            }
+        }
+    }
+
+    #[test]
+    fn a_number_read_slowly_is_one_number() {
+        // Ten digits last longer than the alignment looks around.
+        for (said, each, written) in [
+            ("gọi số không chín một hai ba bốn năm sáu bảy tám nhé anh", 0.8, "Gọi số 0912345678 nhé anh"),
+            (
+                "có một trăm hai mươi ba triệu bốn trăm năm mươi sáu nghìn bảy trăm tám mươi chín người",
+                0.35,
+                "Có 123.456.789 người",
+            ),
+            ("ngày hai mươi mốt tháng ba năm một nghìn chín trăm chín mươi tám nhé anh", 0.5, "Ngày 21/3/1998 nhé anh"),
+        ] {
+            let mut h = heard(said, 0.0);
+            h.iter_mut().enumerate().for_each(|(i, h)| h.start = each * i as f64);
+            let (mut whisper, mut words) = row(written, 0.0, 0.8);
+            // Each of Whisper's words stands where its first sound is.
+            let first = |w: &str| h.iter().position(|h| h.text == w.to_lowercase()).map(|i| h[i].start);
+            let number = h[if said.starts_with("gọi") { 2 } else { 1 }].start;
+            words.iter_mut().for_each(|w| w.start = first(w.text.trim()).unwrap_or(number));
+            let ends: Vec<f64> = words.iter().skip(1).map(|w| w.start).chain([h[h.len() - 1].start + 0.3]).collect();
+            words.iter_mut().zip(ends).for_each(|(w, end)| w.end = end);
+            whisper.end = words[words.len() - 1].end;
+            let (rows, words) = joined(&h, &[(whisper, words)]);
+            assert_eq!((texts(&rows), marked(&words).len()), (vec![written], 0));
+        }
+    }
+
+    #[test]
+    fn a_lone_word_is_left_out_only_when_it_is_a_breath() {
+        for (word, kept) in [("không", true), ("đừng", true), ("ba", true), ("ừm", false), ("ờ", false)] {
+            let mut h = heard(&format!("{word} đáng ngại đâu"), 0.0);
+            h[0].p = 0.58;
+            h[1..].iter_mut().for_each(|h| h.start += 2.0);
+            let (rows, words) = joined(&h, &[row("Đáng ngại đâu.", 2.3, 0.8)]);
+            let text = texts(&rows).join(" ").to_lowercase();
+            assert_eq!(text, if kept { format!("{word} đáng ngại đâu.") } else { "đáng ngại đâu.".into() });
+            assert_eq!(marked(&words).join(" ").to_lowercase(), if kept { word } else { "" });
+        }
+    }
+
+    #[test]
+    fn a_very_sure_row_needs_only_a_few_foreign_words() {
+        // One word in four is foreign and nothing agrees: a row in another language when Whisper is very sure of it, else made up.
+        let h = heard("teo mi đơ men", 0.0);
+        let text = |p| texts(&joined(&h, &[row("Tell me the man", 0.0, p)]).0).join(" ");
+        assert_eq!(text(0.95), "Tell me the man");
+        assert_eq!(text(0.8).to_lowercase(), "teo mi đơ men");
+    }
+
     /// Numbers from a fixed seed.
     struct Dice(u64);
     impl Dice {
@@ -829,7 +1179,7 @@ mod tests {
             ["tôi", "nhà", "đi", "mua", "trả", "có", "khoảng", "đồng", "người", "và", "cho", "ngày", "triệu", "là"];
         for case in 0..3000 {
             // The sides agree, or differ in a number, in a word, or one of them has nothing.
-            let (mut h, mut w, mut said) = (Vec::new(), Vec::new(), Vec::new());
+            let (mut h, mut w) = (Vec::new(), Vec::new());
             for n in 0..3 + dice.roll(6) {
                 if dice.roll(3) == 0 && n > 0 {
                     let (i, same) = (dice.roll(NUMBERS.len()), dice.roll(2) == 0);
@@ -838,7 +1188,6 @@ mod tests {
                     let way = dice.pick(&ways);
                     h.extend(way.split(' '));
                     w.push(NUMBERS[k].0);
-                    said.push((NUMBERS[k].0, if i == k { way } else { NUMBERS[k].1.split('|').next().unwrap() }));
                 } else {
                     let (x, y) = (dice.pick(&plain), dice.pick(&plain));
                     match dice.roll(12) {
@@ -864,26 +1213,25 @@ mod tests {
             }
             row.end = each * w.len() as f64;
             let (rows, words) = joined(&a, &[(row, words)]);
-            // The sides and the result, in the words they say; a number is said the way it was heard when both have it.
-            let mut of = said.iter();
+            // The sides and the result, in the words they say. A number is the same in each of its ways: "1.500" in the place of a 25 may
+            // well be the "một nghìn rưỡi" heard a little earlier.
             let spoken = |t: &str| sounds(t, &|t| t.to_string());
-            let b: Vec<String> = (w.iter())
-                .flat_map(|t| spoken(if has_digits(t) { of.next().expect("one each").1 } else { t }))
-                .collect();
+            let in_all_ways = |texts: &[String]| {
+                let mut outs = vec![Vec::new()];
+                for text in texts {
+                    let number = NUMBERS.iter().find(|n| n.0 == text).map(|n| n.1.split('|').collect());
+                    let ways: Vec<&str> = number.unwrap_or(vec![text.as_str()]);
+                    outs = (outs.iter())
+                        .flat_map(|o: &Vec<String>| ways.iter().map(|w| [o.clone(), spoken(w)].concat()))
+                        .collect();
+                }
+                outs
+            };
             let side: Vec<String> = h.iter().flat_map(|t| spoken(t)).collect();
-            let result: Vec<&Word> = words.iter().flatten().collect();
-            let ways = |t: &str| said.iter().filter(|s| s.0 == t).map(|s| s.1).collect::<Vec<_>>();
-            // The same number may stand there twice, said in two ways: any of them will do.
-            let mut outs = vec![Vec::new()];
-            for word in &result {
-                let text = inner(&word.text);
-                let ways = if has_digits(&text) { ways(&text) } else { vec![text.as_str()] };
-                outs = (outs.iter())
-                    .flat_map(|o: &Vec<String>| ways.iter().map(|w| [o.clone(), spoken(w)].concat()))
-                    .collect();
-            }
+            let bs = in_all_ways(&w.iter().map(|w| inner(w)).collect::<Vec<_>>());
+            let outs = in_all_ways(&words.iter().flatten().map(|w| inner(&w.text)).collect::<Vec<_>>());
             assert!(
-                outs.iter().any(|out| one_side_at_a_time(&side, &b, out)),
+                bs.iter().any(|b| outs.iter().any(|out| one_side_at_a_time(&side, b, out))),
                 "{case}: {h:?} / {w:?} -> {:?}",
                 texts(&rows)
             );

@@ -133,13 +133,13 @@ pub fn prepare_request(s:&Store,j:&Value,ffmpeg:Option<&Path>)->Result<Value>{
  Ok(json!({"protocol":1,"id":id,"operation":op,"payload":payload,"output_dir":s.root.join("jobs").join(id),"models_dir":s.models}))
 }
 pub fn transcript_rows(segments:&[Value])->Result<Vec<Value>>{let mut transcript=Vec::new();for seg in segments{let start=seg["start"].as_f64().ok_or("INVALID_TIMESTAMP")?;let end=seg["end"].as_f64().ok_or("INVALID_TIMESTAMP")?;if start<0.0||end<=start{return Err("INVALID_TIMESTAMP".into())}transcript.push(json!({"id":uuid::Uuid::new_v4().to_string(),"start_ms":(start*1000.0).round(),"end_ms":(end*1000.0).round(),"text":seg["text"],"speaker":seg["speaker"].as_u64(),"overlap_speaker":seg["overlap"].as_u64()}));if let Some(d)=seg["doubt"].as_array(){transcript.last_mut().unwrap()["doubt"]=json!(d);}}Ok(transcript)}
-/// After a separation, a render or the making of a voice ends in any state its job folder keeps only worker.log: the output was taken in, and what is left is a cancelled or failed partial.
+/// After a separation, a render, a transcription or the making of a voice ends in any state its job folder keeps only worker.log: the output was taken in, and what is left is a cancelled or failed partial, or the recording a killed worker had given to its child process.
 pub fn remove_partials(dir:&Path){
  // What a killed worker had started may hold its files for a moment longer.
  for _ in 0..40{let mut left=false;for e in fs::read_dir(dir).into_iter().flatten().flatten(){if e.file_name()!="worker.log"{let p=e.path();left|=if e.file_type().is_ok_and(|t|t.is_dir()){fs::remove_dir_all(p)}else{fs::remove_file(p)}.is_err();}}if !left{break}thread::sleep(Duration::from_millis(50));}
 }
 /// The kinds of job that is done for.
-pub fn leaves_partials(kind:&Value)->bool{kind=="separate"||kind=="render"||kind=="voice_fit"}
+pub fn leaves_partials(kind:&Value)->bool{kind=="separate"||kind=="render"||kind=="voice_fit"||kind=="stt"}
 /// Versions up to 1.0.31 left a second copy of every take and export in `jobs/<id>/`. Deletes a file there only when its exact bytes are an asset (assets are named by their SHA-256, checked again here).
 pub fn remove_imported_copies(root:&Path){
  // What a reading left behind when the app was killed in the middle of it.
@@ -150,6 +150,18 @@ pub fn remove_imported_copies(root:&Path){
   let Some(hash)=sha(&p) else{continue};
   if sha(&root.join("assets").join(format!("{hash}.{}",ext.to_lowercase()))).as_ref()==Some(&hash){let _=fs::remove_file(&p);}
  }}
+}
+/// A day: longer than any transcription that may still use its folder.
+const HEARING_AGE:Duration=Duration::from_secs(86_400);
+/// Up to 2.7.0 a killed worker left the recording it was listening to in the temp folder, as `vang-diarize-<id>`. Deletes those `older` than that: only folders with such a
+/// name that hold nothing but the files the workers write there. A folder in use goes on: its open file cannot be deleted.
+pub fn remove_old_hearings(temp:&Path,older:Duration){
+ let ours=|n:&str|n.strip_prefix("vang-diarize-").is_some_and(|id|(id.len()==32&&id.bytes().all(|b|b.is_ascii_hexdigit()))||(id.len()==8&&id.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||b==b'_')));
+ let old=|m:&fs::Metadata|m.modified().ok().and_then(|t|t.elapsed().ok()).is_some_and(|a|a>=older);
+ for dir in fs::read_dir(temp).into_iter().flatten().flatten().filter(|d|ours(&d.file_name().to_string_lossy())&&d.metadata().is_ok_and(|m|m.is_dir()&&old(&m))){
+  let Ok(files)=fs::read_dir(dir.path()).and_then(|r|r.collect::<std::io::Result<Vec<_>>>()) else{continue};
+  if files.iter().all(|f|["audio.npy","turns.json","words.json","pieces.json"].iter().any(|n|f.file_name()==*n)&&f.metadata().is_ok_and(|m|m.is_file()&&old(&m))){let _=fs::remove_dir_all(dir.path());}
+ }
 }
 pub fn validate_output(output_dir:&Path,path:&Path)->Result<PathBuf>{let root=output_dir.canonicalize().map_err(|e|e.to_string())?;let file=path.canonicalize().map_err(|e|e.to_string())?;if !file.starts_with(root)||!file.is_file(){return Err("INVALID_OUTPUT: Worker returned a path outside its job directory".into())}Ok(file)}
 impl Runtime{
@@ -163,7 +175,7 @@ impl Runtime{
  fn resolve(&self,env:&str,rels:&[&str])->Option<PathBuf>{// Release builds never look at the source checkout or developer env vars.
   let roots:&[&PathBuf]=if cfg!(debug_assertions){&[&self.resource,&self.source]}else{&[&self.resource]};for root in roots{for rel in rels{let p=root.join(rel);if p.is_file(){return Some(p)}}}if cfg!(debug_assertions){if let Some(p)=std::env::var_os(env).map(PathBuf::from).filter(|p|p.is_file()){return Some(p)}}None}
  pub fn status(&self)->Value{let p=self.python();let f=self.ffmpeg();let w=self.worker().is_file();let n=self.native_worker();json!({"python_ready":p.is_some(),"ffmpeg_ready":f.is_some(),"worker_ready":w,"native_worker_ready":n.is_some(),"python_path":p,"ffmpeg_path":f,"native_worker_path":n,"total_memory_mb":total_memory_mb(),"message":if !w{"Thiếu worker. Kiểm tra bộ cài."}else if p.is_none(){"Chưa có runtime Python riêng. Chạy scripts/setup-runtime.ps1 khi phát triển, hoặc cài gói runtime đầy đủ."}else if f.is_none(){"Thiếu FFmpeg riêng để xuất audio. TTS/STT có thể dùng sau khi tải model."}else{"Runtime đã tìm thấy. Cần tải model trước lần sử dụng đầu tiên."}})}
- pub fn start(self:Arc<Self>,store:Arc<Store>){thread::spawn(move||{let _=self.queue.set(thread::current());remove_imported_copies(&store.root);let _=store.sweep_samples();let _=store.make_due();while !self.shutdown.load(Ordering::Relaxed){match self.run_next(&store){Ok(true)=>{},Ok(false)=>thread::park_timeout(Duration::from_millis(300)),Err(_)=>thread::sleep(Duration::from_secs(1))}}});}
+ pub fn start(self:Arc<Self>,store:Arc<Store>){thread::spawn(move||{let _=self.queue.set(thread::current());remove_imported_copies(&store.root);remove_old_hearings(&std::env::temp_dir(),HEARING_AGE);let _=store.sweep_samples();let _=store.make_due();while !self.shutdown.load(Ordering::Relaxed){match self.run_next(&store){Ok(true)=>{},Ok(false)=>thread::park_timeout(Duration::from_millis(300)),Err(_)=>thread::sleep(Duration::from_secs(1))}}});}
  /// Has a job that was just put into the queue begin at once.
  pub fn wake(&self){if let Some(t)=self.queue.get(){t.unpark();}}
  /// Runs the next waiting job to its end, TTS jobs up to `TTS_BATCH` at once; false when none waits.

@@ -221,6 +221,20 @@ fn doubts(segments:&Value,jobs:&[Value])->Value{
  if said.is_empty(){Value::Null}else{json!(said.join(". "))}
 }
 
+/// So many rows with doubtful words are named in an answer; the count is of all.
+const DOUBTFUL_ROWS:usize=50;
+/// How many words the second hearing is unsure of and in which rows, counted from 1 like the cues of an .srt. Not the words: what was said stays in the file the caller asked for.
+fn unsure(transcript:&Value)->Value{
+ let words=|r:&Value|r["doubt"].as_array().map_or(0,Vec::len);let all=||transcript.as_array().into_iter().flatten();
+ json!({"count":all().map(words).sum::<usize>(),"rows":all().enumerate().filter(|(_,r)|words(r)>0).take(DOUBTFUL_ROWS).map(|(i,r)|json!({"row":i+1,"start_ms":r["start_ms"].as_f64().unwrap_or(0.0) as u64,"count":words(r)})).collect::<Vec<_>>()})
+}
+/// The same for a person: the first ten places.
+fn unsure_line(d:&Value)->Option<String>{
+ let n=d["count"].as_u64().filter(|n|*n>0)?;let rows=d["rows"].as_array()?;
+ let places:Vec<String>=rows.iter().take(10).map(|r|{let t=r["start_ms"].as_u64().unwrap_or(0)/1000;format!("{}:{:02}",t/60,t%60)}).collect();
+ Some(format!("doubtful words: {n}; listen again at {}{}",places.join(", "),if rows.len()>10{", ..."}else{""}))
+}
+
 pub struct Transcribe{pub input:PathBuf,pub output:PathBuf,pub speakers:bool,pub force:bool}
 pub fn transcribe(host:&Host,a:&Transcribe,ctl:&Control)->Result<Value>{
  let format=check_output(&a.output,TEXT,a.force)?;if !a.input.is_file(){return Err(format!("INPUT_MISSING: {}",a.input.display()))}
@@ -237,7 +251,8 @@ pub fn transcribe(host:&Host,a:&Transcribe,ctl:&Control)->Result<Value>{
  if rows.is_empty(){return Err("NO_SPEECH: nothing is said in this recording".into())}
  let text=script::subtitles(&rows,&format);save(&a.output,a.force,|part|fs::write(part,&text))?;
  let speakers:std::collections::BTreeSet<_>=rows.iter().filter_map(|r|r.speaker).collect();
- Ok(json!({"output":a.output,"model":model,"rows":rows.len(),"speakers":if a.speakers{json!(speakers.len())}else{Value::Null},"second_hearing":hear&&result["hear_error"].is_null(),"warning":match(result["diarize_error"].as_str(),result["hear_error"].as_str()){(None,None)=>None,(speakers,hear)=>Some([speakers.map(|e|format!("the speakers could not be told apart: {e}")),hear.map(|e|format!("the second hearing did not run, so the words are Whisper's alone: {e}"))].into_iter().flatten().collect::<Vec<_>>().join("; "))}}))
+ let heard=hear&&result["hear_error"].is_null();
+ Ok(json!({"output":a.output,"model":model,"rows":rows.len(),"speakers":if a.speakers{json!(speakers.len())}else{Value::Null},"second_hearing":heard,"doubtful":if heard{unsure(&result["transcript"])}else{Value::Null},"warning":match(result["diarize_error"].as_str(),result["hear_error"].as_str()){(None,None)=>None,(speakers,hear)=>Some([speakers.map(|e|format!("the speakers could not be told apart: {e}")),hear.map(|e|format!("the second hearing did not run, so the words are Whisper's alone: {e}"))].into_iter().flatten().collect::<Vec<_>>().join("; "))}}))
 }
 
 pub fn voices(host:&Host)->Result<Value>{
@@ -291,7 +306,7 @@ fn run(args:&[String])->Result<(Value,String)>{
    let speed=o.get("--speed").map_or(Ok(1.0),|s|s.parse().map_err(|_|"USAGE: the speed is a number from 0.5 to 2".to_string()))?;catch_ctrl_c();
    let r=speak(&host,&Speak{source,output,voice:o.get("--voice").cloned(),speed,shape:o.get("--shape").cloned(),author:o.get("--author").cloned(),cover:o.get("--cover").map(|f|absolute(f)).transpose()?,quick:o.contains_key("--quick"),force:o.contains_key("--force")},&ctl)?;if let Some(w)=r["warning"].as_str(){let _=writeln!(std::io::stderr(),"warning: {w}");}let line=format!("{} ({:.1} s)",r["output"].as_str().unwrap_or(""),r["duration_ms"].as_f64().unwrap_or(0.0)/1000.0);Ok((r,line))},
   "transcribe"=>{let (plain,o)=options(&args[1..],&["--output"],&["--speakers","--force"])?;let [input]=plain.as_slice() else{return Err("USAGE: give one recording to transcribe".into())};catch_ctrl_c();
-   let r=transcribe(&host,&Transcribe{input:absolute(input)?,output:output(&o)?,speakers:o.contains_key("--speakers"),force:o.contains_key("--force")},&ctl)?;if let Some(w)=r["warning"].as_str(){let _=writeln!(std::io::stderr(),"warning: {w}");}let line=r["output"].as_str().unwrap_or("").to_string();Ok((r,line))},
+   let r=transcribe(&host,&Transcribe{input:absolute(input)?,output:output(&o)?,speakers:o.contains_key("--speakers"),force:o.contains_key("--force")},&ctl)?;if let Some(w)=r["warning"].as_str(){let _=writeln!(std::io::stderr(),"warning: {w}");}if let Some(d)=unsure_line(&r["doubtful"]){let _=writeln!(std::io::stderr(),"{d}");}let line=r["output"].as_str().unwrap_or("").to_string();Ok((r,line))},
   "voices"=>{let (plain,_)=options(&args[1..],&[],&[])?;none(&plain)?;let v=voices(&host)?;let lines=v["voices"].as_array().into_iter().flatten().map(|x|format!("{}{}{}",x["id"].as_str().unwrap_or(""),if x["name"]==x["id"]{String::new()}else{format!("  {}",x["name"].as_str().unwrap_or(""))},if x["kind"]=="own"{"  (your own)".into()}else{format!("  {}{}",x["description"].as_str().unwrap_or(""),if x["id"]==v["default"]{"  (default)"}else{""})})).collect::<Vec<_>>().join("\n");Ok((v,lines))},
   "models"=>{let (plain,o)=options(&args[1..],&[],&["--accept-license"])?;match plain.iter().map(String::as_str).collect::<Vec<_>>().as_slice(){
    []=>{let l=model_list(&host);let lines=l.as_array().into_iter().flatten().map(|m|format!("{:<20}{:<15}{}",m["id"].as_str().unwrap_or(""),if m["installed"]==true{"installed"}else{"not installed"},m["name"].as_str().unwrap_or(""))).collect::<Vec<_>>().join("\n");Ok((json!({"models":l}),lines))},

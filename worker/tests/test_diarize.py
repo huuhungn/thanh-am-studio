@@ -285,6 +285,19 @@ class IsolatedTests(unittest.TestCase):
                         self.assertRaisesRegex(RuntimeError, 'no usable turns'):
                     diarize.diarize_isolated(np.zeros(16000, np.float32), Path(tmp))
 
+    def test_the_recording_lies_in_the_folder_of_the_job(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.fake_models(tmp)
+            job, seen = Path(tmp) / 'jobs' / 'one', []
+            def fake_run(argv, **kwargs):
+                seen.append(Path(argv[-3])); self.assertTrue(seen[0].is_file())
+                seen[0].with_name('turns.json').write_text('[]', encoding='utf-8')
+                return mock.Mock(returncode=0, stderr=b'')
+            with mock.patch.object(diarize.subprocess, 'run', fake_run):
+                self.assertEqual(diarize.diarize_isolated(np.zeros(16000, np.float32), Path(tmp), folder=job), [])
+            self.assertEqual(seen[0].parents[1], job)
+            self.assertEqual(list(job.iterdir()), [])
+
     def test_bad_input_raises_before_a_child_starts(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(diarize.subprocess, 'run', side_effect=AssertionError('started')):
             with self.assertRaises(ValueError):

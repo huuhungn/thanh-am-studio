@@ -25,7 +25,7 @@ fn tools()->Value{
    "cover_path":path("Only for an .m4b: absolute path of a .jpg or .png picture. An .epub brings its own."),
    "voice":{"type":"string","description":"A voice id from list_voices; the default voice without it."},"speed":{"type":"number","minimum":0.5,"maximum":2,"default":1},
    "quick":{"type":"boolean","default":false,"description":"Read every sentence once. Otherwise it is read again until it sounds right, which takes many times as long."},"overwrite":overwrite}),false),
-  tool("transcribe_file","Write down what is said in a Vietnamese audio or video file.",json!(["input_path","output_path"]),json!({
+  tool("transcribe_file","Write down what is said in a Vietnamese audio or video file. Two recognisers listen when the model zipformer-vi is installed: `doubtful` in the answer then has the count of the words they are unsure of and the first 50 rows with them (row number, start_ms, count), which are not marked in the file, so have those places checked before you rely on them. `doubtful` is null when only one listened (`second_hearing` false): then nothing is known about doubtful words.",json!(["input_path","output_path"]),json!({
    "input_path":path("Absolute path of the recording."),"output_path":path("Absolute path of the file to write: .txt, or .srt or .vtt with times."),
    "speakers":{"type":"boolean","default":false,"description":"Tell the speakers apart; needs the diarization model."},"overwrite":overwrite}),false),
   tool("status","Say what is ready to use and which models are installed.",json!([]),json!({}),true)])
