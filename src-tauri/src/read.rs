@@ -158,8 +158,8 @@ pub fn keep(app:&AppHandle,stays:bool){
 fn put_away(app:&AppHandle){
  let reader=app.state::<Reader>();let window=app.get_webview_window(WINDOW);
  let stays=reader.stays.load(Ordering::Relaxed)&&window.as_ref().is_some_and(|w|w.is_visible().unwrap_or(false));
- // Under the lock, so the window is not hidden after the next press has shown it.
- {let mut text=reader.text.lock().unwrap();reader.end(&mut text);reader.asked.store(false,Ordering::Relaxed);if let Some(w)=&window{let _=if stays{w.hide()}else{w.destroy()};}}
+ // Under the lock, so the window is not hidden after the next press has shown it. Its button and the end of the text can both close it.
+ {let mut text=reader.text.lock().unwrap();if !reader.asked.swap(false,Ordering::Relaxed){return}reader.end(&mut text);if let Some(w)=&window{let _=if stays{w.hide()}else{w.destroy()};}}
  if stays{let _=app.emit_to(WINDOW,"read",());}
 }
 /// The main window takes the reader with it, or the app would live on without a window; a closed reader stops the voice.

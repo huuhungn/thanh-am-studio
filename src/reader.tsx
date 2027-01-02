@@ -19,7 +19,7 @@ type View={line:string;state:'wait'|'read'|'note';needsVoice?:boolean};
 /** One reading: asks for the audio in batches and plays it without gaps. `onView` gets what to show, `onEnd` is called when the last word was said. */
 function read(parts:string[],voice:string|null,settings:AppSettings,onView:(v:View)=>void,onEnd:()=>void){
  // The rate of the voice: a sound that is played in bits would click between them if each were resampled by itself.
- const ctx=new AudioContext({sampleRate:48000}),plan:{at:number;line:string}[]=[],codeSwitch=pref('thanh-am-codeswitch')==='1';
+ let ctx!:AudioContext;const plan:{at:number;line:string}[]=[],codeSwitch=pref('thanh-am-codeswitch')==='1';
  let live=true,asked=0,got=0,said=-1,busy=false,end=0,shown='',decoding=Promise.resolve();
  const stop=()=>{live=false;clearInterval(timer);void ctx.close();};
  const fail=(e:unknown)=>{if(!live)return;stop();const missing=String(e).startsWith('MODEL_MISSING');onView({state:'note',needsVoice:missing,line:missing?'Cần tải gói giọng đọc trước. Bấm phím lại để mở Vang.':'Chưa đọc được đoạn này. Bấm phím lại để thử lần nữa.'});};
@@ -38,7 +38,8 @@ function read(parts:string[],voice:string|null,settings:AppSettings,onView:(v:Vi
   // Every part asked for has arrived and been decoded into `end`, and `end` has passed.
   if(!busy&&asked===parts.length&&got===asked&&!plan.length)void decoding.then(()=>{if(live&&!plan.length&&ctx.currentTime>=end-GAP){stop();onEnd();}});
  },100);
- fetchBatch();return {stop,pause:(on:boolean)=>void(on?ctx.suspend():ctx.resume())};
+ // The voice starts while the sound device opens, which takes a moment the first time.
+ fetchBatch();ctx=new AudioContext({sampleRate:48000});return {stop,pause:(on:boolean)=>void(on?ctx.suspend():ctx.resume())};
 }
 /** The small window over the other applications: whose voice, the words being said, pause and close. */
 function Reader(){
