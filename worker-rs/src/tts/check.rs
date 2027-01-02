@@ -216,6 +216,17 @@ pub fn compare_words(expected: &str, heard: &str, speak: Speak) -> (f64, Vec<Val
     (rate.parse().unwrap_or_default(), spans)
 }
 
+/// The words that differ in `heard` as a part of the words of `expected`, and those of `expected` that are certainly other words there.
+/// Unlike the rate of a take check the part counts sounds that are alike in southern speech too: between two readings they tell.
+pub fn missed_words(expected: &str, heard: &str, speak: Speak) -> (f64, Vec<String>) {
+    let (_, spans) = compare_words(expected, heard, speak);
+    let side = |span: &Value, key: &str| span[key].as_str().unwrap_or_default().split_whitespace().count();
+    let differ: usize = spans.iter().map(|s| side(s, "expected").max(side(s, "heard"))).sum();
+    let hard = spans.iter().filter(|s| s["soft"] == false).filter_map(|s| s["expected"].as_str());
+    let missed = hard.flat_map(|s| s.split_whitespace().map(String::from)).collect();
+    (differ as f64 / words(expected, None).len().max(1) as f64, missed)
+}
+
 #[cfg(test)]
 mod tests {
     /// `parity/tts/compare.json`, written by `parity/compare_cases.py` from `worker/main.py`.
@@ -237,5 +248,15 @@ mod tests {
                 "{c}"
             );
         }
+    }
+
+    #[test]
+    fn a_vote_counts_every_differing_word_and_names_the_certain_ones() {
+        let missed = |expected, heard| super::missed_words(expected, heard, None);
+        assert_eq!(missed("Chiếu mới.", "chiều mới"), (0.5, vec!["chiếu".to_string()]));
+        assert_eq!(missed("Trăng sáng.", "chăng sáng"), (0.5, vec![]), "alike in southern speech");
+        assert_eq!(missed("Trăng sáng.", "trăng sáng quá"), (0.5, vec![]), "a word too many");
+        assert_eq!(missed("Trăng sáng.", ""), (1.0, vec!["trăng".to_string(), "sáng".to_string()]));
+        assert_eq!(missed("...", ""), (0.0, vec![]));
     }
 }

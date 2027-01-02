@@ -9,7 +9,7 @@ const mock=(o:{project:string;ear:boolean}):void=>{
   invoke:async(cmd:string,args:any)=>{switch(cmd){
    case 'list_projects':return [{id:project.id,name:project.name,updated_at:project.updated_at,revision:project.revision}];case 'load_project':return ipc(project);
    case 'list_voices':case 'list_jobs':return [];
-   case 'list_models':return [model('vieneu-v3','tts',true),model('viet-asr','tts',o.ear),model('whisper-small','stt',true)];
+   case 'list_models':return [model('vieneu-v3','tts',true),model('reading-check','tts',o.ear),model('whisper-small','stt',true)];
    case 'get_settings':return {dictionary:{}};
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,native_worker_ready:true,python_path:null,ffmpeg_path:null,native_worker_path:null,fallback_count:0,message:''};
    case 'save_project':return {...ipc(args.project),revision:args.project.revision+1};

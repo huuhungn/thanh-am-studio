@@ -57,7 +57,7 @@ fn log_sum<'a>(row: &[f32], tokens: impl IntoIterator<Item = &'a usize>) -> f64 
 }
 
 /// 48 kHz to 16 kHz through a windowed sinc (Kaiser, beta 5, 61 taps: `scipy.signal.resample_poly(x, 1, 3)`).
-fn to_16k(wav: &[f32]) -> Vec<f32> {
+pub fn to_16k(wav: &[f32]) -> Vec<f32> {
     fn bessel(x: f64) -> f64 {
         let (mut sum, mut term) = (1.0, 1.0);
         for k in 1..30 {

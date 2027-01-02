@@ -84,10 +84,10 @@ fn tts_speed_is_bounded_and_forwarded(){
 #[test]
 fn a_careful_reading_names_the_listening_model_once_it_is_there(){
  let t=tempfile::tempdir().unwrap();let s=Store::open(t.path()).unwrap();let ask=|p:serde_json::Value|prepare_request(&s,&s.enqueue("tts",None,p).unwrap(),None).unwrap()["payload"].clone();
- let r=ask(json!({"text":"Xin chào","careful":true,"ear_model_path":"C:/elsewhere"}));assert_eq!((&r["careful"],&r["ear_model_path"]),(&json!(true),&serde_json::Value::Null));
- let dir=t.path().join("models").join("viet-asr");std::fs::create_dir_all(&dir).unwrap();std::fs::write(dir.join("installed.json"),"{}").unwrap();
- assert_eq!(ask(json!({"text":"Xin chào","careful":true}))["ear_model_path"],json!(dir));
- for quick in [json!({"text":"Xin chào"}),json!({"text":"Xin chào","careful":false})]{let r=ask(quick);assert!(r.get("careful").is_none()&&r.get("ear_model_path").is_none(),"a job from before reads once");}
+ let r=ask(json!({"text":"Xin chào","careful":true,"listen_model_path":"C:/elsewhere"}));assert_eq!((&r["careful"],&r["listen_model_path"]),(&json!(true),&serde_json::Value::Null));
+ let dir=t.path().join("models").join("reading-check");std::fs::create_dir_all(&dir).unwrap();std::fs::write(dir.join("installed.json"),"{}").unwrap();
+ assert_eq!(ask(json!({"text":"Xin chào","careful":true}))["listen_model_path"],json!(dir));
+ for quick in [json!({"text":"Xin chào"}),json!({"text":"Xin chào","careful":false})]{let r=ask(quick);assert!(r.get("careful").is_none()&&r.get("listen_model_path").is_none(),"a job from before reads once");}
 }
 #[test]
 fn tts_take_check_uses_the_app_whisper_model_only_when_asked(){

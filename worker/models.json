@@ -232,15 +232,15 @@
       ]
     },
     {
-      "id": "viet-asr",
-      "name": "viet-asr (Zipformer)",
-      "engine": "onnxruntime",
+      "id": "reading-check",
+      "name": "viet-asr + PhoWhisper Small",
+      "engine": "onnxruntime + faster-whisper",
       "revision": "49150f8afd7d27527420fd172ae84d965e1b55d4",
-      "license": "Apache-2.0",
-      "description": "Local CPU model that compares the readings of a careful voice job. Download verified artifacts before offline use.",
+      "license": "Apache-2.0, BSD-3-Clause",
+      "description": "Two local CPU models that compare the readings of a careful voice job. Download verified artifacts before offline use.",
       "artifacts": [
         {
-          "path": "decoder.int8.onnx",
+          "path": "ear/decoder.int8.onnx",
           "repo": "coflar-ai/viet-asr",
           "revision": "49150f8afd7d27527420fd172ae84d965e1b55d4",
           "filename": "int8/decoder.int8.onnx",
@@ -248,7 +248,7 @@
           "sha256": "7158b5a057fc56a03df5a95ebc5307d5a58bd67c3180b80c4068056104a9d41c"
         },
         {
-          "path": "encoder.int8.onnx",
+          "path": "ear/encoder.int8.onnx",
           "repo": "coflar-ai/viet-asr",
           "revision": "49150f8afd7d27527420fd172ae84d965e1b55d4",
           "filename": "int8/encoder.int8.onnx",
@@ -256,7 +256,7 @@
           "sha256": "571b7801b887b1ec65630ef3adcf6c3fed610ccdaf4b8c4f8af9d2bbe558331d"
         },
         {
-          "path": "joiner.int8.onnx",
+          "path": "ear/joiner.int8.onnx",
           "repo": "coflar-ai/viet-asr",
           "revision": "49150f8afd7d27527420fd172ae84d965e1b55d4",
           "filename": "int8/joiner.int8.onnx",
@@ -264,12 +264,60 @@
           "sha256": "857ed7495ac0d7b109fe881a45ed56e0b54de279adc35c9364bfc721358f599a"
         },
         {
-          "path": "tokens.txt",
+          "path": "ear/tokens.txt",
           "repo": "coflar-ai/viet-asr",
           "revision": "49150f8afd7d27527420fd172ae84d965e1b55d4",
           "filename": "int8/tokens.txt",
           "size": 106912,
           "git_blob_sha1": "d804ed574bfc2e81c6e5c75a75824ee8b1f1cd37"
+        },
+        {
+          "path": "vote/LICENSE",
+          "repo": "mrdoanit/PhoWhisper-small-ct2-int8",
+          "revision": "b22e27c9824bf6b02149606be8c4411ceb5dd59f",
+          "filename": "LICENSE",
+          "size": 1492,
+          "sha256": "6ba6977f0a21f70170fac152bb5d7ef9c136ee708007f49efb9a8729883b60cd"
+        },
+        {
+          "path": "vote/config.json",
+          "repo": "mrdoanit/PhoWhisper-small-ct2-int8",
+          "revision": "b22e27c9824bf6b02149606be8c4411ceb5dd59f",
+          "filename": "config.json",
+          "size": 2370,
+          "sha256": "b55496ac7940a7ae47d2c01eab40edfd8701feec1229d9cce3b40014383fb828"
+        },
+        {
+          "path": "vote/model.bin",
+          "repo": "mrdoanit/PhoWhisper-small-ct2-int8",
+          "revision": "b22e27c9824bf6b02149606be8c4411ceb5dd59f",
+          "filename": "model.bin",
+          "size": 248203797,
+          "sha256": "25c9e77010ce22372d6c12831d2f33fb1a86bdceb9fa9cd41f4596fd37b71db1"
+        },
+        {
+          "path": "vote/preprocessor_config.json",
+          "repo": "mrdoanit/PhoWhisper-small-ct2-int8",
+          "revision": "b22e27c9824bf6b02149606be8c4411ceb5dd59f",
+          "filename": "preprocessor_config.json",
+          "size": 339,
+          "sha256": "a6a76d28c93edb273669eb9e0b0636a2bddbb1272c3261e47b7ca6dfdbac1b8d"
+        },
+        {
+          "path": "vote/tokenizer.json",
+          "repo": "mrdoanit/PhoWhisper-small-ct2-int8",
+          "revision": "b22e27c9824bf6b02149606be8c4411ceb5dd59f",
+          "filename": "tokenizer.json",
+          "size": 2204003,
+          "sha256": "c218b12acbc2168cad951ae8a8c8d345df09dfa63b787214d4ac27762170fd7b"
+        },
+        {
+          "path": "vote/vocabulary.json",
+          "repo": "mrdoanit/PhoWhisper-small-ct2-int8",
+          "revision": "b22e27c9824bf6b02149606be8c4411ceb5dd59f",
+          "filename": "vocabulary.json",
+          "size": 1068103,
+          "sha256": "5ad28279db5e546349708b9a74736e2c018737ac5a600f1048f1f26c99b85b47"
         }
       ]
     },

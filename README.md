@@ -43,7 +43,8 @@ check off or checks on request. Versions
 
 Models are downloaded from their original publishers and keep their licences (VieNeu v3 Turbo and
 the MOSS audio tokenizer: Apache-2.0; faster-whisper conversions: MIT; pyannote segmentation-3.0:
-MIT; 3D-Speaker CAM++: Apache-2.0; viet-asr: Apache-2.0). The preset voices come with the VieNeu model. Its model card
+MIT; 3D-Speaker CAM++: Apache-2.0; viet-asr: Apache-2.0; VinAI PhoWhisper-small: BSD-3-Clause, in a published
+int8 conversion that our own conversion of the weights reproduces byte for byte). The preset voices come with the VieNeu model. Its model card
 at the revision the app pins
 ([pnnbao-ump/VieNeu-TTS-v3-Turbo@61b85e3](https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/blob/61b85e3d937fbbacb387714180e8182823512523/README.md),
 "Usage Rights & Licensing FAQ") states that Apache-2.0 also covers the preset voices, that audio made
@@ -72,7 +73,7 @@ $vang = "$env:LOCALAPPDATA\Vang\vang-cli.exe"
 & $vang speak "Xin chào các bạn." -o hello.mp3
 & $vang speak --file book.epub -o book.m4b --voice "Trúc Ly" --speed 1.1   # with the title, author and cover of the book
 & $vang speak --file story.txt -o story.mp4 --shape 9:16
-& $vang speak "Xin chào các bạn." -o hello.mp3 --quick   # one reading; without it a passage is read up to five times and the best is kept
+& $vang speak "Xin chào các bạn." -o hello.mp3 --quick   # one reading; without it a passage is read up to twelve times and the best is kept
 & $vang transcribe meeting.m4a -o meeting.srt
 & $vang models install vieneu-v3 --accept-license
 ```

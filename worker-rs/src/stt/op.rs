@@ -108,6 +108,11 @@ impl Checker {
         Ok(Self { engine, transcriber })
     }
 
+    /// What Whisper hears in 16 kHz samples.
+    pub fn text(&mut self, audio: &[f32]) -> Result<String> {
+        self.transcriber.text(&mut self.engine, audio).map_err(glue_error)
+    }
+
     /// What Whisper hears in a take, and each word with its start in seconds.
     pub fn heard(&mut self, take: &Path) -> Result<(String, Vec<(String, f64)>)> {
         let audio = decode_audio(&site_packages(), &take.to_string_lossy())?;

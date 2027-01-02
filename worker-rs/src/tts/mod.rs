@@ -7,6 +7,7 @@ mod blas;
 #[cfg_attr(not(any(feature = "ct2", test)), allow(dead_code))]
 mod check;
 mod clone;
+#[cfg_attr(not(any(feature = "ct2", test)), allow(dead_code))]
 mod ear;
 mod engine;
 mod exp;
@@ -32,9 +33,11 @@ pub(crate) use clone::py_path;
 use ear::Ear;
 #[cfg(feature = "ct2")]
 pub(crate) use engine::cpu_count;
-use engine::{Aloud, Care, Draws, Engine, Paths, Voice, CLONED_TEMPERATURE, PRESET_TEMPERATURE};
+use engine::{Aloud, Care, Draws, Engine, Paths, Voice, Vote, CLONED_TEMPERATURE, PRESET_TEMPERATURE};
 pub(crate) use exp::{isa, ucrt_log10f, Isa};
 use serde_json::{json, Map, Value};
+#[cfg(feature = "ct2")]
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 /// numpy's OpenBLAS, which the engine head loads from the private Python runtime.
@@ -192,13 +195,15 @@ impl Checkers {
     }
 }
 
-/// Loads the recogniser that careful readings are compared with, when an item names it. The batch of one request names one model.
-fn load_ear(engine: &Engine, items: &[Value]) -> Result<Option<Ear>> {
-    let named = items.iter().filter(|i| asks(i, "careful")).find_map(|i| i["ear_model_path"].as_str());
+/// Loads the two recognisers that compare careful readings, when an item names their folder. The items of a request name one folder.
+#[cfg(feature = "ct2")]
+fn load_listeners(engine: &Engine, items: &[Value]) -> Result<Option<(Ear, RefCell<crate::stt::Checker>)>> {
+    let named = items.iter().filter(|i| asks(i, "careful")).find_map(|i| i["listen_model_path"].as_str());
     let Some(dir) = named.map(Path::new) else { return Ok(None) };
-    verify_model(dir, Some("viet-asr"))?;
+    verify_model(dir, Some("reading-check"))?;
     let (env, options) = engine.sessions();
-    Ear::load(env, options, dir).map(Some)
+    let vote = crate::stt::Checker::load(&dir.join("vote").to_string_lossy())?;
+    Ok(Some((Ear::load(env, options, &dir.join("ear"))?, RefCell::new(vote))))
 }
 
 /// `synth(item)`: one take, or the error to report for it.
@@ -213,7 +218,7 @@ fn synth(
     item: &Value,
     output_dir: &Path,
     sound: Option<&dyn Fn(&Path)>,
-    ear: Option<&Ear>,
+    listeners: Option<(&Ear, &Vote)>,
     done: &dyn Fn(f64),
 ) -> Result<Value> {
     // voice_kwargs(item): a cloned voice's reference must exist; VieNeu gets it as str(Path(reference_path))
@@ -275,7 +280,7 @@ fn synth(
         if let Some(aloud) = aloud.as_mut().filter(|_| pieces.len() > 1) {
             aloud.give(&pieces[pieces.len() - 1])?;
         }
-        let care = Care { ear, done: &|part| done((at as f64 + part) / parts.len() as f64) };
+        let care = Care { listeners, done: &|part| done((at as f64 + part) / parts.len() as f64) };
         let engine::Reading { audio: reading, reread: again, doubtful: doubts, misread: unclear } =
             engine.infer(chunk, voice, temperature, draws, &name, &mut call, &mut aloud, careful.then_some(&care))?;
         misread.extend(unclear);
@@ -452,8 +457,8 @@ pub fn tts(
     let listed = if batch { payload["items"].as_array().map(Vec::as_slice) } else { Some(&single[..]) };
     let _ahead = listed.unwrap_or_default().iter().any(|i| asks(i, "aloud")).then(Ahead::new);
     #[cfg(not(feature = "ct2"))]
-    if listed.unwrap_or_default().iter().any(|i| asks(i, "check_model_path")) {
-        return Err(WorkerError::new("WORKER_ERROR", "This build has no engine for take checks."));
+    if listed.unwrap_or_default().iter().any(|i| asks(i, "check_model_path") || asks(i, "listen_model_path")) {
+        return Err(WorkerError::new("WORKER_ERROR", "This build has no engine that listens to takes."));
     }
     let model_dir = match payload.get("model_path") {
         None => String::new(),
@@ -477,7 +482,20 @@ pub fn tts(
         progress(0.05, "Loading local VieNeu CPU model");
     }
     let engine = kept.engine(&model_dir)?;
-    let ear = load_ear(engine, items)?;
+    #[cfg(feature = "ct2")]
+    let recognisers = load_listeners(engine, items)?;
+    #[cfg(feature = "ct2")]
+    let hearing = recognisers.as_ref().map(|(ear, vote)| {
+        let vote = |wav: &[f32], text: &str| {
+            let heard = vote.borrow_mut().text(&ear::to_16k(wav))?;
+            Ok(check::missed_words(text, &heard, Some(&|t: &str| engine.front().normalizer().normalize(t, false))))
+        };
+        (ear, vote)
+    });
+    #[cfg(feature = "ct2")]
+    let listeners = hearing.as_ref().map(|(ear, vote)| (*ear, vote as &Vote));
+    #[cfg(not(feature = "ct2"))]
+    let listeners: Option<(&Ear, &Vote)> = None;
     #[cfg(feature = "ct2")]
     let mut checkers =
         Checkers::load(items.iter().zip(&refused).filter(|(_, refused)| !**refused).map(|(item, _)| item))?;
@@ -485,7 +503,7 @@ pub fn tts(
     let mut take =
         |draws: &mut Draws, clones: &mut Clones, item: &Value, sound: Option<&dyn Fn(&Path)>, done: &dyn Fn(f64)| {
             #[cfg_attr(not(feature = "ct2"), allow(unused_mut))]
-            let mut result = synth(engine, draws, clones, item, output_dir, sound, ear.as_ref(), done)?;
+            let mut result = synth(engine, draws, clones, item, output_dir, sound, listeners, done)?;
             #[cfg(feature = "ct2")]
             if asks(item, "check_model_path") {
                 let [path, text, model] =

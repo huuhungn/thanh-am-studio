@@ -769,6 +769,12 @@ impl Transcriber {
         Ok((rows, words, language))
     }
 
+    /// What was heard in a careful reading: as [`Self::heard`], without the time of each word.
+    pub fn text<E: WhisperEngine>(&self, e: &mut E, audio: &[f32]) -> Result<String, GlueError> {
+        let (segments, _) = self.transcribe(e, audio, Some("vi"), false, false)?;
+        Ok(segments.iter().map(|s| py_strip(&s.text)).collect::<Vec<_>>().join(" "))
+    }
+
     /// `check_take`'s transcription, without the VAD: what was heard, and each word with its start in seconds.
     pub fn heard<E: WhisperEngine>(&self, e: &mut E, audio: &[f32]) -> Result<(String, Vec<(String, f64)>), GlueError> {
         let (segments, _) = self.transcribe(e, audio, Some("vi"), true, false)?;

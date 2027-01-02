@@ -75,9 +75,9 @@ describe('STT default',()=>{
 });
 describe('starter models',()=>{
  it('are VieNeu and the recommended Whisper of the machine',()=>{
-  expect(starterIds(7910)).toEqual(['vieneu-v3','viet-asr','whisper-small']);
-  expect(starterIds(15760)).toEqual(['vieneu-v3','viet-asr','whisper-turbo']);
-  expect(starterIds(null)).toEqual(['vieneu-v3','viet-asr','whisper-small']);
-  expect(starterIds(undefined)).toEqual(['vieneu-v3','viet-asr','whisper-small']);
+  expect(starterIds(7910)).toEqual(['vieneu-v3','reading-check','whisper-small']);
+  expect(starterIds(15760)).toEqual(['vieneu-v3','reading-check','whisper-turbo']);
+  expect(starterIds(null)).toEqual(['vieneu-v3','reading-check','whisper-small']);
+  expect(starterIds(undefined)).toEqual(['vieneu-v3','reading-check','whisper-small']);
  });
 });
