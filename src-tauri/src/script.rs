@@ -141,8 +141,8 @@ fn read_ranges(s:&str)->String{
 }
 fn normalize_spoken(s:&str,dictionary:&Dictionary)->String{
  let s=dictionary.apply(&strip_markup(&nfc(s)));
- let s=sub(re!("iu",r"(?<![\p{L}\p{M}])((?:(size|mã|iphone|ipad)|combo|gói|set|mẫu|loại|bộ|hộp|vé|hạng|phòng|bàn|món|phần|suất|lô|căn|deal|sp|sản phẩm)[ \t]+(?:số[ \t]+)?(\d{1,2}))[ \t]+[-–—][ \t]+(?=(\d+)(?:([.,]\d{3})+|[.,]\d{1,2})?[ \t]*(?:k|nghìn|ngàn|tr|triệu|tỷ|tỉ|[đ₫]|đồng)(?![\p{L}\p{M}]))"),&s,|g|{
-  let (n,price)=(g(3).parse::<f64>().unwrap_or(0.),g(4).parse::<f64>().unwrap_or(0.));if !g(2).is_empty()||!g(5).is_empty()||price<n||price>=10.*n{format!("{}, ",g(1))}else{g(0)}});
+ let s=sub(re!("imu",r"(?<![\p{L}\p{M}])(?<!(?:mỗi|giá|đóng)[ \t]+)((?:(size)|combo|gói|set|mẫu|deal|sp|sản phẩm|(?<=(?:^|[^\p{L}\p{M}\d \t])[ \t]*)(?:mã|loại|bộ|hộp|hạng|phòng|bàn|món|phần|lô|căn))[ \t]+(?:số[ \t]+)?(\d{1,2}))[ \t]+[-–—][ \t]+(?=(\d+)(?:([.,]\d{3})+|[.,]\d{1,2})?[ \t]*(?:k|nghìn|ngàn|tr|triệu|tỷ|tỉ|[đ₫]|đồng)(?![\p{L}\p{M}]))"),&s,|g|{
+  let (n,price)=(g(3).parse::<f64>().unwrap_or(0.),g(4).parse::<f64>().unwrap_or(0.));if !g(2).is_empty()||!g(5).is_empty()||price<n||price>10.*n{format!("{}, ",g(1))}else{g(0)}});
  let s=if s.contains('\u{2212}'){put(re!("u",r"\u2212(?<=(?:[\d)%°²³][ \t]*|[\p{L}\p{M}])\u2212|[\p{L}\p{M}][ \t]+\u2212(?=[ \t]))"),&s,"-")}else{s};let s=read_ranges(&read_numbers(&s));
  let s=if s.contains(['-','\u{2212}']){put(re!("imu",r"(?=[-\u2212])",LOOSE,r"(?:\u2212(?=[$€¥£₩₫₿₹₽]?\d)|-(?=[$€¥£₩₫₿₹₽]\d)|(?<=",WHOLE,MEASURE,LINKED,r"|[(\[:=,;][ \t]*)-(?=\d[\d.,]*[ \t]?(?:USD|EUR|euro|VND|VNĐ|JPY|GBP|CNY)(?![\p{L}\p{M}\d²³]))|(?<=",WHOLE,MEASURE,LINKED,r")-(?=\d[\d.,]*[ \t]?[cdmn]?m(?![\p{L}\p{M}\d²³]))|(?<=(?<![\p{L}\p{M}])(?:",MEASURE,r"|(?:là|xuống|bằng)[ \t]+))-(?=\d[\d.,]*[ \t]?(?:[km]?g|ml|l|lít)(?![\p{L}\p{M}\d²³]))|(?<!^[ \t]*)-(?=\d[\d.,]*[ \t]?(?:km/h|m/s|dB)(?![\p{L}\p{M}\d²³])))"),&s,"âm ")}else{s};
  let s=sub(re!("",r"\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b"),&s,|g|format!("{} năm {}",day_month(int(g(1)),int(g(2))),g(3)));
