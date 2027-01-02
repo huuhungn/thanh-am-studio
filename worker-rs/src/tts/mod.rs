@@ -508,6 +508,7 @@ mod tests {
     #[test]
     fn a_reading_goes_ahead_and_steps_back_when_it_is_done() {
         use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetPriorityClass, ABOVE_NORMAL_PRIORITY_CLASS};
+        // SAFETY: a plain query about this process, whose pseudo handle is always valid.
         let class = || unsafe { GetPriorityClass(GetCurrentProcess()) };
         let before = class();
         let ahead = Ahead::new();
