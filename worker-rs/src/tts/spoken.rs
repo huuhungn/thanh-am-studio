@@ -114,6 +114,7 @@ fn quotes(text: &mut String) {
     }
     let chars: Vec<char> = text.chars().collect();
     let (mut out, mut double, mut single, mut minutes) = (String::with_capacity(text.len()), false, false, None);
+    let minute_list = rule!(r"(?i)(?:^|[^\p{L}])phút\s+(?:\d+\s*(?:,|-|–|và|hoặc|hay|đến|tới)\s*)*\d+$");
     for (i, &c) in chars.iter().enumerate() {
         let digit = i > 0 && chars[i - 1].is_ascii_digit() && !feet(&chars, i);
         let word = |at: Option<&char>| at.is_some_and(|c| c.is_alphanumeric());
@@ -127,9 +128,14 @@ fn quotes(text: &mut String) {
                 out.push_str(if word(next) { " " } else { "" })
             }
             '"' if digit => {
-                let seconds =
-                    minutes.is_some_and(|m| chars[m..i].iter().all(|c| c.is_ascii_digit() || " .,".contains(*c)));
-                out.push_str(if seconds { " giây" } else { " inch" });
+                let seconds = minutes
+                    .is_some_and(|m| chars[m..i].iter().all(|c| c.is_ascii_digit() || " .,".contains(*c)))
+                    || lasts(&chars, i);
+                match (seconds, measures(&chars, i)) {
+                    (true, _) => out.push_str(" giây"),
+                    (false, true) => out.push_str(" inch"),
+                    _ => out.push(c),
+                }
                 out.push_str(if word(next) { " " } else { "" });
             }
             '"' | '“' | '”' => {
@@ -139,18 +145,28 @@ fn quotes(text: &mut String) {
                     && next.is_some_and(|c| !c.is_whitespace());
                 out.push(c);
             }
+            '\'' | '’' if digit && strand(&chars, i) => out.push(c),
             '\'' | '’' if digit && single && !word(next) => single = false,
             '\'' | '’' if digit => {
                 let start = out.trim_end_matches(|c: char| c.is_ascii_digit() || ".,-–".contains(c));
-                let named = last_word(start) == "phút";
+                let named = minute_list.is_match(tail(&out));
                 let hour = start.ends_with(['h', 'H', 'g', ':']); // "1h20'" is read right
                 let seconds =
                     chars[i + 1..].iter().find(|c| !(c.is_ascii_digit() || " .,".contains(**c))) == Some(&'"');
                 match next {
                     _ if hour || start.ends_with(char::is_alphabetic) => out.push(c), // "1m6'"
                     Some(n) if n.is_alphanumeric() && !seconds => out.push(c),        // "5'11", "80's"
+                    Some('-' | ',')
+                        if chars
+                            .get(i + 2)
+                            .is_some_and(|c| c.is_alphabetic() || *next.unwrap() == ',' && c.is_ascii_digit()) =>
+                    {
+                        out.push(c)
+                    } // "2'-deoxyribose", "3,3',5,5'"
                     Some('-' | '–') => {}                                             // "15'-20'"
-                    _ if named => {}                                                  // "phút 45'"
+                    _ if named => {}                                                  // "Phút 15' và 30'"
+                    _ if decade(&chars, i) => {}                                      // "những năm 90'"
+                    _ if !seconds && !clock(&chars, i) => out.push(c),
                     _ => {
                         let dash = start.len(); // "Nghỉ -5'" is no minus, "Kinh độ -45'" is one
                         if matches!(last_word(start).as_str(), "nghỉ" | "chờ" | "đợi") && out[dash..].starts_with('-')
@@ -183,7 +199,191 @@ fn feet(chars: &[char], i: usize) -> bool {
     let around = format!("{before}{after}");
     rule!(r#"(?:^|[^\d.,°])[1-9]['’]\d{1,2}["”]"#).is_match(&around)
         || rule!(r#"(?i)\d['’]\s*[x×]\s*\d"#).is_match(&around)
-        || rule!(r"(?i)\bcont(?:ainer)?\s+(?:\d+\s*x\s*)?\d+$").is_match(&before)
+        || rule!(r"(?i)\bcont(?:ainer)?\s+(?:\d+['’]?\s*(?:x|,|/|-|và|hoặc|hay)\s*)*\d+$").is_match(&before)
+}
+
+/// The quote at `i` marks an end of a DNA strand, which the normaliser reads right: "đầu 5' của ADN", "chiều 5'-3'", "5'-OH".
+fn strand(chars: &[char], mut i: usize) -> bool {
+    let mut before: String = chars[i.saturating_sub(90)..i].iter().collect();
+    // "Hai đầu tận cùng 3' và 5'": the second is what the first is. Four links at most, a text may be a long row of them.
+    let linked = rule!(r"[35](['’]\s+(?:và|hoặc|hay|lẫn|đến|tới|sang)\s+[35])$");
+    for _ in 0..4 {
+        let Some(first) = linked.captures(&before) else {
+            break;
+        };
+        i -= first[1].chars().count();
+        before = chars[i.saturating_sub(90)..i].iter().collect();
+    }
+    let after: String = chars[i..].iter().take(90).collect();
+    let Some(lead) = before.strip_suffix(['1', '2', '3', '4', '5']).filter(|s| !rule!(r"[\p{L}\d][.,]?$").is_match(s))
+    else {
+        return false;
+    };
+    let place = rule!(r"(?i)(?:^|[^\p{L}])(?:carbon|cacbon|vị trí|liên kết|(?-i:C))\s+(?:[1-5]['’′]\s*[-–]\s*)?$")
+        .is_match(lead);
+    if before.ends_with(['1', '2', '4']) {
+        return place && !rule!(r"\d\s*[°ºo]?\s*C\s+$").is_match(lead);
+    }
+    // "3'-5'" may be a time as well ("Nghỉ 3'-5'"), "5'-3'" may not.
+    let pair = rule!(r"^(?:['’]\s*(?:→|->)\s*[35]['’′]|['’]\s*(?:[-–]|đến|tới|sang)\s*3['’′])").is_match(&after)
+        || rule!(r"(?:[35]['’′]\s*(?:→|->)\s*|5['’′]\s*(?:[-–]|đến|tới|sang)\s*)$").is_match(lead);
+    let end = rule!(r"(?i)(?:^|[^\p{L}])(?:đầu(?: cực)?|đuôi|chiều|hướng|phía|vùng|mạch|sợi|exon|intron|primer|tận cùng)\s+(?:[35]['’′]\s*[-–]\s*)?$").is_match(lead);
+    let start = rule!(
+        r"(?i)\b(?:(?:bắt|ban|hiệp|lần|lúc|trận|buổi|giờ|phút|tuần|mỗi|đo|nhịp)\s+(?:đầu|chiều|mạch)|\d+\s*[°ºo]?\s*C)\s+$"
+    )
+    .is_match(lead);
+    let group =
+        rule!(r"^['’]-(?:OH|P|UTR|cap|[ACGTU]{3,}|(?i:hydroxyl|phosph\p{L}*|triphosph\p{L}*))\b").is_match(&after);
+    let gene = rule!(
+        r"(?i)\b(?:[AD]?[DR]NA|[ct]?ADN|[mtr]?[AR]RN|[mtr]RNA|nucl[eê]\p{L}*|(?:đoạn|cặp) mồi|\p{L}*nuclease|polymerase|(?-i:gen)|UTR|dịch mã|deoxyribose|phospho\p{L}+|nhóm (?:OH|phosph\p{L}*)|mạch (?:khuôn|gốc|mã|bổ sung|mới|đơn|kép))\b"
+    );
+    let time = rule!(
+        r"(?i)\b(?:trong|ủ|nghỉ|chờ|đợi|sau|khoảng|mỗi|thêm|tầm|chừng|gần|hơn|đun|nấu|luộc|hấp|lắc|quay|ly tâm|độ)\s+(?:[35]['’]?\s*[-–]\s*)?$"
+    )
+    .is_match(lead);
+    !time && !start && (pair || end || place || group || gene.is_match(lead) || gene.is_match(&after))
+}
+
+/// The sentence around the number that ends at `i`, without the number: some 70 characters before it and 30 behind the mark.
+fn around(chars: &[char], i: usize) -> (String, String) {
+    let before: String = chars[i.saturating_sub(70)..i].iter().collect();
+    let before = before.trim_end_matches(|c: char| c.is_ascii_digit() || ".,-–".contains(c));
+    let from = rule!(r"[.!?;]\s|\n").find_iter(before).last().map_or(0, |m| m.end());
+    let after: String = chars[i + 1..].iter().take(30).collect();
+    let to = rule!(r"[.!?;](?:\s|$)|\n").find(&after).map_or(after.len(), |m| m.start());
+    (before[from..].to_string(), after[..to].to_string())
+}
+
+/// "Những năm 90'", "khóa 98'", "sinh năm 95', chị 93'": the mark stands for a year and says nothing.
+fn decade(chars: &[char], i: usize) -> bool {
+    let before: String = chars[i.saturating_sub(70)..i].iter().collect();
+    rule!(concat!(
+        r"(?i)(?:^|[^\p{L}])(?:năm|niên|thập k[ỷỉ]|đời|khóa|khoá|lớp|hồi|hè|kiểu|thế hệ|lứa)\s+",
+        r"(?:(?:[2-9]\d|[12]\d{3})['’]?\s*(?:,|-|–|và|hoặc|hay|đến|tới)\s*(?:(?:anh|chị|em|tôi|bạn|vợ|chồng|con|khóa|khoá|năm|hè|đời)\s+)?){0,3}",
+        r"(?:[2-9]\d|[12]\d{3})$"
+    ))
+    .is_match(&before)
+        && !rule!(r"(?i)\b(?:mỗi|hàng|hằng|một|thứ)\s+(?:năm|đời|khóa|khoá|hồi|hè|kiểu|lứa)\s+\d+$").is_match(&before)
+}
+
+/// The number before the mark may be one of minutes. It is more likely a year ("sinh từ 80' đến 95'", "nữ 98'", "Cub 81'", "sau 75'",
+/// "nhạc 90'") or a length in feet ("cont lạnh 40'", "tàu dài 300'") unless a word of time stands right before it.
+fn likely(before: &str, after: &str, number: &[char]) -> bool {
+    let digits = number.iter().rev().take_while(|c| c.is_ascii_digit()).take(5).count();
+    let number: String = number[number.len() - digits..].iter().collect();
+    let strong = rule!(concat!(
+        r"(?i)(?:^|[^\p{L}])(?:phút|kéo dài|(?:phim|video|clip|podcast|cuộc|buổi|chuyến|tập|bài)\s+dài|bay|mất|hết|trong|nghỉ|chờ|đợi|thời (?:gian|lượng)(?:\s+\p{L}+)?|",
+        r"nấu|luộc|hấp|hầm|ninh|nướng|ghi bàn(?:\s+ở)?)\s+(?:(?:thứ|khoảng|chừng|tầm|gần|hơn|đúng|chỉ|là)\s+)*$|(?:°|\d\s*độ)\s*$"
+    ));
+    let game = rule!(
+        r"(?i)(?:^|[^\p{L}])(?:bàn thắng|ghi bàn|gỡ h(?:òa|oà)|thẻ (?:đỏ|vàng)|phạt đền|penalty|hiệp)(?:[^\p{L}]|$)"
+    );
+    if rule!(r"^(?:19|20)\d\d$").is_match(&number)
+        || rule!(r"^\s*(?:đến|tới|-|–|,|và|hoặc|hay|đầu|cuối)\s*(?:đầu |cuối )?(?:19|20)\d\d(?:\D|$)").is_match(after)
+    {
+        return false;
+    }
+    if strong.is_match(before) {
+        return true;
+    }
+    let late = rule!(r"^[5-9]\d$").is_match(&number);
+    let year = late
+        && (rule!(concat!(
+            r"(?i)(?:^|[^\p{L}])(?:sinh|sn|nữ|nam|bạn|em|anh|chị|đời|thế hệ|lứa)\s+(?:(?:năm|trước|sau|từ|khoảng|tầm|cuối|đầu)\s+)*",
+            r"(?:\d+['’]?\s*(?:,|-|–|và|hoặc|hay|đến|tới)?\s*)*$"
+        ))
+        .is_match(before)
+            || rule!(r"(?i)^\s*(?:(?:đến|tới) nay|trở (?:đi|lại|về))(?:[^\p{L}]|$)").is_match(after));
+    // "Cub 81'" and "khoảng 85'", but "Ronaldo 67'" behind "Bàn thắng:" and "(67')"
+    let odd = rule!(r"^(?:[5-9][1-46-9]|[89]5)$").is_match(&number) && !before.ends_with('(');
+    let model = late && rule!(r"[\p{L}\d,]\s+\p{Lu}[\p{L}\d]*\s+$").is_match(before);
+    let since =
+        rule!(r"^[5-9][1-9]$").is_match(&number) && rule!(r"(?i)(?:^|[^\p{L}])(?:trước|sau|từ)\s+$").is_match(before);
+    let feet = rule!(
+        r"(?i)(?:^|[^\p{L}])(?:nhạc|thời trang|phong cách|style|gu|lớp|dài|cao|rộng|sâu|tàu|thuyền|ghe|xuồng|ca nô|xà lan|moóc|ống|thép|tôn|dây|cáp|tấm|thanh)\s+$"
+    )
+    .is_match(before);
+    let sent = rule!(r"(?i)(?:^|[^\p{L}])(?:cont(?:s|ainers?)?|công[ -]?ten[ -]?nơ)(?:[^\p{L}]|$)");
+    let container = matches!(number.as_str(), "20" | "40" | "45") && (sent.is_match(before) || sent.is_match(after));
+    !(year || (odd || model) && !game.is_match(before) || since || feet || container)
+}
+
+/// Minutes show by a word of time, cooking, sport or angles in the sentence, or a player's name before "(67')". Without one the mark stays:
+/// it may be a year, a prime or a foot.
+fn clock(chars: &[char], i: usize) -> bool {
+    let (before, after) = around(chars, i);
+    if !likely(&before, &after, &chars[..i]) {
+        return false;
+    }
+    if before.ends_with('(') {
+        let formula = rule!(
+            r"(?i)(?:^|[^\p{L}])(?:phương trình|pt|hệ|hệ thức|biểu thức|công thức|đẳng thức|định (?:lý|lí|nghĩa)|bổ đề|mệnh đề|tính chất|suy ra|thay|xem)(?:[^\p{L}]|$)|(?:^|[^\p{L}])(?:từ|do|theo|và|có|được|vào|với|cho|đến|tới|ở)\s*\($"
+        );
+        if formula.is_match(&before) {
+            return false;
+        }
+        if rule!(r"(?:^|[^\p{L}])\p{Lu}\p{Ll}+\s*\($").is_match(&before) {
+            return true;
+        }
+    }
+    let word = rule!(concat!(
+        r"(?i)(?:^|[^\p{L}])(?:phút|giây|giờ|nghỉ|chờ|đợi|sau|trước|trong|khoảng|tầm|chừng|gần|hơn|mỗi|thêm|mất|hết|kéo dài|(?:phim|video|clip|podcast|cuộc|buổi|chuyến|tập|bài)\s+dài|thời (?:gian|lượng)|cách|tới|đến|lúc|từ|",
+        r"muộn|trễ|sớm|nấu|luộc|hấp|chiên|xào|rán|nướng|hầm|ninh|đun|ủ|ngâm|ướp|khuấy|trộn|lắc|quay|ly tâm|sấy|phơi|hâm|kho|om|chần|trụng|hãm|pha|để|đánh|nhồi|",
+        r"khởi động|giãn cơ|tập|chạy|đi|bộ|đạp|bơi|đứng|ngồi|nằm|ngủ|giữ|thiền|kiểm tra|giảng|thực hành|hướng dẫn|podcast|video|clip|plank|massage|xoa|đắp|học|họp|nói|đọc|gọi|thi|làm|trình bày|tiết|giải lao|trận|hiệp|ghi bàn|bàn|",
+        r"gỡ hòa|gỡ hoà|thẻ|thay người|penalty|sút|biến tính|bắt mồi|gắn mồi|chu kỳ|rửa|kinh độ|vĩ độ|độ|góc|nghi|cho|sau|nau|luoc|hap|trong|khoang|chay|phut)(?:[^\p{L}]|$)|°"
+    ));
+    let behind = rule!(
+        r"(?i)^\s*(?:/|(?:rồi|sau|đầu|cuối|nữa|mỗi|trước|hiệp|kéo dài|bắt mồi|đi|chạy|tập|nghỉ|học|giải lao|là|cho|một|hai|ba|roi|dau|nua)(?:[^\p{L}]|$))"
+    );
+    word.is_match(&before) || behind.is_match(&after)
+}
+
+const SIZED: &str = r"(?i)(?:^|[^\p{L}])(?:màn hình|màn|tv|tivi|ti vi|laptop|monitor|macbook|imac|ipad|tablet|máy tính(?: bảng)?|điện thoại|iphone|pc|vành|mâm|lốp|bánh|xe đạp|pizza|ống|ren|van|mũi khoan|đường kính|size|cỡ|khổ|kích (?:thước|cỡ)|chảo|nồi|đĩa|loa|quạt|ảnh|khung|tranh|giấy|gương|đồng hồ|nòng|pháo|dao|đàn|trống|tóc|eo|gót|oled|lcd|led|inch|man hinh|samsung|lg|sony|dell|asus|hp|lenovo|acer|android|ios|galaxy|xiaomi|redmi|oppo|vivo|realme|nokia|kindle|surface|thinkpad|chip)(?:[^\p{L}]|$)";
+
+/// Seconds: a word of time in the sentence ("nghỉ giữa hiệp 30\""), or digits follow ("9\"58"). Beside a thing with a size the word must
+/// stand right before the number: "giữ chảo 28\" trong 10\"", not "tivi chạy Android 55\"" or "lốp trước 17\", sau 18\"".
+fn lasts(chars: &[char], i: usize) -> bool {
+    let (before, _) = around(chars, i);
+    if rule!(SIZED).is_match(&before) {
+        let close = rule!(concat!(
+            r"(?i)(?:^|[^\p{L}])(?:giây|phút|nghỉ|giữ|chờ|đợi|nín|plank|hít|thở|thời (?:gian|lượng)|clip|video|tvc|quảng cáo|intro|trailer|đèn (?:đỏ|xanh|vàng)|",
+            r"màn trập|phơi sáng|bấm giờ|hẹn giờ|đếm|đếm ngược|delay|kéo dài|trong|hết|sau|mỗi)\s+(?:(?:dài|khoảng|đúng|chừng|tầm|gần|hơn|chỉ|nguyên|trong)\s+)*",
+            r#"(?:1/)?(?:\d[\d/.,]*["”]\s*(?:,|-|–|và|hoặc|hay|đến|tới)?\s*(?:1/)?)*$"#
+        ));
+        let rear = rule!(r"(?i)(?:^|[^\p{L}])(?:vành|mâm|lốp|bánh|ống|loa)(?:[^\p{L}].*)?\ssau\s+$");
+        let clip = rule!(r"(?i)(?:^|[^\p{L}])(?:clip|video|tvc|quảng cáo|intro|trailer)\s.*\sdài\s+$");
+        let pipe = rule!(r"(?i)(?:ống|dây|dao|nòng|tóc|ren|khung)\s+dài\s+$");
+        return close.is_match(&before) && !rear.is_match(&before) || clip.is_match(&before) && !pipe.is_match(&before);
+    }
+    let after: String = chars[i + 1..].iter().take(4).collect();
+    rule!(concat!(
+        r"(?i)(?:^|[^\p{L}])(?:giây|phút|nghỉ|giữ|chờ|đợi|nín|plank|squat|hít|thở|thời (?:gian|lượng)|clip|video|tvc|quảng cáo|intro|trailer|đèn (?:đỏ|xanh|vàng)|",
+        r"phơi sáng|bấm giờ|hẹn giờ|đếm|k[ỷỉ] lục|thành tích|delay|kéo dài|(?:chạy|bơi).*\d\s*(?:m|mét|km|vòng))(?:[^\p{L}]|$)|",
+        r"(?:^|[^\p{L}])(?:trong|hết|sau|mỗi|chạy|bơi)\s+$"
+    ))
+    .is_match(&before)
+        || rule!(r#"^\d{1,2}(?:[^\p{L}\d/"'’”x×]|$)"#).is_match(&after)
+}
+
+/// Inches: a word for a thing that is sized so, or for a length, or a second measure behind the mark. Not behind a verb ("điện thoại reo 20\"",
+/// "van mở 5\", đóng 10\""), a year ("ảnh chụp ở Huế, 1975\"") or a shutter time ("1/125\"").
+fn measures(chars: &[char], i: usize) -> bool {
+    let (before, after) = around(chars, i);
+    let digits = chars[..i].iter().rev().take_while(|c| c.is_ascii_digit()).take(5).count();
+    let number: String = chars[i - digits..i].iter().collect();
+    let verb = rule!(concat!(
+        r"(?i)(?:^|[^\p{L}])(?:reo|chuông|kêu|ngân|chạy|quay|mở|đóng|bật|tắt|hấp|nướng|hâm|chiên|rán|nóng|bếp|ép|mài|nhanh|chậm|sai|đếm|rung|nháy|sáng|dốc)\s+",
+        r#"(?:(?:thêm|khoảng|đúng|gần|hơn)\s+)*(?:\d+["”]\s*(?:,|-|–|và|hoặc|hay|đến|tới)?\s*)*$"#
+    ));
+    if verb.is_match(&before)
+        || rule!(r"^(?:19|20)\d\d$").is_match(&number)
+        || before.ends_with('/') && number.parse::<u32>().is_ok_and(|n| n >= 32)
+    {
+        return false;
+    }
+    rule!(SIZED).is_match(&before)
+        || rule!(r"(?i)(?:^|[^\p{L}])(?:dài|rộng|cao|dày|sâu|chiều|bản|loại)(?:[^\p{L}]|$)").is_match(&before)
+        || rule!(r"(?i)^\s*(?:[x×]|inch|full ?hd|[248]k|oled|ips|led|lcd|\d+ ?hz|màn)").is_match(&after)
 }
 
 /// A screen or a pipe, not the end of a quotation whose start is another sign ("... năm 1975\"").
@@ -196,6 +396,8 @@ fn inches(before: &[char]) -> bool {
             "năm" | "số" | "đoạn" | "phần" | "tập" | "chương" | "ngày" | "tháng"
         )
 }
+
+const RULERS: &str = r"Napol[eé]on|Eli[sz]abeth|George|Charles|William|Henry|Louis|Franz|Friedrich|Frederick|Wilhelm|Karl|Leopold|Nikolai|Nicholas|Ale[xk]sandr?|Alexander|Pyotr|Peter|Ekaterina|Catherine|Phaolô|Gioan|Piô|Lêô|Innôcentê|Philip(?:pe)?|Felipe|Pedro|Umberto|Ramesses|Seti|Darius|Xerxes|Ptolem(?:y|aios)|Mehmed|Selim|Murad|Suleiman|Edward|Otto|Heinrich|Gustav|Christian|Justinian(?:us)?|Constantin(?:e|us)?|Konstantin(?:os)?|Manuel|Andronikos|Alexios|Rama|Rudolf|Maximilian|Joseph|Ferdinand";
 
 /// The normaliser reads a Roman numeral only behind a word it knows ("thế kỷ XIX", "Louis XVI"); elsewhere it spells it ("cấp III",
 /// "Karl III", "Phaolô II") or takes it for a word ("II. NỘI DUNG").
@@ -233,12 +435,15 @@ fn numerals(text: &mut String) {
         let place = rule!(
             r"(?i-u:\b)(?i:khu công nghiệp|kcn|khu chế xuất|khu đô thị|cụm công nghiệp|thủy điện|thuỷ điện|nhiệt điện|nhà máy|cầu|cảng|ga|hồ|trường|thpt|thcs|xã|phường|làng|ấp|khu)\s+(?:\p{Lu}[\p{L}]*\s+){1,4}$"
         );
-        let known = rule!(r"^(?:Napol[eé]on|Eli[sz]abeth|George|Charles|William|Henry|Louis|Franz|Friedrich|Frederick|Wilhelm|Karl|Leopold|Nikolai|Nicholas|Ale[xk]sandr?|Alexander|Pyotr|Peter|Ekaterina|Catherine|Phaolô|Gioan|Piô|Lêô|Innôcentê|Philip(?:pe)?|Felipe|Pedro|Umberto|Ramesses|Seti|Darius|Xerxes|Ptolem(?:y|aios)|Mehmed|Selim|Murad|Suleiman|Edward|Otto|Heinrich|Gustav|Christian|Justinian(?:us)?|Constantin(?:e|us)?|Konstantin(?:os)?|Manuel|Andronikos|Alexios|Rama|Rudolf|Maximilian|Joseph|Ferdinand)$")
-            .is_match(&c[2]);
+        let known = rule!(&format!("^(?:{RULERS})$")).is_match(&c[2]);
         let english = rule!(r"^\s+(?:am|was|will|have|had|can|love|do|did|would|think|know|want|see|say|said|like)\b")
             .is_match(after);
-        (ends && !english && alone(before, "") && (known || ruler.is_match(&near) || place.is_match(&near)))
-            .then(|| format!("{}1", &c[1]))
+        (ends
+            && !english
+            && alone(before, "")
+            && !kings(&format!("{before}{}", &c[1]), after)
+            && (known || ruler.is_match(&near) || place.is_match(&near)))
+        .then(|| format!("{}1", &c[1]))
     });
     // A single letter counts in a list of numerals that grow: "khóa VIII, IX và X".
     swap(text, rule!(r"[IVX]+(?:(?:,|\s+và|\s+hoặc|\s+hay)\s+[IVX]+)+"), |c, before, after| {
@@ -266,21 +471,41 @@ fn numerals(text: &mut String) {
                 || rule!(r"(?i)\b(?:bệnh nhân|kháng sinh|thuốc|tiêm|truyền|tĩnh mạch)\b").is_match(tail(before)));
         (!word && !vein).then_some(n)
     };
+    let century = rule!(r"(?i)\b(?:thế|thiên niên) k[ỷỉ](?: thứ)?\s+$");
     swap(text, rule!(r"([IVX]+)(?:(\s*[-–—]\s*)([IVX]+))?"), |c, before, after| {
-        if !alone(before, after) {
+        if !alone(before, after) || kings(before, after) {
             return None;
         }
         let (first, second) = (&c[1], c.get(3).map(|m| m.as_str()));
         let Some(second) = second else { return read(first, before, after).map(|n| n.to_string()) };
         let to = if capitals_around(before, after) { "ĐẾN" } else { "đến" };
         match (roman(first), roman(second)) {
+            // Before Christ they fall: "thế kỷ thứ IV-III TCN".
+            (Some(a), Some(b)) if a != b && century.is_match(tail(before)) => Some(format!("{a} {to} {b}")),
             (Some(a), Some(b)) if a < b && first.len() + second.len() > 2 => Some(format!("{a} {to} {b}")),
+            // "thứ 4-3" would be a date.
+            _ if last_word(before) == "thứ" => None,
             _ => {
                 let one = |s: &str| read(s, "", "").map_or(s.to_string(), |n| n.to_string());
                 Some(format!("{}{}{}", one(first), &c[2], one(second)))
             }
         }
     });
+}
+
+/// The match stands in a sentence of foreign names only ("Louis XIV, Elizabeth II, Henry VIII", "Henry VIII, King of England"). With figures
+/// it would be read in English; the numerals are read right.
+fn kings(before: &str, after: &str) -> bool {
+    let from = before.rfind(['.', '!', '?', ':', '\n']).map_or(0, |at| at + 1);
+    let to = after.find(['.', '!', '?', ':', '\n']).unwrap_or(after.len());
+    let sentence = format!("{}I{}", &before[from..], &after[..to]);
+    let list =
+        rule!(r"^\s*[A-Z][a-z]+(?: [A-Z][a-z]+)*(?: [IVX]+)?(?:[,;] [A-Z][a-z]+(?: [A-Z][a-z]+)*(?: [IVX]+)?)+\s*$");
+    let names = rule!(r"^(?:[^A-Za-z\d]*\b(?:[A-Z][a-z]*|[IVX]+|and|or|of|the)\b)+[^A-Za-z\d]*$");
+    let ruler = rule!(&format!(r"\b(?:{RULERS}|James|John|Paul|Pius) [IVX]+\b"));
+    sentence.is_ascii()
+        && (list.is_match(&sentence) || names.is_match(&sentence) && ruler.is_match(&sentence))
+        && !vietnamese(&sentence)
 }
 
 /// The match stands in a line in capitals: no small letter near it, and a word of two capitals.
@@ -544,8 +769,13 @@ fn amounts(text: &mut String) {
     // With a full stop behind it the amount is taken for a version number ("một chấm hai chín không...").
     swap(text, rule!(r"(\d{1,3}(?:\.\d{3}){2,})\."), |c, before, after| {
         let address = c[1].split('.').count() == 4 && c[1].split('.').all(|n| n.parse::<u16>().is_ok_and(|n| n < 256));
-        (alone(before, "") && !address && !after.starts_with(|c: char| c.is_alphanumeric()))
-            .then(|| format!("{} .", &c[1]))
+        // "Số tài khoản 1.234.567.890."
+        let code = rule!(r"(?i)\b(?:tài khoản|tk|stk|mã(?:\s+\p{L}+){0,2}|mst|imei|số (?:hợp đồng|hồ sơ|hóa đơn|hoá đơn)|cccd|cmnd|căn cước|bản dựng|phiên bản|build|version|serial|seri|số hiệu|điện thoại|hotline)(?:\s+(?:số|là))*\s*:?\s*$").is_match(tail(before));
+        (alone(before, "")
+            && !address
+            && (!code || c[1].ends_with(".000"))
+            && !after.starts_with(|c: char| c.is_alphanumeric()))
+        .then(|| format!("{} .", &c[1]))
     });
     swap(text, rule!(r"(\d)\s?[oº]\s?C\b"), |c, _, after| alone("", after).then(|| format!("{}°C", &c[1])));
     swap(text, rule!(r"(\d+(?:[.,]\d+)?)(\s?)V\b"), |c, before, after| {
@@ -891,6 +1121,13 @@ mod tests {
     use super::*;
     use sea_g2p_rs::lang::vi::Normalizer;
 
+    #[test]
+    fn a_long_row_of_marks_is_read() {
+        for row in ["3' và ".repeat(3_000), format!("Đầu {}", "3' và ".repeat(3_000))] {
+            assert_eq!(spoken(&row), row);
+        }
+    }
+
     /// One line and more for every rule: what the normaliser gets to read.
     #[test]
     fn writes_what_the_normaliser_reads_right() {
@@ -902,6 +1139,34 @@ mod tests {
             ("Luộc thêm 15' rồi tắt bếp", "Luộc thêm 15 phút rồi tắt bếp"),
             ("Kinh độ -45', nghỉ -5' rồi chạy", "Kinh độ -45 phút, nghỉ 5 phút rồi chạy"),
             ("Chạy hết 53' 40\"", "Chạy hết 53 phút 40 giây"),
+            ("Phút 15' và 30' có bàn, phút 90'+3 hết trận", "Phút 15 và 30 có bàn, phút 90+3 hết trận"),
+            ("Ở phút 5' và 12'", "Ở phút 5 và 12"),
+            ("Messi (67') gỡ hòa", "Messi (67 phút) gỡ hòa"),
+            ("Khởi động (10'), gỡ hòa (45')", "Khởi động (10 phút), gỡ hòa (45 phút)"),
+            ("Nhạc thập niên 90', những năm 70' - 80'", "Nhạc thập niên 90, những năm 70 - 80"),
+            ("Sinh năm 95', chị 93'. Khóa 98' họp lớp", "Sinh năm 95, chị 93. Khóa 98 họp lớp"),
+            ("Hè 99', hồi 75', mỗi năm 30' là ít", "Hè 99, hồi 75, mỗi năm 30 phút là ít"),
+            ("Plank 60\", nghỉ 30\" rồi tập tiếp", "Plank 60 giây, nghỉ 30 giây rồi tập tiếp"),
+            ("Hít vào 4\", giữ 7\", thở ra 8\"", "Hít vào 4 giây, giữ 7 giây, thở ra 8 giây"),
+            ("Clip 15\", đèn đỏ 45\", chạy 100m trong 11\"", "Clip 15 giây, đèn đỏ 45 giây, chạy 100m trong 11 giây"),
+            ("Kỷ lục 100m là 9\"58", "Kỷ lục 100m là 9 giây 58"),
+            ("Video trên màn hình 27\" và TV 55\"", "Video trên màn hình 27 inch và TV 55 inch"),
+            ("Vành 17\", bánh pizza 12\", ống dài 20\"", "Vành 17 inch, bánh pizza 12 inch, ống dài 20 inch"),
+            ("Xã ở 46° 54' vĩ độ bắc, 105°51' kinh đông", "Xã ở 46° 54 phút vĩ độ bắc, 105°51 phút kinh đông"),
+            ("Chờ 3', 5', 10' tùy món", "Chờ 3 phút, 5 phút, 10 phút tùy món"),
+            ("Tivi chạy Android 55\"", "Tivi chạy Android 55 inch"),
+            ("Điện thoại quay video 4K 6.7\"", "Điện thoại quay video 4K 6.7 inch"),
+            ("iPad chạy chip M2 11\" và 13\"", "iPad chạy chip M2 11 inch và 13 inch"),
+            ("Ống 1/2\", ren 3/4\", bánh pizza 9\", 12\"", "Ống 1/2 inch, ren 3/4 inch, bánh pizza 9 inch, 12 inch"),
+            ("Lốp trước 17\", sau 18\"", "Lốp trước 17 inch, sau 18 inch"),
+            ("Video trên tivi dài 15\"", "Video trên tivi dài 15 giây"),
+            ("Tắt màn hình sau 30\"", "Tắt màn hình sau 30 giây"),
+            ("Bàn thắng: Ronaldo 67', Messi 72'", "Bàn thắng: Ronaldo 67 phút, Messi 72 phút"),
+            ("Cuộc họp kéo dài 95'", "Cuộc họp kéo dài 95 phút"),
+            ("Kiểm tra 15', giảng 30', thực hành 45'", "Kiểm tra 15 phút, giảng 30 phút, thực hành 45 phút"),
+            ("Container trễ, chờ 40' ở cảng", "Container trễ, chờ 40 phút ở cảng"),
+            ("Phim dài 90', lớp 98' họp lớp", "Phim dài 90 phút, lớp 98 họp lớp"),
+            ("Tốc độ màn trập 1/60\"", "Tốc độ màn trập 1/60 giây"),
             ("Màn hình 27\" và 32\" rất nét", "Màn hình 27 inch và 32 inch rất nét"),
             // Roman numerals
             ("Học sinh cấp III", "Học sinh cấp 3"),
@@ -909,6 +1174,21 @@ mod tests {
             ("Máy in HP và kem P/S", "Máy in hát pê và kem pê ét"),
             ("Giáo hoàng Phaolô VI", "Giáo hoàng Phaolô 6"),
             ("Thế kỷ XIII-XIV", "Thế kỷ 13 đến 14"),
+            ("Giá hợp đồng 1.290.000.", "Giá hợp đồng 1.290.000 ."),
+            ("Star Wars Episode IV", "Star Wars Episode 4"),
+            ("Số dư tài khoản: 5.000.000.", "Số dư tài khoản: 5.000.000 ."),
+            ("Nghỉ 3' đến 5' là đủ", "Nghỉ 3 phút đến 5 phút là đủ"),
+            ("Nghỉ 3' và 5' xen kẽ", "Nghỉ 3 phút và 5 phút xen kẽ"),
+            ("Bơm nghỉ 3'-5' rồi bật lại", "Bơm nghỉ 3 đến 5 phút rồi bật lại"),
+            ("1' bắt mồi, 3' kéo dài, ủ ở 95°C 5'", "1 phút bắt mồi, 3 phút kéo dài, ủ ở 95°C 5 phút"),
+            ("Thế kỷ thứ IV-III TCN", "Thế kỷ thứ 4 đến 3 trước Công nguyên"),
+            (
+                "Từ thế kỷ V-IV, thế kỷ II-I và thế kỷ thứ VI-V",
+                "Từ thế kỷ 5 đến 4, thế kỷ 2 đến 1 và thế kỷ thứ 6 đến 5",
+            ),
+            ("Thiên niên kỷ thứ III-II", "Thiên niên kỷ thứ 3 đến 2"),
+            ("Nghỉ 3'-5' rồi chạy", "Nghỉ 3 đến 5 phút rồi chạy"),
+            ("Bắt đầu 5' sau, ủ ADN trong 5' ở 95 độ", "Bắt đầu 5 phút sau, ủ ADN trong 5 phút ở 95 độ"),
             ("THẾ KỶ XVIII - XIX", "THẾ KỶ 18 ĐẾN 19"),
             ("Khóa VIII, IX và X", "Khóa 8, 9 và 10"),
             ("Vua Napoléon I tiến quân", "Vua Napoléon 1 tiến quân"),
@@ -1002,6 +1282,29 @@ mod tests {
     #[test]
     fn leaves_what_two_readers_read_differently() {
         for text in [
+            "Tổng hợp từ 5' đến 3', các đầu tận cùng 3' và 5', exon 5'",
+            "Mạch 1 chiều 3' đến 5', mạch 2 chiều 5' đến 3'.",
+            "Cắt ở phía 3', phía 5'",
+            "Liên kết 3',5'-phosphodieste",
+            "Louis XIV & Henry VIII - Charles V",
+            "Henry VIII, King of England.",
+            "Mã đơn 1.234.567.",
+            "Vùng 5' không dịch mã và vùng 3' UTR của gen.",
+            "Liên kết giữa carbon 3' và carbon 5', nguyên tử C 5' và C 3'.",
+            "Nhóm phosphat ở 5' và nhóm OH ở 3'.",
+            "Mạch 3'-5' tổng hợp liên tục, sợi 5'-3' gián đoạn.",
+            "Peter I, Catherine II, Nicholas II.",
+            "James I, Charles I, Charles II, James II.",
+            "Henry VIII; Louis XIV; Charles V.",
+            "Đầu 5' và đầu 3' của ADN.",
+            "Chiều 5'-3' của mạch khuôn.",
+            "Tổng hợp theo chiều 5'→3'",
+            "Đầu 5'-OH, nhóm 5'-hydroxyl và 5'-ATG-3'",
+            "Hoạt tính exonuclease 3'-5′",
+            "Louis XIV, Elizabeth II, Henry VIII, Charles V.",
+            "Số tài khoản 1.234.567.890.",
+            "Mã số: 1.234.567.",
+            "Số hợp đồng 1.234.567.",
             "Hạn mức là 15/10 mmHg",
             "Ngày khám huyết áp là 13/8, cao",
             "Đề 10-5 sau hiệp 1",
@@ -1105,6 +1408,29 @@ mod tests {
             "Đốt sống T2-T7 bị tổn thương",
             "Anh ấy cao 6'2\"",
             "Tấm tôn 4' x 8', container 40'",
+            "Container 20' và 40'",
+            "Nhóm OH ở carbon 3', vị trí 2' và C 5'",
+            "Liên kết 2'-5' trong ARN",
+            "Gốc 2'-deoxyribose và 3,3',5,5'-tetra",
+            "Archimedes tìm ra tỷ lệ 2 : 3' của khối cầu",
+            "Nhạc 90' và 2000'",
+            "Các bạn sinh sau 2000' rất năng động",
+            "Người sinh từ 80' đến 95' được đăng ký",
+            "Tuyển nữ từ 90' đến 2000', tìm bạn nữ 98' đi chơi",
+            "Honda Cub 81' chạy êm, Mercedes 92' đi khỏe",
+            "Nhạc Việt từ 90' tới nay",
+            "Điện thoại reo 20\" mới nghe, bánh mì nướng thêm 30\" cho giòn",
+            "Van mở 5\", đóng 10\". Đồng hồ nhanh 30\" mỗi ngày",
+            "Chụp ảnh tốc độ 1/125\"",
+            "Hồi đó, khoảng 85', đường còn đất",
+            "Cước container đi Mỹ 40' là 5.000 USD",
+            "Xe chở cont rỗng 40' chạy đêm",
+            "Thuê tàu 40' đi câu",
+            "Sau 75' gia đình chuyển vào Nam, nhà xây từ 85'",
+            "Thay (3') vào (4') ta được kết quả",
+            "Xem Định lý (3') ở trên, hệ thức Viète (4')",
+            "Tàu dài 300' chạy qua, cáp dài 25'",
+            "Bài thơ 5'",
         ] {
             assert_eq!(spoken(text), text);
         }
