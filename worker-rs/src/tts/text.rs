@@ -440,8 +440,8 @@ fn minor_punct_split(sentence: &str) -> Vec<&str> {
     parts
 }
 
-/// `pack_sentences_into_chunks(sentences, max_chars)`.
-fn pack_sentences_into_chunks(sentences: &[String], max_chars: usize) -> Vec<String> {
+/// `pack_sentences_into_chunks(sentences, max_chars)`; `seam` is the space put between two sentences.
+fn pack_sentences_into_chunks(sentences: &[String], max_chars: usize, seam: char) -> Vec<String> {
     let mut final_chunks: Vec<String> = Vec::new();
     let mut buffer = String::new();
     for sentence in sentences {
@@ -475,7 +475,7 @@ fn pack_sentences_into_chunks(sentences: &[String], max_chars: usize) -> Vec<Str
         } else if !buffer.is_empty() && !fits(pyuni::len(&buffer), pyuni::len(sentence), max_chars) {
             final_chunks.push(std::mem::replace(&mut buffer, sentence.to_string()));
         } else {
-            buffer = if buffer.is_empty() { sentence.to_string() } else { format!("{buffer} {sentence}") };
+            buffer = if buffer.is_empty() { sentence.to_string() } else { format!("{buffer}{seam}{sentence}") };
         }
     }
     if !buffer.is_empty() {
@@ -497,9 +497,14 @@ pub fn strip_frame_markup(s: &str) -> String {
     patterns().frame_markup.replace_all(s, "").into_owned()
 }
 
+/// `s` without emotion tokens.
+pub fn strip_emotions(s: &str) -> String {
+    patterns().emotion_token.replace_all(s, "").into_owned()
+}
+
 /// `_effective_len(chunk)`.
 fn effective_len(chunk: &str) -> usize {
-    pyuni::len(pyuni::strip(&patterns().emotion_token.replace_all(chunk, "")))
+    pyuni::len(pyuni::strip(&strip_emotions(chunk)))
 }
 
 /// `_merge_short_chunks(chunks, gaps, min_chars)`.
@@ -537,12 +542,72 @@ fn merge_short_chunks(
     (chunks, gaps)
 }
 
-/// The sentences of a paragraph as the wrapper packs them, or each one `alone`, so that every sentence gets the best of its own readings.
-fn pack(sentences: &[String], alone: bool) -> Vec<String> {
-    if !alone {
-        return pack_sentences_into_chunks(sentences, 256);
+/// `text` with the short forms before a name or a number in full, as their full stop is not the end of a sentence. Only for a careful
+/// reading: the quick one has to read what the wrapper reads.
+fn spell_titles(text: &str) -> String {
+    static P: OnceLock<[Regex; 2]> = OnceLock::new();
+    let [title, place] = P.get_or_init(|| {
+        [r"\b(TP|Tp|TX|PGS|GS|TS|ThS|Ths|BS|KS|Mr|Mrs|Dr)\.[ \t\u{a0}]*", r"\b(Q|P)\.[ \t\u{a0}]*"]
+            .map(|p| Regex::new(p).unwrap())
+    });
+    let text = title.replace_all(text, |c: &regex::Captures| {
+        let full = match &c[1] {
+            "TP" | "Tp" => "thành phố",
+            "TX" => "thị xã",
+            "PGS" => "phó giáo sư",
+            "GS" => "giáo sư",
+            "TS" => "tiến sĩ",
+            "ThS" | "Ths" => "thạc sĩ",
+            "BS" => "bác sĩ",
+            "KS" => "kỹ sư",
+            other => other,
+        };
+        let named = text[c.get(0).unwrap().end()..].starts_with(|n: char| n.is_uppercase() || n.is_ascii_digit());
+        if named {
+            format!("{full} ")
+        } else {
+            c[0].to_string()
+        }
+    });
+    // One letter is also how a name is hidden ("bà P. Sau đó"), so a name of a place has to follow: two words with capitals.
+    place
+        .replace_all(&text, |c: &regex::Captures| {
+            let mut next = text[c.get(0).unwrap().end()..].split(' ').map(|w| w.chars().next().unwrap_or(' '));
+            let (one, two) = (next.next().unwrap_or(' '), next.next().unwrap_or(' '));
+            if !one.is_ascii_digit() && !(one.is_uppercase() && two.is_uppercase()) {
+                return c[0].to_string();
+            }
+            if &c[1] == "Q" {
+                "quận ".into()
+            } else {
+                "phường ".to_string()
+            }
+        })
+        .into_owned()
+}
+
+/// The space between two sentences of a chunk that is to be taken apart again. It is white space to the rules for punctuation.
+const SEAM: char = '\u{2029}';
+
+/// The sentences of a finished chunk, each on its own when it is long enough, so that every sentence gets the best of its own readings.
+/// The chunk is only cut, so the voice gets the same words and marks as in a quick reading.
+fn sentences_alone(chunk: &str) -> Vec<String> {
+    // The front end applies the rules for punctuation once more, which would change the marks of some sentences that stand alone.
+    let holds = |s: &str| effective_len(s) >= 20 && classify_gap(s) == "sentence" && apply_punc_norm(s) == s;
+    let mut alone: Vec<String> = Vec::new();
+    for s in chunk.split(SEAM) {
+        let words = s.split(' ').filter(|w| w.contains(char::is_alphanumeric)).count();
+        match alone.last_mut() {
+            // A full stop after one or two words becomes a comma where a text begins with them.
+            Some(last) if !holds(last) || (words < 3 && s.ends_with('.')) => *last = format!("{last} {s}"),
+            _ => alone.push(s.to_string()),
+        }
     }
-    sentences.chunks(1).flat_map(|s| pack_sentences_into_chunks(s, 256)).collect()
+    while alone.len() > 1 && !alone.last().is_some_and(|s| holds(s)) {
+        let end = alone.pop().unwrap_or_default();
+        alone.last_mut().unwrap().push_str(&format!(" {end}"));
+    }
+    alone
 }
 
 /// `normalize_to_chunks_v3_with_gaps(text, max_chars=256, min_chunk_chars=20)`: the chunks the engine reads and the boundary kind after
@@ -552,9 +617,10 @@ pub fn chunks_with_gaps(text: &str, norm: &Normalizer, alone: bool) -> (Vec<Stri
         return (Vec::new(), Vec::new());
     }
     let keep_cues = text.contains('[') || text.contains("<|emotion_");
+    let text = &if alone { spell_titles(text) } else { text.to_string() };
     let (mut chunks, mut gaps): (Vec<String>, Vec<&'static str>) = (Vec::new(), Vec::new());
     for sentences in normalized_sentences_by_para(text, keep_cues, norm) {
-        let para_chunks = pack(&sentences, alone);
+        let para_chunks = pack_sentences_into_chunks(&sentences, 256, if alone { SEAM } else { ' ' });
         if para_chunks.is_empty() {
             continue;
         }
@@ -570,20 +636,86 @@ pub fn chunks_with_gaps(text: &str, norm: &Normalizer, alone: bool) -> (Vec<Stri
     }
     let chunks: Vec<String> = chunks.iter().map(|c| apply_punc_norm(c)).collect();
     let gaps = gaps.iter().enumerate().map(|(i, &g)| if g == "para" { g } else { classify_gap(&chunks[i]) }).collect();
-    merge_short_chunks(chunks, gaps, 20)
+    let (chunks, gaps) = merge_short_chunks(chunks, gaps, 20);
+    if !alone {
+        return (chunks, gaps);
+    }
+    let (mut cut, mut between) = (Vec::new(), Vec::new());
+    for (i, chunk) in chunks.iter().enumerate() {
+        let whole = chunk.replace(SEAM, " ");
+        let sentences = Some(sentences_alone(chunk))
+            // How a lone letter or digit is read hangs on the words around it: such a chunk is read as in a quick reading.
+            .filter(|s| {
+                s.iter().map(|s| norm.normalize(s, true)).collect::<Vec<_>>().join(" ") == norm.normalize(&whole, true)
+            })
+            .unwrap_or(vec![whole]);
+        between.extend(vec!["sentence"; sentences.len() - 1]);
+        between.extend(gaps.get(i));
+        cut.extend(sentences);
+    }
+    (cut, between)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn norm() -> Normalizer {
+        Normalizer::new("vi", None)
+    }
+
     #[test]
-    fn sentences_are_packed_together_or_read_alone() {
-        let two = ["Hôm nay trời đẹp.".to_string(), "Chúng ta đi chơi nhé!".to_string()];
-        assert_eq!(pack(&two, false), ["Hôm nay trời đẹp. Chúng ta đi chơi nhé!"]);
-        assert_eq!(pack(&two, true), two);
-        let long = [format!("{}.", ["một hai ba"; 40].join(", "))];
-        assert!(pack(&long, true).len() > 1 && pack(&long, true) == pack(&long, false));
+    fn a_short_form_before_a_name_does_not_end_the_sentence() {
+        let norm = norm();
+        let alone = |t: &str| chunks_with_gaps(t, &norm, true).0;
+        for (text, read) in [
+            ("Tôi sống ở TP. HCM từ nhỏ.", "tôi sống ở thành phố hồ chí minh từ nhỏ."),
+            ("Chị Lan sống ở Tp. Thủ Đức.", "chị lan sống ở thành phố thủ đức."),
+            ("Gặp TS. Nguyễn Văn An ở phòng bên.", "gặp tiến sĩ nguyễn văn an ở phòng bên."),
+            ("PGS. TS. Lê Văn Bình dạy lớp này.", "phó giáo sư tiến sĩ lê văn bình dạy lớp này."),
+            ("PGS.TS. Lê Văn Bình dạy lớp này.", "phó giáo sư tiến sĩ lê văn bình dạy lớp này."),
+            ("Mời ThS. Hoa và BS. Minh vào phòng họp.", "mời thạc sĩ hoa và bác sĩ minh vào phòng họp."),
+            ("Nhà tôi ở P. 5, Q. 1 từ lâu rồi.", "nhà tôi ở phường năm, quận một từ lâu rồi."),
+            ("Nhà tôi ở Q. Bình Thạnh từ lâu rồi.", "nhà tôi ở quận bình thạnh từ lâu rồi."),
+        ] {
+            assert_eq!(alone(text), [read], "{text}");
+        }
+        // Initials and the end of a sentence stay what they are.
+        assert_eq!(alone("Hôm đó tôi đã gặp bà P. Sau đó tôi đi về nhà ngay.").len(), 2);
+        assert_eq!(alone("Năm ngoái anh ấy đã là TS. rồi.").len(), 1);
+        assert_eq!(alone("Cô ấy vừa nhận bằng ThS.\nChúng tôi đến chúc mừng cô ấy.").len(), 2);
+    }
+
+    #[test]
+    fn sentences_read_alone_keep_the_words_and_marks_of_a_quick_reading() {
+        let norm = norm();
+        let alone = |t: &str| chunks_with_gaps(t, &norm, true);
+        let (two, gaps) = alone("Hôm nay trời rất đẹp. Chúng ta đi chơi nhé!");
+        assert_eq!(
+            (two, gaps),
+            (vec!["hôm nay trời rất đẹp.".into(), "chúng ta đi chơi nhé!".into()], vec!["sentence"])
+        );
+        assert_eq!(alone("Sao? Anh không biết chuyện đó à?").0, ["sao? anh không biết chuyện đó à?"]);
+        for text in [
+            "Sao? Anh không biết chuyện đó à?",
+            "Trời ơi! Con làm vỡ cái bình của bà rồi.",
+            "Anh đi đâu đấy? Em đang tìm anh",
+            "Mẹ về rồi! Các con ra mở cửa",
+            "Cô ngẩng lên, rồi cười. Em ăn cơm chưa? Tôi lắc đầu, chẳng biết nói gì.",
+            "– Thật không?\n– Thật mà! Em nói dối anh làm gì...\n– Thôi… Anh tin em.",
+            "Chuyện nghiêm trọng thế? Vậy mà không ai nói gì với tôi cả. Ừ. Thôi, về.",
+            "1. Mở hộp ra. 2. Lắp pin vào… Xong!",
+            "Chúng ta bắt đầu ngay bây giờ nhé! Thôi. Vâng ạ! Anh đi đâu đấy? Em đây. Con chào bà ạ!",
+            "Ca khúc thứ hai là bài này. ... Sau đó tới phần của chị ấy.",
+            "Chúng ta bắt đầu ngay bây giờ nhé! Segment S went with the take.",
+            &format!("{}. Xong chưa? Xong rồi!", ["một hai ba"; 60].join(", ")),
+        ] {
+            // What the front end makes of the chunks: it normalises each once more, with its own rules for the marks.
+            let said = |c: &[String]| c.iter().map(|c| norm.normalize(c, true)).collect::<Vec<_>>().join(" ");
+            let (quick, careful) = (chunks_with_gaps(text, &norm, false), alone(text));
+            assert_eq!(said(&careful.0), said(&quick.0), "{text}");
+            assert_eq!(careful.0.len(), careful.1.len() + 1);
+        }
     }
 
     #[test]
