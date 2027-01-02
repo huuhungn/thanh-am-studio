@@ -963,7 +963,8 @@ mod tests {
         let norm = norm();
         let speak = |t: &str| normalize(t, &norm, false);
         let missed = |heard: &str, speak: Option<&dyn Fn(&str) -> String>| {
-            crate::tts::check::missed_words("bản pê đê ép này dài mười lăm trang.", heard, &Default::default(), speak).words
+            crate::tts::check::missed_words("bản pê đê ép này dài mười lăm trang.", heard, &Default::default(), speak)
+                .words
         };
         assert!(missed("Bản PDF này dài 15 trang.", Some(&speak)).is_empty());
         assert!(!missed("Bản PDF này dài 15 trang.", None).is_empty(), "as written they differ");

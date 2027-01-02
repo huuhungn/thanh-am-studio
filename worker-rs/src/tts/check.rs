@@ -267,8 +267,11 @@ fn is_syllable(word: &str) -> bool {
         })
 }
 
+/// The names of letters as the normaliser writes an abbreviation ("pê đê ép"), first those that are hardly ever words of their own.
+const LETTERS: (&str, &str) = ("dét ét gờ nờ pê rờ vê xê", "a bê ca e đê ép giây hát i ích kép lờ mờ ô qui tê u y");
+
 /// The words of a normalised text (`words`) that a listener can be wrong about: they are not Vietnamese, or stand in `<en>`, or are plain
-/// letters next to such a word ("open the app").
+/// letters next to such a word ("open the app"), or spell an abbreviation, which listeners write in many ways ("pdf", "pd f").
 pub fn foreign_words(text: &str) -> HashSet<String> {
     let mut all: Vec<(String, bool)> = Vec::new();
     for (i, part) in text.split("<en>").enumerate() {
@@ -278,7 +281,13 @@ pub fn foreign_words(text: &str) -> HashSet<String> {
     }
     let beside = |i: usize| i > 0 && all[i - 1].1 || all.get(i + 1).is_some_and(|w| w.1);
     let foreign = all.iter().enumerate().filter(|(i, (w, foreign))| *foreign || w.is_ascii() && beside(*i));
-    foreign.map(|(_, (w, _))| w.clone()).collect()
+    let named = |names: &str, (w, _): &(String, bool)| names.split(' ').any(|name| name == w);
+    let spelt = |w: &(String, bool)| named(LETTERS.0, w) || named(LETTERS.1, w);
+    let spells = |run: &&[(String, bool)]| {
+        run.iter().any(|w| named(LETTERS.0, w)) && run.iter().all(spelt) && (run.len() > 1 || run[0].0 == "pê")
+    };
+    let letters = all.chunk_by(|a, b| spelt(a) == spelt(b)).filter(spells).flatten();
+    foreign.map(|(_, w)| w).chain(letters).map(|(w, _)| w.clone()).collect()
 }
 
 /// Whether a punctuation mark follows each of the `words` of a text without markup.
@@ -375,6 +384,13 @@ mod tests {
         assert_eq!(missed("bấm open in app nhé", "bấm âu bần ín áp nhé"), (false, vec![]), "beside a foreign word");
         assert_eq!(missed("gửi email cho bã", "gửi y meo cho bá"), (true, vec!["bã".to_string()]));
         assert_eq!(missed("gửi email", "gửi email rồi"), (true, vec![]), "a word too many");
+        assert_eq!(missed("gửi tệp pê đê ép nhé", "gửi tệp pdf nhé"), (false, vec![]), "an abbreviation");
+        assert_eq!(missed("loại mười hai mờ pê thôi", "loại mười hai mp thôi"), (false, vec![]));
+        assert_eq!(
+            missed("cô ấy ca hát hay", "cô ấy ca hết hay"),
+            (true, vec!["hát".to_string()]),
+            "words of their own"
+        );
     }
 
     #[test]
