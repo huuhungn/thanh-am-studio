@@ -189,8 +189,9 @@ pub fn window_gone(app:&AppHandle,label:&str){
  let place=||{
   window.set_size(PhysicalSize::new((SIZE.0*scale).round() as u32,(SIZE.1*scale).round() as u32))?;
   if window.is_visible()?{return Ok(())}
-  let at=window.cursor_position()?;
-  if let Some(m)=window.monitor_from_point(at.x,at.y)?.or(window.primary_monitor()?){let a=m.work_area();
+  // Windows does not always tell where the pointer is; the window shows itself all the same.
+  let under=window.cursor_position().ok().and_then(|at|window.monitor_from_point(at.x,at.y).ok().flatten());
+  if let Some(m)=under.or(window.primary_monitor()?){let a=m.work_area();
    // Windows sizes the window anew when it comes to a screen with another scale.
    let scale=scale*m.scale_factor()/window.scale_factor()?;let (w,h)=(SIZE.0*scale,SIZE.1*scale);
    window.set_position(PhysicalPosition::new(a.position.x+(a.size.width as f64-w) as i32/2,a.position.y+a.size.height as i32-(h+24.0*scale) as i32))?;}
