@@ -176,6 +176,16 @@ pub fn py_path(path: &str) -> String {
 /// own read of the file raises again at enrollment (Python passes the path on unchanged).
 pub struct Crop(Result<(Audio, usize, usize)>);
 
+impl Crop {
+    /// Whether `error`, met while hearing this, is the fault of the recording: it cannot be read, or nothing of it is left. Anything else (a full
+    /// disk, FFmpeg that does not start) would fail with every recording.
+    pub fn is_to_blame(&self, error: &WorkerError) -> bool {
+        let unread = self.0.as_ref().is_err_and(|e| e.message.starts_with("LibsndfileError"));
+        unread
+            || ["The reference is too short", "The cleaned reference is"].iter().any(|m| error.message.starts_with(m))
+    }
+}
+
 /// Reference I/O and the resampler: the runtime's libsndfile and FFmpeg's soxr.
 pub struct Io {
     snd: SndFile,
@@ -766,7 +776,7 @@ impl Crop {
 /// The recording most like all the others together, the first one of equals, among those `fit` to lead. `like[i][j]` is the cosine of recordings
 /// i and j; an unreadable one has no row. Of recordings of unequal quality it is the clearest: noise, echo and clipping each move an embedding
 /// their own way.
-fn middle(like: &[Option<Vec<f32>>], fit: impl Fn(usize) -> bool) -> Option<usize> {
+pub fn middle(like: &[Option<Vec<f32>>], fit: impl Fn(usize) -> bool) -> Option<usize> {
     let total = |i: usize| like[i].as_ref().map(|row| row.iter().sum::<f32>());
     (0..like.len()).filter(|&i| like[i].is_some() && fit(i)).fold(None, |best, i| match best {
         Some(b) if total(i) <= total(b).map(|t| t + 1e-4) => best,
@@ -1108,5 +1118,15 @@ mod tests {
         let n = x.len();
         assert_eq!(Crop(Ok((Audio { rate, channels: 1, samples: long }, n, 2 * n))).problem(), None);
         assert_eq!(Crop(Err(worker_error("x"))).problem(), None);
+        // a file that does not open and a clip of which nothing is left are the recording's own fault, a full disk or a broken engine is not
+        let unread = Crop(Err(WorkerError::py("LibsndfileError", "Format not recognised.")));
+        assert!(unread.is_to_blame(&WorkerError::py("LibsndfileError", "Format not recognised.")));
+        let read = Crop(Ok((Audio { rate, channels: 1, samples: x.clone() }, 0, n)));
+        assert!(read.is_to_blame(&worker_error("The cleaned reference is too short for the denoiser.")));
+        for other in
+            ["LibsndfileError: System error.", "OSError: no space left", "Resampling failed: x", "RuntimeError: onnx"]
+        {
+            assert!(!read.is_to_blame(&worker_error(other)), "{other}");
+        }
     }
 }

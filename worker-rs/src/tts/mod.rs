@@ -106,7 +106,8 @@ struct Clones {
     io: Option<clone::Io>,
     enroller: Option<clone::Enroller>,
     crops: Vec<(String, clone::Crop)>,
-    voices: Vec<(String, Voice)>,
+    /// By recording and kept file: voices made of several recordings can share the first one.
+    voices: Vec<(String, Option<PathBuf>, Voice)>,
 }
 
 impl Clones {
@@ -124,19 +125,24 @@ impl Clones {
 
     /// Whether the voice of `reference` needs no crop: this request has enrolled it, or an earlier one kept it at `cache`.
     fn recall(&mut self, reference: &str, cache: Option<&Path>) -> bool {
-        if self.voices.iter().any(|(r, _)| r == reference) {
+        if self.known(reference, cache).is_some() {
             return true;
         }
         let Some((emb, codes)) = cache.and_then(|c| clone::recall(c, &self.model_dir)) else { return false };
-        self.voices.push((reference.to_string(), Voice::cloned(emb, codes)));
+        self.voices.push((reference.to_string(), cache.map(Path::to_path_buf), Voice::cloned(emb, codes)));
         true
+    }
+
+    /// Where this request has the voice.
+    fn known(&self, reference: &str, cache: Option<&Path>) -> Option<usize> {
+        self.voices.iter().position(|(r, c, _)| r == reference && c.as_deref() == cache)
     }
 
     /// The voice `_resolve_ref(None, crop, denoise=True, use_ref_codes=True)` enrolls from the crop of `reference`, kept at `cache` for
     /// the next request.
     fn voice(&mut self, engine: &Engine, reference: &str, cache: Option<&Path>) -> Result<&Voice> {
-        if let Some(at) = self.voices.iter().position(|(r, _)| r == reference) {
-            return Ok(&self.voices[at].1);
+        if let Some(at) = self.known(reference, cache) {
+            return Ok(&self.voices[at].2);
         }
         if self.enroller.is_none() {
             let (env, options) = engine.sessions();
@@ -154,8 +160,8 @@ impl Clones {
                 let _ = std::fs::remove_file(cache);
             }
         }
-        self.voices.push((reference.to_string(), Voice::cloned(emb, codes)));
-        Ok(&self.voices[self.voices.len() - 1].1)
+        self.voices.push((reference.to_string(), cache.map(Path::to_path_buf), Voice::cloned(emb, codes)));
+        Ok(&self.voices[self.voices.len() - 1].2)
     }
 }
 
@@ -672,6 +678,24 @@ mod tests {
         assert_eq!(beside("Một. Hai."), [(false, false)]);
         assert_eq!(beside("Chờ. [nghỉ 0.5s] Xong. [nghỉ 1s] Đi."), [(false, true), (true, true), (true, false)]);
         assert_eq!(beside("[nghỉ 1s] Đi. [nghỉ 1s]"), [(true, true)]);
+    }
+
+    #[test]
+    fn voices_that_share_their_first_recording_are_told_apart() {
+        let dir = tempfile::tempdir().unwrap();
+        let model_dir = dir.path().join("model");
+        std::fs::create_dir(&model_dir).unwrap();
+        std::fs::write(model_dir.join("installed.json"), "pack").unwrap();
+        let (a, b) = (dir.path().join("a.voice"), dir.path().join("b.voice"));
+        clone::remember(&a, &model_dir, &[0.25], &[1]).unwrap();
+        clone::remember(&b, &model_dir, &[0.5], &[2]).unwrap();
+        let mut clones = Clones { model_dir, io: None, enroller: None, crops: Vec::new(), voices: Vec::new() };
+        assert!(
+            clones.recall("x.wav", Some(&a)) && clones.recall("x.wav", Some(&b)) && clones.recall("x.wav", Some(&a))
+        );
+        let of = |cache: &Path| clones.known("x.wav", Some(cache));
+        assert_eq!((of(&a), of(&b), clones.voices.len()), (Some(0), Some(1), 2));
+        assert!(!clones.recall("x.wav", None), "nor is either the recording alone");
     }
 
     #[test]

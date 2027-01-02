@@ -1,4 +1,4 @@
-import type {Job,Project,Segment,Take,TakeCheck,TranscriptSegment} from './types';
+import type {Job,Project,Segment,Take,TakeCheck,TranscriptSegment,Voice} from './types';
 export const uid=()=>crypto.randomUUID();
 /** A take length for display, in Vietnamese style: one decimal with a comma ("4,1 giây"). */
 export const seconds=(ms:number)=>`${(ms/1000).toLocaleString('vi-VN',{minimumFractionDigits:1,maximumFractionDigits:1})} giây`;
@@ -501,12 +501,21 @@ export function staleTake(segment:Segment,sent:Map<string,string>,dictionary:Rec
  return text!==undefined&&spokenKey(text)!==spokenKey(normalizeText(segment.text,dictionary));
 }
 /** The voice and speed every finished tts job used, by the asset it made. */
-export const madeWith=(jobs:Job[])=>new Map(jobs.flatMap(j=>j.kind==='tts'&&j.status==='succeeded'&&typeof j.result?.asset_id==='string'?[[j.result.asset_id,{voice_id:j.payload.voice_id,speed:j.payload.speed}] as const]:[]));
+export const madeWith=(jobs:Job[])=>new Map(jobs.flatMap(j=>j.kind==='tts'&&j.status==='succeeded'&&typeof j.result?.asset_id==='string'?[[j.result.asset_id,{voice_id:j.payload.voice_id,speed:j.payload.speed,voice_state:j.result.voice_state}] as const]:[]));
 /** Whether the selected take was made with another voice or speed than the segment has now. What the job did not record is not compared; no voice is the same as `standard`, the engine's default one. */
 export function otherVoice(segment:Segment,made:ReturnType<typeof madeWith>,standard:string):boolean{
  const take=segment.takes.find(t=>t.id===segment.selected_take_id),m=take&&made.get(take.asset_id);
  return !!m&&(m.voice_id!==undefined&&(m.voice_id??standard)!==(segment.voice_id??standard)||m.speed!==undefined&&m.speed!==(segment.speed??1));
 }
+/** What one of the user's own voices reads with now: the start of its made voice, or its recording. The desktop keeps the same with every take (`state` in fitted.rs). */
+export const voiceState=(v:Voice|undefined)=>v?.kind==='reference'?v.fitted?.data.slice(0,16)??v.reference_asset_id:null;
+/** Whether the selected take was read with this voice as it was before it was made better. A take from before this was kept says nothing. */
+export function olderVoice(segment:Segment,made:ReturnType<typeof madeWith>,voices:Voice[]):boolean{
+ const take=segment.takes.find(t=>t.id===segment.selected_take_id),m=take&&made.get(take.asset_id);if(typeof m?.voice_state!=='string'||m.voice_id!==segment.voice_id)return false;
+ const now=voiceState(voices.find(v=>v.id===segment.voice_id));return !!now&&now!==m.voice_state;
+}
+/** The voices that are being made better, or wait for it: readings with them wait too (`CLAIM_NEXT` in store.rs). */
+export const voicesInWork=(jobs:Job[])=>new Set(jobs.flatMap(j=>j.kind==='voice_fit'&&(j.status==='queued'||j.status==='running')?[j.payload.voice_id as string]:[]));
 /** A take's script set against what Whisper heard. `script` keeps each sent word's own case; a word is marked only when the worker's own comparison
  *  has it in a hard mismatch (`different`: something else was heard there, `missing`: nothing was) and it found no place in this alignment, so a soft
  *  mismatch is never marked. `mismatches` are the hard ones, which are the authority; the alignment is only for display.

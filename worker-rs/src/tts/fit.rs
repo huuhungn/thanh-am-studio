@@ -46,7 +46,9 @@ fn median(mut v: Vec<f32>) -> f32 {
 }
 
 /// The direction the unit vectors `all` point to together, and which of them it is the mean of: one that is no more like the rest than
-/// another person would be, or far less like them than they are like each other, is left out. Of two that differ the first one stays.
+/// another person would be, or far less like them than they are like each other, is left out. Who the person is says the one most like all
+/// the others: only what sounds like that one can count, so that two people are never blended, however many recordings each has. Of two that
+/// differ the first one stays.
 fn centre(all: &[Vec<f32>]) -> (Vec<f32>, Vec<bool>) {
     let mean = |used: &[bool]| {
         let mut sum = vec![0.0f32; all[0].len()];
@@ -55,12 +57,13 @@ fn centre(all: &[Vec<f32>]) -> (Vec<f32>, Vec<bool>) {
         }
         unit(&sum)
     };
-    let mut used = vec![true; all.len()];
-    if all.len() == 2 {
-        used[1] = dot(&all[0], &all[1]) >= clone::SAME_PERSON;
-    }
+    let like: Vec<Option<Vec<f32>>> = all.iter().map(|a| Some(all.iter().map(|b| dot(a, b)).collect())).collect();
+    let lead = clone::middle(&like, |_| true).expect("there is one at least");
+    let near: Vec<bool> =
+        all.iter().enumerate().map(|(i, v)| i == lead || dot(v, &all[lead]) >= clone::SAME_PERSON).collect();
+    let mut used = near.clone();
     // Each round judges by a mean without what the last one left out; it settles in two or three.
-    for _ in 0..if all.len() > 2 { 4 } else { 0 } {
+    for _ in 0..if near.iter().filter(|near| **near).count() > 2 { 4 } else { 0 } {
         let middle = mean(&used);
         let like: Vec<f32> = all.iter().map(|v| dot(v, &middle)).collect();
         let inside = |f: &dyn Fn(f32) -> f32| {
@@ -69,7 +72,7 @@ fn centre(all: &[Vec<f32>]) -> (Vec<f32>, Vec<bool>) {
         let typical = inside(&|s| s);
         let spread = inside(&|s| (s - typical).abs()).max(0.01);
         let least = clone::SAME_PERSON.max(typical - 3.0 * 1.4826 * spread);
-        let now: Vec<bool> = like.iter().map(|s| *s >= least).collect();
+        let now: Vec<bool> = like.iter().zip(&near).map(|(s, near)| *near && *s >= least).collect();
         if now == used || !now.contains(&true) {
             break;
         }
@@ -124,13 +127,21 @@ pub fn voice_fit(
         for (j, crop) in crops.iter().enumerate() {
             let at = (i as f64 + j as f64 / count as f64) / all.len() as f64;
             progress(0.05 + 0.9 * at, "Listening to the recordings");
-            let Ok(clean) = enroller.clean(&io, crop, &trace) else { continue };
+            let clean = match enroller.clean(&io, crop, &trace) {
+                Ok(clean) => clean,
+                Err(e) if crop.is_to_blame(&e) => continue,
+                Err(e) => return Err(e),
+            };
             // Silence has an embedding of its own, and would pull the voice towards it.
             if clean.iter().all(|v| v.abs() < 1e-3) {
                 why = why.and(Some("silent"));
                 continue;
             }
-            let Ok(emb) = enroller.embedding(&io, &clean, &trace) else { continue };
+            let emb = match enroller.embedding(&io, &clean, &trace) {
+                Ok(emb) => emb,
+                Err(e) if crop.is_to_blame(&e) => continue,
+                Err(e) => return Err(e),
+            };
             let rank = match crop.problem() {
                 None => 0,
                 Some("quiet") => 1,
@@ -198,6 +209,45 @@ mod tests {
             assert!(dot(&alone, &list[0]) > 0.999_99);
         }
         assert_eq!(centre(&person[..2]).1, [true, true]);
+    }
+
+    #[test]
+    fn two_people_are_never_blended_however_many_recordings_each_has() {
+        // recordings of a person 30 degrees around them (0.75 to each other), the people a right angle apart or more
+        let of = |who: usize, take: usize| {
+            let mut v = vec![0.0; 16];
+            v[who] = 30f32.to_radians().cos();
+            v[5 + take] = 30f32.to_radians().sin();
+            v
+        };
+        for (people, kept) in [
+            (vec![1, 1], 1),
+            (vec![2, 1], 2),
+            (vec![2, 2], 2),
+            (vec![5, 5], 5),
+            (vec![6, 4], 6),
+            (vec![7, 3], 7),
+            (vec![1, 1, 1, 1, 1], 1),
+        ] {
+            let list: Vec<(usize, Vec<f32>)> = people
+                .iter()
+                .enumerate()
+                .flat_map(|(who, n)| (0..*n).map(move |i| (who, i)))
+                .enumerate()
+                .map(|(at, (who, _))| (who, of(who, at)))
+                .collect();
+            for first in 0..list.len() {
+                let mut turned = list.clone();
+                turned.rotate_left(first);
+                let (_, used) = centre(&turned.iter().map(|(_, v)| v.clone()).collect::<Vec<_>>());
+                let mut who: Vec<usize> =
+                    turned.iter().zip(&used).filter(|(_, used)| **used).map(|((who, _), _)| *who).collect();
+                assert_eq!(who.len(), kept, "{people:?} from {first}");
+                who.dedup();
+                assert_eq!(who.len(), 1, "{people:?} from {first}");
+                assert!(people.iter().all(|n| *n == kept) || who == [0], "the larger part of {people:?}");
+            }
+        }
     }
 
     #[test]

@@ -90,6 +90,11 @@ fn a_voice_arrives_on_another_computer_as_it_was() {
 
     // Saved there, the same file again points at that voice, whatever it is called now and whichever recording leads.
     let ids: Vec<_> = got["recordings"].as_array().unwrap().iter().map(|a| a["id"].clone()).collect();
+    // As the window saves it: made of its recordings there, as the file holds none of that.
+    fs::create_dir_all(there.store.models.join("vieneu-v3")).unwrap();
+    fs::write(there.store.models.join("vieneu-v3/installed.json"), "{}").unwrap();
+    there.store.save_voice_to_make(json!({"id":"Má","name":"Má","kind":"reference","reference_asset_id":ids[1],"more_asset_ids":[ids[0]],"consent":true,"engine_voice_id":null})).unwrap();
+    assert_eq!(there.store.list_jobs().unwrap()[0]["payload"], json!({"voice_id":"Má","name":"Má"}));
     let saved = there.voice("Má", &[&ids[1], &ids[0]]);
     assert_eq!(import(&there.store, &to).unwrap(), json!({"voice": saved, "restored": false}));
     there.store.delete_voice("Má").unwrap();

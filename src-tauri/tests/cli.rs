@@ -183,7 +183,7 @@ fn every_command_uses_the_engines_chosen_in_the_app(){
 }
 fn the_app_and_its_data_are_only_read(){
  let e=setup(&["vieneu-v3"]);let own=e.at("mẫu.wav");fs::write(&own,b"RIFF\0\0\0\0WAVE").unwrap();let second=e.at("mẫu 2.wav");fs::write(&second,"giọng 2").unwrap();
- let app=Store::open(&e.data()).unwrap();let asset=app.import_asset(&own).unwrap();app.save_voice(json!({"id":"v1","name":"Giọng tôi","kind":"reference","reference_asset_id":asset["id"],"more_asset_ids":[app.import_asset(&second).unwrap()["id"]],"consent":true})).unwrap(); // the second recording is the app's business: the CLI reads from the first
+ let app=Store::open(&e.data()).unwrap();let asset=app.import_asset(&own).unwrap();app.save_voice_to_make(json!({"id":"v1","name":"Giọng tôi","kind":"reference","reference_asset_id":asset["id"],"more_asset_ids":[app.import_asset(&second).unwrap()["id"]],"consent":true})).unwrap(); // what is made of both is the app's business, and waits here: until then the CLI reads from the first
  app.save_settings(json!({"dictionary":{"ERP":"i a pi"}})).unwrap();let running=app.enqueue("render",None,json!({})).unwrap();app.claim_next().unwrap();
  // Open, with a running job and changes only in the log. `-shm` is the lock table every reader shares, not data.
  let data=||tree(&e.data()).into_iter().filter(|(p,_)|!p.to_string_lossy().ends_with("-shm")).collect::<Vec<_>>();let speak=|out:&str|{e.json(&["speak","Hệ ERP.","-o",out,"--voice","giọng tôi"]);assert_eq!(e.read(out),"own|1.0|Hệ i a pi.\n");};
