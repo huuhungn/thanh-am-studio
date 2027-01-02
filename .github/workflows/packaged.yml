@@ -1,0 +1,73 @@
+name: packaged
+# Throwaway branch: the phases of e2e/desktop/packaged.mjs against the dry-run installer of 2.8.0, on machines nobody works at.
+on:
+  push:
+    branches: ['packaged/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  phases:
+    runs-on: windows-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        phases: ['full reopen export shots turbo', 'full ux features', 'full clone dpi', 'full dub']
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DRY_RUN: '53332822465'
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Install
+        run: |
+          gh run watch $env:DRY_RUN --exit-status --interval 30 | Out-Null
+          gh run download $env:DRY_RUN -n release-dry-run -D D:/new
+          Start-Process (Get-ChildItem D:/new -Recurse -Filter '*_x64-setup.exe')[0].FullName '/S' -Wait
+          & "$env:LOCALAPPDATA/Vang/vang-cli.exe" --version
+      - name: Phases
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          $cli = "$env:LOCALAPPDATA/Vang/vang-cli.exe"; $bad = @()
+          New-Item -ItemType Directory -Force D:/out, D:/in | Out-Null
+          foreach ($phase in '${{ matrix.phases }}' -split ' ') {
+            if ($phase -ne 'full' -and -not (Test-Path D:/in/dialogue.wav)) {
+              # Two preset voices in turn; nobody's own recording leaves the owner's computer.
+              $lines = @(
+                @('Trúc Ly', 'Chào anh, hôm nay chúng ta nói về chuyến đi Đà Lạt vào cuối tuần này nhé.'),
+                @('Adam bựa', 'Vâng, tôi đã đặt phòng khách sạn rồi, gần chợ và có chỗ để xe máy.'),
+                @('Trúc Ly', 'Tuyệt quá. Buổi sáng mình đi uống cà phê, buổi chiều ra hồ Xuân Hương dạo một vòng.'),
+                @('Adam bựa', 'Được thôi, nhưng nhớ mang theo áo ấm, vì ban đêm trời lạnh lắm.'))
+              $list = for ($i = 0; $i -lt $lines.Count; $i++) {
+                Set-Content D:/in/line.txt $lines[$i][1] -Encoding utf8NoBOM
+                & $cli speak --file D:/in/line.txt -o "D:/in/$i.wav" --voice $lines[$i][0] --quick --force | Out-Host
+                "file 'D:/in/$i.wav'"
+              }
+              $list | Set-Content D:/in/list.txt -Encoding utf8NoBOM
+              $ff = "$env:LOCALAPPDATA/Vang/runtime/ffmpeg/ffmpeg.exe"
+              & $ff -v error -y -f concat -safe 0 -i D:/in/list.txt -c copy D:/in/dialogue.wav
+              & $ff -v error -y -stream_loop 3 -i D:/in/dialogue.wav -c copy D:/in/dialogue-x2.wav
+              Get-ChildItem D:/in | Format-Table Name, Length | Out-Host
+            }
+            $env:VANG_UX_AUDIO = 'D:/in/dialogue.wav'
+            node e2e/desktop/packaged.mjs "$env:LOCALAPPDATA/Vang/vang.exe" "D:/out/$phase" $phase
+            if ($LASTEXITCODE) { $bad += $phase }
+            Get-Process vang, vang-worker, python -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Sleep 3
+          }
+          if ($bad) { Write-Error "failed: $bad"; exit 1 }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: packaged-${{ strategy.job-index }}
+          path: D:/out/
+          retention-days: 3
