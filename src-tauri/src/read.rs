@@ -71,6 +71,8 @@ pub struct Reader{
  asked:AtomicBool,
  /// The window stays when it is closed (`keep`).
  stays:AtomicBool,
+ /// Held while the window is made: a press that comes meanwhile waits for that one instead of making a second.
+ opening:Mutex<()>,
  /// The last press took nothing because the clipboard could not have been put back.
  kept:AtomicBool,
  /// Counts readings: one that is not the latest stops.
@@ -137,10 +139,12 @@ fn pressed(app:&AppHandle,text:Option<String>){
  {let mut now=reader.text.lock().unwrap();
   if let (Some(_),Some(reading))=(&window,&*now){if text.as_ref().is_none_or(|t|t==reading){drop(now);put_away(app);return}}
   *now=text;reader.asked.store(true,Ordering::Relaxed);}
- match window{Some(_)=>{let _=app.emit_to(WINDOW,"read",());},None=>{let _=open(app);}}
+ let _=open(app);
 }
-/// A window that never takes the focus, so the selection and the caret stay where they are; it shows itself once it is drawn (`read_place`).
+/// Tells the window to look for a text, or makes it: one that never takes the focus, so the selection and the caret stay where they are, and
+/// that shows itself once it is drawn (`read_place`).
 fn open(app:&AppHandle)->tauri::Result<()>{
+ let reader=app.state::<Reader>();let _one=reader.opening.lock().unwrap();if app.get_webview_window(WINDOW).is_some(){return app.emit_to(WINDOW,"read",())}
  tauri::WebviewWindowBuilder::new(app,WINDOW,tauri::WebviewUrl::App("reader.html".into())).title("Vang đang đọc").inner_size(SIZE.0,SIZE.1)
   .decorations(false).transparent(true).shadow(false).resizable(false).maximizable(false).minimizable(false).always_on_top(true).skip_taskbar(true).focusable(false).focused(false).visible(false)
   .additional_browser_args(&crate::browser_args()).build().map(|_|())
