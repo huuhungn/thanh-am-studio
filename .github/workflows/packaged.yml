@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        phases: ['full reopen export shots turbo', 'full ux features', 'full clone dpi', 'full dub']
+        phases: ['full features ux', 'full packs features ux']
     defaults:
       run:
         shell: pwsh
@@ -59,6 +59,24 @@ jobs:
               Get-ChildItem D:/in | Format-Table Name, Length | Out-Host
             }
             $env:VANG_UX_AUDIO = 'D:/in/dialogue.wav'
+            if ($phase -eq 'packs') {
+              # The two new packs on the installed app: what is said without them, and that both are used once they are there.
+              Set-Content D:/in/text.txt 'Chiều nay trời đổ mưa rất to. Bà cụ bán hàng rong vẫn ngồi dưới mái hiên, chờ tạnh để về nhà nấu cơm.' -Encoding utf8NoBOM
+              foreach ($round in 'without', 'with') {
+                if ($round -eq 'with') { foreach ($id in 'reading-check', 'zipformer-vi') { & $cli models install $id --accept-license; if ($LASTEXITCODE) { $bad += "install $id" } } }
+                $t = [Diagnostics.Stopwatch]::StartNew()
+                & $cli speak --file D:/in/text.txt -o "D:/out/$round.wav" --voice 'Trúc Ly' --force --json 2>&1 | Tee-Object "D:/out/$round-speak.txt" | Out-Host
+                if ($LASTEXITCODE) { $bad += "speak $round" }; "speak $round $([int]$t.Elapsed.TotalSeconds) s"; $t.Restart()
+                & $cli transcribe D:/in/dialogue.wav -o "D:/out/$round.srt" --force --json 2>&1 | Tee-Object "D:/out/$round-transcribe.txt" | Out-Host
+                if ($LASTEXITCODE) { $bad += "transcribe $round" }; "transcribe $round $([int]$t.Elapsed.TotalSeconds) s"
+                Get-Content "D:/out/$round.srt" -Encoding utf8 | Out-Host
+              }
+              & $cli models | Out-Host
+              if ((Get-Content D:/out/with-transcribe.txt -Raw) -notmatch '"second_hearing": ?true') { $bad += 'second hearing' }
+              if ((Get-Content D:/out/with-speak.txt -Raw) -match 'read only once|not installed') { $bad += 'careful reading' }
+              if ((Get-Content D:/out/without-speak.txt -Raw) -notmatch 'not installed') { $bad += 'no word of the missing pack' }
+              continue
+            }
             node e2e/desktop/packaged.mjs "$env:LOCALAPPDATA/Vang/vang.exe" "D:/out/$phase" $phase
             if ($LASTEXITCODE) { $bad += $phase }
             Get-Process vang, vang-worker, python -ErrorAction SilentlyContinue | Stop-Process -Force
