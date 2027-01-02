@@ -60,7 +60,7 @@ async function launch() {
   let browser;
   for (let i = 0; i < 120 && !browser; i++) { try { browser = await chromium.connectOverCDP('http://127.0.0.1:9222'); } catch { await sleep(500); } }
   if (!browser) throw Error('app did not expose WebView2 CDP');
-  page = browser.contexts()[0].pages()[0];
+  page = browser.contexts()[0].pages().find(p => !p.url().includes('reader.html'));
   await page.getByRole('navigation', {name: 'Điều hướng chính'}).waitFor({timeout: 60000});
 }
 // Kill the app's process tree and wait until its WebView2 has released the CDP port, so the next launch cannot attach to it.

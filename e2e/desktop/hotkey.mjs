@@ -13,6 +13,8 @@ const kids=[],start=(cmd,args,opt)=>{const p=spawn(cmd,args,{stdio:'ignore',...o
 const report=(ok,name,detail='')=>{if(!ok)failed++;console.log(`${ok?'PASS':'FAIL'} ${name} ${detail}`);};
 const readerPage=()=>browser.contexts().flatMap(c=>c.pages()).find(p=>p.url().includes('reader.html'));
 const line=async()=>{try{return await readerPage()?.locator('.reader p').textContent({timeout:300})??'';}catch{return '';}};
+// Closed, or hidden until the next press where the voice stays in memory; a reading that begins shows these words for a moment too.
+const waits=async()=>!readerPage()||await line()==='Đang lấy chữ…',gone=async()=>await waits()&&(await wait(500),await waits());
 const sounding=async()=>{try{return await readerPage()?.getByRole('button',{name:'Tạm dừng'}).isVisible();}catch{return false;}};
 const text=name=>`Câu của ${name} rất ngắn. ${'Câu sau dài hơn một chút để giọng đọc còn nói khi bấm phím lần nữa. '.repeat(4)}`.trim();
 const file=(name,body)=>{const f=path.join(out,name);fs.writeFileSync(f,body);return f;};
@@ -23,7 +25,7 @@ async function check(name,target,select){
   await until(async()=>(await line()).startsWith(`Câu của ${name}`),6000,'the words');await until(sounding,45000,'the voice');report(true,`${name}: reads the selection`,`${Math.round(performance.now()-t0)} ms to the voice, PowerShell's start included`);
   await readerPage().screenshot({path:path.join(out,`${name}.png`)});
   report(await ps('-Clip')===before,`${name}: the clipboard is as it was`);
-  await ps('-Press','^%g',...target);await until(()=>!readerPage(),6000,'the reader to close');report(true,`${name}: the key again stops it`);
+  await ps('-Press','^%g',...target);await until(gone,6000,'the reader to close');report(true,`${name}: the key again stops it`);
   report(await ps('-Clip')===before,`${name}: and still after that press`);
  }catch(e){report(false,name,`${e.message}; shown: ${(await line()).slice(0,80)}`);await readerPage()?.getByRole('button',{name:'Đóng'}).click().catch(()=>{});}
 }
@@ -41,7 +43,7 @@ try{
  // A click-free page with nothing selected.
  file('empty.html','<meta charset="utf-8"><title>vang-hotkey-empty</title>');start(edge,[`--user-data-dir=${path.join(out,'edge')}`,`--app=${pathToFileURL(path.join(out,'empty.html'))}`]);await wait(2500);
  await ps('-Press','^%g','-Title','*vang-hotkey-empty*');await until(async()=>(await line()).startsWith('Không thấy chữ'),6000,'the message').then(()=>report(true,'nothing selected: says so'),e=>report(false,'nothing selected',e.message));
- await until(()=>!readerPage(),6000,'the message to go').then(()=>report(true,'the message goes away'),e=>report(false,'the message goes away',e.message));
+ await until(gone,6000,'the message to go').then(()=>report(true,'the message goes away'),e=>report(false,'the message goes away',e.message));
 }catch(e){report(false,'run',String(e));}
 finally{
  await promisify(execFile)('powershell',['-NoProfile','-Command',"Get-Process | ? {$_.MainWindowTitle -like '*vang-hotkey-*' -or $_.MainWindowTitle -eq 'Vang hotkey target'} | Stop-Process -Force"]).catch(()=>{});

@@ -212,6 +212,12 @@ fn repeated_end(phonemes: &str) -> usize {
     (1..=n / 2).find(|unit| words[n - 2 * unit..n - unit] == words[n - unit..]).unwrap_or(0)
 }
 
+/// Whether the first reading of a text often is not the one that stays: a very short one, which the model babbles, one that ends by
+/// repeating itself, and one with a cue, which is none of the readings measured here.
+pub fn often_read_again(phonemes: &str) -> bool {
+    syllable_count(phonemes) <= 3 || repeated_end(phonemes) > 0 || phonemes.contains("<|emotion_")
+}
+
 /// Whether `env` ends in sound: the model sometimes stops inside a further word, which leaves a click at the end.
 fn clicks(env: &[f64]) -> bool {
     let max = |e: &[f64]| e.iter().copied().fold(0.0, f64::max);

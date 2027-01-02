@@ -11,10 +11,19 @@ fn fake_worker(exe:&Path){
  let args:Vec<String>=std::env::args().collect();
  if let Some(i)=args.iter().position(|a|a=="--grandchild"){fs::write(&args[i+1],std::process::id().to_string()).unwrap();thread::sleep(Duration::from_secs(600));return}
  let role=if exe.file_stem().unwrap()=="python"{"python"}else{"rust"};
- let mut line=String::new();std::io::stdin().lock().read_line(&mut line).unwrap();let req:Value=serde_json::from_str(&line).unwrap();
+ let mut line=String::new();
+ if args.get(1).is_some_and(|a|a=="serve"){
+  // The kept reader: one request after another, until its desktop is gone. It is told of a cancel while it works.
+  let (tx,rx)=std::sync::mpsc::channel();thread::spawn(move||{for l in std::io::stdin().lock().lines().map_while(Result::ok){let _=tx.send(l);}});
+  for l in &rx{if l!="cancel"{play(exe,role,&l,Some(&rx));}}
+  return}
+ std::io::stdin().lock().read_line(&mut line).unwrap();play(exe,role,&line,None);
+}
+fn play(exe:&Path,role:&str,line:&str,kept:Option<&std::sync::mpsc::Receiver<String>>){
+ let req:Value=serde_json::from_str(line).unwrap();if req["operation"]=="warm"{fs::write(exe.with_file_name("warm"),"").unwrap();emit(&req["id"],json!({"event":"result","result":{}}));return}
  let dir=exe.parent().unwrap();let id=req["id"].clone();let out=PathBuf::from(req["output_dir"].as_str().unwrap());
  let items:Vec<Value>=req["payload"]["items"].as_array().cloned().unwrap_or_default();
- let call=json!({"role":role,"operation":req["operation"],"outputs":items.iter().map(|i|i["output_name"].clone()).collect::<Vec<_>>(),"diarize":req["payload"]["diarize_model_path"].is_string(),"recordings":req["payload"]["reference_paths"]});
+ let call=json!({"role":role,"operation":req["operation"],"outputs":items.iter().map(|i|i["output_name"].clone()).collect::<Vec<_>>(),"diarize":req["payload"]["diarize_model_path"].is_string(),"recordings":req["payload"]["reference_paths"],"process":std::process::id(),"kept":kept.is_some(),"aloud":req["payload"]["items"][0]["aloud"]});
  let mut calls=fs::OpenOptions::new().create(true).append(true).open(dir.join("calls.jsonl")).unwrap();writeln!(calls,"{call}").unwrap();
  let script:Value=serde_json::from_str(&fs::read_to_string(dir.join("script.json")).unwrap()).unwrap();
  for a in script.as_array().unwrap(){
@@ -23,17 +32,28 @@ fn fake_worker(exe:&Path){
    "item"=>{let i=a["index"].as_u64().unwrap() as usize;
     if a["error"].is_object(){emit(&id,json!({"event":"item","index":i,"error":a["error"]}))}
     else{let f=out.join(items[i]["output_name"].as_str().unwrap());fs::write(&f,role).unwrap();emit(&id,json!({"event":"item","index":i,"result":{"path":f,"duration_ms":10,"sample_rate":48000}}))}},
+   "sound"=>{let (i,bit)=(a["index"].as_u64().unwrap() as usize,a["bit"].as_str().unwrap());let f=out.join(format!("{}.{bit}",items[i]["output_name"].as_str().unwrap()));fs::write(&f,bit).unwrap();emit(&id,json!({"event":"item","index":i,"sound":f}))},
    "result"=>emit(&id,json!({"event":"result","result":a["result"]})),
    "error"=>{let mut e=json!({"event":"error","code":a["code"],"message":a["message"]});if a["index"].is_number(){e["index"]=a["index"].clone();}emit(&id,e)},
    "exit"=>{let _=std::io::stdout().flush();std::process::exit(a["code"].as_i64().unwrap() as i32)},
    // Left running on purpose: a cancel must kill it through the job object.
    #[allow(clippy::zombie_processes)] "grandchild"=>{let pidfile=a["pidfile"].as_str().unwrap();std::process::Command::new(exe).arg("--grandchild").arg(pidfile).spawn().unwrap();while !Path::new(pidfile).exists(){thread::sleep(Duration::from_millis(20))}},
-   "sleep"=>thread::sleep(Duration::from_millis(a["ms"].as_u64().unwrap())),
+   "sleep"=>{let ms=Duration::from_millis(a["ms"].as_u64().unwrap());match kept{None=>thread::sleep(ms),Some(rx)=>if rx.recv_timeout(ms).is_ok_and(|l|l=="cancel"){emit(&id,json!({"event":"error","code":"CANCELLED","message":"x"}));return}}},
+   "once"=>{let seen=dir.join("once");if seen.exists(){return play_rest(&id,&items,&out,role)}fs::write(seen,"").unwrap();},
+   "hang"=>thread::sleep(Duration::from_secs(600)),
+   "kept-exit"=>if kept.is_some(){std::process::exit(0)},
    other=>panic!("unknown action {other}")}}
 }
 
+/// Every item and the result.
+fn play_rest(id:&Value,items:&[Value],out:&Path,role:&str){
+ for (i,item) in items.iter().enumerate(){let f=out.join(item["output_name"].as_str().unwrap());fs::write(&f,role).unwrap();emit(id,json!({"event":"item","index":i,"result":{"path":f,"duration_ms":10,"sample_rate":48000}}));}
+ emit(id,json!({"event":"result","result":{}}));
+}
+
 // ---- the harness -----------------------------------------------------------------------------------------------------------------
-struct Env{dir:tempfile::TempDir,rt:Arc<Runtime>,store:Store}
+/// The runtime goes first: its kept reader runs from the folder.
+struct Env{rt:Arc<Runtime>,store:Store,dir:tempfile::TempDir}
 fn setup(rust:Value,python:Value)->Env{
  let dir=tempfile::tempdir().unwrap();let res=dir.path().join("res");
  for (sub,exe,script) in [("runtime/python","python.exe",python),("worker","vang-worker.exe",rust)]{let d=res.join(sub);fs::create_dir_all(&d).unwrap();fs::copy(std::env::current_exe().unwrap(),d.join(exe)).unwrap();fs::write(d.join("script.json"),script.to_string()).unwrap();}
@@ -57,10 +77,11 @@ impl Env{
   let job=self.store.claim_next().unwrap().unwrap();let r=self.rt.execute(&self.store,&[job]);let id=j["id"].as_str().unwrap();if let Err(e)=&r{self.store.fail(id,e).unwrap()} // as the queue loop
   (self.store.job(id).unwrap(),r)}
 }
-fn read(e:&Env,n:usize,stopped:&dyn Fn()->bool)->(Vec<String>,Result<(),String>){
+fn read(e:&Env,n:usize,stopped:&dyn Fn()->bool)->(Vec<String>,Result<(),String>){read_as(e,n,false,stopped)}
+fn read_as(e:&Env,n:usize,aloud:bool,stopped:&dyn Fn()->bool)->(Vec<String>,Result<(),String>){
  let model=e.store.root.join("models/vieneu-v3");fs::create_dir_all(&model).unwrap();fs::write(model.join("installed.json"),"{}").unwrap();
  let texts:Vec<String>=(0..n).map(|i|format!("câu {i}")).collect();let mut heard=Vec::new();
- let r=e.rt.speak(&e.store,&texts,None,stopped,&mut|wav|heard.push(String::from_utf8(wav).unwrap()));
+ let r=e.rt.speak(&e.store,&texts,None,aloud,stopped,&mut|wav|heard.push(String::from_utf8(wav).unwrap()));
  // Whatever happened, the audio is gone and neither the database nor the assets know about it.
  assert_eq!(fs::read_dir(e.store.root.join("jobs")).unwrap().count(),0);assert!(e.store.list_jobs().unwrap().is_empty());assert_eq!(fs::read_dir(e.store.root.join("assets")).unwrap().count(),0);
  (heard,r)}
@@ -75,6 +96,16 @@ fn a_reading_the_native_worker_fails_goes_on_in_order_on_python(){
  let e=setup(json!([item(0),{"do":"exit","code":101}]),json!([item(0),item(1),ok(json!({}))]));
  let (heard,r)=read(&e,3,&||false);r.unwrap();assert_eq!(heard,["rust","python","python"]);
 }
+fn a_reading_is_heard_while_it_is_made_and_from_its_start_when_python_takes_over(){
+ let bit=|i:usize,bit:&str|json!({"do":"sound","index":i,"bit":bit});
+ let e=setup(json!([bit(0,"a"),bit(0,"b"),item(0),item(1),item_error(2,"INVALID_TEXT"),ok(json!({}))]),json!([]));
+ let (heard,r)=read_as(&e,3,true,&||false);r.unwrap();assert_eq!(heard,["a","b","","rust","",""]);assert_eq!(e.calls("rust")[0]["aloud"],true);
+ let e=setup(json!([item(0),bit(1,"half"),{"do":"exit","code":101}]),json!([item(0),ok(json!({}))]));
+ let (heard,r)=read_as(&e,2,true,&||false);r.unwrap();assert_eq!(heard,["rust","","half","python",""]);
+ // The text before it runs again: nothing of this one is heard before that.
+ let e=setup(json!([item_error(0,"WORKER_ERROR"),bit(1,"early"),item(1),ok(json!({}))]),json!([item(0),ok(json!({}))]));
+ let (heard,r)=read_as(&e,2,true,&||false);r.unwrap();assert_eq!(heard,["python","","rust",""]);
+}
 fn a_reading_skips_what_has_no_words_and_says_why_when_nothing_has(){
  let e=setup(json!([item_error(0,"INVALID_TEXT"),item(1),ok(json!({}))]),json!([]));let (heard,r)=read(&e,2,&||false);r.unwrap();assert_eq!(heard,["","rust"]);
  let e=setup(json!([item_error(0,"INVALID_TEXT"),ok(json!({}))]),json!([]));assert!(read(&e,1,&||false).1.unwrap_err().starts_with("INVALID_TEXT"));
@@ -83,7 +114,88 @@ fn a_reading_skips_what_has_no_words_and_says_why_when_nothing_has(){
 fn a_stopped_reading_ends_its_worker_and_a_missing_voice_is_named(){
  let e=setup(json!([item(0),{"do":"sleep","ms":60000}]),json!([]));let start=std::time::Instant::now();
  let (heard,r)=read(&e,2,&||start.elapsed()>Duration::from_millis(1500));assert_eq!((heard.len(),r.unwrap_err().as_str()),(1,"CANCELLED"));assert!(start.elapsed()<Duration::from_secs(20));
- let e=setup(json!([]),json!([]));assert_eq!(e.rt.speak(&e.store,&["a".into()],None,&||false,&mut|_|{}).unwrap_err(),"MODEL_MISSING");
+ let e=setup(json!([]),json!([]));assert_eq!(e.rt.speak(&e.store,&["a".into()],None,false,&||false,&mut|_|{}).unwrap_err(),"MODEL_MISSING");
+}
+/// The processes of the native worker that read, and whether each was the kept reader.
+fn readers(e:&Env)->Vec<(u64,bool)>{e.calls("rust").iter().map(|c|(c["process"].as_u64().unwrap(),c["kept"]==true)).collect()}
+fn a_take_is_heard_while_it_is_made_until_it_has_to_begin_again(){
+ let (a,b,wait)=(json!({"do":"sound","index":0,"bit":"a"}),json!({"do":"sound","index":0,"bit":"b"}),json!({"do":"sleep","ms":1000}));
+ let listen=|e:&Env,id:&str|{let heard=Arc::new(std::sync::Mutex::new(Vec::new()));let to=heard.clone();let on=e.rt.hear(&e.store,id,Box::new(move|w|to.lock().unwrap().push(String::from_utf8(w).unwrap()))).unwrap();(heard,on)};
+ let job=|e:&Env|e.store.enqueue("tts",None,json!({"text":"câu"})).unwrap()["id"].as_str().unwrap().to_string();
+ let e=setup(json!([a,wait,b,item(0),ok(json!({}))]),json!([]));e.rt.keep_reader(60);let id=job(&e);let (early,on)=listen(&e,&id);assert!(on);
+ thread::scope(|t|{
+  t.spawn(||e.rt.run_next(&e.store).unwrap());
+  // One who comes later hears it from its start, and in place of the first.
+  while early.lock().unwrap().is_empty(){thread::sleep(Duration::from_millis(5))}
+  let (late,on)=listen(&e,&id);assert!(on);while e.store.job(&id).unwrap()["status"]!="succeeded"{thread::sleep(Duration::from_millis(5))}thread::sleep(Duration::from_millis(100));
+  assert_eq!((late.lock().unwrap().join(","),early.lock().unwrap().join(",")),("a,b,".into(),"a".into()));
+ });
+ assert_eq!((listen(&e,&id).1,e.calls("rust")[0]["aloud"].clone(),took(&e.store.job(&id).unwrap())),(false,json!("take"),"rust".into()));assert!(e.rt.hear(&e.store,"no such job",Box::new(|_|{})).is_err());
+ // Python reads it from the start: what was heard has no end, and nothing of the new take follows it.
+ let e=setup(json!([a,{"do":"exit","code":101}]),json!([item(0),ok(json!({}))]));e.rt.keep_reader(60);let id=job(&e);let heard=listen(&e,&id).0;e.rt.run_next(&e.store).unwrap();
+ assert_eq!((heard.lock().unwrap().join(","),took(&e.store.job(&id).unwrap())),("a".into(),"python".into()));
+ // Called off and asked for again: the same job, heard from its start and nothing of the first time.
+ let e=setup(json!([a,wait,b,item(0),ok(json!({}))]),json!([]));e.rt.keep_reader(60);let id=job(&e);let first=listen(&e,&id).0;
+ thread::scope(|t|{let run=t.spawn(||e.rt.run_next(&e.store));while first.lock().unwrap().is_empty(){thread::sleep(Duration::from_millis(5))}e.store.cancel(&id).unwrap();let _=run.join().unwrap();});
+ e.store.retry(&id).unwrap();let again=listen(&e,&id).0;assert!(again.lock().unwrap().is_empty());e.rt.run_next(&e.store).unwrap();
+ assert_eq!((again.lock().unwrap().join(","),first.lock().unwrap().join(",")),("a,b,".into(),"a".into()));
+ // While a whole project is made nobody listens in, so the sound comes only when a take is done.
+ let e=setup(json!([item(0),ok(json!({}))]),json!([]));e.rt.keep_reader(60);let (_,r)=read(&e,1,&||false);r.unwrap();for _ in 0..10{job(&e);}
+ for _ in 0..2{e.rt.run_next(&e.store).unwrap();}let c=e.calls("rust");assert_eq!([&c[1]["aloud"],&c[2]["aloud"]],[&json!(null),&json!("take")]);
+ // The command line listens to nobody and keeps no reader.
+ let e=setup(json!([item(0),ok(json!({}))]),json!([]));e.tts(1).1.unwrap();assert!(e.calls("rust")[0]["aloud"].is_null());
+}
+fn the_kept_reader_reads_again_and_again_one_take_at_a_time(){
+ let e=setup(json!([{"do":"once"},item(0),ok(json!({}))]),json!([]));e.rt.keep_reader(60);
+ for _ in 0..2{let (heard,r)=read(&e,1,&||false);r.unwrap();assert_eq!(heard,["rust"]);}
+ let waiting=|n:usize|for _ in 0..n{e.store.enqueue("tts",None,json!({"text":"câu"})).unwrap();};
+ waiting(1);assert!(e.rt.run_next(&e.store).unwrap());let one=readers(&e);assert_eq!(one.len(),3);assert!(one.iter().all(|r|*r==(one[0].0,true)),"{one:?}");
+ // While it is there, those that wait go one by one, so that one can be called off; where it is not, they share a process of their own.
+ waiting(2);assert!(e.rt.run_next(&e.store).unwrap());assert_eq!(e.store.list_jobs().unwrap().iter().filter(|j|j["status"]=="queued").count(),1);e.store.cancel_queued().unwrap();
+ let (jobs,r)=e.tts(4);r.unwrap();assert!(jobs.iter().all(|j|j["status"]=="succeeded"&&took(j)=="rust"&&j["result"]["engine"]=="rust"));assert!(!readers(&e)[4].1,"a batch has a process of its own");
+ // Another choice of the user, or an update, ends it; the next reading has a new one.
+ e.rt.let_go();let (_,r)=e.tts(1);r.unwrap();let all=readers(&e);assert!(all[5].1&&all[5].0!=one[0].0);
+ e.rt.keep_reader(0);let (_,r)=e.tts(1);r.unwrap();assert!(!readers(&e)[6].1);waiting(2);assert!(e.rt.run_next(&e.store).unwrap());assert!(!e.rt.run_next(&e.store).unwrap());assert!(e.log().is_empty());
+}
+fn a_stopped_reading_leaves_the_kept_reader_to_the_next_one_even_when_that_has_begun(){
+ let e=setup(json!([{"do":"once"},item(0),{"do":"sleep","ms":60000}]),json!([]));e.rt.keep_reader(60);let start=std::time::Instant::now();
+ let stop=std::sync::atomic::AtomicBool::new(false);
+ thread::scope(|t|{
+  t.spawn(||{let texts=["a".to_string(),"b".into()];let mut n=0;while !e.store.root.join("models/vieneu-v3/installed.json").exists(){thread::sleep(Duration::from_millis(5))}
+   assert_eq!(e.rt.speak(&e.store,&texts,None,false,&||stop.load(std::sync::atomic::Ordering::Relaxed),&mut|_|n+=1).unwrap_err(),"CANCELLED");assert_eq!(n,1);});
+  let model=e.store.root.join("models/vieneu-v3");fs::create_dir_all(&model).unwrap();fs::write(model.join("installed.json"),"{}").unwrap();
+  while !e.dir.path().join("res/worker/once").exists(){thread::sleep(Duration::from_millis(5))}thread::sleep(Duration::from_millis(300));
+  stop.store(true,std::sync::atomic::Ordering::Relaxed);let mut heard=Vec::new();
+  e.rt.speak(&e.store,&["c".into()],None,false,&||false,&mut|w|heard.push(w)).unwrap();assert_eq!(heard,[b"rust".to_vec()]);
+ });
+ let r=readers(&e);assert_eq!(r,[(r[0].0,true);2]);assert!(start.elapsed()<Duration::from_secs(20));assert_eq!(fs::read_dir(e.store.root.join("jobs")).unwrap().count(),0);
+}
+fn a_kept_reader_that_hangs_fails_or_is_gone_is_replaced(){
+ // It does not answer the cancel: ended, and the next reading has a new one.
+ let e=setup(json!([{"do":"once"},item(0),{"do":"hang"}]),json!([]));e.rt.keep_reader(60);let start=std::time::Instant::now();
+ assert_eq!(read(&e,2,&||start.elapsed()>Duration::from_millis(1000)).1.unwrap_err(),"CANCELLED");assert!(start.elapsed()<Duration::from_secs(15));
+ let (heard,r)=read(&e,1,&||false);r.unwrap();assert_eq!(heard,["rust"]);let r=readers(&e);assert!(r[0].1&&r[1].1&&r[0].0!=r[1].0);
+ let e=setup(json!([item(0),item_error(1,"WORKER_ERROR"),ok(json!({}))]),json!([item(0),ok(json!({}))]));e.rt.keep_reader(60);
+ for _ in 0..2{let (heard,r)=read(&e,2,&||false);r.unwrap();assert_eq!(heard,["rust","python"]);}
+ let r=readers(&e);assert!(r[0].1&&r[1].1&&r[0].0!=r[1].0,"an engine that failed is not asked again");
+ // A crash in the middle goes on with Python, as with a process of its own.
+ let e=setup(json!([item(0),{"do":"exit","code":0xC0000005u32 as i32}]),json!([item(0),ok(json!({}))]));e.rt.keep_reader(60);
+ let (heard,r)=read(&e,2,&||false);r.unwrap();assert_eq!(heard,["rust","python"]);assert_eq!(e.log().len(),1);
+ // It ended by itself as the request arrived: read by a process of its own, not by Python.
+ for jobs in [false,true]{let e=setup(json!([{"do":"kept-exit"},item(0),ok(json!({}))]),json!([]));e.rt.keep_reader(60);
+  if jobs{let (j,r)=e.tts(1);r.unwrap();assert_eq!(took(&j[0]),"rust");}else{let (heard,r)=read(&e,1,&||false);r.unwrap();assert_eq!(heard,["rust"]);}
+  assert_eq!(readers(&e).iter().map(|r|r.1).collect::<Vec<_>>(),[true,false]);assert!(e.log().is_empty());}
+}
+fn the_voice_is_loaded_before_a_reading_when_it_may_stay(){
+ let e=setup(json!([item(0),ok(json!({}))]),json!([]));let warm=e.dir.path().join("res/worker/warm");
+ e.rt.keep_reader(60);e.rt.warm(&e.store);thread::sleep(Duration::from_millis(300));assert!(!warm.exists(),"no voice installed");
+ let (_,r)=read(&e,1,&||false);r.unwrap();e.rt.warm(&e.store);
+ for _ in 0..400{if warm.exists(){break}thread::sleep(Duration::from_millis(10));}assert!(warm.exists());
+ let (_,r)=read(&e,1,&||false);r.unwrap();let r=readers(&e);assert_eq!(r[0],r[1]);
+ fs::remove_file(&warm).unwrap();let python=e.store.save_settings(json!({"dictionary":{},"worker_engines":{"tts":"python"}})).unwrap();e.rt.warm(&e.store);thread::sleep(Duration::from_millis(300));assert!(!warm.exists(),"Python reads");
+ // Nor does its memory stay taken: back on the native worker, a reading finds no kept one until the choice is put into effect again.
+ assert!(!e.rt.apply(&python));e.store.save_settings(json!({"dictionary":{},"worker_engines":{"tts":"auto"}})).unwrap();let (_,r)=read(&e,1,&||false);r.unwrap();assert!(!readers(&e).last().unwrap().1);
+ e.store.save_settings(python).unwrap();let (_,r)=e.tts(1);let _=r;assert_eq!(e.calls("python").len(),1);
 }
 fn item(i:usize)->Value{json!({"do":"item","index":i})}
 fn item_error(i:usize,code:&str)->Value{json!({"do":"item","index":i,"error":{"code":code,"message":"x"}})}
@@ -268,6 +380,9 @@ fn recordings_are_compared_natively_without_a_job_or_a_file_left(){
  // An engine failure is an answer, not a reason to ask Python, which cannot compare.
  let e=setup(json!([{"do":"error","code":"WORKER_ERROR","message":"x"}]),json!([]));let ids=recordings(&e);assert_eq!(e.rt.match_recordings(&e.store,&ids).unwrap_err(),"WORKER_ERROR: x");assert!(e.calls("python").is_empty());
  fs::remove_dir_all(e.store.root.join("models/vieneu-v3")).unwrap();assert_eq!(e.rt.match_recordings(&e.store,&ids).unwrap_err(),"MODEL_MISSING");
+ // One alone is only checked, which needs no voice pack.
+ let said=json!({"recordings":[{"odd":false,"error":null,"problem":"quiet"}],"best":0});let e=setup(json!([ok(said.clone())]),json!([]));let ids=recordings(&e);fs::remove_dir_all(e.store.root.join("models/vieneu-v3")).unwrap();
+ assert_eq!(e.rt.match_recordings(&e.store,&ids[..1]).unwrap(),said);
 }
 fn a_newer_comparison_ends_the_older_one(){
  let e=setup(json!([{"do":"sleep","ms":3000},ok(json!({"best":0}))]),json!([]));let ids=recordings(&e);
@@ -316,7 +431,7 @@ fn a_failed_item_keeps_its_reason_when_its_worker_is_stopped_after_the_last_item
 }
 fn cancelling_a_job_kills_what_its_worker_started(){
  let dir=tempfile::tempdir().unwrap();let pidfile=dir.path().join("grandchild.pid");
- let e=Arc::new(setup(json!([{"do":"grandchild","pidfile":pidfile},{"do":"sleep","ms":60000}]),json!([ok(json!({"done":1}))])));
+ let e=Arc::new(setup(json!([{"do":"grandchild","pidfile":pidfile},{"do":"sleep","ms":600000}]),json!([ok(json!({"done":1}))])));
  let j=e.store.enqueue("model_download",None,json!({"model_id":"whisper-small"})).unwrap();let job=e.store.claim_next().unwrap().unwrap();
  let worker={let e=e.clone();thread::spawn(move||e.rt.execute(&e.store,&[job]))};
  for _ in 0..400{if pidfile.exists()&&!fs::read_to_string(&pidfile).unwrap_or_default().is_empty(){break}thread::sleep(Duration::from_millis(50))}
@@ -359,8 +474,14 @@ fn main(){
   ("cancelling_a_job_kills_what_its_worker_started",cancelling_a_job_kills_what_its_worker_started),
   ("a_reading_arrives_in_order_and_leaves_nothing_behind",a_reading_arrives_in_order_and_leaves_nothing_behind),
   ("a_reading_the_native_worker_fails_goes_on_in_order_on_python",a_reading_the_native_worker_fails_goes_on_in_order_on_python),
+  ("a_reading_is_heard_while_it_is_made_and_from_its_start_when_python_takes_over",a_reading_is_heard_while_it_is_made_and_from_its_start_when_python_takes_over),
   ("a_reading_skips_what_has_no_words_and_says_why_when_nothing_has",a_reading_skips_what_has_no_words_and_says_why_when_nothing_has),
-  ("a_stopped_reading_ends_its_worker_and_a_missing_voice_is_named",a_stopped_reading_ends_its_worker_and_a_missing_voice_is_named)];
+  ("a_stopped_reading_ends_its_worker_and_a_missing_voice_is_named",a_stopped_reading_ends_its_worker_and_a_missing_voice_is_named),
+  ("the_kept_reader_reads_again_and_again_one_take_at_a_time",the_kept_reader_reads_again_and_again_one_take_at_a_time),
+  ("a_take_is_heard_while_it_is_made_until_it_has_to_begin_again",a_take_is_heard_while_it_is_made_until_it_has_to_begin_again),
+  ("a_stopped_reading_leaves_the_kept_reader_to_the_next_one_even_when_that_has_begun",a_stopped_reading_leaves_the_kept_reader_to_the_next_one_even_when_that_has_begun),
+  ("a_kept_reader_that_hangs_fails_or_is_gone_is_replaced",a_kept_reader_that_hangs_fails_or_is_gone_is_replaced),
+  ("the_voice_is_loaded_before_a_reading_when_it_may_stay",the_voice_is_loaded_before_a_reading_when_it_may_stay)];
  let filter=std::env::args().skip(1).find(|a|!a.starts_with('-'));let mut failed=0;
  for (name,case) in cases.iter().filter(|(n,_)|filter.as_ref().is_none_or(|f|n.contains(f.as_str()))){
   match std::panic::catch_unwind(case){Ok(())=>println!("test {name} ... ok"),Err(_)=>{failed+=1;println!("test {name} ... FAILED")}}

@@ -12,7 +12,7 @@ function Waveform({peaks,segment,take,from,rest,onTrim}:{peaks:number[];segment?
  const [tick,setTick]=useState<{from:object;ms:number}|null>(null),playMs=tick&&tick.from===from?tick.ms:rest||null;
  useEffect(()=>{if(!from)return;const timer=setInterval(()=>setTick({from,ms:from.ms+performance.now()-from.t0}),100);return()=>clearInterval(timer);},[from]);
  const [draft,setDraft]=useState<Partial<Segment>|null>(null),[editing,setEditing]=useState(false),drag=useRef<{id:number;dx:number;patch:Partial<Segment>|null}|null>(null);
- const trim=segment&&draft?{...segment,...draft}:segment,bars=peaks.length?peaks.map((v,i)=><i key={i} className={trim&&take?barState(i,peaks.length,take.duration_ms,trim,playMs):''} style={{height:`${Math.max(3,v*90)}%`}}/>):!take&&<span>Chưa có âm thanh</span>;
+ const trim=segment&&draft?{...segment,...draft}:segment,bars=peaks.length?peaks.map((v,i)=><i key={i} className={trim&&take?barState(i,peaks.length,take.duration_ms,trim,playMs):''} style={{height:`${Math.max(3,v*90)}%`}}/>):!take&&<span>{from?'Đang đọc…':'Chưa có âm thanh'}</span>;
  if(!onTrim||!segment||!trim||!take||!peaks.length||!(take.duration_ms>0))return <div className={`waveform${peaks.length?' fit':''}`} role="img" aria-label="Dạng sóng âm thanh">{bars}</div>;
  const min=trim.fade_in_ms+trim.fade_out_ms+50,start=trim.trim_start_ms,end=trim.trim_end_ms??take.duration_ms,secs=(ms:number)=>(ms/1000).toLocaleString('vi-VN',{minimumFractionDigits:2,maximumFractionDigits:2});
  const cancel=(el:HTMLElement)=>{const d=drag.current;drag.current=null;setDraft(null);if(d&&el.hasPointerCapture(d.id))el.releasePointerCapture(d.id);};
