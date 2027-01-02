@@ -114,6 +114,7 @@ fn quotes(text: &mut String) {
     }
     let chars: Vec<char> = text.chars().collect();
     let (mut out, mut double, mut single, mut minutes) = (String::with_capacity(text.len()), false, false, None);
+    let minute_list = rule!(r"(?i)(?:^|[^\p{L}])phút\s+(?:\d+\s*(?:,|-|–|và|hoặc|hay|đến|tới)\s*)*\d+$");
     for (i, &c) in chars.iter().enumerate() {
         let digit = i > 0 && chars[i - 1].is_ascii_digit() && !feet(&chars, i);
         let word = |at: Option<&char>| at.is_some_and(|c| c.is_alphanumeric());
@@ -148,8 +149,7 @@ fn quotes(text: &mut String) {
             '\'' | '’' if digit && single && !word(next) => single = false,
             '\'' | '’' if digit => {
                 let start = out.trim_end_matches(|c: char| c.is_ascii_digit() || ".,-–".contains(c));
-                let named = rule!(r"(?i)(?:^|[^\p{L}])phút\s+(?:\d+\s*(?:,|-|–|và|hoặc|hay|đến|tới)\s*)*\d+$")
-                    .is_match(tail(&out));
+                let named = minute_list.is_match(tail(&out));
                 let hour = start.ends_with(['h', 'H', 'g', ':']); // "1h20'" is read right
                 let seconds =
                     chars[i + 1..].iter().find(|c| !(c.is_ascii_digit() || " .,".contains(**c))) == Some(&'"');
@@ -206,9 +206,9 @@ fn feet(chars: &[char], i: usize) -> bool {
 fn strand(chars: &[char], mut i: usize) -> bool {
     let mut before: String = chars[i.saturating_sub(90)..i].iter().collect();
     // "Hai đầu tận cùng 3' và 5'": the second is what the first is. Four links at most, a text may be a long row of them.
+    let linked = rule!(r"[35](['’]\s+(?:và|hoặc|hay|lẫn|đến|tới|sang)\s+[35])$");
     for _ in 0..4 {
-        let Some(first) = rule!(r"[35](['’]\s+(?:và|hoặc|hay|lẫn|đến|tới|sang)\s+[35])$").captures(&before)
-        else {
+        let Some(first) = linked.captures(&before) else {
             break;
         };
         i -= first[1].chars().count();
