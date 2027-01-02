@@ -1624,5 +1624,7 @@ Published on 2026-12-31. The sections "In v2.0.0" and "After v1.0.32" above desc
   new-voice form; nothing is stored until the user saves it.
 - `voice_match` names quiet, clipped and short recordings, and a recording with a problem makes way for a good one of the same person. Noise is not
   reported: no cheap measure told it from a normal recording. The limits come from 4 voices cloned from damaged copies of their samples.
+- A name with a number, a loose dash and a price (`Combo 3 - 199k`, `iPhone 15 - 25 triệu`) gets a comma for the dash (`LABEL_PRICE` in `domain.ts`,
+  the same in `script.rs`): both versions of the engine joined the two numbers into one. Two amounts that can be a range (`Combo 2 - 3 triệu`) stay.
 - The native worker reads with sea-g2p 0.13.1 (#419), which knows Vietnamese brand names; signs, headlines in capitals and English articles that
   0.13.1 reads worse keep the reading of 0.10.0 (`keep_signs`, `normalize`, `keep_article` in `text.rs`). The Python fallback stays at 0.10.0.
