@@ -191,23 +191,28 @@ fn feet(chars: &[char], i: usize) -> bool {
 fn strand(chars: &[char], i: usize) -> bool {
     let (before, after): (String, String) =
         (chars[i.saturating_sub(90)..i].iter().collect(), chars[i..].iter().take(90).collect());
-    let Some(lead) =
-        before.strip_suffix(['3', '5']).filter(|s| !s.ends_with(|c: char| c.is_alphanumeric() || ".,".contains(c)))
-    else {
+    let Some(lead) = before.strip_suffix(['3', '5']).filter(|s| !rule!(r"[\p{L}\d][.,]?$").is_match(s)) else {
         return false;
     };
+    // "Hai đầu tận cùng 3' và 5'": the second is what the first is.
+    if let Some(first) = rule!(r"[35](['’]\s+(?:và|hoặc|hay|lẫn|đến|tới|sang)\s+)$").captures(lead) {
+        return strand(chars, i - 1 - first[1].chars().count());
+    }
     // "3'-5'" may be a time as well ("Nghỉ 3'-5'"), "5'-3'" may not.
-    let pair = rule!(r"^(?:['’]\s*(?:→|->)\s*[35]['’′]|['’]\s*[-–]\s*3['’′])").is_match(&after)
-        || rule!(r"(?:[35]['’′]\s*(?:→|->)\s*|5['’′]\s*[-–]\s*)$").is_match(lead);
-    let end = rule!(r"(?i)(?:^|[^\p{L}])(?:đầu(?: cực)?|đuôi|chiều|hướng)\s+(?:[35]['’′]\s*[-–]\s*)?$").is_match(lead);
-    let start = rule!(r"(?i)\b(?:bắt|ban|hiệp|lần|lúc|trận|buổi|giờ|phút|tuần|mỗi)\s+(?:đầu|chiều)\s+$").is_match(lead);
+    let pair = rule!(r"^(?:['’]\s*(?:→|->)\s*[35]['’′]|['’]\s*(?:[-–]|đến|tới|sang)\s*3['’′])").is_match(&after)
+        || rule!(r"(?:[35]['’′]\s*(?:→|->)\s*|5['’′]\s*(?:[-–]|đến|tới|sang)\s*)$").is_match(lead);
+    let end = rule!(r"(?i)(?:^|[^\p{L}])(?:đầu(?: cực)?|đuôi|chiều|hướng|phía|vùng|mạch|sợi|carbon|cacbon|exon|intron|primer|tận cùng|(?-i:C))\s+(?:[35]['’′]\s*[-–]\s*)?$").is_match(lead);
+    let start = rule!(
+        r"(?i)\b(?:(?:bắt|ban|hiệp|lần|lúc|trận|buổi|giờ|phút|tuần|mỗi|đo|nhịp)\s+(?:đầu|chiều|mạch)|\d+\s*[°ºo]?\s*C)\s+$"
+    )
+    .is_match(lead);
     let group =
         rule!(r"^['’]-(?:OH|P|UTR|cap|[ACGTU]{3,}|(?i:hydroxyl|phosph\p{L}*|triphosph\p{L}*))\b").is_match(&after);
     let gene = rule!(
-        r"(?i)\b(?:[AD]?[DR]NA|[ct]?ADN|[mtr]?[AR]RN|[mtr]RNA|nucl[eê]\p{L}*|(?:đoạn|cặp) mồi|\p{L}*nuclease|polymerase|mạch (?:khuôn|gốc|mã|bổ sung|mới|đơn|kép))\b"
+        r"(?i)\b(?:[AD]?[DR]NA|[ct]?ADN|[mtr]?[AR]RN|[mtr]RNA|nucl[eê]\p{L}*|(?:đoạn|cặp) mồi|\p{L}*nuclease|polymerase|(?-i:gen)|UTR|dịch mã|deoxyribose|phospho\p{L}+|nhóm (?:OH|phosph\p{L}*)|mạch (?:khuôn|gốc|mã|bổ sung|mới|đơn|kép))\b"
     );
     let time = rule!(
-        r"(?i)\b(?:trong|ủ|nghỉ|chờ|đợi|sau|khoảng|mỗi|thêm|tầm|chừng|gần|hơn|đun|nấu|luộc|hấp|lắc|quay|ly tâm|độ|°C)\s+(?:[35]['’]?\s*[-–]\s*)?$"
+        r"(?i)\b(?:trong|ủ|nghỉ|chờ|đợi|sau|khoảng|mỗi|thêm|tầm|chừng|gần|hơn|đun|nấu|luộc|hấp|lắc|quay|ly tâm|độ)\s+(?:[35]['’]?\s*[-–]\s*)?$"
     )
     .is_match(lead);
     !time && !start && (pair || end || group || gene.is_match(lead) || gene.is_match(&after))
@@ -223,6 +228,8 @@ fn inches(before: &[char]) -> bool {
             "năm" | "số" | "đoạn" | "phần" | "tập" | "chương" | "ngày" | "tháng"
         )
 }
+
+const RULERS: &str = r"Napol[eé]on|Eli[sz]abeth|George|Charles|William|Henry|Louis|Franz|Friedrich|Frederick|Wilhelm|Karl|Leopold|Nikolai|Nicholas|Ale[xk]sandr?|Alexander|Pyotr|Peter|Ekaterina|Catherine|Phaolô|Gioan|Piô|Lêô|Innôcentê|Philip(?:pe)?|Felipe|Pedro|Umberto|Ramesses|Seti|Darius|Xerxes|Ptolem(?:y|aios)|Mehmed|Selim|Murad|Suleiman|Edward|Otto|Heinrich|Gustav|Christian|Justinian(?:us)?|Constantin(?:e|us)?|Konstantin(?:os)?|Manuel|Andronikos|Alexios|Rama|Rudolf|Maximilian|Joseph|Ferdinand";
 
 /// The normaliser reads a Roman numeral only behind a word it knows ("thế kỷ XIX", "Louis XVI"); elsewhere it spells it ("cấp III",
 /// "Karl III", "Phaolô II") or takes it for a word ("II. NỘI DUNG").
@@ -260,14 +267,13 @@ fn numerals(text: &mut String) {
         let place = rule!(
             r"(?i-u:\b)(?i:khu công nghiệp|kcn|khu chế xuất|khu đô thị|cụm công nghiệp|thủy điện|thuỷ điện|nhiệt điện|nhà máy|cầu|cảng|ga|hồ|trường|thpt|thcs|xã|phường|làng|ấp|khu)\s+(?:\p{Lu}[\p{L}]*\s+){1,4}$"
         );
-        let known = rule!(r"^(?:Napol[eé]on|Eli[sz]abeth|George|Charles|William|Henry|Louis|Franz|Friedrich|Frederick|Wilhelm|Karl|Leopold|Nikolai|Nicholas|Ale[xk]sandr?|Alexander|Pyotr|Peter|Ekaterina|Catherine|Phaolô|Gioan|Piô|Lêô|Innôcentê|Philip(?:pe)?|Felipe|Pedro|Umberto|Ramesses|Seti|Darius|Xerxes|Ptolem(?:y|aios)|Mehmed|Selim|Murad|Suleiman|Edward|Otto|Heinrich|Gustav|Christian|Justinian(?:us)?|Constantin(?:e|us)?|Konstantin(?:os)?|Manuel|Andronikos|Alexios|Rama|Rudolf|Maximilian|Joseph|Ferdinand)$")
-            .is_match(&c[2]);
+        let known = rule!(&format!("^(?:{RULERS})$")).is_match(&c[2]);
         let english = rule!(r"^\s+(?:am|was|will|have|had|can|love|do|did|would|think|know|want|see|say|said|like)\b")
             .is_match(after);
         (ends
             && !english
             && alone(before, "")
-            && !kings(before, after)
+            && !kings(&format!("{before}{}", &c[1]), after)
             && (known || ruler.is_match(&near) || place.is_match(&near)))
         .then(|| format!("{}1", &c[1]))
     });
@@ -319,14 +325,18 @@ fn numerals(text: &mut String) {
     });
 }
 
-/// The match stands in a sentence that only lists foreign names ("Louis XIV, Elizabeth II, Henry VIII"). With figures it would be read in
-/// English; the numerals are read right.
+/// The match stands in a sentence of foreign names only ("Louis XIV, Elizabeth II, Henry VIII", "Henry VIII, King of England"). With figures
+/// it would be read in English; the numerals are read right.
 fn kings(before: &str, after: &str) -> bool {
-    let from = before.rfind(['.', '!', '?', ';', ':', '\n']).map_or(0, |at| at + 1);
-    let to = after.find(['.', '!', '?', ';', ':', '\n']).unwrap_or(after.len());
+    let from = before.rfind(['.', '!', '?', ':', '\n']).map_or(0, |at| at + 1);
+    let to = after.find(['.', '!', '?', ':', '\n']).unwrap_or(after.len());
     let sentence = format!("{}I{}", &before[from..], &after[..to]);
-    rule!(r"^\s*[A-Z][a-z]+(?: [A-Z][a-z]+)*(?: [IVX]+)?(?:, [A-Z][a-z]+(?: [A-Z][a-z]+)*(?: [IVX]+)?)+\s*$")
-        .is_match(&sentence)
+    let list =
+        rule!(r"^\s*[A-Z][a-z]+(?: [A-Z][a-z]+)*(?: [IVX]+)?(?:[,;] [A-Z][a-z]+(?: [A-Z][a-z]+)*(?: [IVX]+)?)+\s*$");
+    let names = rule!(r"^(?:[^A-Za-z\d]*\b(?:[A-Z][a-z]*|[IVX]+|and|or|of|the)\b)+[^A-Za-z\d]*$");
+    let ruler = rule!(&format!(r"\b(?:{RULERS}|James|John|Paul|Pius) [IVX]+\b"));
+    sentence.is_ascii()
+        && (list.is_match(&sentence) || names.is_match(&sentence) && ruler.is_match(&sentence))
         && !vietnamese(&sentence)
 }
 
@@ -592,9 +602,12 @@ fn amounts(text: &mut String) {
     swap(text, rule!(r"(\d{1,3}(?:\.\d{3}){2,})\."), |c, before, after| {
         let address = c[1].split('.').count() == 4 && c[1].split('.').all(|n| n.parse::<u16>().is_ok_and(|n| n < 256));
         // "Số tài khoản 1.234.567.890."
-        let code = rule!(r"(?i)\b(?:tài khoản|tk|stk|mã|mã số(?: thuế)?|mst|số (?:hợp đồng|hồ sơ|hóa đơn|hoá đơn)|cccd|cmnd|căn cước|bản dựng|phiên bản|build|version|serial|seri|số hiệu|điện thoại|hotline)(?:\s+(?:số|là))*\s*:?\s*$").is_match(tail(before));
-        (alone(before, "") && !address && !code && !after.starts_with(|c: char| c.is_alphanumeric()))
-            .then(|| format!("{} .", &c[1]))
+        let code = rule!(r"(?i)\b(?:tài khoản|tk|stk|mã(?:\s+\p{L}+){0,2}|mst|imei|số (?:hợp đồng|hồ sơ|hóa đơn|hoá đơn)|cccd|cmnd|căn cước|bản dựng|phiên bản|build|version|serial|seri|số hiệu|điện thoại|hotline)(?:\s+(?:số|là))*\s*:?\s*$").is_match(tail(before));
+        (alone(before, "")
+            && !address
+            && (!code || c[1].ends_with(".000"))
+            && !after.starts_with(|c: char| c.is_alphanumeric()))
+        .then(|| format!("{} .", &c[1]))
     });
     swap(text, rule!(r"(\d)\s?[oº]\s?C\b"), |c, _, after| alone("", after).then(|| format!("{}°C", &c[1])));
     swap(text, rule!(r"(\d+(?:[.,]\d+)?)(\s?)V\b"), |c, before, after| {
@@ -959,6 +972,12 @@ mod tests {
             ("Giáo hoàng Phaolô VI", "Giáo hoàng Phaolô 6"),
             ("Thế kỷ XIII-XIV", "Thế kỷ 13 đến 14"),
             ("Giá hợp đồng 1.290.000.", "Giá hợp đồng 1.290.000 ."),
+            ("Star Wars Episode IV", "Star Wars Episode 4"),
+            ("Số dư tài khoản: 5.000.000.", "Số dư tài khoản: 5.000.000 ."),
+            ("Nghỉ 3' đến 5' là đủ", "Nghỉ 3 phút đến 5 phút là đủ"),
+            ("Nghỉ 3' và 5' xen kẽ", "Nghỉ 3 phút và 5 phút xen kẽ"),
+            ("Bơm nghỉ 3'-5' rồi bật lại", "Bơm nghỉ 3 đến 5 phút rồi bật lại"),
+            ("1' bắt mồi, 3' kéo dài, ủ ở 95°C 5'", "1 phút bắt mồi, 3 phút kéo dài, ủ ở 95°C 5 phút"),
             ("Thế kỷ thứ IV-III TCN", "Thế kỷ thứ 4 đến 3 trước Công nguyên"),
             (
                 "Từ thế kỷ V-IV, thế kỷ II-I và thế kỷ thứ VI-V",
@@ -1060,6 +1079,20 @@ mod tests {
     #[test]
     fn leaves_what_two_readers_read_differently() {
         for text in [
+            "Tổng hợp từ 5' đến 3', các đầu tận cùng 3' và 5', exon 5'",
+            "Mạch 1 chiều 3' đến 5', mạch 2 chiều 5' đến 3'.",
+            "Cắt ở phía 3', phía 5'",
+            "Liên kết 3',5'-phosphodieste",
+            "Louis XIV & Henry VIII - Charles V",
+            "Henry VIII, King of England.",
+            "Mã đơn 1.234.567.",
+            "Vùng 5' không dịch mã và vùng 3' UTR của gen.",
+            "Liên kết giữa carbon 3' và carbon 5', nguyên tử C 5' và C 3'.",
+            "Nhóm phosphat ở 5' và nhóm OH ở 3'.",
+            "Mạch 3'-5' tổng hợp liên tục, sợi 5'-3' gián đoạn.",
+            "Peter I, Catherine II, Nicholas II.",
+            "James I, Charles I, Charles II, James II.",
+            "Henry VIII; Louis XIV; Charles V.",
             "Đầu 5' và đầu 3' của ADN.",
             "Chiều 5'-3' của mạch khuôn.",
             "Tổng hợp theo chiều 5'→3'",
