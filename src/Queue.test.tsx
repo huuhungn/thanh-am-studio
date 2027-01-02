@@ -11,6 +11,7 @@ describe('a voice being made better',()=>{
  it('the readings that wait for it say so, and a failed or cancelled making says what is read with',()=>{
   for(const s of ['queued','running']){expect(count(fit(s),'Chờ nâng cấp giọng xong rồi đọc.')).toBe(1);expect(fit(s)).not.toContain('giọng đang có');}
   expect(count(fit('cancelled'),'Chờ nâng cấp')).toBe(0);expect(fit('cancelled')).toContain('Vang đọc bằng giọng đang có.');
+  expect(renderToStaticMarkup(<Queue {...{title:'Hàng đợi',jobs:['queued','cancelled'].map(status=>({id:status,kind:'voice_fit',status,error:null,progress:0,updated_at:'',payload:{voice_id:'me',name:'Mẹ'}})),models:[],checking:()=>false,waiting:0,failed:0} as unknown as Parameters<typeof Queue>[0]}/>),'a newer one took its place').not.toContain('giọng đang có');
   const failed=fit('failed','INVALID_AUDIO: x');expect(failed).toContain('Không bản thu nào nghe được. Hãy thêm bản thu khác.');expect(failed).toContain('Vang đọc bằng giọng đang có.');
  });
 });
