@@ -25,9 +25,10 @@ uuid = { version = "1", features = ["v4"] }
 # The reqwest the updater already pulls (src-tauri/Cargo.lock), with ring and the Windows certificate store and proxy settings.
 reqwest = { version = "=0.13.5", default-features = false, features = ["blocking", "rustls-no-provider", "system-proxy"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
-# The TTS front end, pinned as in spike S2 (row P1: 30,992/30,992 lines identical to Python): the sea_g2p 0.10.0 wheel's commit and the
-# tokenizers 0.23.3 tag, with fancy-regex instead of the wheel's Oniguruma (319,166 fuzz inputs identical).
-sea-g2p-rs = { git = "https://github.com/pnnbao97/sea-g2p", rev = "dae5ca83ea45f356c43bdb70a1bcd42e8729ff16", default-features = false }
+# The TTS front end: sea-g2p v0.13.1 (row P1 compares it with that version's wheel, parity/tts/sea-g2p.txt) and the tokenizers 0.23.3
+# tag, with fancy-regex instead of the wheel's Oniguruma (319,166 fuzz inputs identical). The runtime's Python package stays at 0.10.0;
+# its dictionary, which this crate reads, is the same file in both. A new version: compare the readings first, as for `keep_signs`.
+sea-g2p-rs = { git = "https://github.com/pnnbao97/sea-g2p", rev = "5d805f484a5c4ec1c91b72a3ebcb65f76f64777b", default-features = false }
 tokenizers = { git = "https://github.com/huggingface/tokenizers", tag = "v0.23.3", default-features = false, features = ["fancy-regex"] }
 regex = "1"
 # The STT glue (stt/glue.rs, from spike S4): the log-Mel FFT, and stock C zlib for the compression ratio, which decides the

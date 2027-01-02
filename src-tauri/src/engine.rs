@@ -4,7 +4,7 @@ use std::{fs,io::Write,path::Path};
 
 /// Operations routed to `vang-worker.exe`. An operation of an unreleased bundle is absent, so main stays releasable;
 /// `worker_engines` in the settings can still send a listed operation back to Python.
-pub const RUST_OPS:&[&str]=&["render","download","tts","clone_preview","stt"];
+pub const RUST_OPS:&[&str]=&["render","download","tts","clone_preview","stt","voice_fit"];
 /// The operations a job can run, and so the keys `worker_engines` accepts.
 pub const OPS:&[&str]=&["tts","stt","render","download","clone_preview","separate"];
 /// Exit codes before any `result` or `error` that mean the native worker itself broke: DLL not found, access violation,
@@ -41,8 +41,8 @@ pub fn native_can_run(request:&Value)->bool{
 }
 
 /// A video is drawn, and the author and cover of an audiobook are written, by the native worker alone: whatever the settings say such a
-/// render runs there, and no failure sends it to Python, which would leave them out.
-pub fn native_only(request:&Value)->bool{let p=&request["payload"];request["operation"]=="render"&&(p["format"]=="mp4"||!p["author"].is_null()||!p["cover_path"].is_null())}
+/// render runs there, and no failure sends it to Python, which would leave them out. Only it can make a voice of many recordings.
+pub fn native_only(request:&Value)->bool{let p=&request["payload"];request["operation"]=="voice_fit"||request["operation"]=="render"&&(p["format"]=="mp4"||!p["author"].is_null()||!p["cover_path"].is_null())}
 
 fn cpu()->String{
  let brand=std::env::var("PROCESSOR_IDENTIFIER").unwrap_or_default();

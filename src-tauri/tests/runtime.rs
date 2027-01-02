@@ -1,5 +1,6 @@
 use vang::{store::Store,runtime::{prepare_request,transcript_rows,validate_output}};
 use serde_json::json;
+use sha2::{Digest,Sha256};
 #[test]
 fn stt_resolves_asset_id_and_never_trusts_payload_path(){
  let t=tempfile::tempdir().unwrap();let s=Store::open(t.path()).unwrap();
@@ -39,6 +40,24 @@ fn a_reading_with_an_own_voice_says_where_the_worker_keeps_what_it_made_of_it(){
  let asked=|voice:&str|{let j=s.enqueue("tts",None,json!({"text":"câu","voice_id":voice,"voice_cache":"C:/elsewhere"})).unwrap();prepare_request(&s,&j,None).unwrap()["payload"]["voice_cache"].clone()};
  assert_eq!(asked("own"),json!(t.path().join("samples").join(format!("{}.{}.voice",a["id"].as_str().unwrap(),env!("CARGO_PKG_VERSION")))));
  assert!(asked("Hải Đăng").is_null(),"a built-in voice has nothing to work out");
+}
+#[test]
+fn a_voice_is_made_of_all_its_recordings_and_read_with_from_then_on(){
+ let t=tempfile::tempdir().unwrap();let s=Store::open(t.path()).unwrap();let pack=s.models.join("vieneu-v3");std::fs::create_dir_all(&pack).unwrap();std::fs::write(pack.join("installed.json"),"pack").unwrap();
+ let ids:Vec<_>=(0..3).map(|i|{let p=t.path().join(format!("{i}.wav"));std::fs::write(&p,format!("RIFF000{i}WAVE")).unwrap();s.import_asset(&p).unwrap()["id"].clone()}).collect();
+ s.save_voice(json!({"id":"own","name":"own","kind":"reference","reference_asset_id":ids[1],"more_asset_ids":[ids[0],ids[2]],"consent":true})).unwrap();
+ let fit=s.enqueue("voice_fit",None,json!({"voice_id":"own","name":"own"})).unwrap();let r=prepare_request(&s,&fit,None).unwrap();
+ assert_eq!(r["operation"],"voice_fit");assert!(vang::engine::native_only(&r),"Python cannot make one");
+ assert_eq!(r["payload"]["recordings"].as_array().unwrap().iter().map(|r|r["id"].clone()).collect::<Vec<_>>(),[&ids[1],&ids[0],&ids[2]].map(Clone::clone));
+ assert!(r["payload"]["recordings"][0]["path"].as_str().is_some_and(|p|std::path::Path::new(p).is_file()));
+ assert_eq!(prepare_request(&s,&json!({"id":"x","kind":"voice_fit","payload":{"voice_id":"Hải Đăng"}}),None).unwrap_err(),"VOICE_NOT_FOUND");
+ // A short reading that is asked for meanwhile goes first.
+ let tts=s.enqueue("tts",None,json!({"text":"câu","voice_id":"own"})).unwrap();assert_eq!(s.claim_next().unwrap().unwrap()["id"],tts["id"]);
+ let kept=||prepare_request(&s,&tts,None).unwrap()["payload"]["voice_cache"].as_str().unwrap().to_string();let lead=kept();
+ let made=t.path().join("made");let body=[1u8;64];std::fs::write(&made,[&Sha256::new().chain_update("pack").chain_update(body).finalize()[..],&body].concat()).unwrap();
+ s.set_fitted("own",vang::fitted::record(&made,&json!([{"id":ids[0],"used":true}])).unwrap()).unwrap();
+ assert_ne!(kept(),lead);assert_eq!(std::fs::read(kept()).unwrap(),std::fs::read(&made).unwrap());
+ std::fs::write(pack.join("installed.json"),"another pack").unwrap();assert_eq!(kept(),lead,"it reads from the first recording until the voice is made again");
 }
 #[cfg(windows)] #[test]
 fn a_voice_sample_without_sound_says_so_and_leaves_nothing_behind(){

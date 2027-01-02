@@ -28,10 +28,13 @@ def main():
     ap.add_argument('--corpus', required=True)
     ap.add_argument('--model', required=True)
     ap.add_argument('--out', required=True)
+    ap.add_argument('--sea-g2p', help='folder with the sea-g2p wheel of the version Cargo.toml pins (tts/sea-g2p.txt), instead of the runtime\'s 0.10.0')
     args = ap.parse_args()
     for k in ('HF_HUB_OFFLINE', 'TRANSFORMERS_OFFLINE', 'HF_HUB_DISABLE_TELEMETRY'):
         os.environ[k] = '1'
     sys.path.insert(0, str(WORKER))
+    if args.sea_g2p:
+        sys.path.insert(0, args.sea_g2p)
     import main as worker
     import numpy as np
     from tokenizers import Tokenizer

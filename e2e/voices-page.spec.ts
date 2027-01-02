@@ -96,7 +96,7 @@ test('a file that arrives during a trial silences it, and files for a voice that
  await voices(page,{hold:true});await page.getByLabel('Cho giọng này đọc thử câu của bạn').press('Enter');await expect(button(page,'Đang đọc thử… Bỏ')).toBeVisible();
  const list=page.getByRole('list',{name:'Các bản thu'}).getByRole('listitem');await drop(page,...'abcd'.split('').map(x=>`C:\\${x}.m4a`));await expect(list).toHaveCount(4);
  await page.evaluate(()=>(window as any).__speak());await page.waitForTimeout(150);expect(await played(page)).toEqual([]);
- await button(page,'Tất cả giọng').click();await drop(page,'C:\\e.m4a','C:\\f.m4a');await expect(list).toHaveCount(5);await expect(page.getByText('Một giọng nhận nhiều nhất 5 bản thu, phần còn lại được bỏ qua.')).toBeVisible();
+ await button(page,'Tất cả giọng').click();await drop(page,...Array.from({length:17},(_,i)=>`C:\\e${i}.m4a`));await expect(list).toHaveCount(20);await expect(page.getByText('Một giọng nhận nhiều nhất 20 bản thu, phần còn lại được bỏ qua.')).toBeVisible();
 });
 test('a voice that waits goes back to the form of one recording when the others were deleted',async({page})=>{
  await voices(page);await drop(page,'C:\\mẹ.m4a','C:\\AN222.m4a');await expect(page.getByRole('list',{name:'Các bản thu'}).getByRole('listitem')).toHaveCount(2);await button(page,'Tất cả giọng').click();

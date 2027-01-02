@@ -41,7 +41,7 @@ test('a picked file is cleaned at once, heard on request, and makes a voice that
  await expect(page.getByRole('heading',{name:'Giọng kể',level:2})).toBeVisible();await expect(page.getByText('Đã thêm giọng Giọng kể.')).toBeVisible();await expect(page.locator('.stage-actions .sound')).toBeFocused();
  const [{voice}]=await calls(page,'save_voice');expect(voice).toMatchObject({name:'Giọng kể',kind:'reference',reference_asset_id:'a1',consent:true});
  expect(await calls(page,'read_speak')).toEqual([{texts:['Xin chào, đây là giọng của tôi. Bạn cứ đưa chữ, tôi sẽ đọc.'],voiceId:voice.id}]);await expect.poll(async()=>(await played(page)).at(-1)).toMatch(/^blob:/);
- expect(await calls(page,'enqueue_job')).toHaveLength(1);
+ await expect.poll(async()=>(await calls(page,'enqueue_job')).map((a:any)=>[a.kind,a.payload.voice_id])).toEqual([['clone_preview',undefined],['voice_fit',voice.id]]);
  await page.getByRole('button',{name:/^Tạo giọng/}).click();await expect(name).toHaveValue('');await expect(button(page,'Chọn tệp có sẵn')).toBeVisible(); // the next one starts empty
 });
 

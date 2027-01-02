@@ -4,7 +4,7 @@ import {jobPart,jobProgressLabel} from './domain';
 import {Empty,IconButton} from './ui';
 import type {Job,ModelInfo} from './types';
 const statusLabel:Record<Job['status'],string>={queued:'Đang chờ',running:'Đang làm',succeeded:'Xong',failed:'Lỗi',cancelled:'Đã hủy',interrupted:'Gián đoạn'};
-const kinds:Record<string,string>={tts:'Tạo giọng',stt:'Chép lời',render:'Lưu tệp',clone_preview:'Làm sạch mẫu giọng',separate:'Tách nhạc nền'};
+const kinds:Record<string,string>={tts:'Tạo giọng',stt:'Chép lời',render:'Lưu tệp',clone_preview:'Làm sạch mẫu giọng',separate:'Tách nhạc nền',voice_fit:'Nâng cấp giọng'};
 /** Everything the app is working on or has done, newest first. `checking`: this download only re-checks an installed package. */
 export function Queue({title,jobs,models,checking,waiting,failed,batchReady,onClose,onRefresh,onSaveBatch,onCancelWaiting,onRemake,onCancel,onRetry,onApply,onOpen,onSave}:{title:string;jobs:Job[];models:ModelInfo[];checking:(j:Job)=>boolean;waiting:number;failed:number;batchReady:boolean;onClose:()=>void;onRefresh:()=>void;onSaveBatch:()=>void;onCancelWaiting:()=>void;onRemake:()=>void;onCancel:(j:Job)=>void;onRetry:(j:Job)=>void;onApply:(j:Job)=>void;onOpen:(j:Job)=>void;onSave:(j:Job)=>void}){
  const about=(j:Job)=>String(j.payload.name??j.payload.text??models.find(m=>m.id===j.payload.model_id)?.name??j.payload.model_id??'').slice(0,120);
