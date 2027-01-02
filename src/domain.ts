@@ -518,10 +518,16 @@ export function otherVoice(segment:Segment,made:ReturnType<typeof madeWith>,stan
 }
 /** What one of the user's own voices reads with now: the start of its made voice, or its recording. The desktop keeps the same with every take (`state` in fitted.rs). */
 export const voiceState=(v:Voice|undefined)=>v?.kind==='reference'?v.fitted?.data.slice(0,16)??v.reference_asset_id:null;
-/** Whether the selected take was read with this voice as it was before it was made better. A take from before this was kept says nothing. */
+/** Whether the selected take was read with this voice as it was before its recordings changed or it was made better. A take from before this was kept says nothing. */
 export function olderVoice(segment:Segment,made:ReturnType<typeof madeWith>,voices:Voice[]):boolean{
  const take=segment.takes.find(t=>t.id===segment.selected_take_id),m=take&&made.get(take.asset_id);if(typeof m?.voice_state!=='string'||m.voice_id!==segment.voice_id)return false;
  const now=voiceState(voices.find(v=>v.id===segment.voice_id));return !!now&&now!==m.voice_state;
+}
+/** The voices these segments are read with in more than one state, so that they can sound uneven. */
+export function mixedVoices(segments:Segment[],made:ReturnType<typeof madeWith>):Set<string|null>{
+ const states=new Map<string|null,Set<unknown>>();
+ for(const s of segments){const take=s.takes.find(t=>t.id===s.selected_take_id),m=take&&made.get(take.asset_id);if(typeof m?.voice_state==='string'&&m.voice_id===s.voice_id)states.set(s.voice_id,(states.get(s.voice_id)??new Set()).add(m.voice_state));}
+ return new Set([...states].flatMap(([voice,all])=>all.size>1?[voice]:[]));
 }
 /** The voices that are being made better, or wait for it: readings with them wait too (`CLAIM_NEXT` in store.rs). */
 export const voicesInWork=(jobs:Job[])=>new Set(jobs.flatMap(j=>j.kind==='voice_fit'&&(j.status==='queued'||j.status==='running')?[j.payload.voice_id as string]:[]));

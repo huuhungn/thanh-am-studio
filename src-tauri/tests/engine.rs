@@ -397,8 +397,9 @@ fn cloned_voices_route_by_reference_format_and_take_checks_run_natively(){
  routed("tts","wav",vec![json!({"text":"câu","reference_asset_id":"REF","check":true})],"rust");
  routed("tts","wav",vec![json!({"text":"câu một"}),json!({"text":"câu hai","check":true})],"rust");
 }
+/// Three recordings a worker and a real FFmpeg can read, each of other sound.
 fn recordings(e:&Env)->Vec<String>{let model=e.store.root.join("models/vieneu-v3");fs::create_dir_all(&model).unwrap();fs::write(model.join("installed.json"),"{}").unwrap();
- (0..3).map(|i|{let f=e.dir.path().join(format!("{i}.wav"));fs::write(&f,format!("RIFF{i}")).unwrap();e.store.import_asset(&f).unwrap()["id"].as_str().unwrap().to_string()}).collect()}
+ (0..3).map(|i|{let f=e.dir.path().join(format!("{i}.wav"));fs::write(&f,[&b"RIFF\x28\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x80\xBB\0\0\0\x77\x01\0\x02\0\x10\0data\x04\0\0\0"[..],&[i,1,0,1]].concat()).unwrap();e.store.import_asset(&f).unwrap()["id"].as_str().unwrap().to_string()}).collect()}
 fn recordings_are_compared_natively_without_a_job_or_a_file_left(){
  let said=json!({"recordings":[{"odd":false,"error":null},{"odd":true,"error":null},{"odd":false,"error":null}],"best":2});
  let e=setup(json!([ok(said.clone())]),json!([]));let ids=recordings(&e);
@@ -434,10 +435,10 @@ fn another_job_goes_before_the_making_of_a_voice_and_a_reading_with_that_voice_a
  let save=|ids:&[String]|e.store.save_voice_to_make(json!({"id":"v-1","name":"v","kind":"reference","reference_asset_id":ids[0],"more_asset_ids":ids[1..],"consent":true})).unwrap();
  let read=|voice:Value|e.store.enqueue("tts",None,json!({"text":"x","voice_id":voice})).unwrap()["id"].as_str().unwrap().to_string();
  let job=|id:&str|e.store.job(id).unwrap();let next=||assert!(e.rt.run_next(&e.store).unwrap());
- save(&ids);let fit=e.store.list_jobs().unwrap()[0]["id"].as_str().unwrap().to_string();let mine=read(json!("v-1"));
- // It runs on while only readings with the voice itself wait, and ends at once for another one.
- let other=thread::scope(|t|{let run=t.spawn(||e.rt.run_next(&e.store));let begun=std::time::Instant::now();while job(&fit)["progress"]!=0.5{assert!(begun.elapsed()<Duration::from_secs(60));thread::sleep(Duration::from_millis(20));}
-  thread::sleep(Duration::from_millis(400));assert_eq!(job(&fit)["status"],"running");let other=read(Value::Null);assert!(run.join().unwrap().unwrap());other});
+ save(&ids);let fit=e.store.list_jobs().unwrap()[0]["id"].as_str().unwrap().to_string();
+ // It ends at once for another job, and the reading with the voice itself waits for it.
+ let (other,mine)=thread::scope(|t|{let run=t.spawn(||e.rt.run_next(&e.store));let begun=std::time::Instant::now();while job(&fit)["progress"]!=0.5{assert!(begun.elapsed()<Duration::from_secs(60));thread::sleep(Duration::from_millis(20));}
+  thread::sleep(Duration::from_millis(400));assert_eq!(job(&fit)["status"],"running");let other=read(Value::Null);assert!(run.join().unwrap().unwrap());(other,read(json!("v-1")))});
  let j=job(&fit);assert_eq!((&j["status"],&j["progress"],&j["error"],&j["gave_way"]),(&json!("queued"),&json!(0),&Value::Null,&json!(1)));
  script(json!([item(0),ok(json!({"count":1}))]));next();assert_eq!([&other,&fit,&mine].map(|i|job(i)["status"].clone()),["succeeded","queued","queued"]);assert!(job(&other)["result"]["voice_state"].is_null());
  script(json!([{"do":"voice"}]));next();assert_eq!([&fit,&mine].map(|i|job(i)["status"].clone()),["succeeded","queued"]);

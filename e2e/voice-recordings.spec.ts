@@ -13,8 +13,8 @@ const mock=()=>{
    case 'get_asset':return asset(args.id);
    case 'match_recordings':return new Promise((ok,no)=>{w.__match=(odd:number[],best:number|null,bad:number[]=[],problems:(string|null)[]=[])=>ok({recordings:args.assetIds.map((_:string,i:number)=>({odd:odd.includes(i),error:bad.includes(i)?'INVALID_AUDIO':null,problem:problems[i]??null})),best});w.__matchFails=()=>no('WORKER_ERROR: x');});
    case 'record_start':return {duration_ms:11000,problem:null,code:null};case 'record_keep':return asset('mic');
-   case 'save_voice':{const ids=(v:any)=>v?[v.reference_asset_id,...v.more_asset_ids??[]].sort().join():'',{id,name}=args.voice; // as the store does: changed recordings have the voice made
-    if(ids((w.__voices??[]).find((v:any)=>v.id===id))!==ids(args.voice))w.__jobs=[{id:'j',kind:'voice_fit',project_id:null,payload:{voice_id:id,name},status:'queued',progress:0,error:null,result:null,created_at:'',updated_at:''}];
+   case 'save_voice':{const ids=(v:any)=>v?[v.reference_asset_id,...v.more_asset_ids??[]].sort().join():'',{id,name,fitted}=args.voice,all=ids(args.voice).split(','); // as the store does: changed recordings have the voice made, unless it was made with a look at them all
+    if(ids((w.__voices??[]).find((v:any)=>v.id===id))!==ids(args.voice)&&!(fitted?.from.every((a:string)=>all.includes(a))&&all.every(a=>fitted.recordings.some((r:any)=>r.id===a))))w.__jobs=[{id:'j',kind:'voice_fit',project_id:null,payload:{voice_id:id,name},status:'queued',progress:0,error:null,result:null,created_at:'',updated_at:''}];
     w.__voices=[args.voice];return args.voice;}
    case 'cancel_job':w.__jobs=w.__jobs.map((j:any)=>({...j,status:'cancelled'}));return null;
    case 'read_speak':callbacks[args.onAudio.id]({index:0,message:new Uint8Array(44).buffer});return null;
@@ -91,7 +91,7 @@ test('a voice of two recordings can go back to one, and one that waits for the v
  // its recording would go for good: that is asked first, and "no" saves nothing
  const asks=(yes:boolean)=>page.evaluate(yes=>{const w=window as any;w.__asked=[];w.confirm=async(m:string)=>{w.__asked.push(m);return yes;};},yes);
  await button(page,'Nâng cấp giọng').click();await answer(page,[],0);await button(page,'Bỏ bản a2.wav').click();await answer(page,[],0);
- await asks(false);await button(page,'Nâng cấp giọng').click();await expect.poll(()=>page.evaluate(()=>(window as any).__asked)).toEqual(['Bỏ 1 bản thu khỏi giọng “Mẹ”? Bản ghi âm đó cũng bị xóa khỏi Vang và không lấy lại được.']);
+ await asks(false);await button(page,'Nâng cấp giọng').click();await expect.poll(()=>page.evaluate(()=>(window as any).__asked)).toEqual(['Bỏ 1 bản thu khỏi giọng “Mẹ”? Bản ghi âm đó cũng bị xóa khỏi Vang và không lấy lại được, trừ khi một dự án hay bản chép lời còn dùng.']);
  expect(await calls(page,'save_voice')).toEqual([]);
  await asks(true);await button(page,'Nâng cấp giọng').click();
  await expect.poll(async()=>(await calls(page,'save_voice')).map((a:any)=>[a.voice.reference_asset_id,a.voice.more_asset_ids])).toEqual([['a1',undefined]]);
@@ -104,6 +104,26 @@ test('the first recording can be taken out as well, also of a made voice, and on
  await button(page,'Nâng cấp giọng').click();await answer(page,[],0);await button(page,'Bỏ bản a1.wav').click();await answer(page,[],0);await button(page,'Nâng cấp giọng').click();
  await expect.poll(async()=>(await calls(page,'save_voice')).map((a:any)=>[a.voice.reference_asset_id,a.voice.more_asset_ids])).toEqual([['a2',undefined]]);
  expect(await page.evaluate(()=>(window as any).__asked)).toEqual([]);
+});
+
+test('taking out a recording the voice did not use starts nothing, and nothing says that it does',async({page})=>{
+ await page.addInitScript(()=>{const w=window as any;w.__voices=[{id:'me',name:'Mẹ',kind:'reference',reference_asset_id:'a1',more_asset_ids:['a2','a3'],consent:true,engine_voice_id:null,fitted:{from:['a1','a2'],data:'ab'.repeat(40),recordings:[{id:'a1',used:true,why:null},{id:'a2',used:true,why:null},{id:'a3',used:false,why:'other'}]}}];w.confirm=async()=>true;});
+ await page.addInitScript(mock);await page.goto('/');await button(page,'Giọng').click();await page.getByRole('button',{name:/^Mẹ/}).first().click();
+ const without=async(id:string)=>{await button(page,'Nâng cấp giọng').click();await answer(page,[],0);await button(page,`Bỏ bản ${id}.wav`).click();await answer(page,[],0);await button(page,'Nâng cấp giọng').click();},says=(text:string)=>expect(page.getByRole('status').filter({hasText:text})).toBeVisible();
+ await without('a3');await says('Đã lưu giọng Mẹ.');await without('a2');await says('Đang nâng cấp giọng Mẹ.');
+});
+
+test('a recording deleted with a voice leaves the new voice that waits half made, too',async({page})=>{
+ for(const gone of ['taken out','deleted with its voice']){
+  await page.addInitScript(()=>{const w=window as any;w.__voices=[{id:'me',name:'Mẹ',kind:'reference',reference_asset_id:'a1',more_asset_ids:['a2'],consent:true,engine_voice_id:null}];w.confirm=async()=>true;});
+  await page.addInitScript(mock);await page.goto('/');await button(page,'Giọng').click();const fresh=page.getByRole('button',{name:/^Tạo giọng/}),back=button(page,'Tất cả giọng');
+  await fresh.click();await button(page,'Chọn tệp có sẵn').click();await expect(button(page,'Thêm bản thu')).toBeVisible();await back.click();
+  await fresh.click();await expect(button(page,'Thêm bản thu'),'it waits').toBeVisible();await back.click();
+  await page.getByRole('button',{name:/^Mẹ/}).first().click();
+  if(gone==='taken out'){await button(page,'Nâng cấp giọng').click();await answer(page,[],0);await button(page,'Bỏ bản a1.wav').click();await answer(page,[],0);await button(page,'Nâng cấp giọng').click();await expect.poll(async()=>(await calls(page,'save_voice')).length).toBe(1);}
+  else{await button(page,'Xóa giọng Mẹ').click();await expect.poll(async()=>(await calls(page,'delete_voice')).length).toBe(1);}
+  await fresh.click();await expect(button(page,'Chọn tệp có sẵn'),gone).toBeVisible();await expect(button(page,'Thêm bản thu')).toHaveCount(0);
+ }
 });
 
 test('after the upgrade a trial sentence is read anew, not played from before',async({page})=>{
@@ -157,7 +177,7 @@ test('several files picked at once are the recordings of one voice, and the clea
  await expect.poll(async()=>(await calls(page,'enqueue_job')).map((a:any)=>[a.kind,a.payload.asset_id])).toEqual([['clone_preview','a4']]);
 });
 
-const QUIET='Bản thu này rất nhỏ, hãy nói gần micrô hơn rồi thu lại hoặc chọn tệp khác.',CLIPPED='Bản thu này bị rè vì tiếng quá to, hãy giảm âm lượng micrô rồi thu lại hoặc chọn tệp khác.',SHORT='Bản thu này có dưới 3 giây tiếng nói, hãy dùng bản từ 5 giây trở lên.',SILENT='Không nghe thấy tiếng nói trong bản thu này, hãy thu lại hoặc chọn tệp khác.';
+const QUIET='Bản thu này rất nhỏ, hãy nói gần micrô hơn rồi thu lại hoặc chọn tệp khác.',NOISY='Bản thu này có nhiều tiếng ồn, hãy thu lại ở nơi yên tĩnh hơn hoặc chọn tệp khác.',CLIPPED='Bản thu này bị rè vì tiếng quá to, hãy giảm âm lượng micrô rồi thu lại hoặc chọn tệp khác.',SHORT='Bản thu này có dưới 3 giây tiếng nói, hãy dùng bản từ 5 giây trở lên.',SILENT='Không nghe thấy tiếng nói trong bản thu này, hãy thu lại hoặc chọn tệp khác.';
 /** What is wrong with the one recording has a status element of its own, which is there before it says something. */
 const said=(page:Page)=>page.locator('.sample-row [role=status]').nth(1);
 for(const pack of [true,false])test(`one bad file is named beside it, ${pack?'with':'without'} the voice pack, and can be saved all the same`,async({page})=>{
@@ -201,8 +221,9 @@ test('a recording from the microphone is checked without another press',async({p
 test('of several recordings the bad ones are named, in the list and in the line that is read out',async({page})=>{
  await open(page);await two(page);const line=page.locator('.recordings [role=status]');
  await answer(page,[],1,[],['clipped']);await expect(rows(page).nth(0)).toContainText(CLIPPED);await expect(line).toHaveText('1 bản thu bị rè.');
+ await add(page,3);await answer(page,[],2,[],[null,'noisy',null]);await expect(rows(page).nth(1)).toContainText(NOISY);await expect(line).toHaveText('1 bản thu có nhiều tiếng ồn.');
  await expect(said(page),'once is enough').toHaveText('');
- await add(page,3);await answer(page,[1],0,[],['quiet','quiet',null]);
+ await add(page,4);await answer(page,[1],0,[],['quiet','quiet',null,null]);
  await expect(rows(page).nth(0),'the one it reads from can be a bad one').toContainText(QUIET);
  await expect(rows(page).nth(1)).toContainText('Nghe không giống');await expect(rows(page).nth(1)).toContainText(QUIET);await expect(line).toHaveText('1 bản thu nghe không giống các bản kia. 2 bản thu rất nhỏ.');
 });
