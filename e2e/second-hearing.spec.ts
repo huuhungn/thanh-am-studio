@@ -55,7 +55,7 @@ test('a marked word that is right is confirmed on its row, from the keyboard, an
  const row=page.locator('.transcript-row').first(),chip=row.locator('.suspect-chip'),word=(w:string)=>chip.getByRole('button',{name:`“${w}” đúng rồi`}),text=row.getByRole('textbox',{name:/^Lời nói tại/});
  await word('Lan').focus();await page.keyboard.press('Enter');
  await expect(word('Lan')).toHaveCount(0);await expect(word('ba')).toBeFocused();
- await expect(page.getByText('Đã bỏ dấu chưa chắc ở “Lan”.')).toBeVisible();await page.getByRole('button',{name:'Hoàn tác',exact:true}).last().click();
+ await expect(page.locator('.toast').getByText('Đã bỏ dấu chưa chắc ở “Lan”.')).toBeVisible();await page.getByRole('button',{name:'Hoàn tác',exact:true}).last().click();
  await expect(word('Lan')).toBeVisible();
  await chip.getByRole('button',{name:'Đúng hết'}).click();
  await expect(chip).toHaveCount(0);await expect(text).toBeFocused();await expect(text).toHaveValue('Bác Lan trả ba triệu');
