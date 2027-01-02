@@ -5,6 +5,7 @@
 //! Python's own tables ([`super::pyuni`]). Lengths and indices count code points, as Python's `str` does.
 
 use super::pyuni::{self, is_space};
+use super::spoken::{self, spoken};
 use crate::error::{Result, WorkerError};
 use regex::Regex;
 use sea_g2p_rs::lang::vi::resources::{BRAND_NAMES_VI, CURRENCY_KEY, MEASUREMENT_KEY_VI};
@@ -298,8 +299,8 @@ pub fn emotion_split(text: &str) -> Vec<&str> {
 
 /// The normaliser on a text as the app sent it, with the readings of sea-g2p 0.10 that newer versions make worse.
 pub(super) fn normalize(text: &str, norm: &Normalizer, punc_norm: bool) -> String {
-    let text = keep_emphasis(&keep_signs(text)).into_owned();
-    keep_english(&text, normalize_capitals(&text, norm, punc_norm))
+    let text = keep_emphasis(&keep_signs(&spoken(text))).into_owned();
+    spoken::in_vietnamese(&text, |text| keep_english(text, normalize_capitals(text, norm, punc_norm)))
 }
 
 /// The sentences as the normaliser parts them to tell a line in capitals; a quote or a bracket may hold several.
@@ -589,7 +590,7 @@ fn normalize_sentence_keep_cues(sentence: &str, norm: &Normalizer) -> String {
 pub(super) fn normalized_sentences_by_para(text: &str, keep_cues: bool, norm: &Normalizer) -> Vec<Vec<String>> {
     let mut out = Vec::new();
     for para in patterns().newline.split(text).filter(|p| !pyuni::strip(p).is_empty()) {
-        let sentences = split_into_sentences(para);
+        let sentences = split_into_sentences(&spoken(para));
         if sentences.is_empty() {
             continue;
         }
@@ -874,13 +875,13 @@ mod tests {
             ("INBOX ZALO ĐỂ NHẬN VOUCHER", "inbox da lô để nhận voucher"),
             (
                 "Mua ngay. FLASH SALE ZALO PAY + MOMO! Nhanh tay lên.",
-                "mua ngay. ép lờ a ét hát ét a lờ e da lô pay cộng mô mô! nhanh tay lên",
+                "mua ngay. flash sale da lô pay cộng mô mô! nhanh tay lên",
             ),
             ("\"FLASH SALE ZALOPAY! Mua ngay hôm nay.\"", "flash sale da lô pay! mua ngay hôm nay"),
             ("(HIGHLANDS COFFEE. Chi nhánh Quận 1.)", "highlands coffee. chi nhánh quận một"),
             (
                 "\"SALE 50% ZALOPAY! MUA HIGHLANDS COFFEE NGAY!\"",
-                "ét a lờ e năm mươi phần trăm da lô pay! mua highlands coffee ngay!",
+                "sale năm mươi phần trăm da lô pay! mua highlands coffee ngay!",
             ),
             ("__SALE ZALOPAY__", "sale zalopay"),
             ("VNPAY QR", "vê en pay qr"),
@@ -896,7 +897,7 @@ mod tests {
             ("IPHONE 15 _TPHCM_", "iphone mười lăm tphcm"),
             ("_Flash sale_ 50% mua ngay", "flash sale năm mươi phần trăm mua ngay"),
             ("_BEST-SELLER_ 50% mua ngay", "best seller năm mươi phần trăm mua ngay"),
-            ("_Zalo_ 50% mua ngay", "<en>zalo</en> năm mươi phần trăm mua ngay"),
+            ("_Zalo_ 50% mua ngay", "zalo năm mươi phần trăm mua ngay"),
             ("Khuyến mãi _ZALOPAY_ mua ngay", "khuyến mãi zalopay mua ngay"),
             ("IPHONE 15 _256 GB_ GIÁ TỐT", "iphone mười lăm hai trăm năm mươi sáu gb giá tốt"),
             ("_Nguồn: bao.vn/the-thao_", "nguồn, bao chấm vê nờ gạch chéo the gạch nối thao gạch dưới"),
@@ -911,7 +912,7 @@ mod tests {
             ("Open the Zalo Pay app on my phone", "open the <en>zalo</en> <en>pay</en> app on my phone"),
             ("CSKH ZALO", "cskh da lô"),
             ("ZALOPAY TP.HCM", "da lô pay thành phố hồ chí minh"),
-            ("SALE 50% ZALOPAY", "ét a lờ e năm mươi phần trăm da lô pay"),
+            ("SALE 50% ZALOPAY", "sale năm mươi phần trăm da lô pay"),
             ("ZALO.ME/SHOP", "<en>z a l o</en> chấm <en>m e</en> gạch <en>s h o p</en>"),
             ("FLASH SALE SHOPEE", "flash sale shopee"),
             ("Flash sale ZaloPay", "flash sale <en>zalo</en> <en>pay</en>"),
@@ -949,11 +950,11 @@ mod tests {
             ("Áo sơ mi -15 USD", "áo sơ mi mười lăm <en>u s d</en>"),
             ("Màn hình -16:9", "màn hình mười sáu trên chín"),
             ("Lịch: \u{2212} 5-7 người", "lịch, năm đến bảy người"),
-            ("Nghỉ -5' rồi chạy", "nghỉ năm phẩy rồi chạy"),
-            ("Nghỉ -45' rồi chạy", "nghỉ âm bốn mươi lăm phẩy rồi chạy"),
+            ("Nghỉ -5' rồi chạy", "nghỉ năm phút rồi chạy"),
+            ("Nghỉ -45' rồi chạy", "nghỉ bốn mươi lăm phút rồi chạy"),
             ("Sale 10/10 -$5", "sale mười trên mười năm <en>u s d</en>"),
             ("Mở bán -5—10 kg", "mở bán, năm đến mười ki lô gam"),
-            ("Lucretius (98?-55 TCN)", "lucretius, chín mươi tám? năm mươi lăm tê xê nờ"),
+            ("Lucretius (98?-55 TCN)", "lucretius, chín mươi tám? năm mươi lăm trước công nguyên"),
             ("Nước muối 0,9%-10 chai", "nước muối không phẩy chín phần trăm mười chai"),
             ("lịch 1-5 tuần này", "lịch ngày một tháng năm tuần này"),
             ("xuống -5", "xuống âm năm"),
