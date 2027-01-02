@@ -8,7 +8,7 @@ import {hasWords,uid} from './domain';
 import {VoiceFigure} from './figure';
 import {voiceRings} from './mark';
 import {spoken} from './reading';
-import {aloneText,RECORDINGS,Recordings,useMatch} from './Recordings';
+import {aloneText,LEFT_OUT,RECORDINGS,Recordings,useMatch} from './Recordings';
 import type {Match} from './Recordings';
 import {RecordVoice} from './RecordVoice';
 import {IconButton,ReasonButton} from './ui';
@@ -97,8 +97,8 @@ function OwnName({name,onRename}:{name:string;onRename:(name:string)=>void}){
 }
 /** How one of your own voices was made, and the way to make it better. The voice can be used all the while. */
 function Fitted({voice,job,blocked,busy,onImprove,onCancel}:{voice:Voice;job?:Job;blocked:string|null;busy:boolean;onImprove:()=>void;onCancel:()=>void}){
- const all=recordingsOf(voice),made=voice.fitted,used=made?.recordings.filter(r=>r.used).length??0,out=made?made.recordings.length-used:0,at=running(job),percent=Math.round((job?.progress??0)*100);
- return <div className="voice-fit"><p className="hint" role="status">{at?job!.status==='queued'?'Đang chờ đến lượt nâng cấp giọng.':'Đang nâng cấp giọng. Bạn vẫn dùng được giọng này.':job?.status==='failed'?<span className="is-problem">Chưa nâng cấp được: {jobError(job.error??'','voice_fit')}</span>:made&&all.every(a=>made.recordings.some(r=>r.id===a))?`Làm từ ${used} bản thu${out?`, bỏ ${out} bản không dùng được`:''}.`:all.length>1?`Giọng này mới dùng ${made?used:1} trong ${all.length} bản thu.`:'Có thêm bản thu của người này thì giọng giống hơn.'}</p>
+ const all=recordingsOf(voice),made=voice.fitted,used=made?.recordings.filter(r=>r.used).length??0,out=Object.entries(LEFT_OUT).flatMap(([why,word])=>{const n=made?.recordings.filter(r=>r.why===why).length;return n?`${n} bản ${word}`:[];}).join(', '),at=running(job),percent=Math.round((job?.progress??0)*100);
+ return <div className="voice-fit"><p className="hint" role="status">{at?job!.status==='queued'?'Đang chờ đến lượt nâng cấp giọng.':'Đang nâng cấp giọng. Bạn vẫn dùng được giọng này.':job?.status==='failed'?<span className="is-problem">Chưa nâng cấp được: {jobError(job.error??'','voice_fit')}</span>:made&&all.every(a=>made.recordings.some(r=>r.id===a))?`Làm từ ${used} bản thu${out&&`, bỏ ${out}`}.`:all.length>1?`Giọng này mới dùng ${made?used:1} trong ${all.length} bản thu.`:'Có thêm bản thu của người này thì giọng giống hơn.'}</p>
   {at?<><progress max={100} value={percent} aria-label="Nâng cấp giọng"/><button type="button" className="quiet" onClick={onCancel}>Hủy</button></>:<ReasonButton className="quiet" blocked={blocked} disabled={busy} onClick={onImprove}><Plus size={16}/>Nâng cấp giọng</ReasonButton>}</div>;
 }
 /** A sentence of the user's own, read by the voice on stage. */
@@ -146,7 +146,7 @@ function Maker({voices,jobs,ready,pack,busy,playing,hear,quiet,run,refresh,sampl
      {bars.length>0&&<div className="waveform fit" aria-hidden="true">{bars.map((v,i)=><i key={i} style={{height:`${Math.max(4,v*92)}%`}}/>)}</div>}</div>
     {(broken||trouble)&&<p role="alert" className="is-problem"><TriangleAlert size={16}/><span>{broken||trouble}</span>{!unusable&&<button type="button" className="quiet" onClick={()=>void prepare(sample,true,()=>true)}><RotateCcw size={14}/>Thử lại</button>}</p>}</>
    :<p>Thả tệp vào cửa sổ này, hoặc chọn một cách bên dưới. Nhận MP3, M4A, WAV, video và hầu hết tệp ghi âm.</p>}
-   {several&&<Recordings refs={samples} match={match} comparing={comparing} playing={playing} onPlay={a=>void hear(a.id,{kind:'recording',assetId:a.id},60000)} onRemove={drop}/>}
+   {several&&<Recordings refs={samples} made={old?.fitted?.recordings} match={match} comparing={comparing} playing={playing} onPlay={a=>void hear(a.id,{kind:'recording',assetId:a.id},60000)} onRemove={drop}/>}
    {source}<p className="hint">{several?`Các bản thu phải của cùng một người, tối đa ${RECORDINGS} bản. Vang làm giọng từ tất cả và tự bỏ bản nào nghe khác.`:'Mẫu nên rõ, chỉ một người nói, ít nhạc nền và tiếng ồn. Vang tự chọn 8 giây to và liền mạch nhất rồi lọc ồn.'}</p></div>
   <div className="maker-name"><label htmlFor={field}>Tên giọng</label><input id={field} maxLength={170} placeholder="Ví dụ: Giọng kể của tôi" value={name} onChange={e=>change({name:e.target.value})}/></div>
   <label className="check consent"><input ref={agree} type="checkbox" checked={consent} onChange={e=>change({consent:e.target.checked})}/><span>{several?'Tôi có quyền dùng giọng trong các bản thu này.':'Tôi có quyền dùng giọng trong mẫu này.'}</span></label>

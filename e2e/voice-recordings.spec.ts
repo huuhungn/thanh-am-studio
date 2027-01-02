@@ -78,7 +78,8 @@ test('an older voice of one long recording is made again from all of it, without
 test('a made voice says how many recordings it comes from',async({page})=>{
  await page.addInitScript(()=>{const w=window as any,row=(id:string,why:string|null=null)=>({id,used:!why,why});w.__voices=[{id:'me',name:'Mẹ',kind:'reference',reference_asset_id:'a1',more_asset_ids:['a2','a3','a4'],consent:true,engine_voice_id:null,fitted:{from:['a1','a2','a3'],recordings:[row('a1'),row('a2'),row('a3'),row('a4','other')]}}];});
  await page.addInitScript(mock);await page.goto('/');await button(page,'Giọng').click();await page.getByRole('button',{name:/Mẹ/}).first().click();
- await expect(page.locator('.voice-fit')).toContainText('Làm từ 3 bản thu, bỏ 1 bản không dùng được.');
+ await expect(page.locator('.voice-fit')).toContainText('Làm từ 3 bản thu, bỏ 1 bản nghe khác các bản kia.');
+ await button(page,'Nâng cấp giọng').click();await answer(page,[],0);await expect(rows(page).nth(3)).toContainText('Giọng này không dùng bản này: nghe khác các bản kia.');await expect(rows(page).nth(2)).not.toContainText('không dùng');
 });
 
 test('twenty recordings are the most; taking all but one away brings the plain form back',async({page})=>{

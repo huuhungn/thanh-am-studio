@@ -28,10 +28,13 @@ export function matchNote(n:number,match:Match|null,comparing:boolean):string{
  const rows=match?.recordings??[],bad=rows.filter(r=>r.error).length,odd=rows.filter(r=>!r.error&&r.odd).length,poor=Object.entries(PROBLEMS).map(([p,[,word]])=>[rows.filter(r=>!r.error&&r.problem===p).length,word] as const);
  return [bad&&`${bad} bản thu không đọc được.`,odd&&`${odd} bản thu nghe không giống ${n-bad>2?'các ':''}bản kia.`,...poor.map(([k,word])=>k&&`${k} bản thu ${word}.`)].filter(Boolean).join(' ')||(n>1?'Các bản thu nghe giống nhau.':'');
 }
-/** The recordings of one voice: each can be heard and removed. */
-export function Recordings({refs,match,comparing,playing,onPlay,onRemove}:{refs:Asset[];match:Match|null;comparing:boolean;playing:string|null;onPlay:(a:Asset)=>void;onRemove:(a:Asset)=>void}){
- return <div className="recordings">{refs.length>0&&<ul aria-label="Các bản thu">{refs.map((a,i)=>{const row=match?.recordings[i],problem=problemText(match,i),on=playing===a.id;return <li key={a.id}><IconButton label={`${on?'Dừng':'Nghe'} ${a.name}`} icon={on?Square:Play} onClick={()=>onPlay(a)}/>
-   <span><strong>{a.name}</strong>{row?.error?<small className="is-problem">Không đọc được bản thu này. Hãy bỏ nó ra.</small>:<>{row?.odd?<small className="is-problem">Nghe không giống người trong {refs.length>2?'các ':''}bản thu kia.</small>:null}{problem&&<small className="is-problem">{problem}</small>}</>}</span>
+/** Why the last making of a voice left a recording out. */
+export const LEFT_OUT={unreadable:'không mở được',silent:'không có tiếng',other:'nghe khác các bản kia'};
+type Left={id:string;why:keyof typeof LEFT_OUT|null}[];
+/** The recordings of one voice: each can be heard and removed. `made` is what the voice was made of last. */
+export function Recordings({refs,made,match,comparing,playing,onPlay,onRemove}:{refs:Asset[];made?:Left;match:Match|null;comparing:boolean;playing:string|null;onPlay:(a:Asset)=>void;onRemove:(a:Asset)=>void}){
+ return <div className="recordings">{refs.length>0&&<ul aria-label="Các bản thu">{refs.map((a,i)=>{const row=match?.recordings[i],problem=problemText(match,i),why=made?.find(r=>r.id===a.id)?.why,on=playing===a.id;return <li key={a.id}><IconButton label={`${on?'Dừng':'Nghe'} ${a.name}`} icon={on?Square:Play} onClick={()=>onPlay(a)}/>
+   <span><strong>{a.name}</strong>{row?.error?<small className="is-problem">Không đọc được bản thu này. Hãy bỏ nó ra.</small>:<>{row?.odd?<small className="is-problem">Nghe không giống người trong {refs.length>2?'các ':''}bản thu kia.</small>:null}{problem&&<small className="is-problem">{problem}</small>}{why&&!row?.odd&&!problem&&<small>Giọng này không dùng bản này: {LEFT_OUT[why]}.</small>}</>}</span>
    <IconButton label={`Bỏ ${a.name}`} icon={X} onClick={()=>onRemove(a)}/></li>;})}</ul>}
   <p className="hint" role="status">{matchNote(refs.length,match,comparing)}</p></div>;
 }
