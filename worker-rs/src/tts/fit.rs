@@ -9,7 +9,8 @@ use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
 /// The stretches of sound a voice is made of at most, all recordings together: one long recording counts as many short ones.
-const MOST: usize = 50;
+/// Measured: 30 and 50 read no more like the person than 20.
+const MOST: usize = 20;
 
 /// What was made of one stretch of a recording.
 struct Part {
