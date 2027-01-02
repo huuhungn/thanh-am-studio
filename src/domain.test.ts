@@ -1,6 +1,6 @@
 import {describe,it,expect} from 'vitest';
 import {fileName,titleFrom,jsonEqual,matchWords,audiobook,videoTitles,chapterFileName,chapterGroups,dubPlan,dubSummary,dubOverruns,takeTrim,progressLabel,jobProgressLabel,taskbarProgress,parseSubtitles,exportSubtitles,normalizeText,splitText,splitTranscript,mergeTranscript,clipDuration,validateRecipe,ttsTranscript,makeSegment,splitSegment,mergeSegments,restoreSnapshot,addTranscriptRow,validRange,replaceInTranscript,searchParts,suspiciousRows,rowAt,spokenText,insertAtCursor,checkSummary,normalizedParts,transcriptToScript,barState,speakerSlots,scriptChunks,seconds,timestamp} from './domain';
-import {chunkSegments,fuzzyRank,hasWords,naturalGaps,takeSummary} from './domain';
+import {appendSegments,chunkSegments,fuzzyRank,hasWords,naturalGaps,takeSummary} from './domain';
 import type {Project,Take} from './types';
 describe('subtitle and text contracts',()=>{
  it('reads BOM SRT and multiline Vietnamese',()=>{expect(parseSubtitles('\uFEFF1\r\n00:00:01,250 --> 00:00:03,500\r\nXin chào\r\nViệt Nam\r\n')).toMatchObject([{start_ms:1250,end_ms:3500,text:'Xin chào\nViệt Nam'}]);});
@@ -217,15 +217,23 @@ describe('segment split and merge',()=>{
  it('merges keeping the first id, takes and the second gap',()=>{const second={...makeSegment('Hai.'),takes:[take('t2')],gap_ms:700};const m=mergeSegments(seg,second);expect(m).toMatchObject({id:seg.id,text:seg.text+' Hai.',takes:[take('t1')],selected_take_id:'t1',gap_ms:700});});
 });
 describe('natural pauses',()=>{
- const heard=(rows:Parameters<typeof naturalGaps>[0])=>naturalGaps(rows).map(g=>g+160),middle=(a:number[])=>[...a].sort((x,y)=>x-y)[a.length>>1],lines=(f:(i:number)=>string,more={})=>Array.from({length:400},(_,i)=>({text:f(i),speaker:'Người dẫn',...more}));
+ const heard=(rows:Parameters<typeof naturalGaps>[0])=>naturalGaps([...rows,{text:'Hết.',speaker:rows.at(-1)!.speaker}]).slice(0,-1).map(g=>g+160),middle=(a:number[])=>[...a].sort((x,y)=>x-y)[a.length>>1],lines=(f:(i:number)=>string,more={})=>Array.from({length:400},(_,i)=>({text:f(i),speaker:'Người dẫn',...more}));
  it('spread around their median as a person\'s do and never repeat',()=>{const rests=heard(lines(i=>`Đoạn số ${i}.`)),logs=rests.map(r=>Math.log(r/700)),mean=logs.reduce((a,b)=>a+b)/logs.length,spread=Math.sqrt(logs.reduce((a,b)=>a+(b-mean)**2,0)/logs.length);
   expect(Math.abs(mean)).toBeLessThan(0.05);expect(spread).toBeGreaterThan(0.22);expect(spread).toBeLessThan(0.32);
   for(let i=1;i<rests.length;i++)expect(Math.abs(rests[i]-rests[i-1]),`${i}`).toBeGreaterThan(10);
-  expect(new Set(heard(Array(6).fill({text:'Vâng.',speaker:'Lan'}))).size).toBeGreaterThan(1);});
+  const yes=(n:number)=>Array.from({length:n},()=>({text:'Vâng.',speaker:'Lan'}));expect(new Set(heard(yes(12))).size).toBeGreaterThan(5);
+  const talk=lines(i=>i%10<4?'Vâng.':`Câu ${i}.`);expect(heard([...talk.slice(0,20),{text:'Câu mới.',speaker:'Người dẫn'},...talk.slice(20)]).slice(22).filter((r,i)=>r!==heard(talk)[i+21]).length,'an inserted line moves few of the later rests').toBeLessThan(8);});
  it('fit the place they stand at',()=>{const cue={cue_start_ms:0},cut=middle(heard(lines(i=>`câu còn dở ${i}`,cue))),sentence=middle(heard(lines(i=>`Câu ${i}.`,cue))),paragraph=middle(heard(lines(i=>`Câu ${i}.`))),scene=middle(heard(lines(i=>`Câu ${i}.`,{scene:true}))),chapter=middle(heard(lines(i=>`Câu ${i}.`,{chapter:'P1'})));
   expect([cut,sentence,paragraph,scene,chapter]).toEqual([cut,sentence,paragraph,scene,chapter].sort((a,b)=>a-b));expect(chapter/cut).toBeGreaterThan(3);
   const long=`${'từ '.repeat(150)}hết.`;expect(middle(heard(lines(i=>`${i} ${long}`)))).toBeLessThan(600);}); // passages too long to share one are of one paragraph
  it('leave a pause the user wrote as long as it says',()=>{expect(naturalGaps([{text:'Chờ. [nghỉ 2s]',speaker:'A'},{text:'Xong.',speaker:'A'},{text:'[nghỉ 1s] Đi.',speaker:'A'}]).slice(0,2)).toEqual([0,0]);});
+ it('go on with a sentence that was split as with one sentence',()=>{const whole={...makeSegment('Hôm qua tôi đi chợ mua rau về nấu canh cho cả nhà cùng ăn.'),gap_ms:300},[a,b]=splitSegment(whole,'Hôm qua tôi đi chợ'.length);expect(naturalGaps([a,b])).toEqual([a.gap_ms,300]);expect(a.gap_ms).toBeLessThan(400);});
+ it('make the old last rest anew when text follows, unless the user set it',()=>{
+  const old=chunkSegments(scriptChunks('# Một\nCâu một.\nCâu hai.')),more=chunkSegments(scriptChunks('# Hai\nCâu ba.'),old),all=appendSegments(old,more),last=(gap_ms:number,before=old)=>appendSegments([...before.slice(0,-1),{...old.at(-1)!,gap_ms}],more)[before.length-1].gap_ms;
+  expect(old.at(-1)!.gap_ms).toBe(300);expect(all.map(s=>s.gap_ms)).toEqual(naturalGaps(all));expect(all[2].gap_ms).toBeGreaterThan(600);expect(all.slice(0,2)).toEqual(old.slice(0,2));
+  for(const set of [0,299,450,2000])expect(last(set)).toBe(set);
+  expect(last(300,old.map(s=>({...s,gap_ms:300})))).toBe(300); // the whole text rests evenly
+  expect(appendSegments([],more)).toEqual(more);expect(appendSegments(old,[])).toEqual(old);});
  it('come with the new segments, which keep nothing of a break between scenes',()=>{const [a]=chunkSegments(scriptChunks('Hết cảnh.\n***\nCảnh mới.'));expect('scene' in a).toBe(false);expect(a.gap_ms).toBe(naturalGaps(scriptChunks('Hết cảnh.\n***\nCảnh mới.'))[0]);});
 });
 describe('undo restore',()=>{

@@ -105,6 +105,7 @@ const scenarios:Record<string,(page:Page)=>Promise<void>>={
   await page.getByRole('button',{name:'Đọc bản này'}).click();await expect(page.getByRole('textbox',{name:'Nội dung đoạn 9'})).toBeVisible();
   // Since 2.8 a new segment rests as long as a person would; the fixture's rest 300 ms, which `rest` types for them (an export by cues uses no rest).
   // Since 2.0 each speaker gets a voice of their own; the fixture's segments have the default one, so it is chosen for them here.
+  await pick(page,7);await rest(page); // since 2.8 the old last passage rests anew once others follow it
   for(const n of [8,9]){await pick(page,n);await page.getByRole('combobox',{name:`Giọng đoạn ${n}`}).selectOption('');await rest(page);await row(page,n).hover();await row(page,n).getByRole('button',{name:'Tạo giọng'}).click();await expect(row(page,n).getByRole('button',{name:'Tạo bản đọc mới'})).toBeVisible();}
   await exportOptions(page);await check(page,'Theo mốc phụ đề');await exported(page);
  },

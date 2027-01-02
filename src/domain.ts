@@ -259,20 +259,27 @@ const SPREAD=[559,636,682,717,748,774,799,822,844,866,887,907,928,948,969,989,10
 /** The silence a listener hears, in ms (the median): where a sentence had to be cut, after one, after a paragraph or another speaker's words, after a title, at a break between scenes, before a chapter. */
 const REST={cut:300,sentence:500,paragraph:700,title:1000,scene:1200,chapter:1500};
 export const EDGES_MS=160; // of that silence, what the two takes bring: 80 ms is kept at each speech edge
-const ENDED=/[.!?…]["'”’)\]]*$/u,marksOut=(s:string)=>s.replace(PAUSE_MARK,'\0').trim();
+const ENDED=/[.!?…]["'”’)\]]*$/u,MARK_LAST=/\0[\s.!?…,;:"'”’)\]]*$/u,marksOut=(s:string)=>s.normalize('NFC').replace(PAUSE_MARK,'\0').trim();
 interface Said {text:string;speaker:string;chapter?:string|null;scene?:boolean;cue_start_ms?:number|null;goes_on?:boolean}
-/** A natural `gap_ms` after each of `rows`, which follow each other. It depends on the words alone, so the same text always rests the same. Two rows are of one paragraph when they would not have fitted into one passage, when they come from subtitles, or when the caller says so (`goes_on`). Next to a pause mark it is 0: the pause is as long as the user wrote. */
+/** A natural `gap_ms` after each of `rows`, which follow each other. It depends on the words alone, so the same text always rests the same. Two rows are of one paragraph when they would not have fitted into one passage, when they come from subtitles, when the second goes on with a small letter in the middle of a sentence, or when the caller says so (`goes_on`): two sentences of a passage that was split look like two paragraphs later. Next to a pause mark it is 0: the pause is as long as the user wrote. After the last row it is the 300 ms it always was. */
 export function naturalGaps(rows:readonly Said[]):number[]{
- let last=-9;
- return rows.map((a,i)=>{const b=rows[i+1];if(marksOut(a.text).endsWith('\0')||b&&marksOut(b.text).startsWith('\0'))return 0;
-  const same=!!b&&a.speaker===b.speaker&&(a.goes_on||a.cue_start_ms!=null||a.text.length+1+b.text.split(SENTENCE_END)[0].length>500);
-  const rest=b?.chapter?REST.chapter:a.scene?REST.scene:a.chapter&&a.chapter===a.text?REST.title:!same?REST.paragraph:ENDED.test(a.text.trim())?REST.sentence:REST.cut;
-  let h=0x811c9dc5;const key=`${a.text}\n${b?.text??''}`;for(let k=0;k<key.length;k++)h=Math.imul(h^key.charCodeAt(k),0x01000193);
+ let last=-9;const seen=new Map<string,number>();
+ return rows.map((a,i)=>{const b=rows[i+1];if(MARK_LAST.test(marksOut(a.text))||b&&marksOut(b.text).startsWith('\0'))return 0;if(!b)return 300;
+  const ended=ENDED.test(a.text.trim()),same=a.speaker===b.speaker&&(a.goes_on||a.cue_start_ms!=null||!ended&&/^\s*\p{Ll}/u.test(b.text)||a.text.length+1+b.text.split(SENTENCE_END)[0].length>500);
+  const rest=b.chapter?REST.chapter:a.scene?REST.scene:a.chapter&&a.chapter===a.text?REST.title:!same?REST.paragraph:ended?REST.sentence:REST.cut;
+  const pair=`${a.text}\n${b.text}`,again=seen.get(pair)??0,key=again?`${pair}\n${again}`:pair;seen.set(pair,again+1); // the same two lines again rest for another time
+  let h=0x811c9dc5;for(let k=0;k<key.length;k++)h=Math.imul(h^key.charCodeAt(k),0x01000193);
   let step=(h^(h>>>16))&31;if(Math.abs(step-last)<3)step=(step+11)&31;last=step; // never the same rest twice in a row
   return Math.round(rest*SPREAD[step]/1000)-EDGES_MS;});
 }
-/** New segments of the chunks of a text, with natural pauses between them. */
-export function chunkSegments<T extends Said>(chunks:readonly T[]):Segment[]{const gaps=naturalGaps(chunks);return chunks.map(({scene:_,...c},i)=>({...makeSegment(c.text),...c,gap_ms:gaps[i]}));}
+/** New segments of the chunks of a text, with natural pauses between them, to stand after the segments `old`. */
+export function chunkSegments<T extends Said>(chunks:readonly T[],old:readonly Segment[]=[]):Segment[]{const gaps=naturalGaps([...old,...chunks]).slice(old.length);return chunks.map(({scene:_,...c},i)=>({...makeSegment(c.text),...c,gap_ms:gaps[i]}));}
+/** `old` and then `added`. The last old segment had nothing after it, so its rest is worked out again, but only when it is still the one it got for that: not one the user typed, nor one that is the same as the rest before it, where the whole text rests evenly. */
+export function appendSegments(old:readonly Segment[],added:readonly Segment[]):Segment[]{
+ const n=old.length-1,last=old[n],all=[...old,...added];
+ if(last&&added.length&&last.gap_ms===naturalGaps([last])[0]&&old[n-1]?.gap_ms!==last.gap_ms)all[n]={...last,gap_ms:naturalGaps(all)[n]};
+ return all;
+}
 // A line "Tên: lời" or "[Tên]: lời" names its speaker. The name is at most 30 characters with no digits or URL (so "8:30" and "http://…" are not labels),
 // except the app's own "Người 2: …", which a TXT export of a transcript with speakers writes: in either Unicode spelling and only with a
 // space after the colon, so "Người 8:30 sáng" stays text.

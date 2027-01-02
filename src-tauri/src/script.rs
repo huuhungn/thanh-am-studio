@@ -237,11 +237,13 @@ pub fn chunks(text:&str,book:bool)->Vec<Chunk>{
 const SPREAD:[u32;32]=[559,636,682,717,748,774,799,822,844,866,887,907,928,948,969,989,1011,1032,1055,1078,1102,1128,1155,1184,1216,1251,1291,1338,1394,1466,1572,1789];
 /// `naturalGaps` of src/domain.ts, where the rule is explained: the `gap_ms` after each chunk.
 pub fn natural_gaps(rows:&[Chunk])->Vec<u32>{
- let marks_out=|s:&str|trim(&put(pause(),s,"\0")).to_string();let mut last=-9i32;
- rows.iter().enumerate().map(|(i,a)|{let b=rows.get(i+1);if marks_out(&a.text).ends_with('\0')||b.is_some_and(|b|marks_out(&b.text).starts_with('\0')){return 0}
-  let same=b.is_some_and(|b|a.speaker==b.speaker&&len(&a.text)+1+len(sentence_end().find(&b.text).map_or(b.text.as_str(),|m|&b.text[..m.start()]))>MAX);
-  let rest=if b.is_some_and(|b|b.chapter.is_some()){1500}else if a.scene{1200}else if a.chapter.as_deref()==Some(a.text.as_str()){1000}else if !same{700}else if has(re!("u",r#"[.!?…]["'”’)\]]*$"#),trim(&a.text)){500}else{300};
-  let h=a.text.encode_utf16().chain([10]).chain(b.map_or("",|b|b.text.as_str()).encode_utf16()).fold(0x811c_9dc5u32,|h,c|(h^u32::from(c)).wrapping_mul(0x0100_0193));
+ let marks_out=|s:&str|trim(&put(pause(),&nfc(s),"\0")).to_string();let (mut last,mut seen)=(-9i32,std::collections::HashMap::new());
+ rows.iter().enumerate().map(|(i,a)|{let b=rows.get(i+1);if has(re!("u",r#"\x00[\s.!?…,;:"'”’)\]]*$"#),&marks_out(&a.text))||b.is_some_and(|b|marks_out(&b.text).starts_with('\0')){return 0}
+  let Some(b)=b else{return 300};let ended=has(re!("u",r#"[.!?…]["'”’)\]]*$"#),trim(&a.text));
+  let same=a.speaker==b.speaker&&(!ended&&has(re!("u",r"^\p{Ll}"),trim(&b.text))||len(&a.text)+1+len(sentence_end().find(&b.text).map_or(b.text.as_str(),|m|&b.text[..m.start()]))>MAX);
+  let rest=if b.chapter.is_some(){1500}else if a.scene{1200}else if a.chapter.as_deref()==Some(a.text.as_str()){1000}else if !same{700}else if ended{500}else{300};
+  let again=seen.entry((&a.text,&b.text)).or_insert(0);let nth=if *again>0{format!("\n{again}")}else{String::new()};*again+=1;
+  let h=a.text.encode_utf16().chain([10]).chain(b.text.encode_utf16()).chain(nth.encode_utf16()).fold(0x811c_9dc5u32,|h,c|(h^u32::from(c)).wrapping_mul(0x0100_0193));
   let mut step=((h^(h>>16))&31) as i32;if (step-last).abs()<3{step=(step+11)&31;}last=step;
   (rest*SPREAD[step as usize]+500)/1000-160}).collect()
 }
