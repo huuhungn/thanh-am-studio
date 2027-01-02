@@ -5,12 +5,13 @@ use std::{os::windows::fs::OpenOptionsExt, fs, io::{Read, Write}, path::{Path, P
 use vang::{store::{Store, MAX_RECORDINGS}, voicefile::{export, import, MAX_BYTES}};
 use zip::{write::SimpleFileOptions, ZipArchive, ZipWriter};
 
-struct Pc { dir: tempfile::TempDir, store: Store }
+/// The store goes first: Windows keeps a folder whose database is open.
+struct Pc { store: Store, dir: tempfile::TempDir }
 
 fn pc() -> Pc {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(&dir.path().join("data")).unwrap();
-    Pc { dir, store }
+    Pc { store, dir }
 }
 
 impl Pc {
