@@ -1,6 +1,6 @@
 //! In-app updates: check the signed release manifest, download the installer in the background, install on request.
 //! The updater plugin verifies every package against the public key in tauri.conf.json before running it. Workers
-//! need no stopping first: they sit in a kill-on-close job object, so they end with the app when the installer starts.
+//! sit in a kill-on-close job object, so they end with the app when the installer starts; the kept reader, nearly always there, goes first.
 use serde_json::{json,Value};
 use std::{io::Write,path::{Path,PathBuf},sync::Mutex,time::Duration};
 use tauri::{async_runtime::{spawn,JoinHandle},AppHandle,Emitter,Manager,State};
@@ -146,6 +146,7 @@ pub async fn update_install(app:AppHandle,restart:bool,u:State<'_,Updates>)->Res
  // A kept installer that is gone (quarantined, cleaned up) is forgotten, so the next check downloads it again.
  let bytes=std::fs::read(&file).map_err(|e|{if let Ok(mut r)=u.ready.lock(){if r.as_ref().is_some_and(|(_,f)|*f==file){*r=None;}}e.to_string()})?;
  let marker=dir(&app)?.join("installing");std::fs::write(&marker,&update.version).map_err(|e|e.to_string())?;
+ app.state::<crate::AppState>().runtime.let_go();
  update.restart_after_install(restart).install(bytes).map_err(|e|{let _=std::fs::remove_file(&marker);e.to_string()})
 }
 

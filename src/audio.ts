@@ -2,7 +2,7 @@ import {mediaUrl} from './bridge';
 import {validateRecipe} from './domain';
 import type {Recipe} from './domain';
 import type {Segment,Take} from './types';
-let context:AudioContext|undefined;let source:AudioBufferSourceNode|undefined;
+let context:AudioContext|undefined;let source:{stop():void}|undefined;
 // Every stop and every new preview bumps `generation`: a source or a load that belongs to an older one must not touch the dock or start sound.
 let generation=0;
 export function stopPreview(){generation++;source?.stop();source=undefined;}
@@ -15,9 +15,23 @@ export async function preview(path:string,recipe:Recipe,onEnded:()=>void,fromMs=
  const gain=context.createGain();const value=10**(recipe.gain_db/20),now=context.currentTime;
  gain.gain.setValueAtTime(recipe.fade_in_ms&&!fromMs?0:value,now);if(recipe.fade_in_ms&&!fromMs)gain.gain.linearRampToValueAtTime(value,now+recipe.fade_in_ms/1000);
  if(recipe.fade_out_ms){gain.gain.setValueAtTime(value,now+duration-recipe.fade_out_ms/1000);gain.gain.linearRampToValueAtTime(0,now+duration);}
- gain.connect(context.destination);source=context.createBufferSource();source.buffer=buffer;source.connect(gain);source.onended=()=>{gain.disconnect();if(gen===generation)onEnded();};source.start(now,start,duration);
+ gain.connect(context.destination);const node=context.createBufferSource();source=node;node.buffer=buffer;node.connect(gain);node.onended=()=>{gain.disconnect();if(gen===generation)onEnded();};node.start(now,start,duration);
  return keepPeaks(path,peaksOf(buffer));
  }catch(e){if(gen!==generation)return null;throw e;} // an overtaken load that fails must not stop the dock or raise an alert
+}
+/** Plays a take while it is made, `wait` ms from now at the earliest: the result takes its sound bit by bit, and an empty bit after the last. `sound` says that it is heard, from how many ms in; `short` that it stops there because the next bit has not come; `end` that all of it was heard. None is called once a newer preview or a stop came. */
+export function previewComing(gainDb:number,wait:number,on:{sound:(ms:number)=>void;short:(ms:number)=>void;end:()=>void}):(wav:ArrayBuffer)=>void{
+ stopPreview();const gen=generation,ctx=context??=new AudioContext({sampleRate:48000}),gain=ctx.createGain(),live=()=>gen===generation;gain.gain.value=10**(gainDb/20);gain.connect(ctx.destination);source={stop:()=>gain.disconnect()};
+ let at=0,said=0,all=false,last:AudioBufferSourceNode|undefined,turn=ctx.resume().then(()=>{at=ctx.currentTime+wait/1000;});
+ const add=async(wav:ArrayBuffer)=>{
+  if(!live())return;if(!wav.byteLength){all=true;if(!last&&said)on.end();return;}
+  const buffer=await ctx.decodeAudioData(wav);if(!live())return;
+  const node=ctx.createBufferSource(),from=said;node.buffer=buffer;node.connect(gain);at=Math.max(at,ctx.currentTime+.02);node.start(at);
+  if(!last)setTimeout(()=>{if(live())on.sound(from*1000);},(at-ctx.currentTime)*1000);
+  last=node;at+=buffer.duration;said+=buffer.duration;
+  node.onended=()=>{if(last!==node||!live())return;last=undefined;if(all)on.end();else on.short(said*1000);};
+ };
+ return wav=>{turn=turn.then(()=>add(wav)).catch(()=>{if(live()){stopPreview();on.short(said*1000);}});}; // a bit that cannot be played: the finished take goes on from here
 }
 /** 100 waveform bars: the loudest sampled point of each hundredth of the audio. */
 function peaksOf(buffer:AudioBuffer):number[]{const data=buffer.getChannelData(0);const peaks:number[]=[];const stride=Math.max(1,Math.floor(data.length/100));for(let i=0;i<100;i++){let max=0;for(let j=i*stride;j<Math.min((i+1)*stride,data.length);j+=Math.max(1,Math.floor(stride/100)))max=Math.max(max,Math.abs(data[j]));peaks.push(max);}return peaks;}
