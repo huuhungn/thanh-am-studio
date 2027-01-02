@@ -32,7 +32,7 @@ test('without the pack it is offered with its size, and transcribing still works
  await expect(offer(page)).toContainText('77 MB');
  await expect(go(page)).not.toHaveAttribute('aria-disabled','true');
  await go(page).click();await expect.poll(()=>sent(page)).toHaveLength(1);
- expect((await sent(page))[0]).toMatchObject({model_id:'whisper-small',language:'vi',hear:false});
+ const [job]=await sent(page);expect(job).toMatchObject({model_id:'whisper-small',language:'vi'});expect(job).not.toHaveProperty('hear'); // the request of 2.7.0
 });
 test('with the pack nothing is offered and the job asks for both hearings',async({page})=>{
  await open(page,{installed:['vieneu-v3','whisper-small','zipformer-vi']});
