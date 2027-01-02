@@ -20,8 +20,11 @@ use std::time::Instant;
 
 /// Preset sampling temperature of the worker (`PRESET_TEMPERATURE`).
 pub const PRESET_TEMPERATURE: f64 = 0.5;
-/// Sampling temperature of a cloned voice: the worker passes none, so `V3TurboVieNeuTTS.infer`'s default applies.
-pub const CLONED_TEMPERATURE: f64 = 0.8;
+/// Sampling temperature of a cloned voice that is read once (`CLONED_TEMPERATURE` of the worker).
+pub const CLONED_TEMPERATURE: f64 = 0.5;
+/// The same when the listeners choose among readings: the engine's default. Cooler readings are better one by one but repeat each
+/// other's mistakes, so the best of them is not.
+pub const CLONED_CHOICE_TEMPERATURE: f64 = 0.8;
 const TOP_K: usize = 25;
 const TOP_P: f64 = 0.95;
 const REP_PEN: f64 = 1.2;

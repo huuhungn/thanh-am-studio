@@ -33,7 +33,9 @@ pub(crate) use clone::py_path;
 use ear::Ear;
 #[cfg(feature = "ct2")]
 pub(crate) use engine::cpu_count;
-use engine::{Aloud, Care, Draws, Engine, Paths, Voice, Vote, CLONED_TEMPERATURE, PRESET_TEMPERATURE};
+use engine::{
+    Aloud, Care, Draws, Engine, Paths, Voice, Vote, CLONED_CHOICE_TEMPERATURE, CLONED_TEMPERATURE, PRESET_TEMPERATURE,
+};
 pub(crate) use exp::{isa, ucrt_log10f, Isa};
 use serde_json::{json, Map, Value};
 use std::cell::Cell;
@@ -212,6 +214,15 @@ fn load_listeners(engine: &Engine, items: &[Value]) -> Result<Option<(Ear, RefCe
 /// Gets each bit of the sound of a take: its file and how many seconds it lasts.
 type Heard<'a> = &'a dyn Fn(&Path, f64);
 
+/// The sampling temperature of a voice, `chosen`: the listeners choose among its readings.
+fn temperature(cloned: bool, chosen: bool) -> f64 {
+    match (cloned, chosen) {
+        (false, _) => PRESET_TEMPERATURE,
+        (true, false) => CLONED_TEMPERATURE,
+        (true, true) => CLONED_CHOICE_TEMPERATURE,
+    }
+}
+
 /// `synth(item)`: one take, or the error to report for it.
 /// With `sound`, the take is heard while it is made: it gets a WAV file for each further bit, the last one before the result. `aloud` of
 /// the item says "take" when the take is kept too: then a doubtful reading is read again after it was heard, for the take alone.
@@ -258,14 +269,14 @@ fn synth(
     let speed = number(Some(&speed_value), "speed", 0.5, 2.0)?;
     let ffmpeg =
         if speed != 1.0 { Some(executable("ffmpeg", item.get("ffmpeg_path").and_then(Value::as_str))?) } else { None };
-    // A cloned voice samples at the engine's default temperature, a preset at the worker's.
-    let (voice, temperature): (&Voice, f64) = match &reference {
-        Some(r) => (clones.voice(engine, r, cache)?, CLONED_TEMPERATURE),
-        None => (engine.voice(item.get("voice_id").filter(|v| truthy(v)))?, PRESET_TEMPERATURE),
+    let careful = asks(item, "careful");
+    let temperature = temperature(reference.is_some(), careful && listeners.is_some());
+    let voice: &Voice = match &reference {
+        Some(r) => clones.voice(engine, r, cache)?,
+        None => engine.voice(item.get("voice_id").filter(|v| truthy(v)))?,
     };
     let (mut pieces, mut unstretched): (Vec<Vec<f32>>, Vec<Vec<f32>>) = (Vec::new(), Vec::new());
     let (mut call, mut reread, mut doubtful, mut misread) = (0, 0, Vec::new(), Vec::new());
-    let careful = asks(item, "careful");
     let mut bits = 0;
     let mut hear = |more: &[f32]| -> Result<()> {
         if let Some(sound) = sound.filter(|_| !more.is_empty()) {
@@ -622,6 +633,15 @@ pub fn voice_match(payload: &Map<String, Value>, progress: &dyn Fn(f64, &str)) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cloned_voice_read_once_is_cooler_than_one_to_choose_from() {
+        assert!(temperature(true, false) < temperature(true, true));
+        assert_eq!([false, true].map(|chosen| temperature(false, chosen)), [PRESET_TEMPERATURE; 2]);
+        let python = include_str!("../../../worker/main.py"); // the fallback reads once, with the same voice
+        assert!(python.contains(&format!("\nCLONED_TEMPERATURE = {CLONED_TEMPERATURE}")));
+        assert!(python.contains(&format!("\nPRESET_TEMPERATURE = {PRESET_TEMPERATURE}")));
+    }
 
     #[cfg(windows)]
     #[test]
