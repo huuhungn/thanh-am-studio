@@ -31,7 +31,7 @@ fn native_reference(path:&Value)->bool{
 /// What the native worker can run of a routed operation: `tts` with only preset voices or references in a proven
 /// format (a batch with one other item runs whole on Python), and `clone_preview` of such a reference. Every
 /// `stt` runs natively, speakers included (`vang-diarize.exe`); a result whose diarization child failed
-/// (`DIARIZE_PROCESS`) reruns on Python (`fallback_reason` in runtime.rs).
+/// (`DIARIZE_PROCESS`) reruns on Python unless it was heard twice (`fallback_reason` in runtime.rs).
 pub fn native_can_run(request:&Value)->bool{
  let p=&request["payload"];
  match request["operation"].as_str().unwrap_or(""){
