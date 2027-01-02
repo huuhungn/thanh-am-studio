@@ -29,7 +29,7 @@ export function matchNote(n:number,match:Match|null,comparing:boolean):string{
  return [bad&&`${bad} bản thu không đọc được.`,odd&&`${odd} bản thu nghe không giống ${n-bad>2?'các ':''}bản kia.`,...poor.map(([k,word])=>k&&`${k} bản thu ${word}.`)].filter(Boolean).join(' ')||(n>1?'Các bản thu nghe giống nhau.':'');
 }
 /** Why the last making of a voice left a recording out. */
-export const LEFT_OUT={unreadable:'không mở được',silent:'không có tiếng',other:'nghe khác các bản kia'};
+export const LEFT_OUT={unreadable:'không mở được',silent:'không có tiếng',other:'nghe như người khác'};
 type Left={id:string;why:keyof typeof LEFT_OUT|null}[];
 /** The recordings of one voice: each can be heard and removed. `made` is what the voice was made of last. */
 export function Recordings({refs,made,match,comparing,playing,onPlay,onRemove}:{refs:Asset[];made?:Left;match:Match|null;comparing:boolean;playing:string|null;onPlay:(a:Asset)=>void;onRemove:(a:Asset)=>void}){

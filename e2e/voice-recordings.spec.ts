@@ -1,11 +1,11 @@
 import {test,expect,type Page} from '@playwright/test';
 // A voice from one to twenty recordings. Tauri is mocked as in record-voice.spec.ts; `match_recordings` stays open until the test answers it.
 const mock=()=>{
- const w=window as any,calls:any[]=[];let picked=0;w.isTauri=true;w.__calls=calls;w.__played=[];w.__models=[{id:'vieneu-v3',name:'Giọng đọc tiếng Việt',engine:'tts',installed:true,revision:'r',license:'Apache-2.0',description:''}];
+ const w=window as any,calls:any[]=[],callbacks:any[]=[];let picked=0;w.isTauri=true;w.__calls=calls;w.__played=[];w.__models=[{id:'vieneu-v3',name:'Giọng đọc tiếng Việt',engine:'tts',installed:true,revision:'r',license:'Apache-2.0',description:''}];
  HTMLMediaElement.prototype.play=function(){w.__played.push(this.src);return Promise.resolve();};HTMLMediaElement.prototype.pause=()=>{};
  const asset=(id:string)=>({id,path:`C:\\assets\\${id}.wav`,name:`bản ${id}.wav`,duration_ms:null,sample_rate:null});
- w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:()=>0,unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},
-  invoke:async(cmd:string,args:any)=>{calls.push({cmd,args});switch(cmd){
+ w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:(f:any)=>callbacks.push(f)-1,unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},
+  invoke:async(cmd:string,args:any)=>{calls.push({cmd,args:cmd==='read_speak'?{texts:args.texts}:args});switch(cmd){
    case 'list_projects':return [];case 'list_jobs':return w.__jobs??[];case 'get_settings':return {dictionary:{}};case 'list_voices':return w.__voices??[];case 'list_models':return w.__models;
    case 'runtime_status':return {python_ready:true,ffmpeg_ready:true,worker_ready:true,python_path:null,ffmpeg_path:null,message:''};
    case 'plugin:dialog|open':return w.__files??'C:\\mẫu.wav';
@@ -13,8 +13,11 @@ const mock=()=>{
    case 'get_asset':return asset(args.id);
    case 'match_recordings':return new Promise((ok,no)=>{w.__match=(odd:number[],best:number|null,bad:number[]=[],problems:(string|null)[]=[])=>ok({recordings:args.assetIds.map((_:string,i:number)=>({odd:odd.includes(i),error:bad.includes(i)?'INVALID_AUDIO':null,problem:problems[i]??null})),best});w.__matchFails=()=>no('WORKER_ERROR: x');});
    case 'record_start':return {duration_ms:11000,problem:null,code:null};case 'record_keep':return asset('mic');
-   case 'save_voice':w.__voices=[args.voice];return args.voice;
-   case 'cancel_job':w.__jobs=[];return null;
+   case 'save_voice':{const ids=(v:any)=>v?[v.reference_asset_id,...v.more_asset_ids??[]].sort().join():'',{id,name}=args.voice; // as the store does: changed recordings have the voice made
+    if(ids((w.__voices??[]).find((v:any)=>v.id===id))!==ids(args.voice))w.__jobs=[{id:'j',kind:'voice_fit',project_id:null,payload:{voice_id:id,name},status:'queued',progress:0,error:null,result:null,created_at:'',updated_at:''}];
+    w.__voices=[args.voice];return args.voice;}
+   case 'cancel_job':w.__jobs=w.__jobs.map((j:any)=>({...j,status:'cancelled'}));return null;
+   case 'read_speak':callbacks[args.onAudio.id]({index:0,message:new Uint8Array(44).buffer});return null;
    default:return null;}}};
 };
 const calls=(page:Page,cmd:string)=>page.evaluate(c=>(window as any).__calls.filter((x:any)=>x.cmd===c).map((x:any)=>x.args),cmd);
@@ -25,6 +28,9 @@ const open=async(page:Page)=>{await page.addInitScript(mock);await page.goto('/'
 const agree=(page:Page)=>page.getByRole('checkbox',{name:'Tôi có quyền dùng giọng trong các bản thu này.'});
 const add=async(page:Page,n:number)=>{await button(page,'Thêm tệp').click();await expect(rows(page)).toHaveCount(n);};
 const two=async(page:Page)=>{await button(page,'Chọn tệp có sẵn').click();await button(page,'Thêm bản thu').click();await add(page,2);};
+
+/** What the page itself asks to have made. */
+const made=async(page:Page)=>(await calls(page,'enqueue_job')).filter((a:any)=>a.kind==='voice_fit').map((a:any)=>a.payload);
 
 test('one recording stays the plain form and is saved without the new field',async({page})=>{
  await open(page);await expect(button(page,'Thêm bản thu')).toHaveCount(0);
@@ -50,21 +56,24 @@ test('the recording most like the others leads the voice, a stranger is named, a
  await button(page,'Thêm giọng').click();
  await expect.poll(async()=>(await calls(page,'save_voice')).map((a:any)=>[a.voice.reference_asset_id,a.voice.more_asset_ids,a.voice.consent])).toEqual([['a3',['a1','a2'],true]]);
  await expect(rows(page)).toHaveCount(0);
- const id=(await calls(page,'save_voice'))[0].voice.id;await expect.poll(async()=>(await calls(page,'enqueue_job')).filter((a:any)=>a.kind==='voice_fit').map((a:any)=>a.payload),'the voice is made of all of them').toEqual([{voice_id:id,name:'Ba'}]);
+ await expect(page.locator('.voice-fit'),'the voice is made of all of them').toContainText('Đang chờ đến lượt nâng cấp giọng.');expect(await made(page),'without the page asking').toEqual([]);
 });
 
 test('a voice there already is made better with more recordings, and can be used and the work stopped meanwhile',async({page})=>{
- await page.addInitScript(()=>{const w=window as any;w.__voices=[{id:'me',name:'Mẹ',kind:'reference',reference_asset_id:'a8',consent:true,engine_voice_id:null,fitted:{from:['a8'],recordings:[{id:'a8',used:true,why:null}]}}];});
+ await page.addInitScript(()=>{const w=window as any;w.__voices=[{id:'me',name:'Mẹ',kind:'reference',reference_asset_id:'a8',consent:true,engine_voice_id:null,fitted:{from:['a8'],data:'ab'.repeat(40),recordings:[{id:'a8',used:true,why:null}]}}];});
  await page.addInitScript(mock);await page.goto('/');await button(page,'Giọng').click();await page.getByRole('button',{name:/Mẹ/}).first().click();
  const fit=page.locator('.voice-fit');await expect(fit).toContainText('Làm từ 1 bản thu.');
  await button(page,'Nâng cấp giọng').click();await expect(page.getByRole('heading',{name:'Nâng cấp giọng'})).toBeFocused();await expect(rows(page)).toHaveCount(1);await answer(page,[],0);
  await expect(button(page,'Nâng cấp giọng')).toHaveAccessibleDescription('Hãy thêm một bản thu khác của người này');
  await add(page,2);await expect(agree(page),'the new one needs the agreement too').not.toBeChecked();await answer(page,[],1);await agree(page).check();await button(page,'Nâng cấp giọng').click();
  await expect.poll(()=>calls(page,'save_voice')).toMatchObject([{voice:{id:'me',name:'Mẹ',kind:'reference',reference_asset_id:'a1',more_asset_ids:['a8'],consent:true}}]);
- await expect.poll(async()=>(await calls(page,'enqueue_job')).filter((a:any)=>a.kind==='voice_fit').map((a:any)=>a.payload)).toEqual([{voice_id:'me',name:'Mẹ'}]);
+ await expect(page.locator('.voice-fit')).toContainText('Đang chờ đến lượt nâng cấp giọng.');expect(await made(page)).toEqual([]);
  await page.evaluate(()=>{(window as any).__jobs=[{id:'j',kind:'voice_fit',project_id:null,payload:{voice_id:'me',name:'Mẹ'},status:'running',progress:.4,error:null,result:null,created_at:'',updated_at:''}];});
- await expect(fit.getByRole('progressbar')).toHaveAttribute('value','40');await expect(fit).toContainText('Bạn vẫn dùng được giọng này.');await expect(button(page,'Đọc thử')).toBeEnabled();
- await fit.getByRole('button',{name:'Hủy'}).click();await expect.poll(()=>calls(page,'cancel_job')).toEqual([{id:'j'}]);await expect(fit).toContainText('Giọng này mới dùng 1 trong 2 bản thu.');
+ await expect(fit.getByRole('progressbar')).toHaveAttribute('value','40');await expect(fit).toContainText('Bài đọc mới bằng giọng này chờ xong rồi mới tạo.');await expect(button(page,'Đọc thử'),'a trial does not wait').toBeEnabled();
+ await fit.getByRole('button',{name:'Hủy'}).click();await expect.poll(()=>calls(page,'cancel_job')).toEqual([{id:'j'}]);await expect(fit).toContainText('Đã hủy nâng cấp. Vang đọc bằng giọng đang có.');await expect(button(page,'Nâng cấp giọng'),'the cancel button is gone').toBeFocused();
+ await page.evaluate(()=>{const w=window as any;w.__jobs=w.__jobs.map((j:any)=>({...j,status:'failed',error:'INVALID_AUDIO: No recording of this voice can be read.'}));});
+ await expect(fit).toContainText('Chưa nâng cấp được: Không bản thu nào nghe được. Hãy thêm bản thu khác. Vang đọc bằng giọng đang có.');
+ await page.evaluate(()=>{(window as any).__jobs=[];});await expect(fit).toContainText('Giọng này mới dùng 1 trong 2 bản thu.');
 });
 
 test('an older voice of one long recording is made again from all of it, without another recording',async({page})=>{
@@ -72,14 +81,47 @@ test('an older voice of one long recording is made again from all of it, without
  await page.addInitScript(mock);await page.goto('/');await button(page,'Giọng').click();await page.getByRole('button',{name:/Mẹ/}).first().click();
  await expect(page.locator('.voice-fit')).toContainText('Có thêm bản thu của người này thì giọng giống hơn.');
  await button(page,'Nâng cấp giọng').click();await answer(page,[],0);await button(page,'Nâng cấp giọng').click();
- await expect.poll(async()=>(await calls(page,'enqueue_job')).filter((a:any)=>a.kind==='voice_fit').map((a:any)=>a.payload)).toEqual([{voice_id:'me',name:'Mẹ'}]);
+ await expect.poll(()=>made(page),'the same recordings again: only this button has them heard once more').toEqual([{voice_id:'me',name:'Mẹ'}]);
+});
+
+test('a voice of two recordings can go back to one, and one that waits for the voice pack says so',async({page})=>{
+ await page.addInitScript(()=>{const w=window as any;w.__voices=[{id:'me',name:'Mẹ',kind:'reference',reference_asset_id:'a1',more_asset_ids:['a2'],consent:true,engine_voice_id:null,fit_due:true}];});
+ await page.addInitScript(mock);await page.goto('/');await button(page,'Giọng').click();await page.getByRole('button',{name:/Mẹ/}).first().click();
+ await expect(page.locator('.voice-fit')).toContainText('Có gói giọng đọc thì Vang làm giọng từ bản thu của bạn.');
+ // its recording would go for good: that is asked first, and "no" saves nothing
+ const asks=(yes:boolean)=>page.evaluate(yes=>{const w=window as any;w.__asked=[];w.confirm=async(m:string)=>{w.__asked.push(m);return yes;};},yes);
+ await button(page,'Nâng cấp giọng').click();await answer(page,[],0);await button(page,'Bỏ bản a2.wav').click();await answer(page,[],0);
+ await asks(false);await button(page,'Nâng cấp giọng').click();await expect.poll(()=>page.evaluate(()=>(window as any).__asked)).toEqual(['Bỏ 1 bản thu khỏi giọng “Mẹ”? Bản ghi âm đó cũng bị xóa khỏi Vang và không lấy lại được.']);
+ expect(await calls(page,'save_voice')).toEqual([]);
+ await asks(true);await button(page,'Nâng cấp giọng').click();
+ await expect.poll(async()=>(await calls(page,'save_voice')).map((a:any)=>[a.voice.reference_asset_id,a.voice.more_asset_ids])).toEqual([['a1',undefined]]);
+});
+
+test('the first recording can be taken out as well, also of a made voice, and one another voice has goes without a question',async({page})=>{
+ await page.addInitScript(()=>{const w=window as any,voice=(id:string,name:string,ids:string[])=>({id,name,kind:'reference',reference_asset_id:ids[0],...ids[1]&&{more_asset_ids:ids.slice(1)},consent:true,engine_voice_id:null});
+  w.__voices=[{...voice('me','Mẹ',['a1','a2']),fitted:{from:['a1','a2'],data:'ab'.repeat(40),recordings:[{id:'a1',used:true,why:null},{id:'a2',used:true,why:null}]}},voice('ba','Ba',['a1'])];w.__asked=[];w.confirm=async(m:string)=>{w.__asked.push(m);return false;};});
+ await page.addInitScript(mock);await page.goto('/');await button(page,'Giọng').click();await page.getByRole('button',{name:/^Mẹ/}).first().click();
+ await button(page,'Nâng cấp giọng').click();await answer(page,[],0);await button(page,'Bỏ bản a1.wav').click();await answer(page,[],0);await button(page,'Nâng cấp giọng').click();
+ await expect.poll(async()=>(await calls(page,'save_voice')).map((a:any)=>[a.voice.reference_asset_id,a.voice.more_asset_ids])).toEqual([['a2',undefined]]);
+ expect(await page.evaluate(()=>(window as any).__asked)).toEqual([]);
+});
+
+test('after the upgrade a trial sentence is read anew, not played from before',async({page})=>{
+ await page.addInitScript(()=>{const w=window as any;w.__voices=[{id:'me',name:'Mẹ',kind:'reference',reference_asset_id:'a1',consent:true,engine_voice_id:null}];
+  w.__jobs=[{id:'j',kind:'voice_fit',project_id:null,payload:{voice_id:'me',name:'Mẹ'},status:'running',progress:.9,error:null,result:null,created_at:'',updated_at:''}];});
+ await page.addInitScript(mock);await page.goto('/');await button(page,'Giọng').click();await page.getByRole('button',{name:/^Mẹ/}).first().click();
+ const trial=page.locator('.trial'),stop=()=>trial.getByRole('button',{name:'Dừng',exact:true}).click(),reads=async()=>(await calls(page,'read_speak')).length;
+ await button(page,'Đọc thử').click();await stop();await button(page,'Đọc thử').click();await stop();expect(await reads(),'the same voice: the sound is still there').toBe(1);
+ await page.evaluate(()=>{const w=window as any;w.__voices=[{...w.__voices[0],fitted:{from:['a1'],data:'cd'.repeat(40),recordings:[{id:'a1',used:true,why:null}]}}];w.__jobs=w.__jobs.map((j:any)=>({...j,status:'succeeded'}));});
+ await expect(page.locator('.voice-fit')).toContainText('Làm từ 1 bản thu.');
+ await button(page,'Đọc thử').click();await expect.poll(reads).toBe(2);
 });
 
 test('a made voice says how many recordings it comes from',async({page})=>{
- await page.addInitScript(()=>{const w=window as any,row=(id:string,why:string|null=null)=>({id,used:!why,why});w.__voices=[{id:'me',name:'Mẹ',kind:'reference',reference_asset_id:'a1',more_asset_ids:['a2','a3','a4'],consent:true,engine_voice_id:null,fitted:{from:['a1','a2','a3'],recordings:[row('a1'),row('a2'),row('a3'),row('a4','other')]}}];});
+ await page.addInitScript(()=>{const w=window as any,row=(id:string,why:string|null=null)=>({id,used:!why,why});w.__voices=[{id:'me',name:'Mẹ',kind:'reference',reference_asset_id:'a1',more_asset_ids:['a2','a3','a4'],consent:true,engine_voice_id:null,fitted:{from:['a1','a2','a3'],data:'ab'.repeat(40),recordings:[row('a1'),row('a2'),row('a3'),row('a4','other')]}}];});
  await page.addInitScript(mock);await page.goto('/');await button(page,'Giọng').click();await page.getByRole('button',{name:/Mẹ/}).first().click();
- await expect(page.locator('.voice-fit')).toContainText('Làm từ 3 bản thu, bỏ 1 bản nghe khác các bản kia.');
- await button(page,'Nâng cấp giọng').click();await answer(page,[],0);await expect(rows(page).nth(3)).toContainText('Giọng này không dùng bản này: nghe khác các bản kia.');await expect(rows(page).nth(2)).not.toContainText('không dùng');
+ await expect(page.locator('.voice-fit')).toContainText('Làm từ 3 bản thu, bỏ 1 bản nghe như người khác.');
+ await button(page,'Nâng cấp giọng').click();await answer(page,[],0);await expect(rows(page).nth(3)).toContainText('Giọng này không dùng bản này: nghe như người khác.');await expect(rows(page).nth(2)).not.toContainText('không dùng');
 });
 
 test('twenty recordings are the most; taking all but one away brings the plain form back',async({page})=>{
