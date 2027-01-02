@@ -139,6 +139,7 @@ fn quotes(text: &mut String) {
                     && next.is_some_and(|c| !c.is_whitespace());
                 out.push(c);
             }
+            '\'' | '’' if digit && strand(&chars, i) => out.push(c),
             '\'' | '’' if digit && single && !word(next) => single = false,
             '\'' | '’' if digit => {
                 let start = out.trim_end_matches(|c: char| c.is_ascii_digit() || ".,-–".contains(c));
@@ -184,6 +185,32 @@ fn feet(chars: &[char], i: usize) -> bool {
     rule!(r#"(?:^|[^\d.,°])[1-9]['’]\d{1,2}["”]"#).is_match(&around)
         || rule!(r#"(?i)\d['’]\s*[x×]\s*\d"#).is_match(&around)
         || rule!(r"(?i)\bcont(?:ainer)?\s+(?:\d+\s*x\s*)?\d+$").is_match(&before)
+}
+
+/// The quote at `i` marks an end of a DNA strand, which the normaliser reads right: "đầu 5' của ADN", "chiều 5'-3'", "5'-OH".
+fn strand(chars: &[char], i: usize) -> bool {
+    let (before, after): (String, String) =
+        (chars[i.saturating_sub(90)..i].iter().collect(), chars[i..].iter().take(90).collect());
+    let Some(lead) =
+        before.strip_suffix(['3', '5']).filter(|s| !s.ends_with(|c: char| c.is_alphanumeric() || ".,".contains(c)))
+    else {
+        return false;
+    };
+    // "3'-5'" may be a time as well ("Nghỉ 3'-5'"), "5'-3'" may not.
+    let pair = rule!(r"^(?:['’]\s*(?:→|->)\s*[35]['’′]|['’]\s*[-–]\s*3['’′])").is_match(&after)
+        || rule!(r"(?:[35]['’′]\s*(?:→|->)\s*|5['’′]\s*[-–]\s*)$").is_match(lead);
+    let end = rule!(r"(?i)(?:^|[^\p{L}])(?:đầu(?: cực)?|đuôi|chiều|hướng)\s+(?:[35]['’′]\s*[-–]\s*)?$").is_match(lead);
+    let start = rule!(r"(?i)\b(?:bắt|ban|hiệp|lần|lúc|trận|buổi|giờ|phút|tuần|mỗi)\s+(?:đầu|chiều)\s+$").is_match(lead);
+    let group =
+        rule!(r"^['’]-(?:OH|P|UTR|cap|[ACGTU]{3,}|(?i:hydroxyl|phosph\p{L}*|triphosph\p{L}*))\b").is_match(&after);
+    let gene = rule!(
+        r"(?i)\b(?:[AD]?[DR]NA|[ct]?ADN|[mtr]?[AR]RN|[mtr]RNA|nucl[eê]\p{L}*|(?:đoạn|cặp) mồi|\p{L}*nuclease|polymerase|mạch (?:khuôn|gốc|mã|bổ sung|mới|đơn|kép))\b"
+    );
+    let time = rule!(
+        r"(?i)\b(?:trong|ủ|nghỉ|chờ|đợi|sau|khoảng|mỗi|thêm|tầm|chừng|gần|hơn|đun|nấu|luộc|hấp|lắc|quay|ly tâm|độ|°C)\s+(?:[35]['’]?\s*[-–]\s*)?$"
+    )
+    .is_match(lead);
+    !time && !start && (pair || end || group || gene.is_match(lead) || gene.is_match(&after))
 }
 
 /// A screen or a pipe, not the end of a quotation whose start is another sign ("... năm 1975\"").
@@ -237,8 +264,12 @@ fn numerals(text: &mut String) {
             .is_match(&c[2]);
         let english = rule!(r"^\s+(?:am|was|will|have|had|can|love|do|did|would|think|know|want|see|say|said|like)\b")
             .is_match(after);
-        (ends && !english && alone(before, "") && (known || ruler.is_match(&near) || place.is_match(&near)))
-            .then(|| format!("{}1", &c[1]))
+        (ends
+            && !english
+            && alone(before, "")
+            && !kings(before, after)
+            && (known || ruler.is_match(&near) || place.is_match(&near)))
+        .then(|| format!("{}1", &c[1]))
     });
     // A single letter counts in a list of numerals that grow: "khóa VIII, IX và X".
     swap(text, rule!(r"[IVX]+(?:(?:,|\s+và|\s+hoặc|\s+hay)\s+[IVX]+)+"), |c, before, after| {
@@ -266,21 +297,37 @@ fn numerals(text: &mut String) {
                 || rule!(r"(?i)\b(?:bệnh nhân|kháng sinh|thuốc|tiêm|truyền|tĩnh mạch)\b").is_match(tail(before)));
         (!word && !vein).then_some(n)
     };
+    let century = rule!(r"(?i)\b(?:thế|thiên niên) k[ỷỉ](?: thứ)?\s+$");
     swap(text, rule!(r"([IVX]+)(?:(\s*[-–—]\s*)([IVX]+))?"), |c, before, after| {
-        if !alone(before, after) {
+        if !alone(before, after) || kings(before, after) {
             return None;
         }
         let (first, second) = (&c[1], c.get(3).map(|m| m.as_str()));
         let Some(second) = second else { return read(first, before, after).map(|n| n.to_string()) };
         let to = if capitals_around(before, after) { "ĐẾN" } else { "đến" };
         match (roman(first), roman(second)) {
+            // Before Christ they fall: "thế kỷ thứ IV-III TCN".
+            (Some(a), Some(b)) if a != b && century.is_match(tail(before)) => Some(format!("{a} {to} {b}")),
             (Some(a), Some(b)) if a < b && first.len() + second.len() > 2 => Some(format!("{a} {to} {b}")),
+            // "thứ 4-3" would be a date.
+            _ if last_word(before) == "thứ" => None,
             _ => {
                 let one = |s: &str| read(s, "", "").map_or(s.to_string(), |n| n.to_string());
                 Some(format!("{}{}{}", one(first), &c[2], one(second)))
             }
         }
     });
+}
+
+/// The match stands in a sentence that only lists foreign names ("Louis XIV, Elizabeth II, Henry VIII"). With figures it would be read in
+/// English; the numerals are read right.
+fn kings(before: &str, after: &str) -> bool {
+    let from = before.rfind(['.', '!', '?', ';', ':', '\n']).map_or(0, |at| at + 1);
+    let to = after.find(['.', '!', '?', ';', ':', '\n']).unwrap_or(after.len());
+    let sentence = format!("{}I{}", &before[from..], &after[..to]);
+    rule!(r"^\s*[A-Z][a-z]+(?: [A-Z][a-z]+)*(?: [IVX]+)?(?:, [A-Z][a-z]+(?: [A-Z][a-z]+)*(?: [IVX]+)?)+\s*$")
+        .is_match(&sentence)
+        && !vietnamese(&sentence)
 }
 
 /// The match stands in a line in capitals: no small letter near it, and a word of two capitals.
@@ -544,7 +591,9 @@ fn amounts(text: &mut String) {
     // With a full stop behind it the amount is taken for a version number ("một chấm hai chín không...").
     swap(text, rule!(r"(\d{1,3}(?:\.\d{3}){2,})\."), |c, before, after| {
         let address = c[1].split('.').count() == 4 && c[1].split('.').all(|n| n.parse::<u16>().is_ok_and(|n| n < 256));
-        (alone(before, "") && !address && !after.starts_with(|c: char| c.is_alphanumeric()))
+        // "Số tài khoản 1.234.567.890."
+        let code = rule!(r"(?i)\b(?:tài khoản|tk|stk|mã|mã số(?: thuế)?|mst|số (?:hợp đồng|hồ sơ|hóa đơn|hoá đơn)|cccd|cmnd|căn cước|bản dựng|phiên bản|build|version|serial|seri|số hiệu|điện thoại|hotline)(?:\s+(?:số|là))*\s*:?\s*$").is_match(tail(before));
+        (alone(before, "") && !address && !code && !after.starts_with(|c: char| c.is_alphanumeric()))
             .then(|| format!("{} .", &c[1]))
     });
     swap(text, rule!(r"(\d)\s?[oº]\s?C\b"), |c, _, after| alone("", after).then(|| format!("{}°C", &c[1])));
@@ -909,6 +958,15 @@ mod tests {
             ("Máy in HP và kem P/S", "Máy in hát pê và kem pê ét"),
             ("Giáo hoàng Phaolô VI", "Giáo hoàng Phaolô 6"),
             ("Thế kỷ XIII-XIV", "Thế kỷ 13 đến 14"),
+            ("Giá hợp đồng 1.290.000.", "Giá hợp đồng 1.290.000 ."),
+            ("Thế kỷ thứ IV-III TCN", "Thế kỷ thứ 4 đến 3 trước Công nguyên"),
+            (
+                "Từ thế kỷ V-IV, thế kỷ II-I và thế kỷ thứ VI-V",
+                "Từ thế kỷ 5 đến 4, thế kỷ 2 đến 1 và thế kỷ thứ 6 đến 5",
+            ),
+            ("Thiên niên kỷ thứ III-II", "Thiên niên kỷ thứ 3 đến 2"),
+            ("Nghỉ 3'-5' rồi chạy", "Nghỉ 3 đến 5 phút rồi chạy"),
+            ("Bắt đầu 5' sau, ủ ADN trong 5' ở 95 độ", "Bắt đầu 5 phút sau, ủ ADN trong 5 phút ở 95 độ"),
             ("THẾ KỶ XVIII - XIX", "THẾ KỶ 18 ĐẾN 19"),
             ("Khóa VIII, IX và X", "Khóa 8, 9 và 10"),
             ("Vua Napoléon I tiến quân", "Vua Napoléon 1 tiến quân"),
@@ -1002,6 +1060,15 @@ mod tests {
     #[test]
     fn leaves_what_two_readers_read_differently() {
         for text in [
+            "Đầu 5' và đầu 3' của ADN.",
+            "Chiều 5'-3' của mạch khuôn.",
+            "Tổng hợp theo chiều 5'→3'",
+            "Đầu 5'-OH, nhóm 5'-hydroxyl và 5'-ATG-3'",
+            "Hoạt tính exonuclease 3'-5′",
+            "Louis XIV, Elizabeth II, Henry VIII, Charles V.",
+            "Số tài khoản 1.234.567.890.",
+            "Mã số: 1.234.567.",
+            "Số hợp đồng 1.234.567.",
             "Hạn mức là 15/10 mmHg",
             "Ngày khám huyết áp là 13/8, cao",
             "Đề 10-5 sau hiệp 1",
