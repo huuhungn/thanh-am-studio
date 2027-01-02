@@ -496,8 +496,21 @@ fn numerals(text: &mut String) {
 /// The match stands in a sentence of foreign names only ("Louis XIV, Elizabeth II, Henry VIII", "Henry VIII, King of England"). With figures
 /// it would be read in English; the numerals are read right.
 fn kings(before: &str, after: &str) -> bool {
-    let from = before.rfind(['.', '!', '?', ':', '\n']).map_or(0, |at| at + 1);
-    let to = after.find(['.', '!', '?', ':', '\n']).unwrap_or(after.len());
+    // This runs for every numeral, so a sentence of more than LONG characters is left out of it.
+    const LONG: usize = 2_000;
+    let (start, end) = (
+        before.char_indices().rev().nth(LONG).map_or(0, |(i, _)| i),
+        after.char_indices().nth(LONG).map_or(after.len(), |(i, _)| i),
+    );
+    let stop = ['.', '!', '?', ':', '\n'];
+    let (from, to) = (before[start..].rfind(stop).map(|at| start + at + 1), after[..end].find(stop));
+    if from.is_none() && start > 0 || to.is_none() && end < after.len() {
+        return false;
+    }
+    let (from, to) = (from.unwrap_or(0), to.unwrap_or(end));
+    if before.len() - from + to > LONG {
+        return false;
+    }
     let sentence = format!("{}I{}", &before[from..], &after[..to]);
     let list =
         rule!(r"^\s*[A-Z][a-z]+(?: [A-Z][a-z]+)*(?: [IVX]+)?(?:[,;] [A-Z][a-z]+(?: [A-Z][a-z]+)*(?: [IVX]+)?)+\s*$");
@@ -1253,6 +1266,14 @@ mod tests {
             ("Từ thứ 2 - thứ 7", "Từ thứ 2 đến thứ 7"),
             ("Mở cửa T2 - T6", "Mở cửa thứ 2 đến thứ 6"),
             ("Ngày uống 2-3 lần", "Ngày uống 2 đến 3 lần"),
+    #[test]
+    fn a_very_long_sentence_of_kings_is_not_searched_for_each() {
+        assert!(kings("Louis XIV, Henry ", ", Louis XIV"));
+        let row = "Louis XIV, ".repeat(4_000);
+        assert!(!kings(&row, ""));
+        assert!(!kings("Louis ", &row));
+    }
+
             ("Đội nhà thắng 3-1", "Đội nhà thắng 3 1"),
             ("Tỷ số 1 - 0", "Tỷ số 1 0"),
             ("Dẫn trước 2-0, thắng 6-4 và 7-5", "Dẫn trước 2 0, thắng 6 4 và 7 5"),
