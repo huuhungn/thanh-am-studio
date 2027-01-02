@@ -3,8 +3,8 @@ import {ArrowLeft,BookOpenText,Check,Download,FolderOpen,LoaderCircle,Pencil,Pla
 import {Channel} from '@tauri-apps/api/core';
 import {version} from '../package.json';
 import {takePeaks} from './audio';
-import {call,desktop,jobError,saveVoice} from './bridge';
-import {hasWords,uid} from './domain';
+import {call,desktop,jobError,saveVoice,FIT_ENDED} from './bridge';
+import {hasWords,uid,voiceState} from './domain';
 import {VoiceFigure} from './figure';
 import {voiceRings} from './mark';
 import {spoken} from './reading';
@@ -53,7 +53,7 @@ export function VoicesPage({chosen,draft,setDraft,kept,uses,dictionary,codeSwitc
  const listen=()=>{giveUp();if(speaking)quiet();else void hear(id,sound,sound?.kind==='clip'?6000:8000);};
  /** The voice reads the sentence: straight from the worker, with no job and nothing kept but the sound, which is there for the next press. */
  async function tryOut(who:string,text:string){
-  giveUp();quiet();const key=`${who}\0${text}`,there=made.current.get(key);if(there){await hear(TRIAL,{kind:'clip',url:there},120000);return;}
+  giveUp();quiet();const key=`${who}\0${voiceState(voices.find(v=>v.id===who))}\0${text}`,there=made.current.get(key);if(there){await hear(TRIAL,{kind:'clip',url:there},120000);return;}
   const mine=turn.current;setMaking(true);
   const end=(said='')=>{if(mine!==turn.current)return false;setMaking(false);setTrouble(said);return true;};
   const onAudio=new Channel<ArrayBuffer>(wav=>{if(!end(wav.byteLength?'':'Câu này chưa có chữ nào đọc được.')||!wav.byteLength)return;const url=URL.createObjectURL(new Blob([wav],{type:'audio/wav'}));made.current.set(key,url);void hear(TRIAL,{kind:'clip',url},120000);});
@@ -61,15 +61,19 @@ export function VoicesPage({chosen,draft,setDraft,kept,uses,dictionary,codeSwitc
   catch(e){const m=message(e);end(m.startsWith('CANCELLED')?'':m.startsWith('MODEL_MISSING')?'Tải gói giọng đọc trước đã.':`Chưa đọc được: ${jobError(m,'tts')}`);}
  }
  function choose(v:Voice){giveUp();setBorn(null);const again=v.id===id&&speaking;setShown(v.id);if(again)quiet();else void hear(v.id,voiceSample(v.id,voices,jobs,version),6000);}
+ /** Takes deleted recordings out of the draft that waits. */
+ const unkeep=(gone:string[])=>{const left=kept.current.samples.filter(s=>!gone.includes(s.id));if(left.length<kept.current.samples.length)kept.current={...kept.current,samples:left,several:left.length>1,consent:false};};
+ /** The recordings that go for good when `v` is saved: no other voice has them. */
+ const losing=(v:Voice)=>{const old=voices.find(o=>o.id===v.id);return old?recordingsOf(old).filter(a=>!recordingsOf(v).includes(a)&&!voices.some(o=>o.id!==v.id&&recordingsOf(o).includes(a))):[];};
  const remove=()=>void run(async()=>{
   if(!voice||!await ask(`Xóa giọng “${voice.name}”? Bản ghi âm của giọng này cũng bị xóa khỏi Vang và không lấy lại được. Những bản đọc đã tạo vẫn còn.`))return;
-  giveUp();quiet();await stopFit(id);await call('delete_voice',{id});const gone=recordingsOf(voice);const left=kept.current.samples.filter(s=>!gone.includes(s.id));if(left.length<kept.current.samples.length)kept.current={...kept.current,samples:left,several:left.length>1,consent:false};setShown(chosen===id?DEFAULT_VOICE:chosen);await refresh();onSaved(`Đã xóa giọng ${voice.name}.`);stage.current?.querySelector<HTMLElement>('.sound')?.focus();});
+  giveUp();quiet();await call('delete_voice',{id});unkeep(recordingsOf(voice));setShown(chosen===id?DEFAULT_VOICE:chosen);await refresh();onSaved(`Đã xóa giọng ${voice.name}.`);stage.current?.querySelector<HTMLElement>('.sound')?.focus();});
  // The two halves of the page replace each other: the focus goes to the heading of the one that came, and back to the card it left from.
  const was=useRef(!!draft);useLayoutEffect(()=>{if(was.current===!!draft)return;was.current=!!draft;if(draft){giveUp();quiet();}if(document.activeElement===document.body||!document.activeElement)document.querySelector<HTMLElement>(draft?'#maker-title':'.voice-new')?.focus();scrollTo(0,0);},[!draft]);
  /** The voice's recordings on the making page: more of them, or the same ones again, make it better. */
  const improve=()=>void run(async()=>{const samples=await Promise.all(recordingsOf(voice!).map(a=>call<Asset>('get_asset',{id:a})));setDraft({id,name:voice!.name,samples,several:true,consent:true});});
  const stopFit=async(v:string)=>{const fit=fitOf(jobs,v);if(running(fit)){await call('cancel_job',{id:fit!.id}).catch(()=>{});await refresh();}};
- const saved=(v:Voice)=>{if(draft?.id){setDraft(null);onSaved(`Đang nâng cấp giọng ${v.name}.`);requestAnimationFrame(()=>stage.current?.querySelector<HTMLElement>('.sound')?.focus());return;}kept.current=NEW_VOICE;setDraft(null);setShown(v.id);setBorn(v.id);onSaved(`Đã thêm giọng ${v.name}.`);requestAnimationFrame(()=>stage.current?.querySelector<HTMLElement>('.sound')?.focus());if(ready)void tryOut(v.id,INTRO);};
+ const saved=async(v:Voice)=>{if(draft?.id){const making=running(fitOf(await call<Job[]>('list_jobs'),v.id));unkeep(losing(v));setDraft(null);onSaved(making?`Đang nâng cấp giọng ${v.name}.`:`Đã lưu giọng ${v.name}.`);requestAnimationFrame(()=>stage.current?.querySelector<HTMLElement>('.sound')?.focus());return;}kept.current=NEW_VOICE;setDraft(null);setShown(v.id);setBorn(v.id);onSaved(`Đã thêm giọng ${v.name}.`);requestAnimationFrame(()=>stage.current?.querySelector<HTMLElement>('.sound')?.focus());if(ready)void tryOut(v.id,INTRO);};
  return <div className={`voices${draft?' is-making':''}`}>
   <section ref={stage} className="voice-stage" aria-label={draft?'Hình của giọng mới':'Giọng đang xem'}>
    <button type="button" className="stage-figure" tabIndex={-1} aria-hidden="true" onMouseDown={e=>e.preventDefault()} disabled={draft?!clean:!sound} onClick={()=>{if(draft)void hear(CLEAN,{kind:'clean',path:String(clean!.result!.path)},60000);else listen();}}>
@@ -83,7 +87,7 @@ export function VoicesPage({chosen,draft,setDraft,kept,uses,dictionary,codeSwitc
     {own&&voice&&<Fitted voice={voice} job={fitOf(jobs,id)} blocked={ready?null:missing} busy={busy} onImprove={improve} onCancel={()=>void run(()=>stopFit(id))}/>}
     {voice&&<Trial blocked={ready?null:missing} making={making} speaking={playing===TRIAL} trouble={trouble} onTry={text=>void tryOut(id,text)} onQuiet={quiet} onStop={giveUp}/>}</>}
   </section>
-  {draft?<Maker {...shared} sample={lead} match={match} comparing={comparing} checking={checking} draft={draft} setDraft={setDraft} onPickSample={onPickSample} onMic={onMic} onSaved={saved} onBack={()=>{quiet();if(!draft.id)kept.current=draft;setDraft(null);}}/>
+  {draft?<Maker {...shared} sample={lead} match={match} comparing={comparing} checking={checking} draft={draft} setDraft={setDraft} onPickSample={onPickSample} onMic={onMic} mayLose={async v=>{const n=losing(v).length;return !n||await ask(`Bỏ ${n} bản thu khỏi giọng “${v.name}”? Bản ghi âm đó cũng bị xóa khỏi Vang và không lấy lại được, trừ khi một dự án hay bản chép lời còn dùng.`);}} onSaved={saved} onBack={()=>{quiet();if(!draft.id)kept.current=draft;setDraft(null);}}/>
   :<section className="voice-library" aria-labelledby="voices-title"><div className="voices-head"><h1 id="voices-title" className="page-title">Giọng</h1>{desktop&&<button type="button" className="quiet" disabled={busy} onClick={onOpenVoice}><FolderOpen size={16}/>Mở tệp giọng</button>}</div>{pack}
    {desktop||voices.length?<Library voices={voices} current={id} playing={playing===TRIAL?id:playing} onPick={choose} onNew={()=>setDraft(kept.current)}/>:<p className="hint">Các giọng chỉ có trong bản cài trên Windows.</p>}</section>}
  </div>;
@@ -95,11 +99,13 @@ function OwnName({name,onRename}:{name:string;onRename:(name:string)=>void}){
  return text===null?<div className="stage-own"><h2 className="stage-name" title={name}>{name}</h2><button ref={pencil} type="button" className="icon-button" aria-label={`Đổi tên giọng ${name}`} title="Đổi tên" onClick={()=>setText(name)}><Pencil size={17}/></button></div>
   :<input className="stage-rename" autoFocus aria-label="Tên mới của giọng" maxLength={170} value={text} onFocus={e=>e.currentTarget.select()} onChange={e=>setText(e.target.value)} onBlur={()=>close(true)} onKeyDown={e=>{if(e.nativeEvent.isComposing)return;if(e.key==='Enter')e.currentTarget.blur();else if(e.key==='Escape'){e.preventDefault();close(false);}}}/>;
 }
-/** How one of your own voices was made, and the way to make it better. The voice can be used all the while. */
+/** How one of your own voices was made, and the way to make it better. */
 function Fitted({voice,job,blocked,busy,onImprove,onCancel}:{voice:Voice;job?:Job;blocked:string|null;busy:boolean;onImprove:()=>void;onCancel:()=>void}){
- const all=recordingsOf(voice),made=voice.fitted,used=made?.recordings.filter(r=>r.used).length??0,out=Object.entries(LEFT_OUT).flatMap(([why,word])=>{const n=made?.recordings.filter(r=>r.why===why).length;return n?`${n} bản ${word}`:[];}).join(', '),at=running(job),percent=Math.round((job?.progress??0)*100);
- return <div className="voice-fit"><p className="hint" role="status">{at?job!.status==='queued'?'Đang chờ đến lượt nâng cấp giọng.':'Đang nâng cấp giọng. Bạn vẫn dùng được giọng này.':job?.status==='failed'?<span className="is-problem">Chưa nâng cấp được: {jobError(job.error??'','voice_fit')}</span>:made&&all.every(a=>made.recordings.some(r=>r.id===a))?`Làm từ ${used} bản thu${out&&`, bỏ ${out}`}.`:all.length>1?`Giọng này mới dùng ${made?used:1} trong ${all.length} bản thu.`:'Có thêm bản thu của người này thì giọng giống hơn.'}</p>
-  {at?<><progress max={100} value={percent} aria-label="Nâng cấp giọng"/><button type="button" className="quiet" onClick={onCancel}>Hủy</button></>:<ReasonButton className="quiet" blocked={blocked} disabled={busy} onClick={onImprove}><Plus size={16}/>Nâng cấp giọng</ReasonButton>}</div>;
+ const all=recordingsOf(voice),made=voice.fitted,used=made?.recordings.filter(r=>r.used).length??0,out=Object.entries(LEFT_OUT).flatMap(([why,word])=>{const n=made?.recordings.filter(r=>r.why===why).length;return n?`${n} bản ${word}`:[];}).join(', '),at=running(job),percent=Math.round((job?.progress??0)*100),box=useRef<HTMLDivElement>(null),held=useRef(false);
+ // The cancel button goes with the job; whoever stood on it goes on from the button that takes its place.
+ useEffect(()=>{if(at||busy||!held.current)return;held.current=false;if(document.activeElement===document.body||!document.activeElement)box.current?.querySelector('button')?.focus();},[at,busy]);
+ return <div className="voice-fit" ref={box}><p className="hint" role="status">{at?job!.status==='queued'?'Đang chờ đến lượt nâng cấp giọng.':'Đang nâng cấp giọng. Bài đọc mới bằng giọng này chờ xong rồi mới tạo.':job?.status==='failed'?<span className="is-problem">Chưa nâng cấp được: {jobError(job.error??'','voice_fit')} {FIT_ENDED}</span>:voice.fit_due?'Có gói giọng đọc thì Vang làm giọng từ bản thu của bạn.':made&&all.every(a=>made.recordings.some(r=>r.id===a))?`Làm từ ${used} bản thu${out&&`, bỏ ${out}`}.`:job?.status==='cancelled'?`Đã hủy nâng cấp. ${FIT_ENDED}`:all.length>1?`Giọng này mới dùng ${made?used:1} trong ${all.length} bản thu.`:'Có thêm bản thu của người này thì giọng giống hơn.'}</p>
+  {at?<><progress max={100} value={percent} aria-label="Nâng cấp giọng"/><button type="button" className="quiet" onFocus={()=>{held.current=true;}} onBlur={e=>{if(e.relatedTarget)held.current=false;}} onClick={onCancel}>Hủy</button></>:<ReasonButton className="quiet" blocked={blocked} disabled={busy} onClick={onImprove}><Plus size={16}/>Nâng cấp giọng</ReasonButton>}</div>;
 }
 /** A sentence of the user's own, read by the voice on stage. */
 function Trial({blocked,making,speaking,trouble,onTry,onQuiet,onStop}:{blocked:string|null;making:boolean;speaking:boolean;trouble:string;onTry:(text:string)=>void;onQuiet:()=>void;onStop:()=>void}){
@@ -120,7 +126,7 @@ function Library({voices,current,playing,onPick,onNew}:{voices:Voice[];current:s
   {!found.length&&narrowed&&<div className="voice-none"><p>Không có giọng nào khớp.</p><button type="button" className="outlined" onClick={()=>{setQuery('');setKind(null);}}>Xem tất cả giọng</button></div>}</>;
 }
 /** Making a voice: a recording, a name and the right to use it. The recording is cleaned at once, so a file that is no good says so here and not at the first reading. */
-function Maker({voices,jobs,ready,pack,busy,playing,hear,quiet,run,refresh,sample,match,comparing,checking,draft,setDraft,onPickSample,onMic,onSaved,onBack}:Shared&{sample:Asset|null;match:Match|null;comparing:boolean;checking:boolean;draft:VoiceDraft;setDraft:React.Dispatch<React.SetStateAction<VoiceDraft|null>>;onPickSample:()=>void;onMic:(level:number|null)=>void;onSaved:(v:Voice)=>void;onBack:()=>void}){
+function Maker({voices,jobs,ready,pack,busy,playing,hear,quiet,run,refresh,sample,match,comparing,checking,draft,setDraft,onPickSample,onMic,mayLose,onSaved,onBack}:Shared&{sample:Asset|null;match:Match|null;comparing:boolean;checking:boolean;draft:VoiceDraft;setDraft:React.Dispatch<React.SetStateAction<VoiceDraft|null>>;onPickSample:()=>void;onMic:(level:number|null)=>void;/** Asks before saving deletes recordings; false when they are to stay. */mayLose:(v:Voice)=>Promise<boolean>;onSaved:(v:Voice)=>Promise<void>;onBack:()=>void}){
  const {samples,several,name,consent}=draft,change=(patch:Partial<VoiceDraft>)=>setDraft(d=>d&&{...d,...patch}),field=useId(),sources=useRef<HTMLDivElement>(null),agree=useRef<HTMLInputElement>(null),full=samples.length===RECORDINGS;
  const job=sample?jobs.find(j=>isPreview(j,sample.id)):undefined,clean=job?.status==='succeeded'&&job.result?.path?String(job.result.path):null,on=playing===CLEAN||!several&&!!sample&&playing===sample.id,[bars,setBars]=useState<number[]>([]),[trouble,setTrouble]=useState(''),warning=several?'':aloneText(match);
  const broken=job?.status==='failed'?jobError(job.error??'','clone_preview'):job?.status==='cancelled'||job?.status==='interrupted'?'Việc làm sạch mẫu đã dừng giữa chừng.':'',unusable=/^(ASSET_NOT_FOUND|SAMPLE_UNREADABLE|INVALID_AUDIO|INPUT_MISSING|WORKER_ERROR: LibsndfileError)/.test(job?.status==='failed'?job.error??'':''),seconds=clean?Number(job?.result?.duration_ms??0)/1000:0;
@@ -131,9 +137,10 @@ function Maker({voices,jobs,ready,pack,busy,playing,hear,quiet,run,refresh,sampl
  },[refresh]);
  useEffect(()=>{if(!sample||!ready||checking)return;let here=true;void prepare(sample,false,()=>here);return()=>{here=false;};},[sample?.id,ready,checking]);
  useEffect(()=>{setBars([]);if(!clean)return;let here=true;void takePeaks(clean).then(b=>{if(here)setBars(b);},()=>{});return()=>{here=false;};},[clean]);
- const old=draft.id?voices.find(v=>v.id===draft.id):undefined,lacks=!sample?'chọn hoặc thu một mẫu giọng':old?.fitted&&samples.length<2?'thêm một bản thu khác của người này':several&&match?.recordings.some(r=>r.error)?'bỏ bản thu không đọc được':unusable?'chọn một tệp khác':!name.trim()?'đặt tên cho giọng':!consent?'xác nhận bạn có quyền dùng giọng này':null;
- const add=()=>void run(async()=>{const voice:Voice={...old??{id:uid(),kind:'reference',engine_voice_id:null},name:name.trim(),reference_asset_id:sample!.id,...samples.length>1&&{more_asset_ids:samples.filter(s=>s!==sample).map(s=>s.id)},consent:true};quiet();const fit=fitOf(jobs,voice.id);if(running(fit))await call('cancel_job',{id:fit!.id}).catch(()=>{});
-  await call('save_voice',{voice});if(ready)await call('enqueue_job',{kind:'voice_fit',projectId:null,payload:{voice_id:voice.id,name:voice.name}});await refresh();onSaved(voice);});
+ const old=draft.id?voices.find(v=>v.id===draft.id):undefined,same=(v:Voice)=>!!old&&recordingsOf(old).sort().join()===recordingsOf(v).sort().join(),lacks=!sample?'chọn hoặc thu một mẫu giọng':old?.fitted&&samples.length<2&&recordingsOf(old).length<2&&old.reference_asset_id===sample.id?'thêm một bản thu khác của người này':several&&match?.recordings.some(r=>r.error)?'bỏ bản thu không đọc được':unusable?'chọn một tệp khác':!name.trim()?'đặt tên cho giọng':!consent?'xác nhận bạn có quyền dùng giọng này':null;
+ const add=()=>void run(async()=>{const {more_asset_ids:_,...kept}:Partial<Voice>=old??{},voice:Voice={id:uid(),kind:'reference',engine_voice_id:null,...kept,name:name.trim(),reference_asset_id:sample!.id,...samples.length>1&&{more_asset_ids:samples.filter(s=>s!==sample).map(s=>s.id)},consent:true};if(!await mayLose(voice))return;quiet();
+  // Recordings that changed have the voice made without asking (`save_voice_to_make`); the same ones only this button makes again.
+  await call('save_voice',{voice});if(ready&&same(voice))await call('enqueue_job',{kind:'voice_fit',projectId:null,payload:{voice_id:voice.id,name:voice.name}});await refresh();await onSaved(voice);});
  const toSources=()=>requestAnimationFrame(()=>sources.current?.querySelector('button')?.focus());
  const drop=(a:Asset)=>{quiet();const left=samples.filter(s=>s!==a);change({samples:left,several:left.length>1});toSources();};
  useEffect(()=>{if(full&&(document.activeElement===document.body||!document.activeElement))agree.current?.focus();},[full]); // the last one takes the buttons that added it away

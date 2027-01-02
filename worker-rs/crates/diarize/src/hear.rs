@@ -1,6 +1,7 @@
-//! `vang-diarize hear <audio.npy> <words.json> <JSON [model_dir, [[start, end], ...]]>`: what the Vietnamese zipformer (a sherpa-onnx
-//! transducer) hears in each piece (sample range) of a float32 16 kHz `.npy`, as `[[{"start", "text", "p"}, ...], ...]`: one list per
-//! piece, each word with its start in seconds from the beginning of the audio and the lowest probability of its tokens.
+//! `vang-diarize hear <audio.npy> <words.json> <pieces.json>`: what the Vietnamese zipformer (a sherpa-onnx transducer) hears in each
+//! piece (sample range) of a float32 16 kHz `.npy`, as `[[{"start", "text", "p"}, ...], ...]`: one list per piece, each word with its
+//! start in seconds from the beginning of the audio and the lowest probability of its tokens. `pieces.json` holds
+//! `[model_dir, [[start, end], ...]]`.
 
 use super::{c_path, export, load_dll, read_npy, sherpa_dir, Fail, Handle, SAMPLE_RATE};
 use serde_json::{json, Value};
@@ -53,6 +54,9 @@ struct Heard {
     durations: *const f32,
     ys_log_probs: *const f32,
 }
+
+/// A shorter piece has no frame for the encoder, which then ends the process. Nobody says a word in it.
+const LEAST: usize = SAMPLE_RATE as usize / 10;
 
 struct Recognizer {
     create: unsafe extern "C" fn(*const RecognizerCfg) -> Handle,
@@ -112,12 +116,58 @@ fn parse_spec(spec: &str, samples: usize) -> Result<(PathBuf, Vec<(usize, usize)
     Ok((PathBuf::from(dir), pieces.collect::<Option<_>>().ok_or_else(bad)?))
 }
 
+/// The words in each piece. `heard` gets the end of each piece that was listened to.
+///
+/// # Safety
+/// `recognizer` is a live handle of `api`.
+unsafe fn listen(
+    api: &Recognizer,
+    recognizer: Handle,
+    audio: &[f32],
+    pieces: &[(usize, usize)],
+    heard: impl Fn(usize),
+) -> Vec<Value> {
+    let mut out = Vec::new();
+    for &(a, b) in pieces {
+        let samples = &audio[a..b];
+        if samples.len() < LEAST {
+            out.push(json!([]));
+            continue;
+        }
+        // SAFETY: the recogniser is live; the stream and its result are used and destroyed once here; arrays are read within `count`.
+        let tokens: Vec<(String, f32, f32)> = unsafe {
+            let stream = (api.stream)(recognizer);
+            (api.accept)(stream, SAMPLE_RATE, samples.as_ptr(), samples.len() as i32);
+            (api.decode)(recognizer, stream);
+            let r = (api.result)(stream);
+            let tokens = r.as_ref().map(|r| {
+                (0..r.count.max(0) as usize)
+                    .map(|i| {
+                        let at = |p: *const f32, none: f32| if p.is_null() { none } else { *p.add(i) };
+                        let token = CStr::from_ptr(*r.tokens_arr.add(i)).to_string_lossy().into_owned();
+                        (token, at(r.timestamps, 0.0), at(r.ys_log_probs, 0.0))
+                    })
+                    .collect()
+            });
+            if !r.is_null() {
+                (api.destroy_result)(r);
+            }
+            (api.destroy_stream)(stream);
+            tokens.unwrap_or_default()
+        };
+        out.push(Value::Array(words(&tokens, a as f64 / f64::from(SAMPLE_RATE))));
+        heard(b);
+    }
+    out
+}
+
 pub fn run(args: &[OsString]) -> Result<(), Fail> {
     let (Some(audio), Some(out_path), Some(spec)) = (args.get(1), args.get(2), args.get(3)) else {
         return Err(Fail::new("IndexError", "list index out of range"));
     };
     let audio = read_npy(Path::new(audio))?;
-    let (model_dir, pieces) = parse_spec(&spec.to_string_lossy(), audio.len())?;
+    let spec = std::fs::read_to_string(spec).map_err(|e| Fail::new("OSError", e))?;
+    let (model_dir, pieces) = parse_spec(&spec, audio.len())?;
     let api = load(&sherpa_dir())?;
     let file = |name: &str| c_path(&model_dir.join(name));
     let (encoder, decoder, joiner, tokens) =
@@ -134,33 +184,8 @@ pub fn run(args: &[OsString]) -> Result<(), Fail> {
     if recognizer.is_null() {
         return Err(Fail::new("RuntimeError", "sherpa-onnx could not load the recogniser"));
     }
-    let mut out = Vec::new();
-    for (a, b) in pieces {
-        let samples = &audio[a..b];
-        // SAFETY: the recogniser is live; the stream and its result are used and destroyed once here; arrays are read within `count`.
-        let heard: Vec<(String, f32, f32)> = unsafe {
-            let stream = (api.stream)(recognizer);
-            (api.accept)(stream, SAMPLE_RATE, samples.as_ptr(), samples.len() as i32);
-            (api.decode)(recognizer, stream);
-            let r = (api.result)(stream);
-            let heard = r.as_ref().map(|r| {
-                (0..r.count.max(0) as usize)
-                    .map(|i| {
-                        let at = |p: *const f32, none: f32| if p.is_null() { none } else { *p.add(i) };
-                        let token = CStr::from_ptr(*r.tokens_arr.add(i)).to_string_lossy().into_owned();
-                        (token, at(r.timestamps, 0.0), at(r.ys_log_probs, 0.0))
-                    })
-                    .collect()
-            });
-            if !r.is_null() {
-                (api.destroy_result)(r);
-            }
-            (api.destroy_stream)(stream);
-            heard.unwrap_or_default()
-        };
-        out.push(Value::Array(words(&heard, a as f64 / f64::from(SAMPLE_RATE))));
-        println!("{b}"); // how far it is, for the progress of the job
-    }
+    // SAFETY: created above and still live. What is printed is how far it is, for the progress of the job.
+    let out = unsafe { listen(&api, recognizer, &audio, &pieces, |end| println!("{end}")) };
     // SAFETY: created above, destroyed once.
     unsafe { (api.destroy)(recognizer) };
     std::fs::write(out_path, Value::Array(out).to_string()).map_err(|e| Fail::new("OSError", e))
@@ -187,6 +212,74 @@ mod tests {
         assert_eq!(w[1]["text"], "chào");
         assert!((w[1]["p"].as_f64().unwrap() - (-1.0f64).exp()).abs() < 1e-6, "the least sure token decides");
         assert!(words(&[], 0.0).is_empty());
+    }
+
+    /// The lengths of the pieces the false recogniser below was given.
+    static GIVEN: std::sync::Mutex<Vec<i32>> = std::sync::Mutex::new(Vec::new());
+
+    #[test]
+    fn a_piece_too_short_for_the_recogniser_is_not_given_to_it() {
+        unsafe extern "C" fn accept(_: Handle, _: i32, _: *const f32, n: i32) {
+            GIVEN.lock().unwrap().push(n);
+        }
+        unsafe extern "C" fn create(_: *const RecognizerCfg) -> Handle {
+            std::ptr::null()
+        }
+        unsafe extern "C" fn stream(h: Handle) -> Handle {
+            h
+        }
+        unsafe extern "C" fn end(_: Handle) {}
+        unsafe extern "C" fn decode(_: Handle, _: Handle) {}
+        unsafe extern "C" fn result(_: Handle) -> *const Heard {
+            std::ptr::null()
+        }
+        unsafe extern "C" fn end_result(_: *const Heard) {}
+        let api = Recognizer {
+            create,
+            destroy: end,
+            stream,
+            accept,
+            decode,
+            result,
+            destroy_result: end_result,
+            destroy_stream: end,
+        };
+        let ends = std::cell::RefCell::new(Vec::new());
+        let pieces = [(0, 16_000), (16_000, 16_800), (16_800, 16_800 + LEAST)];
+        // SAFETY: the false recogniser uses no handle.
+        let out = unsafe { listen(&api, std::ptr::null(), &[0.0; 20_000], &pieces, |end| ends.borrow_mut().push(end)) };
+        assert_eq!(out, [json!([]), json!([]), json!([])], "one list for each piece");
+        assert_eq!(*GIVEN.lock().unwrap(), [16_000, LEAST as i32]);
+        assert_eq!(*ends.borrow(), [16_000, 16_800 + LEAST]);
+    }
+
+    /// The real recogniser with a piece of 0.05 s, through the files the worker writes: `VANG_SHERPA_LIB` and `VANG_ZIPFORMER` name the
+    /// wheel's `sherpa_onnx\lib` and the model folder (skipped when unset). Without `LEAST` this process would end here.
+    #[test]
+    fn a_recording_that_ends_in_a_short_piece_is_heard() {
+        let (Some(_), Some(model)) = (std::env::var_os("VANG_SHERPA_LIB"), std::env::var("VANG_ZIPFORMER").ok()) else {
+            eprintln!("VANG_SHERPA_LIB or VANG_ZIPFORMER not set: skipped");
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("vang-hear-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let samples = 16_800;
+        let mut header = format!("{{'descr': '<f4', 'fortran_order': False, 'shape': ({samples},), }}");
+        header.push_str(&" ".repeat((64 - (10 + header.len() + 1) % 64) % 64));
+        header.push('\n');
+        let mut npy = b"\x93NUMPY\x01\x00".to_vec();
+        npy.extend((header.len() as u16).to_le_bytes());
+        npy.extend(header.as_bytes());
+        npy.resize(npy.len() + 4 * samples, 0);
+        let path = |name: &str| dir.join(name).into_os_string();
+        std::fs::write(path("audio.npy"), npy).unwrap();
+        std::fs::write(path("pieces.json"), json!([model, [[0, 16_000], [16_000, samples]]]).to_string()).unwrap();
+        let done = run(&["hear".into(), path("audio.npy"), path("words.json"), path("pieces.json")]);
+        let words: Value =
+            serde_json::from_slice(&std::fs::read(path("words.json")).unwrap_or_default()).unwrap_or_default();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(done.is_ok());
+        assert_eq!((words.as_array().map(Vec::len), &words[1]), (Some(2), &json!([])));
     }
 
     #[test]

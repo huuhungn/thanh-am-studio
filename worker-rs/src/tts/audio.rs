@@ -456,6 +456,21 @@ pub fn save_wav(path: &Path, samples: &[f32]) -> io::Result<()> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_silence_inside_the_speech_is_found_and_those_around_it_are_not() {
+        let part = |s: f64, loud: f32| (0..(s * SR as f64) as usize).map(move |i| loud * (i as f32 * 0.05).sin());
+        let wav: Vec<f32> = part(0.8, 0.0)
+            .chain(part(1.0, 0.5))
+            .chain(part(0.6, 0.0))
+            .chain(part(1.0, 0.5))
+            .chain(part(0.9, 0.0))
+            .collect();
+        let found = holes(&wav, 0.4);
+        assert!(matches!(found[..], [(a, b)] if (a - 1.8).abs() < 0.03 && (b - 2.4).abs() < 0.03), "{found:?}");
+        assert_eq!(holes(&wav, 0.7), [], "shorter than asked");
+        assert_eq!(holes(&[0.0; 48000], 0.4), [], "nothing said");
+    }
+
     /// `n` syllables of 120 ms 200 ms apart over a hum the voice band does not hold, then `tail_ms` of the hum going silent.
     fn said(n: usize, end: f32) -> Vec<f32> {
         let sr = SR;

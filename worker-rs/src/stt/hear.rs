@@ -10,9 +10,10 @@ use std::path::Path;
 
 /// The recogniser hears a recording in pieces of this many seconds, cut at the quietest moment between the two.
 const PIECE_S: (usize, usize) = (10, 20);
-/// Energy is measured in frames of 10 ms, and a cut is the middle of the quietest 0.2 s.
+/// Energy is measured in frames of 10 ms, and a cut is the middle of the quietest 0.2 s. At least a second is left behind it.
 const FRAME: usize = STT_RATE / 100;
 const QUIET: usize = 10;
+const LEFT: usize = 100;
 
 /// The sample ranges the recogniser hears one by one; together they are the whole recording.
 fn pieces(audio: &[f32]) -> Vec<(usize, usize)> {
@@ -24,7 +25,7 @@ fn pieces(audio: &[f32]) -> Vec<(usize, usize)> {
     let (mut out, mut start) = (Vec::new(), 0);
     while audio.len() - start > PIECE_S.1 * STT_RATE {
         let first = start / FRAME;
-        let quietest = (first + PIECE_S.0 * 100..first + PIECE_S.1 * 100)
+        let quietest = (first + PIECE_S.0 * 100..(first + PIECE_S.1 * 100).min(frames.len() - LEFT))
             .map(|i| (i, loudness(i)))
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .expect("the range is not empty");
@@ -43,17 +44,20 @@ pub fn hear_isolated(
     sherpa_lib: &Path,
     audio: &[f32],
     model_dir: &str,
+    folder: &Path,
     progress: &dyn Fn(f64),
 ) -> Result<Vec<Heard>, Failure> {
-    in_temp_dir(|tmp| {
+    in_temp_dir(folder, |tmp| {
         let process = |e: std::io::Error| Failure::Process(e.to_string());
-        let (audio_path, words_path) = (tmp.join("audio.npy"), tmp.join("words.json"));
+        let (audio_path, words_path, spec_path) =
+            (tmp.join("audio.npy"), tmp.join("words.json"), tmp.join("pieces.json"));
         write_npy(&audio_path, audio).map_err(|e| Failure::Other(e.to_string()))?;
+        // In a file: the pieces of a day of sound are more than a command line takes.
+        let spec = json!([model_dir, pieces(audio)]).to_string();
+        std::fs::write(&spec_path, spec).map_err(|e| Failure::Other(e.to_string()))?;
         let mut child = child_command(exe, sherpa_lib)
             .arg("hear")
-            .args([&audio_path, &words_path])
-            // shortcut: Windows takes 32,767 characters, the pieces of over 6 hours (then `hear_error`); a file when that is asked for
-            .arg(json!([model_dir, pieces(audio)]).to_string())
+            .args([&audio_path, &words_path, &spec_path])
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
             .spawn()
@@ -110,9 +114,22 @@ mod tests {
     }
 
     #[test]
+    fn no_short_piece_is_left_at_the_end() {
+        // Silence right before the end draws the cut there.
+        for (ms, quiet_ms) in [(20_020, 200), (20_005, 5), (20_900, 60), (40_030, 30), (21_500, 900)] {
+            let mut audio = vec![0.5f32; ms * STT_RATE / 1000];
+            let n = audio.len();
+            audio[n - quiet_ms * STT_RATE / 1000..].fill(0.0);
+            let cut = pieces(&audio);
+            assert!(cut.iter().all(|(a, b)| b - a >= STT_RATE - FRAME), "{ms} ms: {cut:?}");
+            assert_eq!(cut[cut.len() - 1].1, n);
+        }
+    }
+
+    #[test]
     fn a_child_that_cannot_run_is_a_process_failure() {
         let missing = Path::new("no-such-child.exe");
-        let got = hear_isolated(missing, Path::new("."), &[0.0; 16], "model", &|_| {});
+        let got = hear_isolated(missing, Path::new("."), &[0.0; 16], "model", &std::env::temp_dir(), &|_| {});
         assert!(matches!(got, Err(Failure::Process(_))), "{got:?}");
     }
 }

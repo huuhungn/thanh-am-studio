@@ -1,3 +1,4 @@
+use std::time::Duration;
 use vang::{store::Store,runtime::{prepare_request,transcript_rows,validate_output}};
 use serde_json::json;
 use sha2::{Digest,Sha256};
@@ -51,8 +52,9 @@ fn a_voice_is_made_of_all_its_recordings_and_read_with_from_then_on(){
  assert_eq!(r["payload"]["recordings"].as_array().unwrap().iter().map(|r|r["id"].clone()).collect::<Vec<_>>(),[&ids[1],&ids[0],&ids[2]].map(Clone::clone));
  assert!(r["payload"]["recordings"][0]["path"].as_str().is_some_and(|p|std::path::Path::new(p).is_file()));
  assert_eq!(prepare_request(&s,&json!({"id":"x","kind":"voice_fit","payload":{"voice_id":"Hải Đăng"}}),None).unwrap_err(),"VOICE_NOT_FOUND");
- // A short reading that is asked for meanwhile goes first.
- let tts=s.enqueue("tts",None,json!({"text":"câu","voice_id":"own"})).unwrap();assert_eq!(s.claim_next().unwrap().unwrap()["id"],tts["id"]);
+ // A reading with this voice waits for it, and one with another voice that is asked for later goes after the two.
+ let tts=s.enqueue("tts",None,json!({"text":"câu","voice_id":"own"})).unwrap();let other=s.enqueue("tts",None,json!({"text":"câu","voice_id":"Hải Đăng"})).unwrap();
+ assert_eq!(s.claim_next().unwrap().unwrap()["id"],fit["id"]);assert_eq!(s.claim_queued("tts",9,false).unwrap().iter().map(|j|&j["id"]).collect::<Vec<_>>(),[&tts["id"],&other["id"]]);
  let kept=||prepare_request(&s,&tts,None).unwrap()["payload"]["voice_cache"].as_str().unwrap().to_string();let lead=kept();
  let made=t.path().join("made");let body=[1u8;64];std::fs::write(&made,[&Sha256::new().chain_update("pack").chain_update(body).finalize()[..],&body].concat()).unwrap();
  s.set_fitted("own",vang::fitted::record(&made,&json!([{"id":ids[0],"used":true}])).unwrap()).unwrap();
@@ -68,6 +70,39 @@ fn a_voice_sample_without_sound_says_so_and_leaves_nothing_behind(){
  assert_eq!(std::fs::read_dir(t.path().join("data/samples")).unwrap().count(),0);
  std::fs::remove_file(a["path"].as_str().unwrap()).unwrap();
  assert_eq!(prepare_request(&s,&j,Some(&ffmpeg)).unwrap()["payload"]["reference_path"],a["path"],"the worker says that a file is gone");
+}
+/// A film as a voice sample, and a job that makes a voice of it.
+#[cfg(windows)] fn film(t:&std::path::Path)->(Store,serde_json::Value,serde_json::Value){
+ let s=Store::open(&t.join("data")).unwrap();std::fs::create_dir_all(s.models.join("vieneu-v3")).unwrap();
+ let p=t.join("phim.mp4");std::fs::write(&p,b"\0\0\0\x18ftypisom\0\0\0\0").unwrap();let a=s.import_asset(&p).unwrap();
+ s.save_voice(json!({"id":"own","name":"own","kind":"reference","reference_asset_id":a["id"],"consent":true})).unwrap();
+ let fit=s.enqueue("voice_fit",None,json!({"voice_id":"own","name":"own"})).unwrap();(s,a,fit)
+}
+#[cfg(windows)] #[test]
+fn a_full_disk_or_an_ffmpeg_that_does_not_start_is_not_blamed_on_the_recording(){
+ let t=tempfile::tempdir().unwrap();let (s,a,fit)=film(t.path());let p=t.path().join("ffmpeg.cmd");
+ let run=|script:&str|{std::fs::write(&p,format!("@echo off\r\n{script}\r\n")).unwrap();prepare_request(&s,&fit,Some(&p))};
+ assert_eq!(run("exit 1").unwrap()["payload"]["recordings"],json!([{"id":a["id"],"path":a["path"]}]),"the worker names what has no sound");
+ // it reads the sound, but cannot write it
+ let full=run(":next\r\nif not \"%~2\"==\"\" (shift /1 & goto next)\r\nif \"%~1\"==\"-\" exit 0\r\nexit 1");
+ // 0xC0000135: a DLL is missing
+ for (why,got) in [("full",full),("crash",run("exit -1073741515")),("missing",prepare_request(&s,&fit,None)),("gone",prepare_request(&s,&fit,Some(&t.path().join("no.exe"))))]{
+  assert!(got.as_ref().is_err_and(|e|e.starts_with("SAMPLE_NOT_MADE")),"{why}: {got:?}");}
+ assert_eq!(std::fs::read_dir(t.path().join("data/samples")).unwrap().count(),0);
+}
+#[cfg(windows)] #[test]
+fn a_recording_deleted_while_ffmpeg_reads_it_is_gone_when_ffmpeg_is_done(){
+ use std::os::windows::fs::OpenOptionsExt;
+ let t=tempfile::tempdir().unwrap();let (s,a,fit)=film(t.path());let (p,path)=(t.path().join("ffmpeg.cmd"),a["path"].as_str().unwrap());std::fs::write(t.path().join("out.wav"),b"RIFF0000WAVE").unwrap();
+ std::fs::write(&p,"@echo off\r\necho x>\"%~dp0began\"\r\n:wait\r\nping -n 1 127.0.0.1 >nul\r\nif not exist \"%~dp0go\" goto wait\r\n:next\r\nif not \"%~2\"==\"\" (shift /1 & goto next)\r\ncopy /y \"%~dp0out.wav\" \"%~1\" >nul 2>&1\r\n").unwrap();
+ assert_eq!(s.claim_next().unwrap().unwrap()["id"],fit["id"]);
+ std::thread::scope(|scope|{
+  let made=scope.spawn(||prepare_request(&s,&fit,Some(&p)));while !t.path().join("began").exists(){std::thread::sleep(std::time::Duration::from_millis(10));}
+  let open=std::fs::OpenOptions::new().read(true).share_mode(1).open(path).unwrap(); // as FFmpeg has it open: nobody may delete it
+  s.delete_voice("own").unwrap();assert!(std::path::Path::new(path).is_file());drop(open);
+  std::fs::write(t.path().join("go"),"").unwrap();assert_eq!(made.join().unwrap().unwrap_err(),"ASSET_NOT_FOUND");
+ });
+ assert!(!std::path::Path::new(path).exists());assert_eq!(std::fs::read_dir(t.path().join("data/samples")).unwrap().count(),0,"nor the sound taken from it");
 }
 #[test]
 fn clone_preview_resolves_the_sample_and_the_voice_model_and_never_trusts_payload_paths(){
@@ -311,6 +346,18 @@ fn separate_resolves_the_asset_and_the_htdemucs_model_and_never_trusts_payload_p
  // The Model page can download it.
  assert!(prepare_request(&s,&s.enqueue("model_download",None,json!({"model_id":"htdemucs"})).unwrap(),None).is_ok());
  assert_eq!(vang::model_description("separation"),"Tách giọng nói khỏi nhạc nền • CPU PyTorch • local");
+}
+#[test]
+fn recordings_an_older_version_left_in_the_temp_folder_are_removed(){
+ let t=tempfile::tempdir().unwrap();let (rust,python)=("vang-diarize-0123456789abcdef0123456789abcdef","vang-diarize-a1_bc2de");
+ let make=|dir:&str,files:&[&str]|{std::fs::create_dir(t.path().join(dir)).unwrap();for f in files{std::fs::write(t.path().join(dir).join(f),b"x").unwrap();}};
+ let left=||{let mut v:Vec<_>=std::fs::read_dir(t.path()).unwrap().map(|e|e.unwrap().file_name().into_string().unwrap()).collect();v.sort();v};
+ make(rust,&["audio.npy","pieces.json","words.json"]);make(python,&["audio.npy","turns.json"]);
+ // Not ours: another name, or something else inside.
+ let others=["vang-diarize-00000000000000000000000000000000","vang-diarize-model-77","vang-diarize-test-1","vang-diarized"];make(others[0],&["audio.npy","mine.txt"]);for o in &others[1..]{make(o,&["audio.npy"]);}
+ vang::runtime::remove_old_hearings(t.path(),Duration::from_secs(3600));assert_eq!(left().len(),6,"a new one may be in use");
+ vang::runtime::remove_old_hearings(t.path(),Duration::ZERO);assert_eq!(left(),others);
+ vang::runtime::remove_old_hearings(&t.path().join("missing"),Duration::ZERO);
 }
 #[test]
 fn a_separation_or_a_render_leaves_only_its_log_in_the_job_folder(){

@@ -13,7 +13,7 @@ const mock=(o:{jobs:J[];takes?:Record<string,number>})=>{
  w.__setJob=(id:string,patch:object)=>Object.assign(jobs.find(j=>j.id===id),patch);
  // A finished job: succeeded, with the take it made.
  w.__finish=(id:string)=>{const j=jobs.find(x=>x.id===id),s=project.segments.find((x:any)=>x.id===j.payload.segment_id),t=take(`n${s.takes.length}-${s.id}`);Object.assign(j,{status:'succeeded',progress:1,result:{asset_id:t.asset_id}});s.takes.push(t);s.selected_take_id??=t.id;};
- new MutationObserver(l=>{for(const m of l)for(const n of m.addedNodes)if(n instanceof HTMLElement&&n.parentElement?.matches('.sr-only[aria-live=polite]')&&n.textContent?.startsWith('Đã tạo xong'))w.__announced.push(n.textContent);}).observe(document,{childList:true,subtree:true});
+ new MutationObserver(l=>{for(const m of l)for(const n of m.addedNodes)if(n instanceof HTMLElement&&n.parentElement?.matches('.sr-only[aria-live=polite]')&&n.textContent?.startsWith('Đã tạo xong'))w.__announced.push(n.textContent!.trim());}).observe(document,{childList:true,subtree:true});
  const ipc=(v:unknown)=>JSON.parse(JSON.stringify(v));
  w.__TAURI_INTERNALS__={convertFileSrc:(p:string)=>p,transformCallback:()=>1,unregisterCallback:()=>{},metadata:{currentWindow:{label:'main'},currentWebview:{label:'main',windowLabel:'main'}},
   invoke:async(cmd:string,args:any)=>{switch(cmd){

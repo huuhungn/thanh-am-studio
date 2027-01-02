@@ -216,6 +216,7 @@ button.take-check{text-decoration:underline;text-decoration-color:var(--border);
 .job-ring.failed{color:var(--danger)}
 .segment>.row-hint{grid-row:5;padding:0 14px 8px;color:var(--danger);font-size:13px}
 .segment:has(.menu-panel:not([hidden])){z-index:24}
+.older-voice{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;max-width:var(--text);margin:0 auto;padding:4px 2px}
 .script-footer{display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-width:var(--text);margin:0 auto;padding:4px 2px 48px;color:var(--muted);font-size:13px}
 .script-footer>span{margin-left:auto;padding-right:12px}
 @container script (max-width:940px){.segment{grid-template-columns:132px minmax(0,1fr)}.segment-toolbar{position:relative;grid-column:2;grid-row:3;justify-content:flex-end;padding:0 8px 6px}.segment-toolbar .menu-wrap{position:static}.segment-head{grid-row:4}@media(hover:hover){.segment:not(.selected,:has(:focus-visible)) .segment-toolbar{position:absolute;top:-22px;right:6px;z-index:3;padding:2px;border-radius:12px;background:var(--paper);box-shadow:var(--lift)}.segment:not(.selected,:hover,:focus-within) .segment-toolbar{pointer-events:none}}.script-footer{padding-left:132px;max-width:none}}
@@ -393,6 +394,9 @@ html:has(.transcript-panel .search input:not(:placeholder-shown)){scroll-padding
 @media(hover:none){.transcript-actions{opacity:1}}
 .overlap-chip,.suspect-chip{display:inline-flex;align-items:center;gap:4px;color:var(--muted);font-size:13px;cursor:help}
 .suspect-chip{color:var(--danger)}
+.suspect-chip:has(button){flex-wrap:wrap;cursor:auto}
+.doubt-word{min-height:28px;gap:4px;padding:0 8px;border:1px solid currentColor;font-size:13px}
+.doubt-word:hover{background:var(--surface)}
 /* The font has no equal-width digits: the column keeps the width of "00:00". */
 .tr-time{flex:none;min-width:calc(5ch + 12px);min-height:28px;padding:0 6px;justify-content:flex-end;border-radius:8px;color:var(--muted);font-size:13px}
 .tr-time:hover{background:var(--surface);color:var(--ink)}
@@ -454,7 +458,7 @@ html:has(.transcript-panel .search input:not(:placeholder-shown)){scroll-padding
 .recordings strong{display:block;overflow:hidden;font-size:14px;font-weight:600;text-overflow:ellipsis;white-space:nowrap}
 .recordings small{display:block}
 .recordings small.is-problem{color:var(--danger)}
-.recordings .hint:empty{margin:0}
+:is(.recordings,.palette) .hint:empty{margin:0}
 .recorder{flex:1 0 100%;min-width:0;padding:16px;border-radius:16px;background:var(--surface)}
 .recorder-text{margin:10px 0 14px;font-size:18px;line-height:1.7}
 .recorder-live{display:flex;align-items:center;gap:12px;font-variant-numeric:tabular-nums}

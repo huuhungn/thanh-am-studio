@@ -70,7 +70,7 @@ fn serve(request: &Request, out: &Arc<Emitter>, kept: &RefCell<tts::Kept>) -> Re
         "voice_match" => tts::voice_match(payload, &|value, message| out.progress(value, message)),
         "voice_fit" => tts::voice_fit(payload, &request.output_dir, &|value, message| out.progress(value, message)),
         #[cfg(feature = "ct2")]
-        "stt" => stt::stt(payload, &|value, message| out.progress(value, message)),
+        "stt" => stt::stt(payload, &request.output_dir, &|value, message| out.progress(value, message)),
         other => {
             Err(WorkerError::py("NotImplementedError", format!("the Rust worker does not implement '{other}' yet")))
         }

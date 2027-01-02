@@ -1,4 +1,4 @@
-import type {Job,Project,Segment,Take,TakeCheck,TranscriptSegment} from './types';
+import type {Job,Project,Segment,Take,TakeCheck,TranscriptSegment,Voice} from './types';
 export const uid=()=>crypto.randomUUID();
 /** A take length for display, in Vietnamese style: one decimal with a comma ("4,1 giây"). */
 export const seconds=(ms:number)=>`${(ms/1000).toLocaleString('vi-VN',{minimumFractionDigits:1,maximumFractionDigits:1})} giây`;
@@ -95,9 +95,11 @@ export function takeSummary(take:Take|undefined):{tone:'ok'|'warn';label:string;
  const madeUp=!!take&&wordTokens(take.check?.heard??'').length>take.duration_ms*(take.speed??1)/100,check=madeUp?null:checkSummary(take?.check),places=take?.doubtful??[],misread=take?.misread??[];
  if(check)return check;
  if(!places.length&&misread.length)return {tone:'warn',label:`Có thể đọc sai ${misread.slice(0,2).map(w=>`“${w}”`).join(', ')}${misread.length>2?` +${misread.length-2}`:''}`,detail:'Đã đọc nhiều lần mà chỗ này vẫn nghe chưa rõ.',again:true};
- if(!places.length)return take?.careful===false?{tone:'warn',label:'Mới đọc một lần',detail:take.reading_check?`Gói “Nghe so bản đọc” ${take.reading_check==='missing'?'chưa có trên máy':'bị hỏng hoặc đã cũ'}. Tải gói ở mục Cách đọc rồi đọc lại.`:'Lần này máy phải dùng cách đọc dự phòng nên chưa đọc kỹ được.',again:true}:null;
+ if(!places.length)return null;
  return {tone:'warn',label:'Có thể lặp chữ',detail:`Nghe như có tiếng thừa ở: ${places.map(p=>`“${p}”`).join(', ')}.`,again:true};
 }
+/** `word` as the text writes it: a misread word comes in small letters, and the dictionary minds capitals. Null when the text says it in another way ("15"). */
+export const wordIn=(text:string,word:string):string|null=>new RegExp(`(?<![\\p{L}\\p{N}])${word.replace(/[\\^$.*+?()[\]{}|/]/g,'\\$&')}(?![\\p{L}\\p{N}])`,'iu').exec(text.normalize('NFC'))?.[0]??null;
 /** The selected take of a segment without its marks: the user listened and it is fine. */
 export const acceptTake=(s:Segment):Segment=>({...s,takes:s.takes.map(t=>{if(t.id!==s.selected_take_id)return t;const {misread:_,doubtful:__,...fine}=t;return fine;})});
 /** Speaker choices for a row: every speaker in the transcript plus one new one. */
@@ -161,16 +163,23 @@ const EN_TOKEN=/(<en>[\s\S]*?<\/en>|\[[^\]]*\]|<\|[^|]*\|>|\S*(?::\/\/|@|www\.|[
 const onlyEnglish=(w:string)=>w!==w.toUpperCase()&&/[aeiouy]/i.test(w)&&(/[fjwz]/i.test(w)||!/(?:[aeiouymn]|ng|nh)$/i.test(w));
 // Only sentences typed with diacritics, so Vietnamese written without them ("hoc", "dep") is left alone.
 const tagEnglish=(text:string)=>text.split(/(?<=[.!?…])(\s+)/u).map((s,i)=>i%2||!/\p{M}|đ/iu.test(s.normalize('NFD'))?s:s.replace(EN_TOKEN,(m,kept)=>kept||!onlyEnglish(m)?m:`<en>${m}</en>`)).join('').replace(/<\/en>(\s+)<en>/g,'$1');
-// Book text the engine reads aloud ("một," for [1], "sao sao sao" for ***): a numeric footnote [1] right after a letter, digit or punctuation (a lone [1] is kept), superscript digits except the ² and ³ of units like m² and cm³, and lines that are only a scene break. Footnote idea after bunyu/VieNeu-TTS 1dd0a8d0 VietnameseText.kt (Apache-2.0).
+// Book text the engine reads aloud ("một," for [1], "sao sao sao" for ***): a numeric footnote [1] right after a letter, digit or punctuation (a lone [1] is kept), superscript digits except powers and the ² and ³ of units like m² and cm³, and lines that are only a scene break. Footnote idea after bunyu/VieNeu-TTS 1dd0a8d0 VietnameseText.kt (Apache-2.0).
 // A scene break is dropped, not turned into [nghỉ]: the worker rejects a segment of nothing but a pause, and the 300 ms gap between segments already separates the scenes.
 const SCENE='⁂',SCENE_BREAK=/^[ \t]*(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,}|⁂)[ \t\r]*$/gmu;
 /** Whether there is anything to say: the engine refuses marks alone ("…", "❦"), markup alone ("<br>") and pauses alone. Text longer than a segment is not searched for markup, which takes long on made-up input. */
 export const hasWords=(text:string)=>/[\p{L}\p{N}]/u.test(text)&&(text.length>500||/^\s*[\p{L}\p{N}]/u.test(text)||/[\p{L}\p{N}]/u.test(stripMarkup(text.normalize('NFC')).replace(PAUSE_MARK,'')));
-const stripBook=(s:string)=>s.replace(SCENE_BREAK,'').replace(/(?<=[\p{L}\p{N}.,;:!?"'”’…)])\[\d{1,3}\]/gu,'').replace(/[¹⁰⁴-⁹]|(?<!(?<![\p{L}\p{M}])[kcdm]?m)[²³]/gu,'');
+// A raised 2 or 3 is a power in a line that calculates: after a number beside a sign ("5² = 25"; a year keeps its footnote, and so does a large amount behind the sign, "= 500²"), a small letter ("2x²"; "m²" is a unit), letters after a sign ("E = mc²"),
+// one or two capitals beside a sign ("AB² + AC²") or a bracket that holds one ("(a + b)²"). And in the unit m/s² anywhere.
+const SUM='[=+×÷≈≠≤≥±√]',POWER_NUM='(?<![\\p{L}\\p{M}\\p{N}.,/:_])(?!(?:1[5-9]|20)\\d\\d[²³])\\d{1,4}(?:[.,]\\d{1,2})?|(?<![\\p{L}\\p{M}])[A-Z]{1,2}',POWER_SIGN=new RegExp(`[^\\s=+][ \\t]{0,3}${SUM}|√`,'u'),
+ POWER=new RegExp(`(?:(?:${POWER_NUM})(?=[²³][ \\t]{0,3}(?:${SUM}|[−–-]))|(?<=${SUM}[ \\t]{0,3}|[ \\t][−–-][ \\t]{1,3})(?!\\d{3})(?:${POWER_NUM})|(?<![\\p{L}\\p{M}])[a-ln-zα-ω]|(?<=${SUM}[ \\t]{0,3}[\\d.,/½]{0,6}[ \\t]?)(?![cdk]?m[²³])[a-zα-ω]{2,3}|(?<=[+×÷−–-][ \\t]{0,3}[\\p{L}\\d]{1,6}[ \\t]{0,3}|\\([a-zα-ω\\d]{1,3})\\))[²³](?![¹²³⁰⁴-⁹])(?=([\\p{L}\\p{N}(])?)`,'gu');
+const readPowers=(s:string)=>!/[²³]/.test(s)?s:s.replace(/(?<=(?<![\p{L}\p{M}])m\/s)²/gu,' bình phương').replace(/^[^\n]*[²³][^\n]*$/gmu,line=>!POWER_SIGN.test(line)?line:line.replace(POWER,(m,next?:string)=>{const base=m.slice(0,-1);return `${/^[a-zα-ω]+$/.test(base)?[...base].join(' '):base} ${m.endsWith('²')?'bình phương':'mũ ba'}${next?' ':''}`;}));
+const stripBook=(s:string)=>readPowers(s).replace(SCENE_BREAK,'').replace(/(?<=[\p{L}\p{N}.,;:!?"'”’…)])\[\d{1,3}\]/gu,'').replace(/[¹⁰⁴-⁹]|(?<!(?<![\p{L}\p{M}])[kcdm]?m)[²³]/gu,'');
 // Markup the engine reads aloud ("sao sao", "thăng", "nhỏ hơn font"): Markdown bold, headings and quotes at a line start, links (the text stays), HTML/subtitle tags other than our <en>, ASS overrides such as {\an8}, and ♪.
 // Right after a letter or digit a "<" may be a comparison ("x<y và y>z"), so there only a bare name, real name=value attributes or a link in brackets make a tag.
 const TAG=/<[^\s<>:@]*(?::\/\/|@)[^\s<>]*>|<\/(?!en>)[a-z][^<>]*>|(?<![\p{L}\p{M}\p{N}])<(?!en>)[a-z][^<>]*>|<(?!en>)[a-z][\w:.-]*(?:\s+[a-z][\w:-]*\s*=\s*(?:"[^"<>]*"|'[^'<>]*'|[^\s<>"']+))*\s*\/?>/giu;
-const stripMarkup=(s:string)=>stripBook(s).replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/gu,'$1').replace(/^[ \t]*(?:#{1,6}|>|\*)[ \t]+/gmu,'').replace(/(?<![*\p{L}\p{N}])\*(?=[^\s*])([^*\n]*[^\s*]|)\*(?![*\p{L}\p{N}])/gu,'$1').replace(/\[([^\]\n]+)\]\((?:https?:|www\.)[^)\s]*\)/gu,'$1').replace(TAG,' ').replace(/\{\\[^}]*\}|♪/gu,' ');
+// A line that is only an amount is no quotation: "> 18 tuổi" among the terms of an offer.
+const MORE_THAN=/^[ \t]*>[ \t]+(?=\d[\d.,]*[ \t]*(?:%|°C|tuổi|kg|g|[kcm]?m[2²]?|k|nghìn|ngàn|tr|triệu|tỷ|tỉ|đ|đồng|năm|tháng|ngày|giờ|phút|điểm|người)[ \t]*$)/gimu;
+const stripMarkup=(s:string)=>stripBook(s).replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/gu,'$1').replace(MORE_THAN,'lớn hơn ').replace(/^[ \t]*(?:#{1,6}|>|\*)[ \t]+/gmu,'').replace(/(?<![*\p{L}\p{N}])\*(?=[^\s*])([^*\n]*[^\s*]|)\*(?![*\p{L}\p{N}])/gu,'$1').replace(/\[([^\]\n]+)\]\((?:https?:|www\.)[^)\s]*\)/gu,'$1').replace(TAG,' ').replace(/\{\\[^}]*\}|♪/gu,' ');
 // Whole words only, so "AI" leaves "OpenAI" alone; a key that starts or ends with punctuation ("TP.", "đ/cp") is bounded on its letter side only.
 const WORD='[\\p{L}\\p{M}\\p{N}]',bounded=(k:string)=>`${/^[\p{L}\p{M}\p{N}]/u.test(k)?`(?<!${WORD})`:''}${escapeRegExp(k)}${/[\p{L}\p{M}\p{N}]$/u.test(k)?`(?!${WORD})`:''}`;
 // Compiled once per dictionary object (5,000 keys take ~3 ms); dictionaries are replaced on every change, never edited in place.
@@ -232,14 +241,16 @@ const WEAK_CUE=/^(?:từ|nghỉ|trong|diễn ra)[ \t]+$/iu;
 const MEASURE='(?:(?:lỗ|biển|thay đổi|biến động)(?:[ \\t]+|[ \\t]*[:(][ \\t]*)|(?:lệch|độ sâu|độ cao|mực nước|số dư|nhuận|sai số|cân bằng dịch)(?:[ \\t]+|(?:[ \\t]+\\p{L}+){0,4}[ \\t]*[:(][ \\t]*))',BELOW=`(?:(?<![\\p{L}\\p{M}])(?:${MEASURE}|(?:từ|đến|tới|và|hay|là|còn|xuống|bằng)[ \\t]+))`,LOOSE='(?<![\\p{L}\\p{M}\\d.,/_–—)%°²³-])(?<!\\d[ \\t]?(?!(?:đến|tới|và|hay|là|còn)[ \\t])[\\p{L}°%²³$€]{0,4}[ \\t])',SIGN=new RegExp(`(?=[-\\u2212])${LOOSE}(?:\\u2212(?=[$€¥£₩₫₿₹₽]?\\d)|-(?=[$€¥£₩₫₿₹₽]\\d)|(?<=${BELOW}|[([:=,;][ \\t]*)-(?=\\d[\\d.,]*[ \\t]?(?:USD|EUR|euro|VND|VNĐ|JPY|GBP|CNY)(?![\\p{L}\\p{M}\\d²³]))|(?<=${BELOW})-(?=\\d[\\d.,]*[ \\t]?[cdmn]?m(?![\\p{L}\\p{M}\\d²³]))|(?<=(?<![\\p{L}\\p{M}])(?:${MEASURE}|(?:là|xuống|bằng)[ \\t]+))-(?=\\d[\\d.,]*[ \\t]?(?:[km]?g|ml|l|lít)(?![\\p{L}\\p{M}\\d²³]))|(?<!^[ \\t]*)-(?=\\d[\\d.,]*[ \\t]?(?:km/h|m/s|dB)(?![\\p{L}\\p{M}\\d²³])))`,'gimu');
 // Spelled out after it, the engine reads the hyphen of a label as a minus ("Gạo -5kg" is right, "Gạo -5 ki lô gam" is "âm năm"). After a mark, a linking word or a value it may be one and stays ("Kết quả: -3kg", "từ -5 kg").
 const LABEL_DASH=new RegExp(`(?=-\\d)(?<=\\p{L}[\\p{L}\\p{M}\\d]*[ \\t]+)(?<!(?<![\\p{L}\\p{M}])(?:${MEASURE}|(?:từ|đến|tới|là|còn|xuống|bằng)[ \\t]+))-(?=\\d+\\s*kg\\b(?!${UNIT_TAIL}))`,'giu');
+// The marks of an exam question are no money: "mỗi câu 2đ", "Câu 1 (1,5đ)". "Bài 5đ" may be its part đ and stays.
+const EXAM_MARK=/(?<![\p{L}\p{M}])((?:mỗi[ \t]+(?:câu|ý|bài)[ \t]+\(?|(?:câu|ý|bài)[ \t]+\d{1,2}[ \t]*[(:][ \t]*)(?:10|\d(?:[.,]\d{1,2})?))[ \t]?đ(?![\p{L}\p{M}\d/])/giu;
 function normalizeSpoken(text:string,dictionary:Record<string,string>,codeSwitch=false):string {
  const {re,readings}=compileDictionary(dictionary);
  let out=stripMarkup(text.normalize('NFC'));
  if(re)out=out.replace(re,m=>readings.get(m)!);
- out=readRanges(readNumbers(out.replace(LABEL_PRICE,(m,name:string,sure:string|undefined,n:string,price:string,thousands?:string)=>sure||thousands||+price<+n||+price>10*+n?`${name}, `:m).replace(/\u2212(?<=(?:[\d)%°²³][ \t]*|[\p{L}\p{M}])\u2212|[\p{L}\p{M}][ \t]+\u2212(?=[ \t]))/gu,'-'))).replace(SIGN,'âm ').replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g,(_,d,m,y)=>`${dayMonth(+d,+m)} năm ${y}`).replace(RANGE,'$1 đến ').replace(CODE_DASH,'$1 - ').replace(/(\d[\d.,]*)\s*[₫đ](?=\s|[.,;!?]|$)/g,(_,n)=>/\d{7}/.test(n)?`${n}đ`:`${n} đồng`).replace(/(\d\s*)₫/g,'$1đ').replace(LABEL_DASH,'').replace(KG,'$1 ki lô gam').replace(KM,'$1 ki lô mét')
+ out=readRanges(readNumbers(out.replace(EXAM_MARK,'$1 điểm').replace(LABEL_PRICE,(m,name:string,sure:string|undefined,n:string,price:string,thousands?:string)=>sure||thousands||+price<+n||+price>10*+n?`${name}, `:m).replace(/\u2212(?<=(?:[\d)%°²³][ \t]*|[\p{L}\p{M}])\u2212|[\p{L}\p{M}][ \t]+\u2212(?=[ \t]))/gu,'-'))).replace(SIGN,'âm ').replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g,(_,d,m,y)=>`${dayMonth(+d,+m)} năm ${y}`).replace(RANGE,'$1 đến ').replace(CODE_DASH,'$1 - ').replace(/(\d[\d.,]*)\s*[₫đ](?=\s|[.,;!?]|$)/g,(_,n)=>/\d{7}/.test(n)?`${n}đ`:`${n} đồng`).replace(/(\d\s*)₫/g,'$1đ').replace(LABEL_DASH,'').replace(KG,'$1 ki lô gam').replace(KM,'$1 ki lô mét')
   // An amount keeps its dots: the engine reads "1500000 đồng" digit by digit (but "1500000đ" right), and a negative amount only with "đồng" or "âm".
   // Readings pinned sea-g2p 0.10.0 gets wrong (its issues #20, #21, #22, #25): đ/cp → "địa chỉp", -2,5 loses the sign, 50k → "năm mươi ca", 1.2B → "bê", rate 1.1200 → a date, ₿₹₽¢ dropped.
-  .replace(/(?<!\p{L})(\d?)\s*đ\/(c\p{L}+)/gu,(_,d,u)=>`${d&&d+' '}đồng trên ${u==='cp'?'cổ phiếu':u}`).replace(/(?<![\p{L}\d])[-\u2212](?=\d+,\d|\d[\d.,]*\s*đ(?!\p{L}))/gu,'âm ').replace(/(?<![\p{L}\d.,])(\d[\d.,]*)k(?![\p{L}\d])/gu,'$1 nghìn').replace(/(?<![\p{L}\d.,])(\d+)[.,](\d+)B(?![\p{L}\d])/gu,'$1,$2 tỷ')
+  .replace(/(?<!\p{L})(\d?)\s*đ\/(c\p{L}+)/gu,(_,d,u)=>u==='cp'?`${d&&d+' '}đồng trên cổ phiếu`:d?`${d} đồng/${u}`:`đồng trên ${u}`).replace(/(?<![\p{L}\d])[-\u2212](?=\d+,\d|\d[\d.,]*\s*đ(?!\p{L}))/gu,'âm ').replace(/(?<![\p{L}\d.,])(\d[\d.,]*)k(?![\p{L}\d])/gu,'$1 nghìn').replace(/(?<![\p{L}\d.,])(\d+)[.,](\d+)B(?![\p{L}\d])/gu,'$1,$2 tỷ')
   .replace(/(?<![\d.,])(\d{1,2})\.(\d{4})(?!\d|[.,]\d)/g,(m,a,b)=>+a>=1&&+a<=12&&(+b<1900||+b>2100)?`${a} chấm ${[...b].join(' ')}`:m).replace(/([₿₹₽¢])\s*(\d(?:[\d.,]*\d)?)|(\d(?:[\d.,]*\d)?)\s*([₿₹₽¢])/gu,(_,s,a,b,t)=>`${a??b} ${CURRENCY[s??t]}`);
  return codeSwitch?tagEnglish(out):out;
 }
@@ -394,6 +405,8 @@ export const suspectLabel:Record<SuspectReason,{short:string;why:string}>={
 const spoken=(s:string)=>s.normalize('NFC').toLowerCase().match(/[\p{L}\p{N}]+/gu)??[];
 /** The words of a row the machine was unsure of, without those corrected since: a word gone from the text is settled. */
 export function doubtWords(row:TranscriptSegment):string[]{if(!row.doubt?.length)return [];const left=new Set(spoken(row.text));return [...new Set(row.doubt)].filter(w=>{const parts=spoken(w);return parts.length>0&&parts.every(p=>left.has(p));});}
+/** The row with these words confirmed: they are right as they stand. */
+export function confirmWords(row:TranscriptSegment,words:string[]):TranscriptSegment{const {doubt,...rest}=row,left=doubt?.filter(w=>!words.includes(w));return left?.length?{...rest,doubt:left}:rest;}
 const repeatKey=(s:string)=>s.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 /** Rows that look like Whisper mistakes, by row id. Only flags them: nothing is changed or removed. Two different speakers saying the same short line is a conversation, not a loop. */
 export function suspiciousRows(rows:TranscriptSegment[]):Map<string,SuspectReason[]>{
@@ -503,12 +516,27 @@ export function staleTake(segment:Segment,sent:Map<string,string>,dictionary:Rec
  return text!==undefined&&spokenKey(text)!==spokenKey(normalizeText(segment.text,dictionary));
 }
 /** The voice and speed every finished tts job used, by the asset it made. */
-export const madeWith=(jobs:Job[])=>new Map(jobs.flatMap(j=>j.kind==='tts'&&j.status==='succeeded'&&typeof j.result?.asset_id==='string'?[[j.result.asset_id,{voice_id:j.payload.voice_id,speed:j.payload.speed}] as const]:[]));
+export const madeWith=(jobs:Job[])=>new Map(jobs.flatMap(j=>j.kind==='tts'&&j.status==='succeeded'&&typeof j.result?.asset_id==='string'?[[j.result.asset_id,{voice_id:j.payload.voice_id,speed:j.payload.speed,voice_state:j.result.voice_state}] as const]:[]));
 /** Whether the selected take was made with another voice or speed than the segment has now. What the job did not record is not compared; no voice is the same as `standard`, the engine's default one. */
 export function otherVoice(segment:Segment,made:ReturnType<typeof madeWith>,standard:string):boolean{
  const take=segment.takes.find(t=>t.id===segment.selected_take_id),m=take&&made.get(take.asset_id);
  return !!m&&(m.voice_id!==undefined&&(m.voice_id??standard)!==(segment.voice_id??standard)||m.speed!==undefined&&m.speed!==(segment.speed??1));
 }
+/** What one of the user's own voices reads with now: the start of its made voice, or its recording. The desktop keeps the same with every take (`state` in fitted.rs). */
+export const voiceState=(v:Voice|undefined)=>v?.kind==='reference'?v.fitted?.data.slice(0,16)??v.reference_asset_id:null;
+/** Whether the selected take was read with this voice as it was before its recordings changed or it was made better. A take from before this was kept says nothing. */
+export function olderVoice(segment:Segment,made:ReturnType<typeof madeWith>,voices:Voice[]):boolean{
+ const take=segment.takes.find(t=>t.id===segment.selected_take_id),m=take&&made.get(take.asset_id);if(typeof m?.voice_state!=='string'||m.voice_id!==segment.voice_id)return false;
+ const now=voiceState(voices.find(v=>v.id===segment.voice_id));return !!now&&now!==m.voice_state;
+}
+/** The voices these segments are read with in more than one state, so that they can sound uneven. */
+export function mixedVoices(segments:Segment[],made:ReturnType<typeof madeWith>):Set<string|null>{
+ const states=new Map<string|null,Set<unknown>>();
+ for(const s of segments){const take=s.takes.find(t=>t.id===s.selected_take_id),m=take&&made.get(take.asset_id);if(typeof m?.voice_state==='string'&&m.voice_id===s.voice_id)states.set(s.voice_id,(states.get(s.voice_id)??new Set()).add(m.voice_state));}
+ return new Set([...states].flatMap(([voice,all])=>all.size>1?[voice]:[]));
+}
+/** The voices that are being made better, or wait for it: readings with them wait too (`CLAIM_NEXT` in store.rs). */
+export const voicesInWork=(jobs:Job[])=>new Set(jobs.flatMap(j=>j.kind==='voice_fit'&&(j.status==='queued'||j.status==='running')?[j.payload.voice_id as string]:[]));
 /** A take's script set against what Whisper heard. `script` keeps each sent word's own case; a word is marked only when the worker's own comparison
  *  has it in a hard mismatch (`different`: something else was heard there, `missing`: nothing was) and it found no place in this alignment, so a soft
  *  mismatch is never marked. `mismatches` are the hard ones, which are the authority; the alignment is only for display.

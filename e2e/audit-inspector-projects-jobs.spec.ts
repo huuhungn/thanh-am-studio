@@ -62,7 +62,7 @@ test('a project with a running job has its delete button blocked with the reason
  await start(page,{segments:[seg()],jobs:[job({})]});await page.getByRole('button',{name:'Thư viện',exact:true}).click();
  const del=page.getByRole('button',{name:'Xóa dự án Dự án đầu tiên'});
  await expect(del).toHaveAttribute('aria-disabled','true');
- await expect(del).toHaveAccessibleDescription('Dự án đang có việc chạy hoặc chờ. Chờ xong hoặc hủy rồi xóa.');
+ await expect(del).toHaveAccessibleDescription('Dự án đang có việc chạy hoặc chờ. Chờ xong, hoặc mở Hàng đợi và hủy các việc đang chờ, rồi xóa.');
  await del.focus();await page.keyboard.press('Enter');
  await expect(del).toBeFocused();expect(dialogs,'no confirm opened').toBe(0);
  expect((await calls(page)).filter(c=>c.cmd==='delete_project'),'delete_project not called').toHaveLength(0);

@@ -146,6 +146,7 @@ fn second_hearing(
     model: &str,
     result: SttResult,
     audio: &[f32],
+    folder: &Path,
     progress: &dyn Fn(f64, &str),
 ) -> std::result::Result<SttResult, (SttResult, String)> {
     let site_packages = site_packages();
@@ -153,7 +154,7 @@ fn second_hearing(
         let report = |done: f64| progress(WHISPER_SHARE + (0.99 - WHISPER_SHARE) * done, "Listening again");
         report(0.0);
         let sherpa = site_packages.join("sherpa_onnx").join("lib");
-        hear_isolated(&diarize_exe(), &sherpa, audio, model, &report).map_err(|e| match e {
+        hear_isolated(&diarize_exe(), &sherpa, audio, model, folder, &report).map_err(|e| match e {
             Failure::Process(m) | Failure::Other(m) => m,
         })
     });
@@ -175,6 +176,7 @@ fn separate_speakers(
     result: &SttResult,
     audio: &[f32],
     counts: [Option<i64>; 3],
+    folder: &Path,
 ) -> std::result::Result<Vec<SpeakerRow>, (String, Option<String>)> {
     let model = match payload.get("diarize_model_path") {
         Some(Value::String(s)) => py_path(s),
@@ -195,18 +197,18 @@ fn separate_speakers(
     let [speakers, low, high] = counts;
     let (low, high) = if speakers.is_some() { (speakers, speakers) } else { (low, high) };
     let sherpa = site_packages().join("sherpa_onnx").join("lib");
-    let turns = diarize_isolated(&diarize_exe(), &sherpa, audio, &model, low, high).map_err(|e| match e {
+    let turns = diarize_isolated(&diarize_exe(), &sherpa, audio, &model, low, high, folder).map_err(|e| match e {
         Failure::Process(m) => (m, Some("DIARIZE_PROCESS".to_string())),
         Failure::Other(m) => (m, None),
     })?;
     Ok(split_rows(&result.segments, &result.words, &turns))
 }
 
-/// `stt(payload, progress)`: `{"segments": [{start, end, text[, speaker, overlap]}], "language": ...}`, plus `diarize_error` and
+/// `stt(payload, progress, output_dir)`: `{"segments": [{start, end, text[, speaker, overlap]}], "language": ...}`, plus `diarize_error` and
 /// `diarize_error_code` when speakers were asked for and could not be found. With `hear_model_path`, Vietnamese is heard a second time
 /// by another recogniser: rows then carry `doubt`, their doubtful words, and a failure leaves Whisper's transcript
-/// and `hear_error`.
-pub fn stt(payload: &Map<String, Value>, progress: &dyn Fn(f64, &str)) -> Result<Value> {
+/// and `hear_error`. `output_dir` holds the sound for the child processes while they run.
+pub fn stt(payload: &Map<String, Value>, output_dir: &Path, progress: &dyn Fn(f64, &str)) -> Result<Value> {
     let count = |key: &str| payload.get(key).filter(|v| !v.is_null());
     let (speakers, low, high) = (count("num_speakers"), count("min_speakers"), count("max_speakers"));
     // `isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= 8`: JSON true/false and 2.0 are not ints.
@@ -259,7 +261,7 @@ pub fn stt(payload: &Map<String, Value>, progress: &dyn Fn(f64, &str)) -> Result
     drop((engine, transcriber)); // Whisper's memory is free before another model loads
     let mut hear_error = None;
     if let Some(model) = hear_model.filter(|_| result.language.as_deref() == Some("vi")) {
-        result = second_hearing(&model, result, &audio, progress).unwrap_or_else(|(result, message)| {
+        result = second_hearing(&model, result, &audio, output_dir, progress).unwrap_or_else(|(result, message)| {
             hear_error = Some(message);
             result
         });
@@ -283,7 +285,7 @@ pub fn stt(payload: &Map<String, Value>, progress: &dyn Fn(f64, &str)) -> Result
     }
     if diarizing {
         progress(0.99, "Separating speakers");
-        match separate_speakers(payload, &result, &audio, counts) {
+        match separate_speakers(payload, &result, &audio, counts, output_dir) {
             Ok(rows) => response["segments"] = rows.iter().map(SpeakerRow::json).collect(),
             Err((message, code)) => {
                 response["diarize_error"] = json!(message.chars().take(300).collect::<String>()); // `str(error)[:300]`

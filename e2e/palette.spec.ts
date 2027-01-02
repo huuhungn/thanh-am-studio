@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+import {expectHeard,listen} from './heard';
 import type {Page} from '@playwright/test';
 const palette=(page:Page)=>page.getByRole('dialog',{name:'Bảng lệnh'}),box=(page:Page)=>page.getByRole('combobox',{name:'Gõ để tìm lệnh'}),sheet=(page:Page)=>page.getByRole('dialog',{name:'Phím tắt'});
 const composer=(page:Page)=>page.getByRole('textbox',{name:'Nội dung cần đọc'}),current=(page:Page)=>page.locator('.topbar [aria-current=page]');
@@ -24,13 +25,13 @@ test('the shortcuts the sheet lists work: Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z and Ctrl+
  await page.getByRole('button',{name:'Chép lời',exact:true}).click();await page.getByRole('button',{name:'Tự gõ từng dòng'}).click();await page.keyboard.press('Control+f');await expect(page.getByLabel('Tìm trong bản chép lời')).toBeFocused();
 });
 test('Ctrl+K opens the palette, filters without tone marks, runs with arrows and Enter, and Escape returns focus',async({page})=>{
- await withSegment(page);const text=page.getByRole('textbox',{name:'Nội dung đoạn 1'});
+ await listen(page);await withSegment(page);const text=page.getByRole('textbox',{name:'Nội dung đoạn 1'});
  await text.focus();await page.keyboard.press('Control+k');await expect(palette(page)).toBeVisible();await expect(box(page)).toBeFocused();
  await expect(palette(page).getByRole('option')).toHaveCount(20);await expect(palette(page)).not.toContainText('Nhấn ?');
  await box(page).fill('cai dat');await expect(palette(page).getByRole('option')).toHaveText(['Mở Cài đặt']);
  await box(page).fill('giong');await expect(palette(page).getByRole('option').locator('>span')).toHaveText(['Đi tới Giọng','Tạo giọng của bạn','Tạo giọng tất cả']);await expect(palette(page).getByRole('option').first()).toHaveAttribute('aria-selected','true');
  await box(page).fill('HANG doi');await expect(palette(page).getByRole('option')).toHaveText(['Mở Hàng đợi']);
- await box(page).fill('xyz');await expect(palette(page).getByRole('option')).toHaveCount(0);await expect(palette(page)).toContainText('Không có lệnh nào khớp');
+ await box(page).fill('xyz');await expect(palette(page).getByRole('option')).toHaveCount(0);await expect(palette(page)).toContainText('Không có lệnh nào khớp');await expectHeard(page,'Không có lệnh nào khớp');
  await page.keyboard.press('Escape');await expect(palette(page)).toHaveCount(0);await expect(text).toBeFocused();
  await page.keyboard.press('Control+k');await box(page).fill('');await page.keyboard.press('ArrowDown');await page.keyboard.press('ArrowDown');
  await expect(palette(page).getByRole('option').nth(2)).toHaveAttribute('aria-selected','true');await expect(box(page)).toHaveAttribute('aria-activedescendant',/.+/);

@@ -47,8 +47,16 @@ test('the time a careful reading takes is told before it starts',async({page})=>
 });
 
 test('a marked take can be called fine, which can be undone, or its word taken to the dictionary',async({page})=>{
- await open(page,true,{careful:true,misread:['chiếu']});const row=page.locator('article').first(),fine=row.getByRole('button',{name:'Bản này ổn, đoạn 1'});
- await row.getByRole('button',{name:'Sửa cách đọc'}).click();await expect(page.locator('.inspector details[open]').getByRole('textbox').first()).toHaveValue('chiếu');
- await fine.focus();await page.keyboard.press('Enter');await expect(fine).toHaveCount(0);await expect(row.getByRole('button',{name:'Sửa cách đọc'})).toHaveCount(0);await expect(row.locator('textarea')).toBeFocused();
+ await open(page,true,{careful:true,misread:['ừm','chiều']});const row=page.locator('article').first(),fine=row.getByRole('button',{name:'Bản này ổn, đoạn 1'});
+ await row.getByRole('button',{name:'Sửa cách đọc, đoạn 1'}).click();await expect(page.locator('.inspector details[open]').getByRole('textbox').first()).toHaveValue('Chiều');
+ await fine.focus();await page.keyboard.press('Enter');await expect(fine).toHaveCount(0);await expect(row.getByRole('button',{name:'Sửa cách đọc, đoạn 1'})).toHaveCount(0);await expect(row.locator('textarea')).toBeFocused();
  await page.getByRole('button',{name:'Hoàn tác',exact:true}).click();await expect(fine).toBeVisible();
+});
+
+test('a take read only once is no doubt: one calm note says so, and only where the readings can be compared now',async({page})=>{
+ await open(page,true,{careful:false,reading_check:'missing'});const note=page.locator('.inspector').getByText('1 đoạn mới đọc một lần, vì lúc đó máy chưa so được các bản đọc.');await expect(note).toBeVisible();await expect(page.locator('article').first().locator('.segment-head')).toHaveCount(0);
+ await choice(page).selectOption({label:'Đọc nhanh'});await expect(note).toHaveCount(0);
+});
+test('a misread word that the text writes in another way is named but not offered to the dictionary',async({page})=>{
+ await open(page,true,{careful:true,misread:['mười lăm']});const row=page.locator('article').first();await expect(row.getByRole('button',{name:'Bản này ổn, đoạn 1'})).toBeVisible();await expect(row.getByRole('button',{name:/^Sửa cách đọc/})).toHaveCount(0);
 });

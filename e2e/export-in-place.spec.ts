@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+import {expectHeard,listen} from './heard';
 import type {Page} from '@playwright/test';
 // "Lưu âm thanh" asks for the file first, queues the render, stays on the page, and saves the file when the render finishes.
 // Tauri is mocked: every command is answered and recorded in window.__calls (in call order). A render job stays queued until a test calls
@@ -115,8 +116,8 @@ test('a render from an earlier session is not saved by itself, and the queue sti
 });
 
 test('one render per chapter is queued without a dialog or a page change, and "Mở hàng đợi" opens the queue drawer',async({page})=>{
- await open(page,{chapters:true});await page.getByRole('button',{name:'Tùy chọn lưu',exact:true}).click();await page.getByRole('checkbox',{name:'Mỗi chương một tệp'}).check();await exportAudio(page).click();
- await expect(page.getByRole('status').filter({hasText:'Đang làm 2 tệp, mỗi chương một tệp. Xong thì lưu trong Hàng đợi.'})).toBeVisible();
+ await listen(page);await open(page,{chapters:true});await page.getByRole('button',{name:'Tùy chọn lưu',exact:true}).click();await page.getByRole('checkbox',{name:'Mỗi chương một tệp'}).check();await exportAudio(page).click();
+ await expect(page.getByRole('status').filter({hasText:'Đang làm 2 tệp, mỗi chương một tệp. Xong thì lưu trong Hàng đợi.'})).toBeVisible();await expectHeard(page,'Đang làm 2 tệp, mỗi chương một tệp.');
  expect((await of(page,'enqueue_job')).map(a=>a.payload.name)).toEqual(['001-P1','002-P2']);
  expect(await of(page,'plugin:dialog|save')).toEqual([]);await onTts(page);
  await page.getByRole('button',{name:'Mở hàng đợi'}).click();

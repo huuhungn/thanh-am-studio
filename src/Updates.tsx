@@ -85,13 +85,15 @@ export function useUpdates(current:string){
 /** The release notes of a downloaded update that is newer than the bundled changelog, as one entry. */
 export const feedEntry=(s:UpdateState):ChangelogEntry=>({version:s.version??'',date:'',changes:(s.notes??'').split('\n').map(l=>l.replace(/^[-•*]\s*/,'').trim()).filter(Boolean)});
 
+/** What the bar of a version says; App says it aloud. */
+export const updateLine=(s:UpdateState)=>s.phase==='ready'?`Bản ${s.version} đã tải xong. Vang sẽ cài khi bạn đóng cửa sổ.`:s.phase==='available'&&s.why==='metered'?`Có bản ${s.version}${s.total?` (${formatBytes(s.total)})`:''}. Mạng đang dùng tính theo dung lượng nên Vang chưa tự tải.`:null;
 /** Only what needs an answer: a download runs quietly, its progress is in Settings. */
 export function UpdateBanner({state,trouble,onInstall,onDownload,onShowChanges,onDismiss,onLater}:{state:UpdateState;trouble:Trouble|null;onInstall:()=>void;onDownload:()=>void;onShowChanges:()=>void;onDismiss:()=>void;onLater:()=>void}){
  const bad=trouble??(state.phase==='failed'?state:null);
  if(bad)return <div className="alert error" role="alert"><div><strong>{bad.title}</strong><p>{bad.error}</p></div><button type="button" className="icon-button" aria-label="Đóng lỗi cập nhật" title="Đóng lỗi cập nhật" onClick={onDismiss}><X size={17}/></button></div>;
  const later=<button type="button" className="icon-button" aria-label="Để sau" title="Để sau" onClick={onLater}><X size={17}/></button>;
- if(state.phase==='available'&&state.why==='metered')return <div className="alert update" role="status"><Download size={18}/><span>Có bản {state.version}{state.total?` (${formatBytes(state.total)})`:''}. Mạng đang dùng tính theo dung lượng nên Vang chưa tự tải.</span><button className="quiet" onClick={onShowChanges}>Có gì mới</button><button className="primary" onClick={onDownload}>Tải về</button>{later}</div>;
- if(state.phase==='ready')return <div className="alert update" role="status"><Download size={18}/><span>Bản {state.version} đã tải xong. Vang sẽ cài khi bạn đóng cửa sổ.</span><button className="quiet" onClick={onShowChanges}>Có gì mới</button><button className="primary" onClick={onInstall}>Cài ngay và mở lại</button>{later}</div>;
+ if(state.phase==='available'&&state.why==='metered')return <div className="alert update" role="status" aria-live="off"><Download size={18}/><span>{updateLine(state)}</span><button className="quiet" onClick={onShowChanges}>Có gì mới</button><button className="primary" onClick={onDownload}>Tải về</button>{later}</div>;
+ if(state.phase==='ready')return <div className="alert update" role="status" aria-live="off"><Download size={18}/><span>{updateLine(state)}</span><button className="quiet" onClick={onShowChanges}>Có gì mới</button><button className="primary" onClick={onInstall}>Cài ngay và mở lại</button>{later}</div>;
  return null;
 }
 
@@ -110,7 +112,7 @@ export function Modal({children}:{children:ReactNode}){
  const box=useRef<HTMLDivElement>(null),[opener]=useState(()=>document.activeElement);
  useEffect(()=>{
   const el=box.current!,parent=el.parentElement!;
-  const sync=()=>{const top=openModals.at(-1);for(const e of parent.children)if(e instanceof HTMLElement)e.inert=!!top&&e!==top;};
+  const sync=()=>{const top=openModals.at(-1);for(const e of parent.children)if(e instanceof HTMLElement&&e.ariaLive!=='polite')e.inert=!!top&&e!==top;}; // not the region that says the notices: it is heard over a dialog
   openModals.push(el);sync();
   const wrap=(ev:KeyboardEvent)=>{
    const items=[...el.querySelectorAll<HTMLElement>('button,input,select,textarea,a[href],[tabindex]')].filter(e=>!e.hasAttribute('disabled')&&e.tabIndex>=0);

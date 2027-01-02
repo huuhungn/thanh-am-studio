@@ -1065,7 +1065,7 @@ def stt_window(model, audio, offset, lang, with_words, duration, progress):
     return rows, words, info.language  # an 'auto' detection from the first window applies to the rest
 
 
-def stt(payload, progress):
+def stt(payload, progress, output_dir=None):
     speakers, low, high = (payload.get(k) for k in ('num_speakers', 'min_speakers', 'max_speakers'))
     if any(n is not None and (isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= 8) for n in (speakers, low, high)):
         raise WorkerError('INVALID_RECIPE', 'Speaker counts must be whole numbers from 1 to 8.')
@@ -1117,7 +1117,7 @@ def stt(payload, progress):
             # clustering again at the count on AMI (DER 20.94 vs 23.57 %) and ViYT (17.84 vs 18.06 %), VIVOS 21.13 vs 21.00 %.
             if speakers:
                 low = high = speakers
-            response['segments'] = diarize.split_rows(result, words, diarize.diarize_isolated(audio, model, None, low, high))
+            response['segments'] = diarize.split_rows(result, words, diarize.diarize_isolated(audio, model, None, low, high, output_dir))
         except Exception as error:  # noqa: BLE001 - the transcript is still valid without speakers
             response['diarize_error'] = str(error)[:300]
     return response
@@ -1316,7 +1316,7 @@ def main():
             elif operation == 'tts': result = tts(payload, output_dir, progress, lambda index, **v: emit('item', index=index, **v))
             elif operation == 'clone_preview': result = clone_preview(payload, output_dir, progress)
             elif operation == 'separate': result = separate(payload, output_dir, progress)
-            else: result = stt(payload, progress)
+            else: result = stt(payload, progress, output_dir)
         emit('result', result=result)
         return 0
     except WorkerError as error:

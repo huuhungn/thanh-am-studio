@@ -20,6 +20,7 @@ mod npy;
 mod pyuni;
 mod sndfile;
 mod sort;
+mod spoken;
 mod text;
 
 use crate::download::verify_model;
@@ -108,7 +109,8 @@ struct Clones {
     io: Option<clone::Io>,
     enroller: Option<clone::Enroller>,
     crops: Vec<(String, clone::Crop)>,
-    voices: Vec<(String, Voice)>,
+    /// By recording and kept file: voices made of several recordings can share the first one.
+    voices: Vec<(String, Option<PathBuf>, Voice)>,
 }
 
 impl Clones {
@@ -126,19 +128,24 @@ impl Clones {
 
     /// Whether the voice of `reference` needs no crop: this request has enrolled it, or an earlier one kept it at `cache`.
     fn recall(&mut self, reference: &str, cache: Option<&Path>) -> bool {
-        if self.voices.iter().any(|(r, _)| r == reference) {
+        if self.known(reference, cache).is_some() {
             return true;
         }
         let Some((emb, codes)) = cache.and_then(|c| clone::recall(c, &self.model_dir)) else { return false };
-        self.voices.push((reference.to_string(), Voice::cloned(emb, codes)));
+        self.voices.push((reference.to_string(), cache.map(Path::to_path_buf), Voice::cloned(emb, codes)));
         true
+    }
+
+    /// Where this request has the voice.
+    fn known(&self, reference: &str, cache: Option<&Path>) -> Option<usize> {
+        self.voices.iter().position(|(r, c, _)| r == reference && c.as_deref() == cache)
     }
 
     /// The voice `_resolve_ref(None, crop, denoise=True, use_ref_codes=True)` enrolls from the crop of `reference`, kept at `cache` for
     /// the next request.
     fn voice(&mut self, engine: &Engine, reference: &str, cache: Option<&Path>) -> Result<&Voice> {
-        if let Some(at) = self.voices.iter().position(|(r, _)| r == reference) {
-            return Ok(&self.voices[at].1);
+        if let Some(at) = self.known(reference, cache) {
+            return Ok(&self.voices[at].2);
         }
         if self.enroller.is_none() {
             let (env, options) = engine.sessions();
@@ -156,8 +163,8 @@ impl Clones {
                 let _ = std::fs::remove_file(cache);
             }
         }
-        self.voices.push((reference.to_string(), Voice::cloned(emb, codes)));
-        Ok(&self.voices[self.voices.len() - 1].1)
+        self.voices.push((reference.to_string(), cache.map(Path::to_path_buf), Voice::cloned(emb, codes)));
+        Ok(&self.voices[self.voices.len() - 1].2)
     }
 }
 
@@ -207,25 +214,25 @@ impl Checkers {
     }
 }
 
-/// The two recognisers that compare careful readings, or why there are none: `missing` when the items name no folder, `damaged` when the
-/// models in it cannot be used. Then the items are read as without `careful`. The items of a request name one folder.
-#[cfg(feature = "ct2")]
-fn load_listeners(
-    engine: &Engine,
-    items: &[Value],
-) -> std::result::Result<(Ear, RefCell<crate::stt::Checker>), &'static str> {
+/// The two recognisers that compare careful readings (`load`, from their folder), or why there are none: `missing` when the items name no
+/// folder, `damaged` when the files in it are not what they should be, `failed` when they cannot be loaded now (memory is short, another
+/// program holds one). Then the items are read as without `careful`. The items of a request name one folder.
+#[cfg(any(feature = "ct2", test))]
+fn load_listeners<T>(items: &[Value], load: impl FnOnce(&Path) -> Result<T>) -> std::result::Result<T, &'static str> {
     let named = items.iter().filter(|i| asks(i, "careful")).find_map(|i| i["listen_model_path"].as_str());
     let dir = Path::new(named.ok_or("missing")?);
-    let load = || {
-        verify_model(dir, Some("reading-check"))?;
-        let (env, options) = engine.sessions();
-        let vote = crate::stt::Checker::load(&dir.join("vote").to_string_lossy())?;
-        Ok::<_, WorkerError>((Ear::load(env, options, &dir.join("ear"))?, RefCell::new(vote)))
-    };
-    load().map_err(|e| {
+    verify_model(dir, Some("reading-check")).and_then(|_| load(dir)).map_err(|e| {
         eprintln!("The readings are not compared: {}: {}", e.code, e.message);
-        "damaged"
+        why_not(&e)
     })
+}
+
+/// Whether the pack itself is at fault; the two messages are of an install marker that is no JSON object.
+#[cfg(any(feature = "ct2", test))]
+fn why_not(e: &WorkerError) -> &'static str {
+    let bad =
+        e.code.starts_with("MODEL_") || ["JSONDecodeError", "AttributeError"].iter().any(|k| e.message.starts_with(k));
+    ["failed", "damaged"][usize::from(bad)]
 }
 
 /// Gets each bit of the sound of a take: its file and how many seconds it lasts.
@@ -236,12 +243,12 @@ fn beside_pause(parts: &[(String, f64)], trailing: f64, i: usize) -> (bool, bool
     (parts[i].1 > 0.0, parts.get(i + 1).map_or(trailing, |p| p.1) > 0.0)
 }
 
-/// The sampling temperature of a voice, `chosen`: the listeners choose among its readings.
-fn temperature(cloned: bool, chosen: bool) -> f64 {
-    match (cloned, chosen) {
-        (false, _) => PRESET_TEMPERATURE,
-        (true, false) => CLONED_TEMPERATURE,
-        (true, true) => CLONED_CHOICE_TEMPERATURE,
+/// The sampling temperature of a voice: of the first reading, and of those read further to choose from.
+fn temperature(cloned: bool) -> [f64; 2] {
+    if cloned {
+        [CLONED_TEMPERATURE, CLONED_CHOICE_TEMPERATURE]
+    } else {
+        [PRESET_TEMPERATURE; 2]
     }
 }
 
@@ -292,7 +299,7 @@ fn synth(
     let ffmpeg =
         if speed != 1.0 { Some(executable("ffmpeg", item.get("ffmpeg_path").and_then(Value::as_str))?) } else { None };
     let careful = listeners.filter(|_| asks(item, "careful"));
-    let temperature = temperature(reference.is_some(), careful.is_some());
+    let temperature = temperature(reference.is_some());
     let voice: &Voice = match &reference {
         Some(r) => clones.voice(engine, r, cache)?,
         None => engine.voice(item.get("voice_id").filter(|v| truthy(v)))?,
@@ -430,7 +437,7 @@ impl Kept {
             engine.infer(
                 "xin chào",
                 engine.voice(None)?,
-                PRESET_TEMPERATURE,
+                temperature(false),
                 &mut Draws::from_env(),
                 "",
                 &mut 0,
@@ -586,7 +593,11 @@ pub fn tts(
     }
     let engine = kept.engine(&model_dir)?;
     #[cfg(feature = "ct2")]
-    let recognisers = load_listeners(engine, items);
+    let recognisers = load_listeners(items, |dir| {
+        let (env, options) = engine.sessions();
+        let vote = crate::stt::Checker::load(&dir.join("vote").to_string_lossy())?;
+        Ok((Ear::load(env, options, &dir.join("ear"))?, RefCell::new(vote)))
+    });
     #[cfg(feature = "ct2")]
     let hearing = recognisers.as_ref().ok().map(|(ear, vote)| {
         let vote = |wav: &[f32], text: &str, foreign: &HashSet<String>| {
@@ -690,12 +701,48 @@ mod tests {
     }
 
     #[test]
+    fn voices_that_share_their_first_recording_are_told_apart() {
+        let dir = tempfile::tempdir().unwrap();
+        let model_dir = dir.path().join("model");
+        std::fs::create_dir(&model_dir).unwrap();
+        std::fs::write(model_dir.join("installed.json"), "pack").unwrap();
+        let (a, b) = (dir.path().join("a.voice"), dir.path().join("b.voice"));
+        clone::remember(&a, &model_dir, &[0.25], &[1]).unwrap();
+        clone::remember(&b, &model_dir, &[0.5], &[2]).unwrap();
+        let mut clones = Clones { model_dir, io: None, enroller: None, crops: Vec::new(), voices: Vec::new() };
+        assert!(
+            clones.recall("x.wav", Some(&a)) && clones.recall("x.wav", Some(&b)) && clones.recall("x.wav", Some(&a))
+        );
+        let of = |cache: &Path| clones.known("x.wav", Some(cache));
+        assert_eq!((of(&a), of(&b), clones.voices.len()), (Some(0), Some(1), 2));
+        assert!(!clones.recall("x.wav", None), "nor is either the recording alone");
+    }
+
+    #[test]
     fn a_cloned_voice_read_once_is_cooler_than_one_to_choose_from() {
-        assert!(temperature(true, false) < temperature(true, true));
-        assert_eq!([false, true].map(|chosen| temperature(false, chosen)), [PRESET_TEMPERATURE; 2]);
+        assert_eq!(temperature(true), [CLONED_TEMPERATURE, CLONED_CHOICE_TEMPERATURE]);
+        assert!(temperature(true)[0] < temperature(true)[1]);
+        assert_eq!(temperature(false), [PRESET_TEMPERATURE; 2]);
         let python = include_str!("../../../worker/main.py"); // the fallback reads once, with the same voice
         assert!(python.contains(&format!("\nCLONED_TEMPERATURE = {CLONED_TEMPERATURE}")));
         assert!(python.contains(&format!("\nPRESET_TEMPERATURE = {PRESET_TEMPERATURE}")));
+    }
+
+    /// Only models that are not what they should be are to be fetched anew; short memory or a file in use says nothing about them.
+    #[test]
+    fn a_pack_that_cannot_be_opened_is_not_called_damaged() {
+        let dir = tempfile::tempdir().unwrap();
+        let ask = |careful: bool| [json!({"careful": careful, "listen_model_path": dir.path().to_str()})];
+        let fine = |_: &Path| Ok(());
+        assert_eq!(load_listeners(&[json!({"careful": true, "listen_model_path": null})], fine), Err("missing"));
+        assert_eq!(load_listeners(&ask(false), fine), Err("missing"), "nobody asked");
+        assert_eq!(load_listeners(&ask(true), fine), Err("damaged"), "an empty folder");
+        for broken in ["no json", "[]"] {
+            std::fs::write(dir.path().join("installed.json"), broken).unwrap();
+            assert_eq!(load_listeners(&ask(true), fine), Err("damaged"), "{broken}");
+        }
+        assert_eq!(why_not(&WorkerError::new("OrtError", "bad allocation")), "failed");
+        assert_eq!(why_not(&WorkerError::new("MODEL_CHECKSUM", "x")), "damaged");
     }
 
     #[cfg(windows)]
@@ -796,8 +843,22 @@ mod tests {
             let want: Value = serde_json::from_str(line).unwrap();
             let text = want["text"].as_str().unwrap();
             let norm = front.normalizer();
-            let ours = |s: &str| text::normalize(s, norm, false) != norm.normalize(s, false);
-            if text.split('\n').flat_map(text::split_into_sentences).any(|s| ours(&s)) {
+            // Twice, as `Front` does: a letter P may be written out only in the second pass.
+            let ours = |s: &str| {
+                let once = norm.normalize(s, false);
+                text::normalize(s, norm, false) != once
+                    || text::normalize(&once, norm, false) != norm.normalize(&once, false)
+            };
+            // `Front::phonemes` adds a word to a short line, and the line is no longer all in capitals.
+            let probe = format!("{text} ơi");
+            if ours(text)
+                || spoken::spoken(&probe) != probe
+                || ours(&probe)
+                || text.split('\n').flat_map(text::split_into_sentences).any(|s| {
+                    // The text on each side of a cue is normalised by itself.
+                    ours(&s) || text::emotion_split(&s).iter().step_by(2).any(|part| ours(part))
+                })
+            {
                 kept += 1; // the worker's own rules, tested in text.rs: Python reads these sentences otherwise
                 continue;
             }
@@ -811,7 +872,8 @@ mod tests {
             }
         }
         eprintln!("rows L and P1: {total} lines, {differ} differ; {kept} more read by the worker's own rules");
-        assert!(total > 0 && differ == 0);
+        // A floor, so that the filter above cannot grow until it compares nothing.
+        assert!(total > 11_000 && differ == 0);
     }
 
     /// The Rust form of `test_clone_preview_matches_what_synthesis_enrolls`: the preview is the denoised clip a cloned `tts`

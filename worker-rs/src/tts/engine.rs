@@ -39,6 +39,8 @@ const CLEAR: f64 = -1.0;
 const WORST_WORD: f64 = -4.0;
 /// A silence of so many seconds where the text has no mark is a fault of the sound.
 const HOLE_S: f64 = 0.7;
+/// The same at a mark. A pause the user wrote is no part of a reading.
+const MARKED_HOLE_S: f64 = 1.5;
 
 /// Files the engine needs.
 pub struct Paths {
@@ -761,12 +763,13 @@ impl Engine {
     /// draws re-seeded first under `VANG_TTS_SEED`), then join with pauses drawn around the median of each boundary. `call` counts the
     /// engine calls of the take. `beside`: whether the user wrote a pause before the text, and after it. `aloud` hears the chunks and the
     /// pauses between them while they are made, or is None afterwards when it heard nothing. With `care` every sentence is a chunk of its own.
+    /// `temperature`: of the first reading of a chunk, and of the further ones.
     #[allow(clippy::too_many_arguments)] // as the wrapper's own, plus the draws
     pub fn infer(
         &self,
         text: &str,
         voice: &Voice,
-        temperature: f64,
+        temperature: [f64; 2],
         draws: &mut Draws,
         output_name: &str,
         call: &mut usize,
@@ -802,13 +805,18 @@ impl Engine {
             let rng = draws.stream(&format!("{output_name}|{call}"), &mut own);
             let mut trace =
                 self.trace.as_ref().map(|_| Trace { logits: Sha256::new(), gens: Vec::new(), pcm: Vec::new() });
-            let mut read = || self.infer_phonemes(ph, voice, temperature, rng, &mut trace, aloud);
+            let mut readings = 0;
+            let mut read = || {
+                let temperature = temperature[usize::from(readings > 0)];
+                readings += 1;
+                self.infer_phonemes(ph, voice, temperature, rng, &mut trace, aloud)
+            };
             let (ph_ids, wav, reread, doubtful) = match care {
                 Some(care) => {
                     let (best, misread) = best_of(
                         MOST_READINGS,
                         read,
-                        |(_, wav, _, doubtful)| judge(wav, *doubtful, &chunk, care.listeners),
+                        |(_, wav, _, doubtful)| judge(wav, *doubtful, &chunk, (care.listeners.0, care.listeners.1)),
                         |readings| (care.done)((at as f64 + readings as f64 / MOST_READINGS as f64) / phs.len() as f64),
                     )?;
                     reading.unheard |= misread.is_none();
@@ -847,8 +855,23 @@ struct Verdict {
     misread: Vec<String>,
 }
 
+/// What `judge` asks the ear.
+trait Listener {
+    fn listen(&self, wav: &[f32], words: &[String]) -> Result<Vec<(f64, f64)>>;
+    fn knows(&self, word: &str) -> bool;
+}
+
+impl Listener for Ear {
+    fn listen(&self, wav: &[f32], words: &[String]) -> Result<Vec<(f64, f64)>> {
+        self.listen(wav, words)
+    }
+    fn knows(&self, word: &str) -> bool {
+        self.knows(word)
+    }
+}
+
 /// Judges a reading of a normalised chunk by its sound and by what the listeners hear in it.
-fn judge(wav: &[f32], doubtful: bool, chunk: &str, (ear, vote): (&Ear, &Vote)) -> Result<Verdict> {
+fn judge(wav: &[f32], doubtful: bool, chunk: &str, (ear, vote): (&dyn Listener, &Vote)) -> Result<Verdict> {
     let text = text::strip_frame_markup(chunk);
     let words = check::words(&text, None);
     if words.is_empty() || wav.is_empty() {
@@ -864,11 +887,13 @@ fn judge(wav: &[f32], doubtful: bool, chunk: &str, (ear, vote): (&Ear, &Vote)) -
     Ok(weigh(sound, &heard, vote(wav, &text, &foreign)?))
 }
 
-/// Whether one of the long silences is where no mark asks for a pause. `places`: the second of each word, `marks`: whether a mark follows it.
+/// Whether one of the long silences is where no mark asks for a pause, or too long for any mark. `places`: the second of each word, `marks`: whether a mark follows it.
 fn breaks_off(holes: &[(f64, f64)], places: &[f64], marks: &[bool]) -> bool {
     holes.iter().any(|(from, to)| {
         let before = places.iter().filter(|at| **at < (from + to) / 2.0).count();
-        before > 0 && before < places.len() && !marks.get(before - 1).copied().unwrap_or(true)
+        before > 0
+            && before < places.len()
+            && (to - from > MARKED_HOLE_S || !marks.get(before - 1).copied().unwrap_or(true))
     })
 }
 
@@ -981,7 +1006,48 @@ pub(super) fn describe_voices(data: &Json) -> (serde_json::Map<String, Json>, Op
 
 #[cfg(test)]
 mod tests {
-    use super::{best_of, breaks_off, check, weigh, Missed, Verdict};
+    use super::{best_of, breaks_off, check, judge, weigh, Listener, Missed, Result, Verdict};
+    use std::collections::HashSet;
+
+    /// Hears every word well, at its second of `.0`.
+    struct Sharp([f64; 4]);
+    impl Listener for Sharp {
+        fn listen(&self, _: &[f32], words: &[String]) -> Result<Vec<(f64, f64)>> {
+            Ok(words
+                .iter()
+                .zip(&self.0)
+                .map(|(w, at)| (if w == "bã" || w == "zalo" { -3.0 } else { -0.1 }, *at))
+                .collect())
+        }
+        fn knows(&self, _: &str) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn a_reading_is_judged_by_its_silences_and_by_vietnamese_words_only() {
+        // Half a second of sound, `hole` seconds of none, half a second of sound.
+        let sound = |hole: f64| -> Vec<f32> {
+            let tone = |i: usize| (i as f32 * 0.05).sin() * 0.3;
+            let quiet = (hole * 48_000.0) as usize;
+            (0..24_000).map(tone).chain(vec![0.0; quiet]).chain((0..24_000).map(tone)).collect()
+        };
+        let verdict = |hole: f64, chunk: &str| {
+            let vote = |_: &[f32], _: &str, foreign: &HashSet<String>| {
+                let words = ["bã", "zalo"].map(String::from).into_iter().filter(|w| !foreign.contains(w)).collect();
+                Ok(Missed { words, ..Missed::default() })
+            };
+            judge(&sound(hole), false, chunk, (&Sharp([0.1, 0.3, hole + 0.6, hole + 0.8]), &vote)).unwrap()
+        };
+        assert!(verdict(0.5, "một hai ba bốn.").clean);
+        assert!(!verdict(1.0, "một hai ba bốn.").clean, "a silence inside a phrase");
+        assert!(verdict(1.0, "một hai, ba bốn.").clean, "a mark asks for a pause");
+        assert!(!verdict(2.0, "một hai, ba bốn.").clean, "no mark asks for that long a one");
+        let heard = verdict(0.1, "một bã ba bốn.");
+        assert_eq!((heard.clean, heard.misread), (false, vec!["bã".to_string()]));
+        let heard = verdict(0.1, "một <en>zalo</en> ba bốn.");
+        assert_eq!((heard.clean, heard.misread), (true, vec![]), "the listeners know no English");
+    }
 
     /// The readings `scores` (score, clean) one after the other: which is kept, and after how many.
     fn kept(scores: &[(f64, bool)]) -> (usize, usize) {

@@ -8,6 +8,8 @@ pub mod glue;
 pub mod hear;
 #[cfg(any(feature = "ct2", test))]
 pub mod join;
+#[cfg(any(feature = "ct2", test))]
+mod numbers;
 #[cfg(feature = "ct2")]
 mod op;
 pub mod vad;
