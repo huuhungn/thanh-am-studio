@@ -2,6 +2,7 @@
 //! `vang-worker.exe`, and when it starts under one of those names it plays a worker from the `script.json` beside it
 //! (so the file is built with `harness = false` and runs its tests from `main`).
 use serde_json::{json,Value};
+use sha2::{Digest,Sha256};
 use std::{fs,io::{BufRead,Write},path::{Path,PathBuf},sync::Arc,thread,time::Duration};
 use vang::{engine,runtime::Runtime,store::Store};
 
@@ -403,6 +404,44 @@ fn a_job_makes_one_voice_of_all_recordings_natively_and_leaves_no_trace_of_them(
  e.store.save_voice(json!({"id":"v","name":"v","kind":"reference","reference_asset_id":ids[0],"more_asset_ids":ids[1..],"consent":true})).unwrap();
  e.store.enqueue("voice_fit",None,json!({"voice_id":"v"})).unwrap();e.rt.run_next(&e.store).unwrap();assert_eq!(e.store.list_jobs().unwrap()[0]["error"],"INVALID_AUDIO: x");assert_eq!((&e.store.list_voices().unwrap()[0]["fitted"],e.calls("python").len()),(&Value::Null,0));
 }
+fn another_job_goes_before_the_making_of_a_voice_and_a_reading_with_that_voice_after_it(){
+ let e=setup(json!([{"do":"progress","value":0.5},{"do":"hang"}]),json!([]));let ids=recordings(&e);let script=|v:Value|fs::write(e.dir.path().join("res/worker/script.json"),v.to_string()).unwrap();
+ let save=|ids:&[String]|e.store.save_voice_to_make(json!({"id":"v-1","name":"v","kind":"reference","reference_asset_id":ids[0],"more_asset_ids":ids[1..],"consent":true})).unwrap();
+ let read=|voice:Value|e.store.enqueue("tts",None,json!({"text":"x","voice_id":voice})).unwrap()["id"].as_str().unwrap().to_string();
+ let job=|id:&str|e.store.job(id).unwrap();let next=||assert!(e.rt.run_next(&e.store).unwrap());
+ save(&ids);let fit=e.store.list_jobs().unwrap()[0]["id"].as_str().unwrap().to_string();let mine=read(json!("v-1"));
+ // It runs on while only readings with the voice itself wait, and ends at once for another one.
+ let other=thread::scope(|t|{let run=t.spawn(||e.rt.run_next(&e.store));let begun=std::time::Instant::now();while job(&fit)["progress"]!=0.5{assert!(begun.elapsed()<Duration::from_secs(60));thread::sleep(Duration::from_millis(20));}
+  thread::sleep(Duration::from_millis(400));assert_eq!(job(&fit)["status"],"running");let other=read(Value::Null);assert!(run.join().unwrap().unwrap());other});
+ let j=job(&fit);assert_eq!((&j["status"],&j["progress"],&j["error"],&j["gave_way"]),(&json!("queued"),&json!(0),&Value::Null,&json!(1)));
+ script(json!([item(0),ok(json!({"count":1}))]));next();assert_eq!([&other,&fit,&mine].map(|i|job(i)["status"].clone()),["succeeded","queued","queued"]);assert!(job(&other)["result"]["voice_state"].is_null());
+ script(json!([{"do":"voice"}]));next();assert_eq!([&fit,&mine].map(|i|job(i)["status"].clone()),["succeeded","queued"]);
+ // The reading knows what the voice read with: the made one, or, when there is none for this pack, its first recording.
+ script(json!([item(0),ok(json!({"count":1}))]));next();assert_eq!((&job(&mine)["status"],&job(&mine)["error"]),(&json!("succeeded"),&Value::Null));assert_eq!(job(&mine)["result"]["voice_state"],json!(ids[0]),"the seal of the fake worker is of no pack");
+ let made=e.dir.path().join("made");let body=[7u8;48];fs::write(&made,[&Sha256::new().chain_update("{}").chain_update(body).finalize()[..],&body].concat()).unwrap();
+ let rows:Vec<Value>=ids.iter().map(|i|json!({"id":i,"used":true,"why":null})).collect();e.store.set_fitted("v-1",vang::fitted::record(&made,&json!(rows)).unwrap()).unwrap();
+ let again=read(json!("v-1"));next();let state=job(&again)["result"]["voice_state"].as_str().unwrap().to_string();assert_eq!(state.len(),16);assert!(e.store.list_voices().unwrap()[0]["fitted"]["data"].as_str().unwrap().starts_with(&state));
+ assert!(job(&again)["payload"]["voice_state"].is_null());
+ // Cancelled or failed, it holds no reading back: that is made with what there is.
+ for end in [json!([{"do":"error","code":"INVALID_AUDIO","message":"x"}]),Value::Null]{
+  let fit=e.store.enqueue("voice_fit",None,json!({"voice_id":"v-1","name":"v"})).unwrap()["id"].as_str().unwrap().to_string();let waits=read(json!("v-1"));
+  if end.is_null(){e.store.cancel(&fit).unwrap();}else{script(end);next();assert_eq!(job(&fit)["status"],"failed");script(json!([item(0),ok(json!({"count":1}))]));}
+  next();assert_eq!(job(&waits)["result"]["voice_state"],json!(state));
+ }
+}
+fn a_voice_waits_for_the_voice_pack_and_one_being_made_gives_way_to_a_change(){
+ let e=setup(json!([ok(json!({"done":true}))]),json!([]));let ids=recordings(&e);let pack=e.store.models.join("vieneu-v3/installed.json");fs::remove_file(&pack).unwrap();
+ let save=|e:&Env,ids:&[String]|e.store.save_voice_to_make(json!({"id":"v","name":"v","kind":"reference","reference_asset_id":ids[0],"more_asset_ids":ids[1..],"consent":true})).unwrap();
+ let fits=|e:&Env|e.store.list_jobs().unwrap().into_iter().filter(|j|j["kind"]=="voice_fit").map(|j|j["status"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+ let fetch=|id:&str|{e.store.enqueue("model_download",None,json!({"model_id":id})).unwrap();assert!(e.rt.run_next(&e.store).unwrap());};
+ save(&e,&ids);fetch("vieneu-v3");assert!(fits(&e).is_empty(),"not there after all");
+ fs::write(&pack,"{}").unwrap();fetch("whisper-small");assert!(fits(&e).is_empty());fetch("vieneu-v3");assert_eq!(fits(&e),["queued"]);
+ // A recording leaves the voice while the worker listens to it: that one ends at once, writes nothing, and the file goes.
+ let e=setup(json!([{"do":"progress","value":0.5},{"do":"hang"}]),json!([]));let ids=recordings(&e);save(&e,&ids);let gone=PathBuf::from(e.store.asset(&ids[2]).unwrap()["path"].as_str().unwrap());
+ thread::scope(|t|{let run=t.spawn(||e.rt.run_next(&e.store));let begun=std::time::Instant::now();while e.store.list_jobs().unwrap()[0]["progress"]!=0.5{assert!(begun.elapsed()<Duration::from_secs(60));thread::sleep(Duration::from_millis(20));}
+  save(&e,&ids[..2]);assert!(run.join().unwrap().unwrap());});
+ assert_eq!(fits(&e),["queued","cancelled"]);assert!(e.store.list_voices().unwrap()[0]["fitted"].is_null()&&!gone.exists());
+}
 fn a_newer_comparison_ends_the_older_one(){
  let e=setup(json!([{"do":"sleep","ms":3000},ok(json!({"best":0}))]),json!([]));let ids=recordings(&e);
  thread::scope(|t|{let older=t.spawn(||e.rt.match_recordings(&e.store,&ids));while e.calls("rust").is_empty(){thread::sleep(Duration::from_millis(20))}
@@ -466,6 +505,8 @@ fn main(){
  let exe=std::env::current_exe().unwrap();
  if matches!(exe.file_stem().and_then(|s|s.to_str()),Some("python"|"vang-worker")){return fake_worker(&exe)}
  let cases:&[(&str,fn())]=&[
+  ("another_job_goes_before_the_making_of_a_voice_and_a_reading_with_that_voice_after_it",another_job_goes_before_the_making_of_a_voice_and_a_reading_with_that_voice_after_it),
+  ("a_voice_waits_for_the_voice_pack_and_one_being_made_gives_way_to_a_change",a_voice_waits_for_the_voice_pack_and_one_being_made_gives_way_to_a_change),
   ("a_job_makes_one_voice_of_all_recordings_natively_and_leaves_no_trace_of_them",a_job_makes_one_voice_of_all_recordings_natively_and_leaves_no_trace_of_them),
   ("recordings_are_compared_natively_without_a_job_or_a_file_left",recordings_are_compared_natively_without_a_job_or_a_file_left),
   ("a_newer_comparison_ends_the_older_one",a_newer_comparison_ends_the_older_one),

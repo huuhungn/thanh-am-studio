@@ -9,8 +9,12 @@ use uuid::Uuid;
 pub type Result<T> = std::result::Result<T, String>;
 /// `models` is `root/models`; the command line, whose store is its own, points it at the app's.
 pub struct Store { db: Mutex<Connection>, pub root: PathBuf, pub models: PathBuf }
+/// The jobs that can run now: a reading with a voice that is being made waits for it, so that it is read with the best there is.
+macro_rules! ready{()=>{"status='queued' AND (kind<>'tts' OR coalesce(json_extract(data,'$.payload.voice_id'),'') NOT IN (SELECT json_extract(data,'$.payload.voice_id') FROM jobs WHERE status IN ('queued','running') AND kind='voice_fit'))"}}
+/// The jobs the others go before. Making a voice does so three times at most (`give_way`), then it takes its turn and runs to its end.
+macro_rules! last{()=>{"(kind='separate' OR kind='voice_fit' AND coalesce(json_extract(data,'$.gave_way'),0)<3)"}}
 /// The runtime runs it every 300 ms while idle; the `jobs_status` index keeps it off a scan of every job.
-pub const CLAIM_NEXT:&str="SELECT data FROM jobs WHERE status='queued' ORDER BY kind<>'clone_preview',kind IN ('separate','voice_fit'),created_at LIMIT 1";
+pub const CLAIM_NEXT:&str=concat!("SELECT data FROM jobs WHERE ",ready!()," ORDER BY kind<>'clone_preview',",last!(),",created_at LIMIT 1");
 fn now() -> String { Utc::now().to_rfc3339() }
 fn err(e: impl std::fmt::Display) -> String { e.to_string() }
 fn parse(s: String) -> Result<Value> { serde_json::from_str(&s).map_err(err) }
@@ -35,6 +39,18 @@ pub fn recordings(v:&Value)->Vec<String>{std::iter::once(&v["reference_asset_id"
 pub fn enrolled_name(asset:&str)->String{format!("{asset}.{}.voice",env!("CARGO_PKG_VERSION"))}
 /// Whether a job that waits or runs names this voice or recording.
 fn busy(tx:&rusqlite::Transaction,key:&str)->Result<bool>{tx.query_row("SELECT EXISTS(SELECT 1 FROM jobs WHERE status IN ('queued','running') AND instr(data,?1))",[key],|r|r.get(0)).map_err(err)}
+fn put_job(tx:&Connection,kind:&str,project:Option<&str>,payload:Value)->Result<Value>{
+ let j=json!({"id":Uuid::new_v4().to_string(),"kind":kind,"project_id":project,"payload":payload,"status":"queued","progress":0.0,"error":null,"result":null,"created_at":now(),"updated_at":now()});
+ tx.execute("INSERT INTO jobs VALUES(?1,?2,?3,'queued',?4,?5)",params![j["id"].as_str(),kind,project,j["created_at"].as_str(),j.to_string()]).map_err(err)?;Ok(j)
+}
+/// Ends the jobs that still make this voice: of recordings it no longer has, or of fewer than it has now.
+fn end_fits(tx:&Connection,voice:&str)->Result<()>{
+ let old:Vec<String>={let mut q=tx.prepare("SELECT data FROM jobs WHERE kind='voice_fit' AND status IN ('queued','running')").map_err(err)?;let r=q.query_map([],|r|r.get(0)).map_err(err)?;r.collect::<std::result::Result<_,_>>().map_err(err)?};
+ for d in old{let mut j=parse(d)?;if j["payload"]["voice_id"]!=voice{continue}
+  j["status"]=json!("cancelled");j["updated_at"]=json!(now());tx.execute("UPDATE jobs SET status='cancelled',data=?1 WHERE id=?2",params![j.to_string(),j["id"].as_str()]).map_err(err)?;}
+ Ok(())
+}
+fn start_fit(tx:&Connection,v:&Value)->Result<()>{let id=v["id"].as_str().unwrap_or("");end_fits(tx,id)?;put_job(tx,"voice_fit",None,json!({"voice_id":id,"name":v["name"]})).map(|_|())}
 /// The files `samples` may hold for a recording.
 pub(crate) fn kept_samples(asset:&str)->[String;2]{[format!("{asset}.wav"),enrolled_name(asset)]}
 /// The rules a project must meet to be stored: what a client save and a restored version both pass.
@@ -114,7 +130,9 @@ impl Store {
    PRAGMA user_version=2;").map_err(err)?;
   let s = Self{db:Mutex::new(db),root:root.to_owned(),models:root.join("models")};
   let running:Vec<String>={let db=s.db.lock().map_err(err)?;let mut q=db.prepare("SELECT data FROM jobs WHERE status='running'").map_err(err)?;let r=q.query_map([],|r|r.get(0)).map_err(err)?;r.collect::<std::result::Result<_,_>>().map_err(err)?};
-  for d in running { let mut j=parse(d)?; j["status"]=json!("interrupted"); j["error"]=json!("Phiên trước dừng giữa chừng. Chọn thử lại."); s.write_job(&j)?;
+  for d in running { let mut j=parse(d)?;
+   // Nobody asked for the making of a voice by name, so nobody would think of trying it again: it goes on by itself.
+   if j["kind"]=="voice_fit"{j["status"]=json!("queued");j["progress"]=json!(0);}else{j["status"]=json!("interrupted"); j["error"]=json!("Phiên trước dừng giữa chừng. Chọn thử lại.");} s.write_job(&j)?;
    // A separation or a render cut off by a crash leaves its partial files; it restarts from zero anyway.
    if let (true,Some(id))=(crate::runtime::leaves_partials(&j["kind"]),j["id"].as_str()){crate::runtime::remove_partials(&root.join("jobs").join(id));} }
   Ok(s)
@@ -183,17 +201,23 @@ impl Store {
  pub fn delete_project(&self,id:&str)->Result<()> { let mut db=self.db.lock().map_err(err)?; let tx=db.transaction().map_err(err)?; let n:i64=tx.query_row("SELECT count(*) FROM jobs WHERE project_id=?1 AND status IN ('queued','running')",[id],|r|r.get(0)).map_err(err)?;if n>0{return Err("PROJECT_BUSY: Hủy công việc trước khi xóa.".into())}tx.execute("DELETE FROM jobs WHERE project_id=?1 AND (status IN ('failed','cancelled','interrupted') OR (status='succeeded' AND kind='tts'))",[id]).map_err(err)?;tx.execute("DELETE FROM projects WHERE id=?1",[id]).map_err(err)?;tx.commit().map_err(err) }
  pub fn enqueue(&self,kind:&str,project:Option<&str>,payload:Value)->Result<Value>{
   if !["tts","stt","render","model_download","clone_preview","separate","voice_fit"].contains(&kind){return Err("INVALID_JOB_KIND".into())}
-  let j=json!({"id":Uuid::new_v4().to_string(),"kind":kind,"project_id":project,"payload":payload,"status":"queued","progress":0.0,"error":null,"result":null,"created_at":now(),"updated_at":now()});
-  // One lock for the check and the insert, so a concurrent delete_project cannot fall between them.
-  let db=self.db.lock().map_err(err)?;
-  if let Some(id)=project {db.query_row("SELECT 1 FROM projects WHERE id=?1",[id],|_|Ok(())).map_err(|_|"PROJECT_NOT_FOUND".to_string())?;}
-  db.execute("INSERT INTO jobs VALUES(?1,?2,?3,'queued',?4,?5)",params![j["id"].as_str(),kind,project,j["created_at"].as_str(),j.to_string()]).map_err(err)?;Ok(j)
+  // One transaction for the check and the insert, so a concurrent delete_project cannot fall between them.
+  let mut db=self.db.lock().map_err(err)?;let tx=db.transaction().map_err(err)?;
+  if kind=="voice_fit"{end_fits(&tx,payload["voice_id"].as_str().unwrap_or(""))?;}
+  if let Some(id)=project {tx.query_row("SELECT 1 FROM projects WHERE id=?1",[id],|_|Ok(())).map_err(|_|"PROJECT_NOT_FOUND".to_string())?;}
+  let j=put_job(&tx,kind,project,payload)?;tx.commit().map_err(err)?;Ok(j)
  }
  fn write_job(&self,j:&Value)->Result<()> {self.db.lock().map_err(err)?.execute("UPDATE jobs SET status=?1,data=?2 WHERE id=?3",params![j["status"].as_str(),j.to_string(),j["id"].as_str()]).map_err(err)?;Ok(())}
  pub fn list_jobs(&self)->Result<Vec<Value>>{let db=self.db.lock().map_err(err)?;let mut q=db.prepare("SELECT data FROM jobs ORDER BY created_at DESC").map_err(err)?;let rows=q.query_map([],|r|r.get::<_,String>(0)).map_err(err)?;rows.map(|r|parse(r.map_err(err)?)).collect()}
  pub fn job(&self,id:&str)->Result<Value>{let s=self.db.lock().map_err(err)?.query_row("SELECT data FROM jobs WHERE id=?1",[id],|r|r.get::<_,String>(0)).map_err(|_|"JOB_NOT_FOUND".to_string())?;parse(s)}
  pub fn claim_next(&self)->Result<Option<Value>>{let mut db=self.db.lock().map_err(err)?;let tx=db.transaction().map_err(err)?;let d:Option<String>=tx.query_row(CLAIM_NEXT,[],|r|r.get(0)).optional().map_err(err)?;let Some(d)=d else{return Ok(None)};let mut j=parse(d)?;j["status"]=json!("running");j["updated_at"]=json!(now());tx.execute("UPDATE jobs SET status='running',data=?1 WHERE id=?2",params![j.to_string(),j["id"].as_str()]).map_err(err)?;tx.commit().map_err(err)?;Ok(Some(j))}
- pub fn claim_queued(&self,kind:&str,limit:usize)->Result<Vec<Value>>{let mut db=self.db.lock().map_err(err)?;let tx=db.transaction().map_err(err)?;let rows:Vec<String>={let mut q=tx.prepare("SELECT data FROM jobs WHERE status='queued' AND kind=?1 ORDER BY created_at LIMIT ?2").map_err(err)?;let r=q.query_map(params![kind,limit as i64],|r|r.get::<_,String>(0)).map_err(err)?;r.collect::<std::result::Result<_,_>>().map_err(err)?};let mut out=Vec::new();for d in rows{let mut j=parse(d)?;j["status"]=json!("running");j["updated_at"]=json!(now());tx.execute("UPDATE jobs SET status='running',data=?1 WHERE id=?2",params![j.to_string(),j["id"].as_str()]).map_err(err)?;out.push(j);}tx.commit().map_err(err)?;Ok(out)}
+ pub fn claim_queued(&self,kind:&str,limit:usize)->Result<Vec<Value>>{let mut db=self.db.lock().map_err(err)?;let tx=db.transaction().map_err(err)?;let rows:Vec<String>={let mut q=tx.prepare(concat!("SELECT data FROM jobs WHERE ",ready!()," AND kind=?1 ORDER BY created_at LIMIT ?2")).map_err(err)?;let r=q.query_map(params![kind,limit as i64],|r|r.get::<_,String>(0)).map_err(err)?;r.collect::<std::result::Result<_,_>>().map_err(err)?};let mut out=Vec::new();for d in rows{let mut j=parse(d)?;j["status"]=json!("running");j["updated_at"]=json!(now());tx.execute("UPDATE jobs SET status='running',data=?1 WHERE id=?2",params![j.to_string(),j["id"].as_str()]).map_err(err)?;out.push(j);}tx.commit().map_err(err)?;Ok(out)}
+ /// Puts the running `voice_fit` back into the queue when a job that goes before it can run; true when it did. It has nothing half done to lose.
+ pub fn give_way(&self,id:&str)->Result<bool>{let mut db=self.db.lock().map_err(err)?;let tx=db.transaction().map_err(err)?;
+  let d:Option<String>=tx.query_row(concat!("SELECT data FROM jobs WHERE id=?1 AND status='running' AND ",last!()," AND EXISTS(SELECT 1 FROM jobs WHERE ",ready!()," AND NOT ",last!(),")"),[id],|r|r.get(0)).optional().map_err(err)?;let Some(d)=d else{return Ok(false)};
+  let mut j=parse(d)?;j["status"]=json!("queued");j["progress"]=json!(0);let times=j["gave_way"].as_u64().unwrap_or(0)+1;j["gave_way"]=json!(times);j["updated_at"]=json!(now());
+  if times==3{j["created_at"]=json!(now());} // from now on it goes by age: behind those that wait, before those that come later
+  tx.execute("UPDATE jobs SET status='queued',created_at=?3,data=?1 WHERE id=?2",params![j.to_string(),id,j["created_at"].as_str()]).map_err(err)?;tx.commit().map_err(err)?;Ok(true)}
  /// How many jobs of a kind wait.
  pub fn waiting(&self,kind:&str)->Result<usize>{self.db.lock().map_err(err)?.query_row("SELECT COUNT(*) FROM jobs WHERE status='queued' AND kind=?1",[kind],|r|r.get::<_,i64>(0)).map(|n|n as usize).map_err(err)}
  pub fn cancel(&self,id:&str)->Result<Value>{self.transition(id,&["queued","running","failed","cancelled","interrupted"],"cancelled",None)}
@@ -246,16 +270,39 @@ impl Store {
  pub fn asset(&self,id:&str)->Result<Value>{let d=self.db.lock().map_err(err)?.query_row("SELECT data FROM assets WHERE id=?1",[id],|r|r.get::<_,String>(0)).map_err(|_|"ASSET_NOT_FOUND".to_string())?;parse(d)}
  /// The newest first; a new name or recording leaves a voice at its place.
  pub fn list_voices(&self)->Result<Vec<Value>>{let db=self.db.lock().map_err(err)?;let mut q=db.prepare("SELECT data FROM voices ORDER BY rowid DESC").map_err(err)?;let r=q.query_map([],|r|r.get::<_,String>(0)).map_err(err)?;r.map(|v|parse(v.map_err(err)?)).collect()}
- pub fn save_voice(&self,mut v:Value)->Result<Value>{if v["id"].as_str().unwrap_or("").is_empty(){v["id"]=json!(Uuid::new_v4().to_string())}ident(&v,"name")?;if v["kind"]=="reference"{if v["consent"]!=true{return Err("VOICE_CONSENT_REQUIRED".into())}self.check_recordings(&mut v)?;}else if v["kind"]!="preset"{return Err("INVALID_VOICE_KIND".into())}
+ pub fn save_voice(&self,v:Value)->Result<Value>{self.keep_voice(v,false)}
+ /// As the app saves a voice: one whose recordings changed is made of them by a job, which takes the place of one still at the old ones. Without
+ /// the voice pack it is `fit_due` until `make_due`. A new name alone starts nothing.
+ pub fn save_voice_to_make(&self,v:Value)->Result<Value>{self.keep_voice(v,true)}
+ fn keep_voice(&self,mut v:Value,make:bool)->Result<Value>{if v["id"].as_str().unwrap_or("").is_empty(){v["id"]=json!(Uuid::new_v4().to_string())}ident(&v,"name")?;if v["kind"]=="reference"{if v["consent"]!=true{return Err("VOICE_CONSENT_REQUIRED".into())}self.check_recordings(&mut v)?;}else if v["kind"]!="preset"{return Err("INVALID_VOICE_KIND".into())}
   let mut db=self.db.lock().map_err(err)?;let tx=db.transaction().map_err(err)?;let old=tx.query_row("SELECT data FROM voices WHERE id=?1",[v["id"].as_str()],|r|r.get::<_,String>(0)).optional().map_err(err)?.map_or(Ok(Value::Null),parse)?;
   // What a job made of the recordings is the store's own: a caller that read the voice before that job ended does not undo it.
   v["fitted"]=old["fitted"].clone();if crate::fitted::file_name(&v).is_none(){if let Some(o)=v.as_object_mut(){o.remove("fitted");}}
-  let now=recordings(&v);if let Some(rows)=v.pointer_mut("/fitted/recordings").and_then(Value::as_array_mut){rows.retain(|r|r["id"].as_str().is_some_and(|a|now.iter().any(|n|n==a)));}let out:Vec<String>=recordings(&old).into_iter().filter(|a|!now.contains(a)).collect();
-  // So does a job that only names the voice, as it is made or read with.
+  let now=recordings(&v);if let Some(rows)=v.pointer_mut("/fitted/recordings").and_then(Value::as_array_mut){rows.retain(|r|r["id"].as_str().is_some_and(|a|now.iter().any(|n|n==a)));}let before=recordings(&old);let out:Vec<String>=before.iter().filter(|a|!now.contains(a)).cloned().collect();
+  let changed=!out.is_empty()||now.iter().any(|a|!before.contains(a));let due=if changed{make&&!crate::fitted::whole(&v)}else{old["fit_due"]==true};
+  if let Some(o)=v.as_object_mut(){o.remove("fit_due");}
+  if make&&changed{end_fits(&tx,v["id"].as_str().unwrap_or(""))?;}
+  if due&&!(changed&&self.voice_pack().is_file()){v["fit_due"]=json!(true);}
+  // So does a job that only names the voice, as it is read with.
   for a in out.iter().map(String::as_str).chain((!out.is_empty()).then(||v["id"].as_str().unwrap_or(""))){if busy(&tx,a)?{return Err("VOICE_BUSY".into())}}
+  // Only now: the check above would take the new job for one that reads with the voice.
+  if due&&v["fit_due"]!=true{start_fit(&tx,&v)?;}
   tx.execute("INSERT INTO voices VALUES(?1,?2) ON CONFLICT(id) DO UPDATE SET data=excluded.data",params![v["id"].as_str(),v.to_string()]).map_err(err)?;
   // A recording taken out of a voice goes the way it would with the voice.
   let (gone,mut made)=self.forget(&tx,&out)?;made.extend(self.replaced(&old,&v));tx.commit().map_err(err)?;drop(db);self.remove_files(&gone,&made);Ok(v)}
+ fn voice_pack(&self)->PathBuf{self.models.join("vieneu-v3").join("installed.json")}
+ /// Starts the making of the voices that wait for the voice pack: those saved without it, and those made with one that was replaced since, which
+ /// would be read from one recording without a word.
+ pub fn make_due(&self)->Result<()>{
+  let pack=self.voice_pack();if !pack.is_file(){return Ok(())}
+  for mut v in self.list_voices()?{let old=v.clone();
+   if v["fit_due"]!=true&&(v["fitted"].is_null()||crate::fitted::sealed(pack.parent().unwrap(),&v)){continue}
+   if let Some(o)=v.as_object_mut(){o.remove("fit_due");o.remove("fitted");}
+   let mut db=self.db.lock().map_err(err)?;let tx=db.transaction().map_err(err)?;
+   // Only the voice as it was looked at: one saved or deleted meanwhile is left to that.
+   if tx.execute("UPDATE voices SET data=?2 WHERE id=?1 AND data=?3",params![v["id"].as_str(),v.to_string(),old.to_string()]).map_err(err)?==0{continue}
+   start_fit(&tx,&v)?;tx.commit().map_err(err)?;drop(db);self.remove_files(&[],&self.replaced(&old,&v).into_iter().collect::<Vec<_>>());}
+  Ok(())}
  /// The file of the made voice `old` had and `now` has not. Another voice with the same one writes it anew (`fitted::file`).
  fn replaced(&self,old:&Value,now:&Value)->Option<PathBuf>{let name=crate::fitted::file_name(old)?;(crate::fitted::file_name(now).as_ref()!=Some(&name)).then(||self.root.join("samples").join(name))}
  /// A voice reads from the recording `reference_asset_id`, all an older version knows; the others of the same person are in `more_asset_ids`,
@@ -274,7 +321,7 @@ impl Store {
  /// Gives a voice what a `voice_fit` job made of its recordings. Refused when one of those is no longer there.
  pub fn set_fitted(&self,id:&str,fitted:Value)->Result<()>{
   let db=self.db.lock().map_err(err)?;let mut v=parse(db.query_row("SELECT data FROM voices WHERE id=?1",[id],|r|r.get::<_,String>(0)).optional().map_err(err)?.ok_or("VOICE_NOT_FOUND")?)?;
-  let old=v.clone();v["fitted"]=fitted;if !crate::fitted::belongs(&v){return Err("VOICE_CHANGED: Các bản thu đã thay đổi trong lúc nâng cấp. Hãy nâng cấp lại.".into())}
+  let old=v.clone();v["fitted"]=fitted;if let Some(o)=v.as_object_mut(){o.remove("fit_due");}if !crate::fitted::belongs(&v){return Err("VOICE_CHANGED: Các bản thu đã thay đổi trong lúc nâng cấp. Hãy nâng cấp lại.".into())}
   db.execute("UPDATE voices SET data=?2 WHERE id=?1",params![id,v.to_string()]).map_err(err)?;drop(db);self.remove_files(&[],&self.replaced(&old,&v).into_iter().collect::<Vec<_>>());Ok(())
  }
  /// Removes one of the user's own voices with its recordings: the file, what `samples` holds of it and its cleaned previews, each unless
@@ -283,6 +330,7 @@ impl Store {
   let mut db=self.db.lock().map_err(err)?;let tx=db.transaction().map_err(err)?;let mut made=Vec::new();
   let v=parse(tx.query_row("SELECT data FROM voices WHERE id=?1",[id],|r|r.get::<_,String>(0)).optional().map_err(err)?.ok_or("VOICE_NOT_FOUND")?)?;
   let all=recordings(&v);made.extend(crate::fitted::file_name(&v).map(|n|self.root.join("samples").join(n)));
+  end_fits(&tx,id)?;
   for key in std::iter::once(id).chain(all.iter().map(String::as_str)){if busy(&tx,key)?{return Err("VOICE_BUSY".into())}}
   tx.execute("DELETE FROM voices WHERE id=?1",[id]).map_err(err)?;
   let (gone,mut files)=self.forget(&tx,&all)?;made.append(&mut files);

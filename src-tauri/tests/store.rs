@@ -1169,3 +1169,141 @@ fn what_was_made_of_the_recordings_stays_with_the_voice_until_one_of_them_is_tak
     s.delete_voice("v").unwrap();
     assert!(!path.exists(), "a deleted voice leaves nothing to read with");
 }
+
+#[test]
+fn a_saved_voice_is_made_of_its_recordings_once_and_again_only_when_they_change() {
+    let t = tempfile::tempdir().unwrap();
+    let s = Store::open(t.path()).unwrap();
+    let ids: Vec<Value> = (0..7)
+        .map(|i| {
+            let p = t.path().join(format!("{i}.wav"));
+            std::fs::write(&p, p.to_str().unwrap()).unwrap();
+            s.import_asset(&p).unwrap()["id"].clone()
+        })
+        .collect();
+    let voice = |name: &str, of: &[usize]| {
+        let more: Vec<_> = of[1..].iter().map(|&i| ids[i].clone()).collect();
+        json!({"id":"v-1","name":name,"kind":"reference","reference_asset_id":ids[of[0]],"more_asset_ids":more,"consent":true})
+    };
+    let save = |name: &str, of: &[usize]| s.save_voice_to_make(voice(name, of)).unwrap();
+    // the states of its jobs, the oldest first
+    let jobs = || {
+        let mut all: Vec<Value> = s.list_jobs().unwrap().into_iter().filter(|j| j["kind"] == "voice_fit").collect();
+        all.reverse();
+        all.iter().map(|j| j["status"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+    };
+    let due = || s.list_voices().unwrap()[0]["fit_due"] == true;
+    let pack = s.models.join("vieneu-v3");
+
+    // without the voice pack it waits, also through a new name, and is made once the pack is there
+    save("Mẹ", &[0]);
+    s.make_due().unwrap();
+    save("Má", &[0]);
+    assert!(due() && jobs().is_empty());
+    std::fs::create_dir_all(&pack).unwrap();
+    std::fs::write(pack.join("installed.json"), "pack 1").unwrap();
+    s.make_due().unwrap();
+    s.make_due().unwrap();
+    assert!(!due());
+    assert_eq!(jobs(), ["queued"]);
+    assert_eq!(s.list_jobs().unwrap()[0]["payload"], json!({"voice_id":"v-1","name":"Má"}));
+
+    // a new name or the same recordings in another order leave the job, more recordings take its place, running or not
+    save("Mẹ", &[0]);
+    assert_eq!(jobs(), ["queued"]);
+    save("Mẹ", &[0, 1, 2]);
+    assert_eq!(jobs(), ["cancelled", "queued"]);
+    save("Mẹ", &[1, 2, 0]);
+    assert_eq!(jobs(), ["cancelled", "queued"]);
+    s.claim_next().unwrap().unwrap();
+    save("Mẹ", &[1, 2, 0, 3]);
+    assert_eq!(jobs(), ["cancelled", "cancelled", "queued"]);
+    // one a job still listens to can be taken out
+    s.claim_next().unwrap().unwrap();
+    save("Mẹ", &[1, 2, 0]);
+    assert_eq!(jobs(), ["cancelled", "cancelled", "cancelled", "queued"]);
+
+    // made: only what the made voice does not know starts another
+    let made = |seal: &str, file: &str| {
+        let p = t.path().join(file);
+        let body = [7u8; 40];
+        std::fs::write(&p, [&Sha256::new().chain_update(seal).chain_update(body).finalize()[..], &body].concat()).unwrap();
+        let row = |i: usize, used: bool| json!({"id":ids[i],"used":used,"why":if used {Value::Null} else {json!("other")}});
+        vang::fitted::record(&p, &json!([row(0, true), row(1, true), row(2, false)])).unwrap()
+    };
+    let end = || s.finish(s.claim_next().unwrap().unwrap()["id"].as_str().unwrap(), json!({})).unwrap();
+    end();
+    s.set_fitted("v-1", made("pack 1", "a")).unwrap();
+    save("Bà", &[0, 1, 2]);
+    save("Bà", &[1, 0]);
+    s.make_due().unwrap();
+    assert_eq!(jobs().last().unwrap(), "succeeded", "a new name, and one taken out it was not made of");
+    save("Bà", &[1, 0, 4]);
+    assert_eq!(jobs().last().unwrap(), "queued");
+    end();
+
+    // made with a pack that was replaced: it would be read from one recording without a word
+    save("Bà", &[1, 0]);
+    s.set_fitted("v-1", made("pack 0", "b")).unwrap();
+    s.make_due().unwrap();
+    s.make_due().unwrap();
+    assert_eq!((jobs().len(), jobs().last().unwrap().as_str()), (6, "queued"));
+    assert!(s.list_voices().unwrap()[0]["fitted"].is_null());
+
+    // asked for by hand it takes the place of the one that waits; a voice can be deleted while it is made
+    s.enqueue("voice_fit", None, json!({"voice_id":"another"})).unwrap();
+    s.enqueue("voice_fit", None, json!({"voice_id":"v-1"})).unwrap();
+    assert_eq!(jobs()[5..], ["cancelled", "queued", "queued"]);
+    s.delete_voice("v-1").unwrap();
+    assert_eq!(jobs()[5..], ["cancelled", "queued", "cancelled"], "that of another voice goes on");
+
+    // what the command line copies for one reading is not made
+    s.save_voice(voice("Bà", &[5])).unwrap();
+    assert_eq!(jobs().len(), 8);
+    assert!(!due());
+    // a voice that is refused ends nothing
+    save("Bà", &[5, 6]);
+    let mut refused = voice("Bà", &[5]);
+    refused["consent"] = json!(false);
+    assert_eq!(s.save_voice_to_make(refused).unwrap_err(), "VOICE_CONSENT_REQUIRED");
+    s.enqueue("clone_preview", None, json!({"asset_id": ids[6]})).unwrap();
+    assert_eq!(s.save_voice_to_make(voice("Bà", &[5])).unwrap_err(), "VOICE_BUSY");
+    assert_eq!(jobs().last().unwrap(), "queued");
+}
+
+#[test]
+fn the_making_of_a_voice_gives_way_three_times_and_goes_on_after_a_restart() {
+    let t = tempfile::tempdir().unwrap();
+    let s = Store::open(t.path()).unwrap();
+    let add = |kind: &str, voice: Value| {
+        s.enqueue(kind, None, json!({"voice_id":voice,"text":"x"})).unwrap()["id"].as_str().unwrap().to_string()
+    };
+    let claim = || s.claim_next().unwrap().map(|j| j["id"].as_str().unwrap().to_string());
+    let fit = add("voice_fit", json!("v-1"));
+    let mine = add("tts", json!("v-1"));
+    assert_eq!(claim().as_ref(), Some(&fit), "the reading with this voice waits for it");
+    assert_eq!(claim(), None);
+    assert!(s.claim_queued("tts", 9).unwrap().is_empty(), "nor does it join a batch");
+    let long = add("separate", Value::Null);
+    assert!(!s.give_way(&fit).unwrap(), "a reading that waits for it and a long separation are no reason to stop");
+    for round in 1..=3 {
+        let other = add(["tts", "stt", "tts"][round - 1], if round == 1 { Value::Null } else { json!("v-2") });
+        assert!(s.give_way(&fit).unwrap());
+        assert!(!s.give_way(&fit).unwrap(), "it does not run");
+        assert_eq!(s.job(&fit).unwrap()["gave_way"], round);
+        assert_eq!(claim(), Some(other.clone()));
+        s.finish(&other, json!({})).unwrap();
+        assert_eq!(claim().as_ref(), Some(&fit));
+    }
+    // enough: it runs to its end, and what comes now does not overtake it either
+    add("tts", json!("v-2"));
+    assert!(!s.give_way(&fit).unwrap());
+    drop(s);
+    let s = Store::open(t.path()).unwrap();
+    assert_eq!((&s.job(&fit).unwrap()["status"], &s.job(&fit).unwrap()["error"]), (&json!("queued"), &Value::Null));
+    assert_eq!(s.claim_next().unwrap().unwrap()["id"], json!(fit));
+    s.fail(&fit, "x").unwrap();
+    assert_eq!(s.claim_next().unwrap().unwrap()["id"], json!(mine), "without it the reading goes on");
+    assert_eq!(s.claim_next().unwrap().unwrap()["payload"]["voice_id"], "v-2");
+    assert_eq!(s.claim_next().unwrap().unwrap()["id"], json!(long));
+}

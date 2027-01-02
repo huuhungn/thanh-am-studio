@@ -51,8 +51,9 @@ fn a_voice_is_made_of_all_its_recordings_and_read_with_from_then_on(){
  assert_eq!(r["payload"]["recordings"].as_array().unwrap().iter().map(|r|r["id"].clone()).collect::<Vec<_>>(),[&ids[1],&ids[0],&ids[2]].map(Clone::clone));
  assert!(r["payload"]["recordings"][0]["path"].as_str().is_some_and(|p|std::path::Path::new(p).is_file()));
  assert_eq!(prepare_request(&s,&json!({"id":"x","kind":"voice_fit","payload":{"voice_id":"Hải Đăng"}}),None).unwrap_err(),"VOICE_NOT_FOUND");
- // A short reading that is asked for meanwhile goes first.
- let tts=s.enqueue("tts",None,json!({"text":"câu","voice_id":"own"})).unwrap();assert_eq!(s.claim_next().unwrap().unwrap()["id"],tts["id"]);
+ // A reading with another voice that is asked for meanwhile goes first, one with this voice after it.
+ let tts=s.enqueue("tts",None,json!({"text":"câu","voice_id":"own"})).unwrap();let other=s.enqueue("tts",None,json!({"text":"câu","voice_id":"Hải Đăng"})).unwrap();
+ for next in [&other,&fit]{assert_eq!(s.claim_next().unwrap().unwrap()["id"],next["id"]);}assert!(s.claim_next().unwrap().is_none());
  let kept=||prepare_request(&s,&tts,None).unwrap()["payload"]["voice_cache"].as_str().unwrap().to_string();let lead=kept();
  let made=t.path().join("made");let body=[1u8;64];std::fs::write(&made,[&Sha256::new().chain_update("pack").chain_update(body).finalize()[..],&body].concat()).unwrap();
  s.set_fitted("own",vang::fitted::record(&made,&json!([{"id":ids[0],"used":true}])).unwrap()).unwrap();

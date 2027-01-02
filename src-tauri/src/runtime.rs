@@ -109,12 +109,13 @@ fn credits(s:&Store,p:&Value,payload:&mut Value)->Result<()>{
 pub fn prepare_request(s:&Store,j:&Value,ffmpeg:Option<&Path>)->Result<Value>{
  let kind=required(j,"kind")?;let p=&j["payload"];let id=required(j,"id")?;
  let (op,payload)=match kind.as_str(){
-  "tts"=>{let text=required(p,"text")?;if text.len()>100_000{return Err("TEXT_TOO_LONG: Chia văn bản thành các đoạn nhỏ.".into())}let mut voice_id=p["voice_id"].as_str().map(str::to_string);let mut reference=p["reference_asset_id"].as_str().map(str::to_string);let mut made=None;
-   if let Some(id)=&voice_id {if let Some(v)=s.list_voices()?.iter().find(|v|v["id"]==id.as_str()){if v["kind"]=="reference"{if v["consent"]!=true{return Err("VOICE_CONSENT_REQUIRED".into())}reference=v["reference_asset_id"].as_str().map(str::to_string);made=crate::fitted::file(&s.root.join("samples"),&model_path(s,"vieneu-v3")?,v);voice_id=None;}else{voice_id=v["engine_voice_id"].as_str().map(str::to_string);}}}
+  "tts"=>{let text=required(p,"text")?;if text.len()>100_000{return Err("TEXT_TOO_LONG: Chia văn bản thành các đoạn nhỏ.".into())}let mut voice_id=p["voice_id"].as_str().map(str::to_string);let mut reference=p["reference_asset_id"].as_str().map(str::to_string);let (mut made,mut state)=(None,None);
+   if let Some(id)=&voice_id {if let Some(v)=s.list_voices()?.iter().find(|v|v["id"]==id.as_str()){if v["kind"]=="reference"{if v["consent"]!=true{return Err("VOICE_CONSENT_REQUIRED".into())}reference=v["reference_asset_id"].as_str().map(str::to_string);made=crate::fitted::file(&s.root.join("samples"),&model_path(s,"vieneu-v3")?,v);state=crate::fitted::state(v,made.is_some());voice_id=None;}else{voice_id=v["engine_voice_id"].as_str().map(str::to_string);}}}
    let speed=p["speed"].as_f64().unwrap_or(1.0);if !(0.5..=2.0).contains(&speed){return Err("INVALID_SPEED".into())}
    let voice_cache=made.or_else(||reference.as_ref().map(|id|s.root.join("samples").join(crate::store::enrolled_name(id))));
    let reference_path=reference.map(|id|sample_path(s,&id,ffmpeg)).transpose()?;
    let mut payload=json!({"text":text,"voice_id":voice_id,"reference_path":reference_path,"voice_cache":voice_cache,"model_path":model_path(s,"vieneu-v3")?,"check_model_path":if p["check"]==true{Some(model_path(s,"whisper-small")?)}else{None},"speed":speed,"ffmpeg_path":ffmpeg.map(|p|p.to_string_lossy()),"output_name":format!("{id}.wav")});
+   if state.is_some(){payload["voice_state"]=json!(state);} // not for the worker: it goes into the result
    // A careful reading without the models that compare readings still reads again what sounds wrong.
    if p["careful"]==true{payload["careful"]=json!(true);payload["listen_model_path"]=json!(Some(model_path(s,"reading-check")?).filter(|d|d.join("installed.json").is_file()));}
    ("tts",payload)},
@@ -162,7 +163,7 @@ impl Runtime{
  fn resolve(&self,env:&str,rels:&[&str])->Option<PathBuf>{// Release builds never look at the source checkout or developer env vars.
   let roots:&[&PathBuf]=if cfg!(debug_assertions){&[&self.resource,&self.source]}else{&[&self.resource]};for root in roots{for rel in rels{let p=root.join(rel);if p.is_file(){return Some(p)}}}if cfg!(debug_assertions){if let Some(p)=std::env::var_os(env).map(PathBuf::from).filter(|p|p.is_file()){return Some(p)}}None}
  pub fn status(&self)->Value{let p=self.python();let f=self.ffmpeg();let w=self.worker().is_file();let n=self.native_worker();json!({"python_ready":p.is_some(),"ffmpeg_ready":f.is_some(),"worker_ready":w,"native_worker_ready":n.is_some(),"python_path":p,"ffmpeg_path":f,"native_worker_path":n,"total_memory_mb":total_memory_mb(),"message":if !w{"Thiếu worker. Kiểm tra bộ cài."}else if p.is_none(){"Chưa có runtime Python riêng. Chạy scripts/setup-runtime.ps1 khi phát triển, hoặc cài gói runtime đầy đủ."}else if f.is_none(){"Thiếu FFmpeg riêng để xuất audio. TTS/STT có thể dùng sau khi tải model."}else{"Runtime đã tìm thấy. Cần tải model trước lần sử dụng đầu tiên."}})}
- pub fn start(self:Arc<Self>,store:Arc<Store>){thread::spawn(move||{let _=self.queue.set(thread::current());remove_imported_copies(&store.root);let _=store.sweep_samples();while !self.shutdown.load(Ordering::Relaxed){match self.run_next(&store){Ok(true)=>{},Ok(false)=>thread::park_timeout(Duration::from_millis(300)),Err(_)=>thread::sleep(Duration::from_secs(1))}}});}
+ pub fn start(self:Arc<Self>,store:Arc<Store>){thread::spawn(move||{let _=self.queue.set(thread::current());remove_imported_copies(&store.root);let _=store.sweep_samples();let _=store.make_due();while !self.shutdown.load(Ordering::Relaxed){match self.run_next(&store){Ok(true)=>{},Ok(false)=>thread::park_timeout(Duration::from_millis(300)),Err(_)=>thread::sleep(Duration::from_secs(1))}}});}
  /// Has a job that was just put into the queue begin at once.
  pub fn wake(&self){if let Some(t)=self.queue.get(){t.unpark();}}
  /// Runs the next waiting job to its end, TTS jobs up to `TTS_BATCH` at once; false when none waits.
@@ -224,10 +225,10 @@ impl Runtime{
   result["engine"]=json!(engine.name());result["fallback"]=json!(fell_back);
   if ["tts","render","clone_preview","separate"].contains(&j["kind"].as_str().unwrap_or("")){import_output(s,out,&mut result)?;}
   if j["kind"]=="stt"{result["transcript"]=json!(transcript_rows(result["segments"].as_array().ok_or("INVALID_TRANSCRIPT_RESULT")?)?);}
-  if j["kind"]=="voice_fit"{let path=validate_output(out,Path::new(&required(&result,"path")?))?;s.set_fitted(&required(&j["payload"],"voice_id")?,crate::fitted::record(&path,&result["recordings"])?)?;
+  if j["kind"]=="voice_fit"{if s.job(id)?["status"]!="running"{return Err("CANCELLED".into())}let path=validate_output(out,Path::new(&required(&result,"path")?))?;s.set_fitted(&required(&j["payload"],"voice_id")?,crate::fitted::record(&path,&result["recordings"])?)?;
    // The voice has it all now; a finished job that named the recordings would keep them from being deleted with their voice.
    if let Some(o)=result.as_object_mut(){o.remove("path");o.remove("recordings");}}
-  s.finish(id,result)?;Ok(())
+  s.finish(id,result)?;if j["kind"]=="model_download"&&j["payload"]["model_id"]=="vieneu-v3"{let _=s.make_due();}Ok(())
  }
  /// The engine an operation runs on: the native worker when the release routes it there, it can run this request, it is installed and the
  /// user has not chosen Python.
@@ -250,6 +251,7 @@ impl Runtime{
    if self.shutdown.load(Ordering::Relaxed)||all_cancelled{self.call_off(w,&id);
     // Every segment has its end state and the worker is only unloading: the batch is over, not cancelled.
     return if is_tts&&run.pending.is_empty(){Ok(run)}else{Err("CANCELLED".into())}}
+   if request["operation"]=="voice_fit"&&s.give_way(&id)?{self.call_off(w,&id);return Err("GAVE_WAY".into())} // queued again: there is nothing to fail
    while let Some(line)=line.take().or_else(||w.lines.try_recv().ok()){if line.len()>8_000_000{run.failure=Some("WORKER_PROTOCOL: oversized event".into());continue}if let Ok(e)=serde_json::from_str::<Value>(&line){if e["id"]!=id.as_str()||e["protocol"]!=1{continue}self.on_event(s,engine,fell_back,&mut run,&e,&id,ids,request,true)}}
    // The kept reader goes on after its last event, unless its engine failed.
    if w.kept.is_some()&&(run.result.is_some()||run.code.is_some()){if run.item_code.is_none()&&!run.code.as_deref().is_some_and(engine::eligible_code){self.give_back(w);}return Ok(run)}
@@ -410,7 +412,7 @@ impl Runtime{
   if engine==Engine::Rust&&e["error"]["code"].as_str().is_some_and(engine::eligible_code){run.deferred.push(i);run.item_code=e["error"]["code"].as_str().map(str::to_string);return}
   run.pending.remove(&i);let jid=&ids[i];
   let outcome=(||->Result<()>{if !e["error"].is_null(){return Err(format!("{}: {}",e["error"]["code"].as_str().unwrap_or("WORKER_ERROR"),e["error"]["message"].as_str().unwrap_or("Lỗi worker")))}
-   let mut result=e["result"].clone();result["engine"]=json!(engine.name());result["fallback"]=json!(fell_back);let out=PathBuf::from(request["output_dir"].as_str().ok_or("INVALID_OUTPUT")?);import_output(s,&out,&mut result)?;s.finish(jid,result)?;Ok(())})();
+   let mut result=e["result"].clone();result["engine"]=json!(engine.name());result["fallback"]=json!(fell_back);if let Some(state)=request["payload"]["items"][i]["voice_state"].as_str(){result["voice_state"]=json!(state);}let out=PathBuf::from(request["output_dir"].as_str().ok_or("INVALID_OUTPUT")?);import_output(s,&out,&mut result)?;s.finish(jid,result)?;Ok(())})();
   self.heard_out(jid,outcome.is_ok());if let Err(err)=outcome{let _=s.fail(jid,&err);}
  }
 }
