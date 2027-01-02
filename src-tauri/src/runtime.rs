@@ -55,11 +55,13 @@ pub struct Runtime {pub resource:PathBuf,pub source:PathBuf,pub shutdown:AtomicB
  reader:Mutex<Option<Process>>,/// It is at work, or being started.
  busy:Arc<AtomicBool>,/// Its reading is being called off: it is free in a moment.
  ending:AtomicBool,/// The idle seconds it may stay; 0 keeps none (the command line, and until `keep_reader`).
- keep:AtomicU64,heard:Mutex<Heard>,/// The thread of `start`, asleep while no job waits.
+ keep:AtomicU64,/// Too little memory for the kept reader beside a comparison of readings (3.6 GB together).
+ small:bool,heard:Mutex<Heard>,/// The thread of `start`, asleep while no job waits.
  queue:OnceLock<thread::Thread>}
 /// Whether the voice stays in memory as long as Vang runs: for the key that reads anywhere, when the user wants it, or has not said and
-/// the computer has about 12 GB or more.
-pub fn reader_stays(settings:&Value)->bool{!crate::read::hotkey_of(settings).is_empty()&&settings["keep_reader"].as_bool().unwrap_or_else(||total_memory_mb().as_u64().is_some_and(|m|m>=12_000))}
+/// the computer has about 12 GB or more (`ROOMY`).
+pub fn reader_stays(settings:&Value)->bool{!crate::read::hotkey_of(settings).is_empty()&&settings["keep_reader"].as_bool().unwrap_or_else(||total_memory_mb().as_u64().is_some_and(|m|m>=ROOMY))}
+const ROOMY:u64=12_000;
 fn required(v:&Value,k:&str)->Result<String>{v[k].as_str().filter(|x|!x.is_empty()).map(str::to_string).ok_or_else(||format!("INVALID_PAYLOAD: {k}"))}
 fn model_path(s:&Store,id:&str)->Result<PathBuf>{if !MODELS.iter().any(|m|m.0==id){return Err("INVALID_MODEL".into())}Ok(s.models.join(id))}
 /// Imports a TTS or render output (and a take's reading before its speed change) as assets; the job folder keeps no second copy.
@@ -173,9 +175,11 @@ pub fn remove_old_hearings(temp:&Path,older:Duration){
 }
 pub fn validate_output(output_dir:&Path,path:&Path)->Result<PathBuf>{let root=output_dir.canonicalize().map_err(|e|e.to_string())?;let file=path.canonicalize().map_err(|e|e.to_string())?;if !file.starts_with(root)||!file.is_file(){return Err("INVALID_OUTPUT: Worker returned a path outside its job directory".into())}Ok(file)}
 impl Runtime{
- pub fn new(resource:PathBuf,source:PathBuf)->Self{Self{resource,source,shutdown:AtomicBool::new(false),matching:AtomicUsize::new(0),rust_ops:engine::RUST_OPS,reader:Mutex::new(None),busy:Arc::default(),ending:AtomicBool::new(false),keep:AtomicU64::new(0),heard:Mutex::default(),queue:OnceLock::new()}}
+ pub fn new(resource:PathBuf,source:PathBuf)->Self{Self{resource,source,shutdown:AtomicBool::new(false),matching:AtomicUsize::new(0),rust_ops:engine::RUST_OPS,reader:Mutex::new(None),busy:Arc::default(),ending:AtomicBool::new(false),keep:AtomicU64::new(0),small:total_memory_mb().as_u64().is_some_and(|m|m<ROOMY),heard:Mutex::default(),queue:OnceLock::new()}}
  /// Routes these operations to the native worker instead of the release's `RUST_OPS` (tests, and the gate's A/B runs).
  pub fn with_rust_ops(mut self,ops:&'static [&'static str])->Self{self.rust_ops=ops;self}
+ /// As on a computer with that little memory, or not (tests).
+ pub fn with_small_memory(mut self,small:bool)->Self{self.small=small;self}
  pub fn worker(&self)->PathBuf{let p=self.resource.join("worker/main.py");if p.exists()||!cfg!(debug_assertions){p}else{self.source.join("worker/main.py")}}
  pub fn python(&self)->Option<PathBuf>{self.resolve("VANG_PYTHON",&["runtime/python/python.exe","runtime/python.exe","runtime/.venv/Scripts/python.exe",".venv/Scripts/python.exe"])}
  pub fn native_worker(&self)->Option<PathBuf>{self.resolve("VANG_NATIVE_WORKER",&["worker/vang-worker.exe"])}
@@ -210,10 +214,12 @@ impl Runtime{
  /// Runs claimed jobs (one job, or a batch of TTS jobs).
  pub fn execute(&self,s:&Store,jobs:&[Value])->Result<()> {
   // A kept reader has the files of the voice pack open: none may stay or come while that is installed anew.
-  let pack=jobs[0]["kind"]=="model_download"&&jobs[0]["payload"]["model_id"]=="vieneu-v3";let keep=if pack{let k=self.keep.swap(0,Ordering::Relaxed);self.let_go();k}else{0};
+  let pack=jobs[0]["kind"]=="model_download"&&jobs[0]["payload"]["model_id"]=="vieneu-v3";
+  // Nor is there room for one beside a comparison of readings on a small computer; a reading meanwhile loads the voice for itself.
+  let careful=self.small&&jobs[0]["kind"]=="tts"&&jobs[0]["payload"]["careful"]==true&&self.compares(s);let keep=if pack||careful{let k=self.keep.swap(0,Ordering::Relaxed);self.let_go();k}else{0};
   let done=self.run(s,jobs);
   for j in jobs{self.heard_out(j["id"].as_str().unwrap_or(""),false);} // failed or cancelled: a retry has the same id and begins anew
-  if keep>0{let _=self.keep.compare_exchange(0,keep,Ordering::Relaxed,Ordering::Relaxed);}if pack&&done.is_ok(){self.warm(s);}
+  if keep>0{let _=self.keep.compare_exchange(0,keep,Ordering::Relaxed,Ordering::Relaxed);}if pack&&done.is_ok()||careful&&keep==u64::MAX&&s.waiting("tts",true).is_ok_and(|n|n==0){self.warm(s);}
   done
  }
  /// On the worker their operation routes to; what a failing native worker could not finish is rerun on Python, once.

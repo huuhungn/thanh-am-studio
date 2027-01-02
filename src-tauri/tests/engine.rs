@@ -58,12 +58,13 @@ fn play_rest(id:&Value,items:&[Value],out:&Path,role:&str){
 // ---- the harness -----------------------------------------------------------------------------------------------------------------
 /// The runtime goes first: its kept reader runs from the folder.
 struct Env{rt:Arc<Runtime>,store:Store,dir:tempfile::TempDir}
-fn setup(rust:Value,python:Value)->Env{
+fn setup(rust:Value,python:Value)->Env{setup_on(false,rust,python)}
+fn setup_on(small:bool,rust:Value,python:Value)->Env{
  let dir=tempfile::tempdir().unwrap();let res=dir.path().join("res");
  for (sub,exe,script) in [("runtime/python","python.exe",python),("worker","vang-worker.exe",rust)]{let d=res.join(sub);fs::create_dir_all(&d).unwrap();fs::copy(std::env::current_exe().unwrap(),d.join(exe)).unwrap();fs::write(d.join("script.json"),script.to_string()).unwrap();}
  fs::write(res.join("worker/main.py"),"").unwrap();
  let store=Store::open(&dir.path().join("data")).unwrap();
- let rt=Arc::new(Runtime::new(res.clone(),res).with_rust_ops(&["tts","stt","render","download","clone_preview"]));
+ let rt=Arc::new(Runtime::new(res.clone(),res).with_rust_ops(&["tts","stt","render","download","clone_preview"]).with_small_memory(small));
  Env{dir,rt,store}
 }
 impl Env{
@@ -231,6 +232,17 @@ fn the_voice_is_loaded_before_a_reading_when_it_may_stay(){
  // Nor does its memory stay taken: back on the native worker, a reading finds no kept one until the choice is put into effect again.
  assert!(!e.rt.apply(&python));e.store.save_settings(json!({"dictionary":{},"worker_engines":{"tts":"auto"}})).unwrap();let (_,r)=read(&e,1,&||false);r.unwrap();assert!(!readers(&e).last().unwrap().1);
  e.store.save_settings(python).unwrap();let (_,r)=e.tts(1);let _=r;assert_eq!(e.calls("python").len(),1);
+}
+fn the_kept_reader_leaves_its_memory_to_a_careful_reading_on_a_small_computer(){
+ for small in [true,false]{
+  let e=setup_on(small,json!([{"do":"once"},item(0),ok(json!({}))]),json!([]));e.reading_check();e.rt.keep_reader(u64::MAX);let warm=e.dir.path().join("res/worker/warm");
+  let (_,r)=read(&e,1,&||false);r.unwrap();let kept=readers(&e)[0];assert!(kept.1);
+  let careful=||e.store.enqueue("tts",None,json!({"text":"câu","careful":true})).unwrap();careful();careful();
+  e.rt.run_next(&e.store).unwrap();assert!(!warm.exists(),"another one waits");e.rt.run_next(&e.store).unwrap();
+  // It comes back, with the voice, once none waits; where there is room it never went.
+  if small{for _ in 0..400{if warm.exists(){break}thread::sleep(Duration::from_millis(10));}}assert_eq!(warm.exists(),small);
+  e.rt.speak(&e.store,&["a".into()],None,false,&||false,&mut|_|{}).unwrap();let last=*readers(&e).last().unwrap();assert!(last.1);assert_eq!(last.0!=kept.0,small);
+ }
 }
 fn item(i:usize)->Value{json!({"do":"item","index":i})}
 fn item_error(i:usize,code:&str)->Value{json!({"do":"item","index":i,"error":{"code":code,"message":"x"}})}
@@ -599,6 +611,7 @@ fn main(){
   ("a_take_is_heard_while_it_is_made_until_it_has_to_begin_again",a_take_is_heard_while_it_is_made_until_it_has_to_begin_again),
   ("a_stopped_reading_leaves_the_kept_reader_to_the_next_one_even_when_that_has_begun",a_stopped_reading_leaves_the_kept_reader_to_the_next_one_even_when_that_has_begun),
   ("a_kept_reader_that_hangs_fails_or_is_gone_is_replaced",a_kept_reader_that_hangs_fails_or_is_gone_is_replaced),
+  ("the_kept_reader_leaves_its_memory_to_a_careful_reading_on_a_small_computer",the_kept_reader_leaves_its_memory_to_a_careful_reading_on_a_small_computer),
   ("the_voice_is_loaded_before_a_reading_when_it_may_stay",the_voice_is_loaded_before_a_reading_when_it_may_stay)];
  let filter=std::env::args().skip(1).find(|a|!a.starts_with('-'));let mut failed=0;
  for (name,case) in cases.iter().filter(|(n,_)|filter.as_ref().is_none_or(|f|n.contains(f.as_str()))){
