@@ -38,7 +38,7 @@ test('a picked file is cleaned at once, heard on request, and makes a voice that
  await lacks('xác nhận bạn có quyền dùng giọng này');await page.getByRole('checkbox',{name:'Tôi có quyền dùng giọng trong mẫu này.'}).check();
  await name.fill(' ');await lacks('đặt tên cho giọng');await add.press('Enter');expect(await calls(page,'save_voice')).toEqual([]);
  await name.fill('Giọng kể');await add.click();
- await expect(page.getByRole('heading',{name:'Giọng kể',level:2})).toBeVisible();await expect(page.getByText('Đã thêm giọng Giọng kể.')).toBeVisible();await expect(page.locator('.stage-actions .sound')).toBeFocused();
+ await expect(page.getByRole('heading',{name:'Giọng kể',level:2})).toBeVisible();await expect(page.getByRole('main').getByText('Đã thêm giọng Giọng kể.')).toBeVisible();await expect(page.locator('.stage-actions .sound')).toBeFocused();
  const [{voice}]=await calls(page,'save_voice');expect(voice).toMatchObject({name:'Giọng kể',kind:'reference',reference_asset_id:'a1',consent:true});
  expect(await calls(page,'read_speak')).toEqual([{texts:['Xin chào, đây là giọng của tôi. Bạn cứ đưa chữ, tôi sẽ đọc.'],voiceId:voice.id}]);await expect.poll(async()=>(await played(page)).at(-1)).toMatch(/^blob:/);
  await expect.poll(async()=>(await calls(page,'enqueue_job')).map((a:any)=>[a.kind,a.payload.voice_id])).toEqual([['clone_preview',undefined]]);

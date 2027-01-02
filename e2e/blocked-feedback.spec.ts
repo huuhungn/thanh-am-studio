@@ -19,7 +19,7 @@ const mock=(o:{project:string;installed:boolean}):void=>{
    case 'save_project':return {...ipc(args.project),revision:args.project.revision+1};
    default:return null;}}};
  // What the live region receives: a node added to it is what a screen reader reads. Every action the app runs shows the busy indicator for a moment.
- w.__said=[];w.__busy=0;new MutationObserver(l=>{for(const m of l)for(const n of m.addedNodes)if(n instanceof HTMLElement){if(n.parentElement?.matches('.sr-only[aria-live=polite]'))w.__said.push(n.textContent);if(n.classList.contains('busy-indicator'))w.__busy++;}}).observe(document,{childList:true,subtree:true});
+ w.__said=[];w.__busy=0;new MutationObserver(l=>{for(const m of l)for(const n of m.addedNodes)if(n instanceof HTMLElement){if(n.parentElement?.matches('.sr-only[aria-live=polite]'))w.__said.push(n.textContent!.trim());if(n.classList.contains('busy-indicator'))w.__busy++;}}).observe(document,{childList:true,subtree:true});
 };
 const openProject=async(page:Page,n:number)=>{
  await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();

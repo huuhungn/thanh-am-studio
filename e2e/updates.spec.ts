@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+import {expectHeard,listen} from './heard';
 import {readFileSync} from 'node:fs';
 const {version}=JSON.parse(readFileSync('package.json','utf8')),next=version.replace(/\d+$/,(n:string)=>String(+n+1));
 // A desktop bridge whose update feed the test controls; event callbacks are kept so the test can fire window and progress events.
@@ -40,8 +41,9 @@ test('someone updating from a version that did not record what they saw still ge
 });
 
 test('a newer release downloads in the background, shows its notes and installs on close',async({page})=>{
- await page.addInitScript(mock,{found:{version:next,notes:'- Sửa lỗi xuất phụ đề\n- Thêm giọng mới',date:null}});await page.goto('/');
- await expect(page.getByText(`Bản ${next} đã tải xong. Vang sẽ cài khi bạn đóng cửa sổ.`)).toBeVisible({timeout:10000});
+ await listen(page);await page.addInitScript(mock,{found:{version:next,notes:'- Sửa lỗi xuất phụ đề\n- Thêm giọng mới',date:null}});await page.goto('/');
+ await expect(page.getByRole('main').getByText(`Bản ${next} đã tải xong. Vang sẽ cài khi bạn đóng cửa sổ.`)).toBeVisible({timeout:10000});await expectHeard(page,`Bản ${next} đã tải xong.`);
+ await page.getByRole('button',{name:'Cài đặt'}).click();await expect(page.locator('.alert.update')).toHaveCount(0);await page.getByRole('button',{name:'Đọc',exact:true}).click();await expect(page.locator('.alert.update')).toBeVisible();await expectHeard(page,'Vang sẽ cài khi bạn đóng cửa sổ.');
  await page.getByRole('button',{name:'Có gì mới'}).click();const dialog=page.getByRole('dialog',{name:'Có gì mới'});
  await expect(dialog.getByText('Sửa lỗi xuất phụ đề')).toBeVisible();await expect(dialog.getByText('Thêm giọng mới')).toBeVisible();await dialog.getByRole('button',{name:'Đã hiểu'}).click();
  // Closing the window asks first; "later" closes without installing, "install" runs the installer without reopening the app.
@@ -58,7 +60,7 @@ test('a downloaded release is announced by Windows only while the window is hidd
  const found={version:next,notes:'- Sửa lỗi xuất phụ đề',date:null},hidden=await (await browser.newContext()).newPage();
  await page.addInitScript(mock,{found});await hidden.addInitScript(mock,{found,hidden:true});await Promise.all([page.goto('/'),hidden.goto('/')]);
  await expect.poll(async()=>(await commands(hidden,'plugin:notification|notify')).map((a:any)=>a.options.title),{timeout:10000}).toEqual([`Vang ${next} đã tải xong`]);
- await expect(page.getByText(`Bản ${next} đã tải xong`)).toBeVisible({timeout:10000});await expect.poll(async()=>(await commands(page,'plugin:window|is_visible')).length).toBe(1);expect(await commands(page,'plugin:notification|notify')).toEqual([]);
+ await expect(page.getByRole('main').getByText(`Bản ${next} đã tải xong`)).toBeVisible({timeout:10000});await expect.poll(async()=>(await commands(page,'plugin:window|is_visible')).length).toBe(1);expect(await commands(page,'plugin:notification|notify')).toEqual([]);
  await hidden.context().close();
 });
 
@@ -67,7 +69,7 @@ test('Escape closes the update dialogs after a click on their text moved focus t
  const dialog=page.getByRole('dialog',{name:'Có gì mới'});await expect(dialog).toBeVisible();
  await dialog.getByRole('listitem').first().click();await expect(page.locator('body')).toBeFocused();
  await page.keyboard.press('Escape');await expect(dialog).toHaveCount(0);
- await expect(page.getByText(`Bản ${next} đã tải xong`)).toBeVisible({timeout:10000});
+ await expect(page.getByRole('main').getByText(`Bản ${next} đã tải xong`)).toBeVisible({timeout:10000});
  await page.evaluate(()=>(window as any).__fire('tauri://close-requested',null));
  const ask=page.getByRole('dialog',{name:`Cài bản ${next} rồi đóng?`});await expect(ask).toBeVisible();
  await ask.getByText('Bản cập nhật đã tải xong').click();await expect(page.locator('body')).toBeFocused();
@@ -77,7 +79,7 @@ test('Escape closes the update dialogs after a click on their text moved focus t
 test('Escape closes only the top dialog when the install question opens over the add-content dialog',async({page})=>{
  await page.addInitScript(mock,{found:{version:next,notes:'- Sửa lỗi',date:null},project:true});await page.goto('/');
  await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
- await expect(page.getByText(`Bản ${next} đã tải xong`)).toBeVisible({timeout:10000});
+ await expect(page.getByRole('main').getByText(`Bản ${next} đã tải xong`)).toBeVisible({timeout:10000});
  await page.getByRole('button',{name:'Dán nhiều đoạn',exact:true}).click();const content=page.getByRole('dialog',{name:'Dán nhiều đoạn'});await expect(content).toBeVisible();
  await page.evaluate(()=>(window as any).__fire('tauri://close-requested',null));
  const ask=page.getByRole('dialog',{name:`Cài bản ${next} rồi đóng?`});await expect(ask).toBeVisible();
@@ -94,7 +96,7 @@ test('install now saves the open project first, then restarts into the new versi
  expect(Number(await page.getByRole('progressbar',{name:`Tải bản ${next}`}).getAttribute('value'))).toBeCloseTo(84/212);
  await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();
  await page.evaluate(()=>(window as any).__release());
- await expect(page.getByText(new RegExp(`Bản ${next.replace(/\./g,'\\.')} đã tải xong`))).toBeVisible();
+ await expect(page.getByRole('main').getByText(new RegExp(`Bản ${next.replace(/\./g,'\\.')} đã tải xong`))).toBeVisible();
  await page.getByRole('textbox',{name:'Nội dung đoạn 1'}).fill('Xin chào, bản mới.');
  await page.getByRole('button',{name:'Cài ngay và mở lại'}).click();
  await expect.poll(()=>commands(page,'update_install')).toEqual([{restart:true}]);
@@ -104,7 +106,7 @@ test('install now saves the open project first, then restarts into the new versi
 test('install now asks first while a job runs, and does nothing if the user stays',async({page})=>{
  const now=new Date().toISOString();
  await page.addInitScript(mock,{found:{version:next,notes:null,date:null},jobs:[{id:'j1',kind:'tts',project_id:null,payload:{},status:'running',progress:0.3,error:null,result:null,created_at:now,updated_at:now}]});await page.goto('/');
- await expect(page.getByText(new RegExp(`Bản ${next.replace(/\./g,'\\.')} đã tải xong`))).toBeVisible({timeout:10000});
+ await expect(page.getByRole('main').getByText(new RegExp(`Bản ${next.replace(/\./g,'\\.')} đã tải xong`))).toBeVisible({timeout:10000});
  const asked:string[]=[];page.once('dialog',d=>{asked.push(d.message());void d.dismiss();});
  await page.getByRole('button',{name:'Cài ngay và mở lại'}).click();
  await expect.poll(()=>asked.length).toBe(1);expect(asked[0]).toContain('Đang chạy 1 việc');await page.waitForTimeout(300);expect(await commands(page,'update_install')).toEqual([]);
@@ -206,8 +208,8 @@ test('a failed automatic check says so in Settings and tries again when the netw
 });
 
 test('on a connection billed by volume the size is shown and nothing downloads until the user says so',async({page})=>{
- await page.addInitScript(mock,{found:{version:next,notes:'- Sửa lỗi',date:null,metered:true,size:212e6}});await page.goto('/');
- const banner=page.locator('.alert.update');await expect(banner).toContainText(`Có bản ${next} (212 MB). Mạng đang dùng tính theo dung lượng nên Vang chưa tự tải.`,{timeout:10000});
+ await listen(page);await page.addInitScript(mock,{found:{version:next,notes:'- Sửa lỗi',date:null,metered:true,size:212e6}});await page.goto('/');
+ const banner=page.locator('.alert.update');await expect(banner).toContainText(`Có bản ${next} (212 MB). Mạng đang dùng tính theo dung lượng nên Vang chưa tự tải.`,{timeout:10000});await expectHeard(page,`Có bản ${next}`);
  expect(await commands(page,'update_download')).toEqual([]);
  await banner.getByRole('button',{name:'Để sau'}).click();await expect(banner).toHaveCount(0);await expect(page.locator('main')).toBeFocused();
  await expect(page.getByRole('button',{name:'Cài đặt'})).toHaveAccessibleDescription(`Cài đặt: có bản ${next}`);await settings(page);await page.getByRole('button',{name:'Tải về'}).click();
@@ -219,7 +221,7 @@ test('a stopped download stays stopped until the user continues it',async({page}
  await page.addInitScript(mock,{found:{version:next,notes:null,date:null}});await page.goto('/');await page.clock.runFor(3100);await settings(page);
  await page.getByRole('button',{name:'Dừng tải'}).click();await expect(page.getByText(`Có bản ${next}. Bạn đã dừng tải; phần đã tải được giữ lại.`)).toBeVisible();await expect(page.getByRole('alert')).toHaveCount(0);
  await page.clock.runFor(12.1*3600e3);await expect.poll(()=>commands(page,'update_check')).toHaveLength(2);expect(await commands(page,'update_download')).toHaveLength(1);
- await page.evaluate(()=>{(window as any).__hold=null;});await page.getByRole('button',{name:'Tải tiếp'}).click();await expect(page.getByText(`Bản ${next} đã tải xong. Vang sẽ cài khi bạn đóng cửa sổ.`)).toBeVisible();
+ await page.evaluate(()=>{(window as any).__hold=null;});await page.getByRole('button',{name:'Tải tiếp'}).click();await expect(page.getByRole('main').getByText(`Bản ${next} đã tải xong. Vang sẽ cài khi bạn đóng cửa sổ.`)).toBeVisible();
 });
 
 test('a download that was cut off is not called up to date',async({page})=>{
@@ -230,9 +232,9 @@ test('a download that was cut off is not called up to date',async({page})=>{
 test('an even newer version replaces the one that waits, which stays installable meanwhile',async({page})=>{
  const newer=next.replace(/\d+$/,(n:string)=>String(+n+1));
  await page.clock.install();await page.addInitScript(mock,{found:{version:next,notes:null,date:null}});await page.goto('/');await page.clock.runFor(3100);
- await expect(page.getByText(`Bản ${next} đã tải xong. Vang sẽ cài khi bạn đóng cửa sổ.`)).toBeVisible();
+ await expect(page.getByRole('main').getByText(`Bản ${next} đã tải xong. Vang sẽ cài khi bạn đóng cửa sổ.`)).toBeVisible();
  await page.evaluate(v=>{const w=window as any;w.__found={version:v,notes:null,date:null};w.__hold=new Promise(r=>w.__release=r);},newer);await page.clock.runFor(12.1*3600e3);
- await expect.poll(()=>commands(page,'update_download')).toHaveLength(2);await expect(page.getByText(`Bản ${next} đã tải xong. Vang sẽ cài khi bạn đóng cửa sổ.`)).toBeVisible();
+ await expect.poll(()=>commands(page,'update_download')).toHaveLength(2);await expect(page.getByRole('main').getByText(`Bản ${next} đã tải xong. Vang sẽ cài khi bạn đóng cửa sổ.`)).toBeVisible();
  await page.evaluate(()=>(window as any).__release());await expect(page.getByText(`Bản ${newer} đã tải xong. Vang sẽ cài khi bạn đóng cửa sổ.`)).toBeVisible();
 });
 
@@ -244,7 +246,7 @@ test('a download the user started and that was cut off is tried again by itself,
  await page.getByRole('button',{name:'Kiểm tra ngay'}).click();await expect(page.getByRole('alert').filter({hasText:'Không tải được bản mới'})).toBeVisible();
  await page.clock.runFor(61e3);await expect.poll(()=>commands(page,'update_download')).toHaveLength(2);await expect(page.getByRole('button',{name:'Tải tiếp'})).toBeVisible();
  await page.evaluate(()=>{(window as any).__cut='';window.dispatchEvent(new Event('online'));});await page.clock.runFor(3100);
- await expect(page.getByText(`Bản ${next} đã tải xong. Vang sẽ cài khi bạn đóng cửa sổ.`)).toBeVisible();expect(await commands(page,'update_download')).toHaveLength(3);
+ await expect(page.getByRole('main').getByText(`Bản ${next} đã tải xong. Vang sẽ cài khi bạn đóng cửa sổ.`)).toBeVisible();expect(await commands(page,'update_download')).toHaveLength(3);
 });
 
 test('a check that went well is not repeated before its time',async({page})=>{
