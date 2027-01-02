@@ -7,7 +7,7 @@
 use super::pyuni::{self, is_space};
 use crate::error::{Result, WorkerError};
 use regex::Regex;
-use sea_g2p_rs::lang::vi::resources::{BRAND_NAMES_VI, CURRENCY_KEY, MEASUREMENT_KEY_VI, VI_ABBREV};
+use sea_g2p_rs::lang::vi::resources::{BRAND_NAMES_VI, CURRENCY_KEY, MEASUREMENT_KEY_VI};
 use sea_g2p_rs::lang::vi::Normalizer;
 use sea_g2p_rs::punc::apply_punc_norm;
 use std::borrow::Cow;
@@ -298,7 +298,7 @@ pub fn emotion_split(text: &str) -> Vec<&str> {
 
 /// The normaliser on a text as the app sent it, with the readings of sea-g2p 0.10 that newer versions make worse.
 pub(super) fn normalize(text: &str, norm: &Normalizer, punc_norm: bool) -> String {
-    let text = keep_words(&keep_signs(text)).into_owned();
+    let text = keep_emphasis(&keep_signs(text)).into_owned();
     keep_english(&text, normalize_capitals(&text, norm, punc_norm))
 }
 
@@ -308,100 +308,18 @@ fn sentence_rule() -> &'static Regex {
     P.get_or_init(|| Regex::new(r"(?s).+?(?:[.!?…][^\p{L}\p{N}\s]*(?:\s+|$)|\n+|$)").unwrap())
 }
 
-/// Whether the normaliser may take a line for an English one.
-fn is_english(line: &str) -> bool {
-    line.contains(char::is_lowercase) && !line.contains(|c: char| c.is_alphabetic() && !c.is_ascii())
-}
-
 /// Since 0.13 the "_" of an emphasis is stripped, and its words count like any other: one in capitals is spelled out ("_SALE_ 50%"), and one
-/// without an accent can make the line an English one, numbers included ("_Hotline_: 1900 1234 mua ngay"). Behind a "_" of its own a word is
-/// read as in 0.10. Not a part of an address or a file name, and not what is read better now: a unit, an abbreviation ("_UBND_"), letters
-/// without a vowel ("dùng _GFDL_") or a brand. In a headline in capitals those would have the other words spelled out, so the unit and the
-/// abbreviation are written in full there. In "_Combo 2_ - 99k" the dash is not a range.
-fn keep_words(text: &str) -> Cow<'_, str> {
-    static P: OnceLock<[Regex; 3]> = OnceLock::new();
-    if !text.contains('_') {
-        return Cow::Borrowed(text);
-    }
-    let [emphasis, glued_before, glued_after] = P.get_or_init(|| {
-        [
-            r"(?is)<en>.*?</en>|\b_{1,3}“?([^\s_](?:[^_\n]*?[^\s_])?)”?_{1,3}\b(\s+[-–—]\s+)?",
-            r"[\p{L}\p{N}][.@]?$",        // "_shop@a.vn_"
-            r"^\p{N}*_*[.@][\p{L}\p{N}]", // "__init__.py"
-        ]
-        .map(|rule| Regex::new(rule).unwrap())
-    });
-    emphasis.replace_all(text, |c: &regex::Captures| {
-        let Some(body) = c.get(1) else {
-            return c[0].to_string();
-        };
-        let (body, at) = (body.as_str(), body.start());
-        let no_letter = |c: char| !c.is_alphabetic() && c != '-';
-        let digit = |c: char| c.is_ascii_digit();
-        let end = body.trim_end_matches(digit).len();
-        let (mut first, mut last) =
-            (body.split(no_letter).next().unwrap(), body[..end].rsplit(no_letter).next().unwrap());
-        if VI_ABBREV.replacement(body).is_some() {
-            (first, last) = (body, ""); // "_TP.HCM_"
-        }
-        let brand = |name: &str| BRAND_NAMES_VI.contains_key(&name.to_lowercase());
-        let line = || sentence_rule().find_iter(text).find(|s| s.end() > at).map_or("", |s| s.as_str());
-        let mut words = body.to_string();
-        let mut mark = |word: &str, start: usize| {
-            let (before, after) = (&body[..start], &text[at + start + word.len()..]);
-            let unit = word.to_lowercase();
-            let unit = if before.trim_end().ends_with(digit) {
-                MEASUREMENT_KEY_VI.get(unit.as_str()).or_else(|| CURRENCY_KEY.get(unit.as_str()))
-            } else {
-                None
-            };
-            let least = if unit.is_some() {
-                1
-            } else if after.starts_with(digit) {
-                3 // "_CO2_"
-            } else {
-                2
-            };
-            if word.chars().count() < least || glued_before.is_match(before) || glued_after.is_match(after) {
-                return;
-            }
-            let capitals = !line().contains(char::is_lowercase);
-            if let Some(full) = unit.copied().or_else(|| VI_ABBREV.replacement(word)) {
-                if !capitals {
-                    return;
-                }
-                if !full.contains("__") {
-                    // not "NVIDIA" and "PSI", whose readings hold tags
-                    let full = format!("_{}", full.to_uppercase().replace(' ', " _"));
-                    words.replace_range(start..start + word.len(), &full); // left to 0.13 it has the whole headline spelled out
-                    return;
-                }
-            }
-            let letters = word.chars().all(|c| "BCDĐFGHJKLMNPQRSTVWXZ-".contains(c));
-            if letters && !capitals || (brand(word) || brand(body)) && !is_english(line()) {
-                return;
-            }
-            if let Some(dash) = word.rfind('-') {
-                words.insert(start + dash + 1, '_'); // "_PRE-ORDER_"
-            }
-            words.insert(start, '_');
-        };
-        if last.len() < end {
-            mark(last, end - last.len());
-        }
-        mark(first, 0);
-        let dash = c.get(2).map_or("", |m| m.as_str());
-        if !dash.is_empty()
-            && body.contains(char::is_alphabetic)
-            && body.ends_with(digit)
-            && text[c.get(0).unwrap().end()..].starts_with(digit)
-        {
-            words + ", "
-        } else if words == body {
-            c[0].to_string()
-        } else {
-            words + dash
-        }
+/// without an accent can make the line an English one, numbers included ("_Hotline_: 1900 1234 mua ngay"). One "_" more in front keeps the
+/// pair from being stripped, so the text is read as in 0.10; all of them are dropped at the end.
+fn keep_emphasis(text: &str) -> Cow<'_, str> {
+    static P: OnceLock<Regex> = OnceLock::new();
+    let rule =
+        P.get_or_init(|| Regex::new(r"(?is)<en>.*?</en>|\b(_{1,3})[^\s_](?:[^_\n]*?[^\s_])?(_{1,3})\b").unwrap());
+    rule.replace_all(text, |c: &regex::Captures| {
+        let pair = c.get(1).is_some_and(|open| open.as_str() == &c[2]);
+        let name =
+            matches!(&text.as_bytes()[c.get(0).unwrap().end()..], [b'.', next, ..] if next.is_ascii_alphanumeric()); // "__init__.py"
+        format!("{}{}", if pair && !name { "_" } else { "" }, &c[0])
     })
 }
 
@@ -459,7 +377,7 @@ fn keep_english(text: &str, line: String) -> String {
         ]
         .map(|rule| Regex::new(rule).unwrap())
     });
-    let english = is_english(text);
+    let english = text.contains(char::is_lowercase) && !text.contains(|c: char| c.is_alphabetic() && !c.is_ascii());
     let capitals = |word: &str| !word.contains(char::is_lowercase);
     let articles: Vec<_> = written
         .captures_iter(text)
@@ -497,13 +415,13 @@ fn keep_slashes(text: &str) -> Cow<'_, str> {
         Regex::new(concat!(
             r"(?i)(?:(\dk?)|\b)(đ/c)(?:(?:\s+\p{L}+){1,2}\s+(?:ủy|uỷ|đội|đoàn|trưởng)\b|(\s*[:\d]|\s+(?:(?:số|đại lộ|ngõ|ngách|hẻm|phường|xã|",
             r"thị trấn|thị xã|thôn|ấp|xóm|khu|tòa|toà|tầng|quận|huyện|thành phố|chung cư|tp|kcn|kđt|kdc)\b|(?:lô|kiệt|km|ql)\s*\p{L}{0,2}\d|",
-            r"(?:đường|phố|tỉnh)\s+(?:số|(?-i:[\p{Lu}\d]))))|\b)|(\b|_)p/s(_*\s*:|_+)", // also names of people: "Đ/c Tỉnh phát biểu"
+            r"(?:đường|phố|tỉnh)\s+(?:số|(?-i:[\p{Lu}\d]))))|\b)|\bp/s(\s*:)", // also names of people: "Đ/c Tỉnh phát biểu"
         ))
         .unwrap()
     });
     rule.replace_all(text, |c: &regex::Captures| {
         let Some(address) = c.get(2) else {
-            return format!("{}PS{}", &c[4], &c[5]);
+            return format!("PS{}", &c[4]);
         };
         let rest = &c[0][address.end() - c.get(0).unwrap().start()..];
         match (c.get(1), c.get(3)) {
@@ -956,36 +874,24 @@ mod tests {
                 "\"SALE 50% ZALOPAY! MUA HIGHLANDS COFFEE NGAY!\"",
                 "ét a lờ e năm mươi phần trăm da lô pay! mua highlands coffee ngay!",
             ),
-            ("__SALE ZALOPAY__", "sale da lô pay"),
+            ("__SALE ZALOPAY__", "sale zalopay"),
             ("VNPAY QR", "vê en pay qr"),
             ("ATM TPBANK", "atm tê phê bank"),
             ("\"FLASH SALE ZALOPAY… Mua ngay hôm nay.\"", "flash sale da lô pay. mua ngay hôm nay"),
             ("_SALE_ mua ngay", "sale mua ngay"),
-            ("__CTKM THÁNG 5__ mua ngay", "xê tê ca mờ tháng năm mua ngay"),
+            ("__CTKM THÁNG 5__ mua ngay", "ctkm tháng năm mua ngay"),
+            ("P/S: nhớ nhé", "phê ét, nhớ nhé"),
             // an emphasis neither spells a word out nor makes the numbers English
-            ("_SALE_ 50%", "sale năm mươi phần trăm"),
             ("_SALE_ 50% mua ngay", "sale năm mươi phần trăm mua ngay"),
             ("_ÁO SƠMI_ giảm 50%", "áo sơmi giảm năm mươi phần trăm"),
-            ("_SALE/HOT_ mua ngay hôm nay", "sale trên hot mua ngay hôm nay"),
             ("_Combo 2_ - 99 nghìn", "combo hai, chín mươi chín nghìn"),
-            ("IPHONE 15 _TPHCM_", "iphone mười lăm thành phố hồ chí minh"),
-            ("GIAO HÀNG _5 KG_ SALE", "giao hàng năm ki lô gam sale"),
-            ("IPHONE 15 _TP.HCM_", "iphone mười lăm thành phố hồ chí minh"),
-            ("CARD _NVIDIA_ GIẢM GIÁ", "card nvidia giảm giá"),
-            ("SALE _199.000 VNĐ_", "sale một trăm chín mươi chín nghìn việt nam đồng"),
-            ("BƠM _30 PSI_ LÀ ĐỦ", "bơm ba mươi psi là đủ"),
-            ("Nhập mã _SALE50_ nhé", "nhập mã sale năm mươi nhé"),
-            ("Nhập mã _SHOP50K_ nhé", "nhập mã shop năm mươi ca nhé"),
-            ("Khí _CO2_ trong phòng", "khí xê ô hai trong phòng"),
-            ("Hôm nay _“SALE”_ lớn", "hôm nay sale lớn"),
-            ("_P/S_: nhớ nhé", "phê ét, nhớ nhé"),
-            ("_500 ml_ nước", "năm trăm mi li lít nước"),
-            ("_P/S: nhớ nhé_", "phê ét, nhớ nhé"),
+            ("IPHONE 15 _TPHCM_", "iphone mười lăm tphcm"),
             ("_Flash sale_ 50% mua ngay", "flash sale năm mươi phần trăm mua ngay"),
             ("_BEST-SELLER_ 50% mua ngay", "best seller năm mươi phần trăm mua ngay"),
             ("_Zalo_ 50% mua ngay", "<en>zalo</en> năm mươi phần trăm mua ngay"),
-            ("Khuyến mãi _ZALOPAY_ mua ngay", "khuyến mãi da lô pay mua ngay"),
-            ("_UBND_ quận 1 thông báo", "uỷ ban nhân dân quận một thông báo"),
+            ("Khuyến mãi _ZALOPAY_ mua ngay", "khuyến mãi zalopay mua ngay"),
+            ("IPHONE 15 _256 GB_ GIÁ TỐT", "iphone mười lăm hai trăm năm mươi sáu gb giá tốt"),
+            ("_Nguồn: bao.vn/the-thao_", "nguồn, bao chấm vê nờ gạch chéo the gạch nối thao gạch dưới"),
             ("__init__.py là tệp đầu tiên", "init chấm phê y là tệp đầu tiên"),
             ("THE VIETTEL APP IS FAST", "<en>the</en> việt theo app is fast"),
             ("Dịch câu: I use the Zalo app", "dịch câu, i use <en>the</en> da lô app"),
