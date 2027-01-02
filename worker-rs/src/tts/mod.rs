@@ -448,18 +448,21 @@ mod tests {
         let voices = std::fs::read(sp.join("vieneu").join("assets").join("voices_v3_turbo.json")).unwrap();
         let (described, default_voice) = engine::describe_voices(&serde_json::from_slice(&voices).unwrap());
         assert_eq!(json!({"voices": described, "default_voice": default_voice}), head, "preset voices");
-        // The worker's own rules where the text becomes sounds: a bracket that is no cue, and the article before a brand.
-        assert_eq!(
-            front.phonemes("[FREESHIP VIETTEL POST] Hôm nay"),
-            front.phonemes("freeship việt theo post hôm nay")
-        );
-        assert!(front.phonemes("Thế đó. The TPBank app is fast.").contains(" ðə "));
+        // The worker's own rules up to the sounds: a bracket that is no cue, also one the chunker cuts, and an English sentence with a brand.
+        let say = |t: &str| {
+            let chunks = text::chunks_with_gaps(t, front.normalizer()).0;
+            chunks.iter().map(|c| front.phonemes(c)).collect::<Vec<_>>().join(" ")
+        };
+        assert_eq!(say("[FREESHIP VIETTEL POST] Hôm nay"), say("freeship việt theo post hôm nay"));
+        let long = format!("[FLASH SALE ZALOPAY! {}]", "Con voi đi chậm rãi trong rừng. ".repeat(12));
+        assert!(say(&long).starts_with("flˈæʃ sˈeɪl zˈaː lˈo "), "{}", say(&long));
+        assert!(say("Thế đó. The TPBank app is fast.").contains("ðə tˌiːpˈiː bˈæŋk "));
         let (mut total, mut differ, mut kept) = (0, 0, 0);
         for line in lines {
             let want: Value = serde_json::from_str(line).unwrap();
             let text = want["text"].as_str().unwrap();
             let norm = front.normalizer();
-            let ours = |s: &str| text::keep_article(&text::normalize(s, norm)) != norm.normalize(s, false);
+            let ours = |s: &str| text::normalize(s, norm, false) != norm.normalize(s, false);
             if text.split('\n').flat_map(text::split_into_sentences).any(|s| ours(&s)) {
                 kept += 1; // the worker's own rules, tested in text.rs: Python reads these sentences otherwise
                 continue;

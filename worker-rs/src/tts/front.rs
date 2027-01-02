@@ -48,11 +48,8 @@ impl Front {
         if text.is_empty() {
             return String::new();
         }
-        self.speak(&self.norm.normalize(text, punc_norm))
-    }
-
-    fn speak(&self, normalized: &str) -> String {
-        self.engine.phonemize(&text::keep_article(normalized))
+        // With the worker's own rules: a bracket that is no cue comes here as the app sent it ("[FLASH SALE ZALOPAY] Mua ngay").
+        self.engine.phonemize(&text::normalize(text, &self.norm, punc_norm))
     }
 
     /// `Tokenizer.encode(text, add_special_tokens=False).ids`.
@@ -74,10 +71,7 @@ impl Front {
                     continue;
                 }
             }
-            let ph = if i % 2 == 1 {
-                // A bracket that is no cue comes here as the app sent it ("[FLASH SALE ZALOPAY] Mua ngay").
-                self.speak(&text::normalize(part, &self.norm))
-            } else if !part.is_empty() && !pyuni::strip(part).is_empty() {
+            let ph = if !part.is_empty() && !pyuni::strip(part).is_empty() {
                 self.pipeline(part, false)
             } else {
                 String::new()
