@@ -18,9 +18,9 @@ const quiet=(sound:AudioBuffer,atEnd=false)=>{const x=sound.getChannelData(0),n=
 type View={line:string;state:'wait'|'read'|'note';needsVoice?:boolean};
 /** One reading: asks for the audio in batches and plays it with `rests` between the parts. `onView` gets what to show, `onEnd` is called when the last word was said. */
 function read(parts:string[],rests:number[],voice:string|null,settings:AppSettings,onView:(v:View)=>void,onEnd:()=>void){
- let ctx!:AudioContext;const plan:{at:number;line:string}[]=[],codeSwitch=pref('thanh-am-codeswitch')==='1';
+ const plan:{at:number;line:string}[]=[],codeSwitch=pref('thanh-am-codeswitch')==='1';
  let live=true,asked=0,got=0,said=-1,busy=false,end=0,hush=0,shown='',decoding=Promise.resolve();
- const stop=()=>{live=false;clearInterval(timer);void ctx.close();};
+ const stop=()=>{if(!live)return;live=false;clearInterval(timer);void ctx.close();};
  const fail=(e:unknown)=>{if(!live)return;stop();const missing=String(e).startsWith('MODEL_MISSING');onView({state:'note',needsVoice:missing,line:missing?'Cần tải gói giọng đọc trước. Bấm phím lại để mở Vang.':'Chưa đọc được đoạn này. Bấm phím lại để thử lần nữa.'});};
  const fetchBatch=()=>{
   const texts=parts.slice(asked,batchEnd(parts,asked));asked+=texts.length;busy=true;
@@ -34,15 +34,16 @@ function read(parts:string[],rests:number[],voice:string|null,settings:AppSettin
    const at=Math.max(ctx.currentTime+.02,end);source.start(at);end=at+sound.duration;hush=lead<sound.duration?quiet(sound,true):hush+lead;if(said!==i){said=i;plan.push({at,line:parts[i]});}}).catch(fail);});
   invoke('read_speak',{texts:texts.map(t=>spoken(t,settings.dictionary,codeSwitch)),voiceId:voice,onAudio}).then(()=>decoding).then(()=>{busy=false;},fail); // `end` is right only once all of it is decoded
  };
+ // The voice is asked first: opening the sound device takes a moment the first time. 48000 is the rate of the voice: a sound that is played
+ // in bits would click between them if each were resampled by itself.
+ fetchBatch();const ctx=new AudioContext({sampleRate:48000});
  const timer=setInterval(()=>{
   const now=ctx.currentTime;while(plan.length&&plan[0].at<=now){shown=plan.shift()!.line;onView({state:'read',line:shown});}
   if(!busy&&asked<parts.length&&end-now<AHEAD)fetchBatch();
   // Every part asked for has arrived and been decoded into `end`, and `end` has passed.
   if(!busy&&asked===parts.length&&got===asked&&!plan.length)void decoding.then(()=>{if(live&&!plan.length&&ctx.currentTime>=end){stop();onEnd();}});
  },100);
- // The voice is asked first: opening the sound device takes a moment the first time. 48000 is the rate of the voice: a sound that is played
- // in bits would click between them if each were resampled by itself.
- fetchBatch();ctx=new AudioContext({sampleRate:48000});return {stop,pause:(on:boolean)=>void(on?ctx.suspend():ctx.resume())};
+ return {stop,pause:(on:boolean)=>void(on?ctx.suspend():ctx.resume())};
 }
 /** The small window over the other applications: whose voice, the words being said, pause and close. */
 function Reader(){
