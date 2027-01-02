@@ -223,16 +223,16 @@ fn doubts(segments:&Value,jobs:&[Value])->Value{
 
 /// So many rows with doubtful words are named in an answer; the count is of all.
 const DOUBTFUL_ROWS:usize=50;
-/// The words the second hearing is unsure of and the rows they are in, counted from 1 like the cues of an .srt.
+/// How many words the second hearing is unsure of and in which rows, counted from 1 like the cues of an .srt. Not the words: what was said stays in the file the caller asked for.
 fn unsure(transcript:&Value)->Value{
  let words=|r:&Value|r["doubt"].as_array().map_or(0,Vec::len);let all=||transcript.as_array().into_iter().flatten();
- json!({"count":all().map(words).sum::<usize>(),"rows":all().enumerate().filter(|(_,r)|words(r)>0).take(DOUBTFUL_ROWS).map(|(i,r)|json!({"row":i+1,"start_ms":r["start_ms"].as_f64().unwrap_or(0.0) as u64,"words":r["doubt"]})).collect::<Vec<_>>()})
+ json!({"count":all().map(words).sum::<usize>(),"rows":all().enumerate().filter(|(_,r)|words(r)>0).take(DOUBTFUL_ROWS).map(|(i,r)|json!({"row":i+1,"start_ms":r["start_ms"].as_f64().unwrap_or(0.0) as u64,"count":words(r)})).collect::<Vec<_>>()})
 }
 /// The same for a person: the first ten places.
 fn unsure_line(d:&Value)->Option<String>{
  let n=d["count"].as_u64().filter(|n|*n>0)?;let rows=d["rows"].as_array()?;
- let places:Vec<String>=rows.iter().take(10).map(|r|{let t=r["start_ms"].as_u64().unwrap_or(0)/1000;format!("{}:{:02} {}",t/60,t%60,r["words"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(", "))}).collect();
- Some(format!("doubtful words: {n}; listen again at {}{}",places.join("; "),if rows.len()>10{"; ..."}else{""}))
+ let places:Vec<String>=rows.iter().take(10).map(|r|{let t=r["start_ms"].as_u64().unwrap_or(0)/1000;format!("{}:{:02}",t/60,t%60)}).collect();
+ Some(format!("doubtful words: {n}; listen again at {}{}",places.join(", "),if rows.len()>10{", ..."}else{""}))
 }
 
 pub struct Transcribe{pub input:PathBuf,pub output:PathBuf,pub speakers:bool,pub force:bool}

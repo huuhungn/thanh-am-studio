@@ -157,8 +157,8 @@ fn a_recording_becomes_the_text_the_app_would_save(){
  // One recogniser alone says nothing about doubtful words; two name them, and the file stays clean.
  assert_eq!((&r["second_hearing"],&r["doubtful"]),(&json!(false),&Value::Null));
  let d=setup(&["whisper-small","zipformer-vi"]);fs::write(d.at("work/a.wav"),"Xin chào ba.|chào ba").unwrap();fs::write(d.at("work/c.wav"),"Xin chào.").unwrap();
- let r=d.json(&["transcribe","a.wav","-o","a.srt"]);assert_eq!((&r["second_hearing"],&r["doubtful"]),(&json!(true),&json!({"count":2,"rows":[{"row":1,"start_ms":0,"words":["chào","ba"]}]})));assert!(d.read("a.srt").contains("\nXin chào ba.\n"));
- let (code,_,err)=d.run(&["transcribe","a.wav","-o","a.txt"]);assert!(code==0&&err.contains("doubtful words: 2; listen again at 0:00 chào, ba"),"{err}");
+ let r=d.json(&["transcribe","a.wav","-o","a.srt"]);assert_eq!((&r["second_hearing"],&r["doubtful"]),(&json!(true),&json!({"count":2,"rows":[{"row":1,"start_ms":0,"count":2}]})));assert!(d.read("a.srt").contains("\nXin chào ba.\n"));
+ let (code,_,err)=d.run(&["transcribe","a.wav","-o","a.txt"]);assert!(code==0&&err.contains("doubtful words: 2; listen again at 0:00"),"{err}");assert!(!err.contains("chào"),"what was said stays in the file: {err}");
  assert_eq!(d.json(&["transcribe","c.wav","-o","c.srt"])["doubtful"],json!({"count":0,"rows":[]}));assert!(!d.run(&["transcribe","c.wav","-o","c.txt"]).2.contains("doubtful"));
  fs::write(e.at("work/b.wav"),"").unwrap();let (code,_,err)=e.run(&["transcribe","b.wav","-o","b.vtt"]);assert!(code==1&&err.contains("NO_SPEECH"),"{err}");assert_eq!(e.private(),0);
 }
