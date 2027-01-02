@@ -806,11 +806,17 @@ mod tests {
             let want: Value = serde_json::from_str(line).unwrap();
             let text = want["text"].as_str().unwrap();
             let norm = front.normalizer();
-            let ours = |s: &str| text::normalize(s, norm, false) != norm.normalize(s, false);
+            // Twice, as `Front` does: a letter P may be written out only in the second pass.
+            let ours = |s: &str| {
+                let once = norm.normalize(s, false);
+                text::normalize(s, norm, false) != once
+                    || text::normalize(&once, norm, false) != norm.normalize(&once, false)
+            };
             // `Front::phonemes` adds a word to a short line, and the line is no longer all in capitals.
             let probe = format!("{text} ơi");
             if ours(text)
                 || spoken::spoken(&probe) != probe
+                || ours(&probe)
                 || text.split('\n').flat_map(text::split_into_sentences).any(|s| {
                     // The text on each side of a cue is normalised by itself.
                     ours(&s) || text::emotion_split(&s).iter().step_by(2).any(|part| ours(part))
@@ -829,7 +835,8 @@ mod tests {
             }
         }
         eprintln!("rows L and P1: {total} lines, {differ} differ; {kept} more read by the worker's own rules");
-        assert!(total > 0 && differ == 0);
+        // A floor, so that the filter above cannot grow until it compares nothing.
+        assert!(total > 11_000 && differ == 0);
     }
 
     /// The Rust form of `test_clone_preview_matches_what_synthesis_enrolls`: the preview is the denoised clip a cloned `tts`
