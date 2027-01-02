@@ -1616,7 +1616,7 @@ Published on 2026-12-31. The sections "In v2.0.0" and "After v1.0.32" above desc
   computer with at least 12,000 MiB, otherwise for 5 minutes after a reading; the settings turn it on or off. It holds about 1.3 GB.
 - A take is heard while it is made, from the reading key and from the read button, unless its speed was changed, the computer makes sound slower than it
   is heard, or more than eight takes wait. Without the kept reader the sound comes when the take is ready, as before.
-- While something is read aloud the native worker runs at above normal priority, and where the voice stays in memory the reading window is made ahead and
+- While a reading or a take is heard as it is made and its sound would soon run out, the native worker runs at above normal priority, and where the voice stays in memory the reading window is made ahead and
   hidden instead of closed. Measured in the real app on a hidden desktop (16 threads, all busy with other programs at normal priority): from the key
   to the sound 0.41-0.49 s (0.84 s the first time after the start), from the read button 0.47-0.57 s; without the two, 7-10 s and 3-10 s. Taking the
   selection from the other application comes on top and was not part of this, and the trial sentence on the voices page still comes whole.
@@ -1624,3 +1624,5 @@ Published on 2026-12-31. The sections "In v2.0.0" and "After v1.0.32" above desc
   new-voice form; nothing is stored until the user saves it.
 - `voice_match` names quiet, clipped and short recordings, and a recording with a problem makes way for a good one of the same person. Noise is not
   reported: no cheap measure told it from a normal recording. The limits come from 4 voices cloned from damaged copies of their samples.
+- The native worker reads with sea-g2p 0.13.1 (#419), which knows Vietnamese brand names; signs, headlines in capitals and English articles that
+  0.13.1 reads worse keep the reading of 0.10.0 (`keep_signs`, `normalize`, `keep_article` in `text.rs`). The Python fallback stays at 0.10.0.

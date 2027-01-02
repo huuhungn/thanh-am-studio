@@ -13,8 +13,8 @@ const kids=[],start=(cmd,args,opt)=>{const p=spawn(cmd,args,{stdio:'ignore',...o
 const report=(ok,name,detail='')=>{if(!ok)failed++;console.log(`${ok?'PASS':'FAIL'} ${name} ${detail}`);};
 const readerPage=()=>browser.contexts().flatMap(c=>c.pages()).find(p=>p.url().includes('reader.html'));
 const line=async()=>{try{return await readerPage()?.locator('.reader p').textContent({timeout:300})??'';}catch{return '';}};
-// Closed, or hidden until the next press where the voice stays in memory.
-const gone=async()=>!readerPage()||await line()==='Đang lấy chữ…';
+// Closed, or hidden until the next press where the voice stays in memory; a reading that begins shows these words for a moment too.
+const waits=async()=>!readerPage()||await line()==='Đang lấy chữ…',gone=async()=>await waits()&&(await wait(500),await waits());
 const sounding=async()=>{try{return await readerPage()?.getByRole('button',{name:'Tạm dừng'}).isVisible();}catch{return false;}};
 const text=name=>`Câu của ${name} rất ngắn. ${'Câu sau dài hơn một chút để giọng đọc còn nói khi bấm phím lần nữa. '.repeat(4)}`.trim();
 const file=(name,body)=>{const f=path.join(out,name);fs.writeFileSync(f,body);return f;};
