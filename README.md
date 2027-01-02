@@ -166,11 +166,12 @@ decodes), and the unused NVIDIA cuDNN library is left out.
 Updates and silent installs (`/S`) do not show the page again; the same terms apply to what they
 install.
 
-The Vietnamese pronunciation dictionary in `sea_g2p.bin`, which the bundled sea-g2p 0.10.0 package
-(Apache-2.0) ships and text-to-speech reads, has no stated source or licence of its own upstream. An
-issue asking the maintainer is open without an answer
-([pnnbao97/sea-g2p#26](https://github.com/pnnbao97/sea-g2p/issues/26)); until it is answered, the app
-ships the file as the package publishes it.
+The pronunciation dictionary in `sea_g2p.bin`, which the bundled sea-g2p package (Apache-2.0) ships
+and text-to-speech reads, has no licence file of its own. The maintainer answered in
+[pnnbao97/sea-g2p#26](https://github.com/pnnbao97/sea-g2p/issues/26) that its Vietnamese entries were
+made with the project's own rules, with eSpeak NG only as a reference, and are distributed under
+Apache-2.0. The answer does not cover the English, Thai and Indonesian entries in the same file; the
+app ships the file as the package publishes it.
 
 ## Code signing policy
 
