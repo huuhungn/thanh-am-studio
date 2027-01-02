@@ -193,7 +193,7 @@ impl Runtime{
  /// Runs the next waiting job to its end, TTS jobs up to `TTS_BATCH` at once; false when none waits. A take whose readings are compared
  /// takes minutes, so it runs alone: it can be called off, and others need not wait for more than one.
  pub fn run_next(&self,store:&Store)->Result<bool>{
-  let Some(j)=store.claim_next()? else{return Ok(false)};let mut jobs=vec![j];let compared=self.compares(store);if jobs[0]["kind"]=="tts"&&!(compared&&jobs[0]["payload"]["careful"]==true)&&!self.one_by_one(store,&jobs[0]){jobs.extend(store.claim_queued("tts",TTS_BATCH-1,!compared).unwrap_or_default());}
+  let compared=self.compares(store);store.compared.store(compared,Ordering::Relaxed);let Some(j)=store.claim_next()? else{return Ok(false)};let mut jobs=vec![j];if jobs[0]["kind"]=="tts"&&!(compared&&jobs[0]["payload"]["careful"]==true)&&!self.one_by_one(store,&jobs[0]){jobs.extend(store.claim_queued("tts",TTS_BATCH-1,!compared).unwrap_or_default());}
   if let Err(e)=self.execute(store,&jobs){if !self.shutdown.load(Ordering::Relaxed){for j in &jobs{let _=store.fail(j["id"].as_str().unwrap_or(""),&e);}}}
   if let (true,Some(id))=(leaves_partials(&jobs[0]["kind"]),jobs[0]["id"].as_str()){remove_partials(&store.root.join("jobs").join(id));}
   Ok(true)

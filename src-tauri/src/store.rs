@@ -3,22 +3,23 @@ use miniz_oxide::{deflate::compress_to_vec,inflate::decompress_to_vec_with_limit
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::{fs, io::{Read, Write}, path::{Path, PathBuf}, sync::{atomic::{AtomicU32, Ordering}, Mutex}};
+use std::{fs, io::{Read, Write}, path::{Path, PathBuf}, sync::{atomic::{AtomicBool, AtomicU32, Ordering}, Mutex}};
 use uuid::Uuid;
 
 pub type Result<T> = std::result::Result<T, String>;
 /// `models` is `root/models`; the command line, whose store is its own, points it at the app's.
 pub struct Store { db: Mutex<Connection>, pub root: PathBuf, pub models: PathBuf, /// How many jobs in a row were claimed before an older one.
- passed: AtomicU32 }
+ passed: AtomicU32, /// Whether careful readings have their readings compared here (`Runtime::compares`). Without that they are as quick as any other and wait like one.
+ pub compared: AtomicBool }
 /// The jobs that can run now: a reading with a voice that is being made (`$fit`: the states of its `voice_fit`) waits for it, so that it is read with
 /// the best there is.
 macro_rules! ready{($fit:literal)=>{concat!("status='queued' AND (kind<>'tts' OR coalesce(json_extract(data,'$.payload.voice_id'),'') NOT IN (SELECT json_extract(data,'$.payload.voice_id') FROM jobs WHERE status IN (",$fit,") AND kind='voice_fit'))")}}
 /// When the oldest quick reading that waits for this `voice_fit` was asked for; null without one.
-macro_rules! awaited{()=>{"CASE WHEN kind='voice_fit' THEN (SELECT min(r.created_at) FROM jobs r WHERE r.status='queued' AND r.kind='tts' AND json_extract(r.data,'$.payload.careful') IS NOT 1 AND json_extract(r.data,'$.payload.voice_id')=json_extract(jobs.data,'$.payload.voice_id')) END"}}
+macro_rules! awaited{()=>{"CASE WHEN kind='voice_fit' THEN (SELECT min(r.created_at) FROM jobs r WHERE r.status='queued' AND r.kind='tts' AND NOT (:compared AND json_extract(r.data,'$.payload.careful') IS 1) AND json_extract(r.data,'$.payload.voice_id')=json_extract(jobs.data,'$.payload.voice_id')) END"}}
 /// The one rule of the queue: previews; quick jobs by age; separations and the making of voices; careful readings. A making that a quick reading waits
 /// for has the place of that reading, so that no later job goes before the two, and one that gave way three times (`give_way`) goes by its age at the
 /// latest. `claim_next` sees to it that nothing waits for ever.
-macro_rules! order{()=>{concat!(" ORDER BY kind<>'clone_preview',CASE WHEN json_extract(data,'$.payload.careful') IS 1 THEN 2 WHEN kind='separate' OR kind='voice_fit' AND coalesce(json_extract(data,'$.gave_way'),0)<3 AND (",awaited!(),") IS NULL THEN 1 ELSE 0 END,CASE WHEN coalesce(json_extract(data,'$.gave_way'),0)<3 THEN coalesce(",awaited!(),",created_at) ELSE min(created_at,coalesce(",awaited!(),",created_at)) END LIMIT 1")}}
+macro_rules! order{()=>{concat!(" ORDER BY kind<>'clone_preview',CASE WHEN :compared AND json_extract(data,'$.payload.careful') IS 1 THEN 2 WHEN kind='separate' OR kind='voice_fit' AND coalesce(json_extract(data,'$.gave_way'),0)<3 AND (",awaited!(),") IS NULL THEN 1 ELSE 0 END,CASE WHEN coalesce(json_extract(data,'$.gave_way'),0)<3 THEN coalesce(",awaited!(),",created_at) ELSE min(created_at,coalesce(",awaited!(),",created_at)) END LIMIT 1")}}
 /// No making of a voice runs while the next job is claimed: one that says so was left behind (its failure could not be written down, the disk was full),
 /// and no reading waits for it. The runtime runs it every 300 ms while idle; the `jobs_status` index keeps it off a scan of every job.
 pub const CLAIM_NEXT:&str=concat!("SELECT data FROM jobs WHERE ",ready!("'queued'"),order!());
@@ -141,7 +142,7 @@ impl Store {
     segments INTEGER NOT NULL, transcript INTEGER NOT NULL, chars INTEGER NOT NULL, bytes INTEGER NOT NULL, data BLOB NOT NULL);
    CREATE INDEX IF NOT EXISTS project_versions_by_project ON project_versions(project_id, created_at);
    PRAGMA user_version=2;").map_err(err)?;
-  let s = Self{db:Mutex::new(db),root:root.to_owned(),models:root.join("models"),passed:AtomicU32::new(0)};
+  let s = Self{db:Mutex::new(db),root:root.to_owned(),models:root.join("models"),passed:AtomicU32::new(0),compared:AtomicBool::new(true)};
   let running:Vec<String>={let db=s.db.lock().map_err(err)?;let mut q=db.prepare("SELECT data FROM jobs WHERE status='running'").map_err(err)?;let r=q.query_map([],|r|r.get(0)).map_err(err)?;r.collect::<std::result::Result<_,_>>().map_err(err)?};
   for d in running { let mut j=parse(d)?;
    // Nobody asked for the making of a voice by name, so nobody would think of trying it again: it goes on by itself.
@@ -223,15 +224,15 @@ impl Store {
  fn write_job(&self,j:&Value)->Result<()> {self.db.lock().map_err(err)?.execute("UPDATE jobs SET status=?1,data=?2 WHERE id=?3",params![j["status"].as_str(),j.to_string(),j["id"].as_str()]).map_err(err)?;Ok(())}
  pub fn list_jobs(&self)->Result<Vec<Value>>{let db=self.db.lock().map_err(err)?;let mut q=db.prepare("SELECT data FROM jobs ORDER BY created_at DESC").map_err(err)?;let rows=q.query_map([],|r|r.get::<_,String>(0)).map_err(err)?;rows.map(|r|parse(r.map_err(err)?)).collect()}
  pub fn job(&self,id:&str)->Result<Value>{let s=self.db.lock().map_err(err)?.query_row("SELECT data FROM jobs WHERE id=?1",[id],|r|r.get::<_,String>(0)).map_err(|_|"JOB_NOT_FOUND".to_string())?;parse(s)}
- pub fn claim_next(&self)->Result<Option<Value>>{let mut db=self.db.lock().map_err(err)?;let tx=db.transaction().map_err(err)?;let first=|q|tx.query_row(q,[],|r|r.get::<_,String>(0)).optional().map_err(err);let Some(next)=first(CLAIM_NEXT)? else{return Ok(None)};
-  let oldest=first(CLAIM_OLDEST)?.unwrap_or_default();let passed=if oldest==next{0}else{self.passed.load(Ordering::Relaxed)+1};let (d,passed)=if passed>PASSED_OVER{(oldest,0)}else{(next,passed)};self.passed.store(passed,Ordering::Relaxed);let mut j=parse(d)?;j["status"]=json!("running");j["updated_at"]=json!(now());tx.execute("UPDATE jobs SET status='running',data=?1 WHERE id=?2",params![j.to_string(),j["id"].as_str()]).map_err(err)?;tx.commit().map_err(err)?;Ok(Some(j))}
+ pub fn claim_next(&self)->Result<Option<Value>>{let mut db=self.db.lock().map_err(err)?;let tx=db.transaction().map_err(err)?;let Some(next)=tx.query_row(CLAIM_NEXT,[self.compared.load(Ordering::Relaxed)],|r|r.get::<_,String>(0)).optional().map_err(err)? else{return Ok(None)};
+  let oldest=tx.query_row(CLAIM_OLDEST,[],|r|r.get::<_,String>(0)).optional().map_err(err)?.unwrap_or_default();let passed=if oldest==next{0}else{self.passed.load(Ordering::Relaxed)+1};let (d,passed)=if passed>PASSED_OVER{(oldest,0)}else{(next,passed)};self.passed.store(passed,Ordering::Relaxed);let mut j=parse(d)?;j["status"]=json!("running");j["updated_at"]=json!(now());tx.execute("UPDATE jobs SET status='running',data=?1 WHERE id=?2",params![j.to_string(),j["id"].as_str()]).map_err(err)?;tx.commit().map_err(err)?;Ok(Some(j))}
  /// Up to `limit` more waiting jobs of a kind, without the careful readings unless `careful`.
  pub fn claim_queued(&self,kind:&str,limit:usize,careful:bool)->Result<Vec<Value>>{let mut db=self.db.lock().map_err(err)?;let tx=db.transaction().map_err(err)?;let rows:Vec<String>={let mut q=tx.prepare(concat!("SELECT data FROM jobs WHERE ",ready!("'queued'")," AND kind=?1 AND (?3 OR json_extract(data,'$.payload.careful') IS NOT 1) ORDER BY created_at LIMIT ?2")).map_err(err)?;let r=q.query_map(params![kind,limit as i64,careful],|r|r.get::<_,String>(0)).map_err(err)?;r.collect::<std::result::Result<_,_>>().map_err(err)?};let mut out=Vec::new();for d in rows{let mut j=parse(d)?;j["status"]=json!("running");j["updated_at"]=json!(now());tx.execute("UPDATE jobs SET status='running',data=?1 WHERE id=?2",params![j.to_string(),j["id"].as_str()]).map_err(err)?;out.push(j);}tx.commit().map_err(err)?;Ok(out)}
  /// Puts the running `voice_fit` back into the queue when a job that goes before it can run; true when it did. It has nothing half done to lose.
  pub fn give_way(&self,id:&str)->Result<bool>{let mut db=self.db.lock().map_err(err)?;let tx=db.transaction().map_err(err)?;
   let d:Option<String>=tx.query_row("SELECT data FROM jobs WHERE id=?1 AND status='running' AND coalesce(json_extract(data,'$.gave_way'),0)<3",[id],|r|r.get(0)).optional().map_err(err)?;let Some(d)=d else{return Ok(false)};
   // What would be next if this one waited still. A separation takes as long as it does: none is worth starting again for.
-  let (next,kind):(String,String)=tx.query_row(concat!("SELECT id,kind FROM jobs WHERE (id=?1 OR ",ready!("'queued','running'"),")",order!()),[id],|r|Ok((r.get(0)?,r.get(1)?))).map_err(err)?;if next==id||kind=="separate"{return Ok(false)}
+  let (next,kind):(String,String)=tx.query_row(concat!("SELECT id,kind FROM jobs WHERE (id=?1 OR ",ready!("'queued','running'"),")",order!()),params![id,self.compared.load(Ordering::Relaxed)],|r|Ok((r.get(0)?,r.get(1)?))).map_err(err)?;if next==id||kind=="separate"{return Ok(false)}
   let mut j=parse(d)?;j["status"]=json!("queued");j["progress"]=json!(0);let times=j["gave_way"].as_u64().unwrap_or(0)+1;j["gave_way"]=json!(times);j["updated_at"]=json!(now());
   if times==3{j["created_at"]=json!(now());} // from now on it goes by age: behind those that wait, before those that come later
   tx.execute("UPDATE jobs SET status='queued',created_at=?3,data=?1 WHERE id=?2",params![j.to_string(),id,j["created_at"].as_str()]).map_err(err)?;tx.commit().map_err(err)?;Ok(true)}

@@ -106,6 +106,33 @@ fn the_queue_has_one_order_for_quick_jobs_voices_and_careful_readings() {
 }
 
 #[test]
+fn without_the_models_that_compare_readings_a_careful_one_waits_like_any_other() {
+    let t = tempfile::tempdir().unwrap();
+    let s = Store::open(t.path()).unwrap();
+    s.compared.store(false, std::sync::atomic::Ordering::Relaxed);
+    let add = |kind: &str, p: Value| s.enqueue(kind, None, p).unwrap()["id"].as_str().unwrap().to_string();
+    let claim = || s.claim_next().unwrap().map(|j| j["id"].as_str().unwrap().to_string()).unwrap();
+    let long = add("separate", json!({}));
+    let slow = add("voice_fit", json!({"voice_id": "v-1"}));
+    let read = add("tts", json!({"careful": true, "voice_id": "a"}));
+    let wanted = add("voice_fit", json!({"voice_id": "v-2"}));
+    let waits = add("tts", json!({"careful": true, "voice_id": "v-2"}));
+    let later = add("render", json!({}));
+    for want in [&read, &wanted, &waits, &later, &long] {
+        assert_eq!(&claim(), want);
+        s.finish(want, json!({})).unwrap();
+    }
+    // a voice in the making gives way to it
+    assert_eq!(claim(), slow);
+    assert!(!s.give_way(&slow).unwrap());
+    add("tts", json!({"careful": true, "voice_id": "a"}));
+    s.compared.store(true, std::sync::atomic::Ordering::Relaxed);
+    assert!(!s.give_way(&slow).unwrap(), "compared readings go last");
+    s.compared.store(false, std::sync::atomic::Ordering::Relaxed);
+    assert!(s.give_way(&slow).unwrap());
+}
+
+#[test]
 fn no_job_waits_for_ever_whatever_keeps_arriving() {
     for (kind, payload) in [("tts", json!({"careful": true})), ("separate", json!({})), ("voice_fit", json!({"voice_id": "v-1"}))] {
         let t = tempfile::tempdir().unwrap();
@@ -340,7 +367,7 @@ fn a_database_without_the_jobs_index_gains_it_on_open_and_the_claim_query_uses_i
     assert_eq!((&s.job("run").unwrap()["status"], &s.job("done").unwrap()["status"]), (&json!("interrupted"), &json!("succeeded")));
     let db = rusqlite::Connection::open(&file).unwrap();
     let plan: Vec<String> = db.prepare(&format!("EXPLAIN QUERY PLAN {}", vang::store::CLAIM_NEXT)).unwrap()
-        .query_map([], |r| r.get(3)).unwrap().collect::<Result<_, _>>().unwrap();
+        .query_map([true], |r| r.get(3)).unwrap().collect::<Result<_, _>>().unwrap();
     assert!(plan.iter().any(|d| d.contains("USING INDEX jobs_status (status=?)")), "{plan:?}");
     drop(s);
     assert!(Store::open(tmp.path()).is_ok(), "reopening keeps the index");
