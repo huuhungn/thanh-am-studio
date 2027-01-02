@@ -42,6 +42,8 @@ fn play(exe:&Path,role:&str,line:&str,kept:Option<&std::sync::mpsc::Receiver<Str
    #[allow(clippy::zombie_processes)] "grandchild"=>{let pidfile=a["pidfile"].as_str().unwrap();std::process::Command::new(exe).arg("--grandchild").arg(pidfile).spawn().unwrap();while !Path::new(pidfile).exists(){thread::sleep(Duration::from_millis(20))}},
    "sleep"=>{let ms=Duration::from_millis(a["ms"].as_u64().unwrap());match kept{None=>thread::sleep(ms),Some(rx)=>if rx.recv_timeout(ms).is_ok_and(|l|l=="cancel"){emit(&id,json!({"event":"error","code":"CANCELLED","message":"x"}));return}}},
    "once"=>{let seen=dir.join("once");if seen.exists(){return play_rest(&id,&items,&out,role)}fs::write(seen,"").unwrap();},
+   // A recording given to a child process that outlives its worker.
+   #[allow(clippy::zombie_processes)] "listening"=>{let f=out.join("vang-diarize-1/audio.npy");fs::create_dir_all(f.parent().unwrap()).unwrap();std::process::Command::new(exe).arg("--grandchild").arg(&f).spawn().unwrap();while !f.exists(){thread::sleep(Duration::from_millis(20))}},
    "hang"=>thread::sleep(Duration::from_secs(600)),
    "kept-exit"=>if kept.is_some(){std::process::exit(0)},
    other=>panic!("unknown action {other}")}}
@@ -256,6 +258,18 @@ fn an_imported_take_leaves_no_second_copy_in_its_job_folder(){
  assert_eq!(["copy.wav","copy.mp3","other.wav","worker.log"].map(|n|old.join(n).exists()),[false,true,true,true]);
  e.store.import_asset(&old.join("copy.mp3")).unwrap();assert_eq!(fs::read_to_string(&damaged).unwrap(),"rust","importing the good bytes again repairs the asset");
  assert!(Path::new(jobs[0]["result"]["path"].as_str().unwrap()).is_file());
+}
+fn a_transcription_that_is_cut_off_leaves_no_recording(){
+ for (end,status) in [(json!({"do":"hang"}),"cancelled"),(json!({"do":"exit","code":0xC0000005u32 as i32}),"succeeded")]{
+  let e=setup(json!([{"do":"listening"},end]),json!([ok(json!({"segments":[],"language":"vi"}))]));
+  let wav=e.dir.path().join("in.wav");fs::write(&wav,b"RIFF0000WAVE").unwrap();let a=e.store.import_asset(&wav).unwrap();
+  let j=e.store.enqueue("stt",None,json!({"asset_id":a["id"],"model_id":"whisper-small","language":"vi"})).unwrap();let id=j["id"].as_str().unwrap();let dir=e.store.root.join("jobs").join(id);
+  thread::scope(|t|{let run=t.spawn(||e.rt.run_next(&e.store));
+   if status=="cancelled"{let start=std::time::Instant::now();while !dir.join("vang-diarize-1/audio.npy").exists(){assert!(start.elapsed()<Duration::from_secs(60),"the worker did not start");thread::sleep(Duration::from_millis(5))}e.store.cancel(id).unwrap();}
+   run.join().unwrap().unwrap();});
+  assert_eq!(e.store.job(id).unwrap()["status"],status);
+  let left:Vec<_>=fs::read_dir(&dir).unwrap().flatten().map(|f|f.file_name()).filter(|n|n!="worker.log").collect();assert!(left.is_empty(),"{status}: {left:?}");
+ }
 }
 fn a_terminal_engine_error_before_the_result_reruns_on_python(){
  for code in ["WORKER_ERROR","RUNTIME_MISSING"]{
@@ -540,6 +554,7 @@ fn main(){
   ("cloned_voices_route_by_reference_format_and_take_checks_run_natively",cloned_voices_route_by_reference_format_and_take_checks_run_natively),
   ("the_release_routes_stt_with_speakers_to_the_native_worker",the_release_routes_stt_with_speakers_to_the_native_worker),
   ("an_imported_take_leaves_no_second_copy_in_its_job_folder",an_imported_take_leaves_no_second_copy_in_its_job_folder),
+  ("a_transcription_that_is_cut_off_leaves_no_recording",a_transcription_that_is_cut_off_leaves_no_recording),
   ("status_reports_the_native_worker",status_reports_the_native_worker),
   ("diagnostics_hold_the_settings_and_both_logs",diagnostics_hold_the_settings_and_both_logs),
   ("a_job_cancelled_and_retried_while_its_batch_runs_stays_queued",a_job_cancelled_and_retried_while_its_batch_runs_stays_queued),

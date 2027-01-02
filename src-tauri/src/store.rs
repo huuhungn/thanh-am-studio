@@ -133,7 +133,7 @@ impl Store {
   for d in running { let mut j=parse(d)?;
    // Nobody asked for the making of a voice by name, so nobody would think of trying it again: it goes on by itself.
    if j["kind"]=="voice_fit"{j["status"]=json!("queued");j["progress"]=json!(0);}else{j["status"]=json!("interrupted"); j["error"]=json!("Phiên trước dừng giữa chừng. Chọn thử lại.");} s.write_job(&j)?;
-   // A separation or a render cut off by a crash leaves its partial files; it restarts from zero anyway.
+   // A separation, a render or a transcription cut off by a crash leaves its partial files; it restarts from zero anyway.
    if let (true,Some(id))=(crate::runtime::leaves_partials(&j["kind"]),j["id"].as_str()){crate::runtime::remove_partials(&root.join("jobs").join(id));} }
   Ok(s)
  }
