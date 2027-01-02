@@ -46,6 +46,10 @@ test('the time a careful reading takes is told before it starts',async({page})=>
  await choice(page).selectOption({label:'Đọc nhanh'});await expect(time,'the quick way is done in a minute').toHaveCount(0);
 });
 
+test('listening to a text that is read the careful way says how long the first passage takes',async({page})=>{
+ await open(page);await page.locator('.play-button').click();await expect(page.getByText(/^Đang đọc kỹ đoạn này, khoảng \d+ phút…$/).first()).toBeVisible();
+ await choice(page).selectOption({label:'Đọc nhanh'});await expect(page.getByText('Đang tạo giọng…',{exact:true}).first()).toBeVisible();
+});
 test('a marked take can be called fine, which can be undone, or its word taken to the dictionary',async({page})=>{
  await open(page,true,{careful:true,misread:['ừm','chiều']});const row=page.locator('article').first(),fine=row.getByRole('button',{name:'Bản này ổn, đoạn 1'});
  await row.getByRole('button',{name:'Sửa cách đọc, đoạn 1'}).click();await expect(page.locator('.inspector details[open]').getByRole('textbox').first()).toHaveValue('Chiều');

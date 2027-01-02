@@ -66,3 +66,8 @@ test('a second hearing that did not run is said',async({page})=>{
  await apply(page);
  const notice=page.locator('.alert.notice');await expect(notice).toContainText('lần nghe kỹ thứ hai không chạy được');await expect(notice).not.toContainText('exit code');
 });
+test('when the speakers and the second hearing both fail, one notice says both',async({page})=>{
+ await open(page,{installed:['whisper-small','zipformer-vi'],result:{transcript:[{start_ms:0,end_ms:2000,text:'Xin chào'}],diarize_error:'out of memory',hear_error:'out of memory'}});
+ await apply(page);
+ const notice=page.locator('.alert.notice');await expect(notice).toContainText('chưa phân biệt được người nói. Lần nghe kỹ thứ hai cũng không chạy được');
+});

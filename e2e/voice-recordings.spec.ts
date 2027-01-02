@@ -59,6 +59,14 @@ test('the recording most like the others leads the voice, a stranger is named, a
  await expect(page.locator('.voice-fit'),'the voice is made of all of them').toContainText('Đang chờ đến lượt nâng cấp giọng.');expect(await made(page),'without the page asking').toEqual([]);
 });
 
+test('an unfinished upgrade of a voice is not what the making of a new voice opens',async({page})=>{
+ await page.addInitScript(()=>{const w=window as any;w.__voices=[{id:'me',name:'Mẹ',kind:'reference',reference_asset_id:'a8',consent:true,engine_voice_id:null}];});
+ await page.addInitScript(mock);await page.goto('/');await button(page,'Giọng').click();await page.getByRole('button',{name:/Mẹ/}).first().click();
+ await button(page,'Nâng cấp giọng').click();await expect(rows(page)).toHaveCount(1);
+ await page.getByRole('navigation').getByRole('button',{name:'Đọc'}).click();await button(page,'Tất cả giọng').click();await page.getByRole('button',{name:/^Thêm giọng|^Tạo giọng/}).click();
+ await expect(page.locator('#maker-title')).toBeFocused();await expect(page.getByRole('heading',{name:'Nâng cấp giọng'})).toHaveCount(0);await expect(rows(page)).toHaveCount(0);
+});
+
 test('a voice there already is made better with more recordings, and can be used and the work stopped meanwhile',async({page})=>{
  await page.addInitScript(()=>{const w=window as any;w.__voices=[{id:'me',name:'Mẹ',kind:'reference',reference_asset_id:'a8',consent:true,engine_voice_id:null,fitted:{from:['a8'],data:'ab'.repeat(40),recordings:[{id:'a8',used:true,why:null}]}}];});
  await page.addInitScript(mock);await page.goto('/');await button(page,'Giọng').click();await page.getByRole('button',{name:/Mẹ/}).first().click();
