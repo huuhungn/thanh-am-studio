@@ -7,7 +7,7 @@
 use super::pyuni::{self, is_space};
 use crate::error::{Result, WorkerError};
 use regex::Regex;
-use sea_g2p_rs::lang::vi::resources::{CURRENCY_KEY, MEASUREMENT_KEY_VI};
+use sea_g2p_rs::lang::vi::resources::{BRAND_NAMES_VI, CURRENCY_KEY, MEASUREMENT_KEY_VI};
 use sea_g2p_rs::lang::vi::Normalizer;
 use sea_g2p_rs::punc::apply_punc_norm;
 use std::borrow::Cow;
@@ -253,7 +253,7 @@ fn scan_sentences(text: &[char], quote_aware: bool) -> (Vec<String>, bool) {
 }
 
 /// `split_into_sentences(text)`.
-fn split_into_sentences(text: &str) -> Vec<String> {
+pub(super) fn split_into_sentences(text: &str) -> Vec<String> {
     if text.is_empty() {
         return Vec::new();
     }
@@ -296,18 +296,78 @@ pub fn emotion_split(text: &str) -> Vec<&str> {
     parts
 }
 
+/// The normaliser on a text as the app sent it, with the readings of sea-g2p 0.10 that newer versions make worse (`keep_signs`).
+///
+/// Since 0.13 a brand waits in a lower-case placeholder, so a line in capitals that names one is no longer taken for prose and its foreign
+/// words are spelled out ("HIGHLANDS COFFEE", "FLASH SALE ZALOPAY"). Such a line is read with a capital token instead, which then gets the
+/// brand's reading. Where the token is spelled out too ("SALE 50% ZALOPAY"), 0.10 did the same to the other words, and the line stays.
+pub(super) fn normalize(text: &str, norm: &Normalizer) -> String {
+    static BRANDS: OnceLock<Regex> = OnceLock::new();
+    let text = keep_signs(text);
+    let plain = norm.normalize(&text, false);
+    if text.contains(char::is_lowercase) {
+        return plain;
+    }
+    let brands = BRANDS.get_or_init(|| {
+        let mut names: Vec<_> = BRAND_NAMES_VI.keys().map(|k| regex::escape(&k.to_uppercase())).collect();
+        names.sort_by_key(|k| std::cmp::Reverse(k.len())); // "ZALO PAY" before "ZALO"
+        Regex::new(&format!(r"(\b|_)({})(\b|_)", names.join("|"))).unwrap() // "_": "__SALE ZALOPAY__"
+    });
+    let mut readings = Vec::new();
+    let hidden = brands.replace_all(&text, |c: &regex::Captures| {
+        readings.push(BRAND_NAMES_VI[&c[2].to_lowercase()].as_str());
+        format!("{}QZQ{}", &c[1], &c[3])
+    });
+    if readings.is_empty() || !readings.iter().all(|r| plain.contains(r)) {
+        return plain; // no brand, or one in an address ("ZALO.ME/SHOP")
+    }
+    let line = norm.normalize(&hidden, false);
+    if line.matches("qzq").count() != readings.len() {
+        return plain;
+    }
+    readings.iter().fold(line, |line, reading| line.replacen("qzq", reading, 1))
+}
+
 /// Keeps the readings of sea-g2p 0.10 that the app's own text rules are built on (`SIGN` in `src/domain.ts`), where newer versions read
-/// worse. Applied before every call of the normaliser on a text as the app sent it.
-pub(super) fn keep_signs(text: &str) -> Cow<'_, str> {
-    let Cow::Owned(marked) = keep_marks(text) else { return keep_dashes(text) };
-    Cow::Owned(keep_dashes(&marked).into_owned())
+/// worse. What stands between `<en>` tags goes to the English engine as written.
+fn keep_signs(text: &str) -> String {
+    static TAGGED: OnceLock<Regex> = OnceLock::new();
+    let tagged = TAGGED.get_or_init(|| Regex::new(r"(?is)<en>.*?</en>").unwrap());
+    let kept = keep_slashes(&keep_dashes(&keep_marks(text))).into_owned();
+    let mut spans = tagged.find_iter(text);
+    tagged.replace_all(&kept, |_: &regex::Captures| spans.next().map_or("", |m| m.as_str())).into_owned()
+}
+
+/// Since 0.13 "Đ/c" is always an address; 0.10 read only "đ/c" as one. Here "Đ/c" is an address before a colon, a number or a word of an
+/// address ("Đ/c số 5 Lê Lợi"), and reads as in 0.10 before a person ("Đ/c Nguyễn Văn A", "Đ/c Huyện ủy viên"). Glued to an amount it is a
+/// price for one ("25.000đ/c"), which both versions get wrong.
+fn keep_slashes(text: &str) -> Cow<'_, str> {
+    static P: OnceLock<Regex> = OnceLock::new();
+    let rule = P.get_or_init(|| {
+        Regex::new(concat!(
+            r"(?i)(?:(\dk?)|\b)(đ/c)(?:(?:\s+\p{L}+){1,2}\s+(?:ủy|uỷ|đội|đoàn|trưởng)\b|(\s*[:\d]|\s+(?:(?:số|đại lộ|ngõ|ngách|hẻm|phường|xã|",
+            r"thị trấn|thị xã|thôn|ấp|xóm|khu|tòa|toà|tầng|quận|huyện|thành phố|chung cư|tp|kcn|kđt|kdc)\b|(?:lô|kiệt|km|ql)\s*\p{L}{0,2}\d|",
+            r"(?:đường|phố|tỉnh)\s+(?:số|(?-i:[\p{Lu}\d]))))|\b)", // also names of people: "Đ/c Tỉnh phát biểu"
+        ))
+        .unwrap()
+    });
+    rule.replace_all(text, |c: &regex::Captures| {
+        let rest = &c[0][c.get(2).unwrap().end() - c.get(0).unwrap().start()..];
+        match (c.get(1), c.get(3)) {
+            (Some(digit), _) => format!("{} đồng/c{rest}", digit.as_str()),
+            (_, Some(address)) if &c[2] == "đ/c" => format!("đ/c {}", address.as_str().trim_start()), // "đ/c5"
+            (_, Some(_)) => c[0].to_string(),
+            _ if &c[2] == "đ/c" => c[0].to_string(),
+            _ => format!("_đ trên xê{rest}"), // "5 đ" would be an amount
+        }
+    })
 }
 
 /// Since 0.13 the normaliser strips Markdown, and with it signs that are read: "+", "#" or "*" before a number at the start of a line
 /// ("+ 5 điểm"), "-" before a percentage, ">" before a small letter, and the stars of a dial code ("*100*mã thẻ#"), a masked number
 /// ("9704 **** **** 1234"), a formula ("(a+b)*(c+d)*e") or a file pattern ("*.mp3, *.wav"). No such mark starts behind a "_", which is not
-/// read, so one goes before them. List marks before a word ("+ Phòng ngủ"), quotes (">Trích dẫn") and "**chữ**" are still stripped; the app
-/// has already removed the emphasis that ends before a space or a mark.
+/// read, so one goes before them. List marks before a word ("+ Phòng ngủ"), quotes (">Trích dẫn") and "**chữ**" are still stripped, but not
+/// the mark of a line in capitals, where the normaliser would then read its abbreviations otherwise ("+ CTKM THÁNG 5"); the app has already removed the emphasis that ends before a space or a mark.
 fn keep_marks(text: &str) -> Cow<'_, str> {
     static P: OnceLock<[Regex; 3]> = OnceLock::new();
     if !text.contains(['+', '#', '*', '-', '\u{2212}', '>']) {
@@ -315,19 +375,24 @@ fn keep_marks(text: &str) -> Cow<'_, str> {
     }
     let [start, star, read] = P.get_or_init(|| {
         [
-            r"^(\s*)((?:[+#*]\s+)+[^\p{L}\p{N}]*(?:(?:âm|VND|VNĐ|USD|US\$|EUR|GBP|JPY|CNY|NDT|KRW|THB)[^\p{L}\p{N}]*)?\p{N}|[-\x{2212}]\s+\d[\d.,]*\s*%|>\s*\p{Ll})",
+            r"^(\s*)((?:[+#*]\s+)+[^\p{L}\p{N}]*(?:(?:âm|VND|VNĐ|USD|US\$|EUR|GBP|JPY|CNY|NDT|KRW|THB|en>)[^\p{L}\p{N}]*)?\p{N}|(?:[+#*]\s+|>)\P{Ll}*$|[-\x{2212}]\s+\d[\d.,]*\s*%|>\s*\p{Ll})",
             r"(^|[^\p{L}\p{N}*_~])\*",
             r"^(?:\*?#?\d|\*\B|[^*\s])", // what follows a star that is not emphasis
         ]
         .map(|rule| Regex::new(rule).unwrap())
     });
     let text = start.replace(text, "${1}_$2");
-    // A "_" would hide from the normaliser that "(c-d)*a" is a formula, whose dash is a minus. Emphasis does not start before a space either.
-    let minus = text.contains('-');
-    let shield = |c: &regex::Captures| match &c[1] {
-        _ if !read.is_match(&text[c.get(0).unwrap().end()..]) => c[0].to_string(),
-        ")" if minus => ")* ".to_string(),
-        before => format!("{before}_*"),
+    // A "_" would hide from the normaliser that "S = (c-d)*a" is a formula, whose dash is a minus. Emphasis does not start before a space either.
+    let formula = text.contains('=') && text.contains(['-', '–', '\u{2212}']);
+    let shield = |c: &regex::Captures| {
+        let rest = &text[c.get(0).unwrap().end()..];
+        match &c[1] {
+            _ if !read.is_match(rest) => c[0].to_string(),
+            // In a path or an address ("D:\\Data\\*.xlsx", "?q=*") the "_" would be read.
+            "/" | "\\" | "=" if !rest.starts_with(|c: char| "*#".contains(c) || c.is_ascii_digit()) => c[0].to_string(),
+            ")" if formula => ")* ".to_string(),
+            before => format!("{before}_*"),
+        }
     };
     Cow::Owned(star.replace_all(&text, shield).into_owned())
 }
@@ -400,21 +465,29 @@ fn keep_dashes(text: &str) -> Cow<'_, str> {
 /// `_normalize_sentence_keep_cues(sentence, normalizer)`.
 fn normalize_sentence_keep_cues(sentence: &str, norm: &Normalizer) -> String {
     if !sentence.contains('[') && !sentence.contains("<|emotion_") {
-        return norm.normalize(&keep_signs(sentence), false);
+        return normalize(sentence, norm);
     }
-    let mut parts = Vec::new();
+    let (mut parts, mut inside) = (Vec::new(), false);
     for (i, part) in emotion_split(sentence).into_iter().enumerate() {
         if i % 2 == 1 {
-            parts.push(emotion_tag_token(part).unwrap_or_else(|| part.to_string()));
+            let cue = emotion_tag_token(part);
+            inside |= cue.is_none();
+            parts.push(cue.unwrap_or_else(|| part.to_string()));
         } else if !pyuni::strip(part).is_empty() {
-            parts.push(norm.normalize(&keep_signs(part), false));
+            // Inside a line no mark starts a list or a quote ("[A] + [B]").
+            let text = pyuni::strip(part);
+            let sign = text.starts_with('>')
+                || ["+ ", "* ", "# "].iter().any(|m| text.starts_with(m))
+                || ["+", "*"].contains(&text);
+            parts.push(if inside && sign { normalize(&format!("_{text}"), norm) } else { normalize(part, norm) });
+            inside = true;
         }
     }
     parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
 /// `_normalized_sentences_by_para(text, keep_cues=keep_cues)`.
-fn normalized_sentences_by_para(text: &str, keep_cues: bool, norm: &Normalizer) -> Vec<Vec<String>> {
+pub(super) fn normalized_sentences_by_para(text: &str, keep_cues: bool, norm: &Normalizer) -> Vec<Vec<String>> {
     let mut out = Vec::new();
     for para in patterns().newline.split(text).filter(|p| !pyuni::strip(p).is_empty()) {
         let sentences = split_into_sentences(para);
@@ -425,7 +498,7 @@ fn normalized_sentences_by_para(text: &str, keep_cues: bool, norm: &Normalizer) 
             sentences.iter().map(|s| normalize_sentence_keep_cues(s, norm)).collect()
         } else {
             // normalize_batch: the same normalize per sentence (sea-g2p `normalize_all`).
-            sentences.iter().map(|s| norm.normalize(&keep_signs(s), false)).collect()
+            sentences.iter().map(|s| normalize(s, norm)).collect()
         });
     }
     out
@@ -686,6 +759,50 @@ mod tests {
         }
     }
 
+    /// A line in capitals that names a brand reads its other words as it did with sea-g2p 0.10, and "Đ/c" is an address only where one
+    /// follows.
+    #[test]
+    fn brands_in_capitals_and_addresses_read_no_worse() {
+        let sp = crate::tts::site_packages().join("sea_g2p").join("sea_g2p.bin");
+        if !sp.is_file() {
+            return; // the normaliser needs the runtime's dictionary (parity.yml runs this)
+        }
+        let norm = Normalizer::new("vi", sp.to_str());
+        for (text, want) in [
+            ("HIGHLANDS COFFEE", "highlands coffee"),
+            ("FLASH SALE ZALOPAY", "flash sale da lô pay"),
+            ("MUA NGAY TRÊN ZALO SHOP", "mua ngay trên da lô shop"),
+            ("INBOX ZALO ĐỂ NHẬN VOUCHER", "inbox da lô để nhận voucher"),
+            (
+                "Mua ngay. FLASH SALE ZALO PAY + MOMO! Nhanh tay lên.",
+                "mua ngay. ép lờ a ét hát ét a lờ e da lô pay cộng mô mô! nhanh tay lên",
+            ),
+            ("__SALE ZALOPAY__", "sale da lô pay"),
+            ("VNPAY QR", "vê en pay qr"),
+            ("ATM TPBANK", "atm tê phê bank"),
+            ("CSKH ZALO", "cskh da lô"),
+            ("ZALOPAY TP.HCM", "da lô pay thành phố hồ chí minh"),
+            ("SALE 50% ZALOPAY", "ét a lờ e năm mươi phần trăm da lô pay"),
+            ("ZALO.ME/SHOP", "<en>z a l o</en> chấm <en>m e</en> gạch <en>s h o p</en>"),
+            ("FLASH SALE SHOPEE", "flash sale shopee"),
+            ("Flash sale ZaloPay", "flash sale zalo pay"),
+            ("Đ/c Nguyễn Văn A - Bí thư", "đ trên xê nguyễn văn a, bí thư"),
+            ("Đ/c Bí thư", "đ trên xê bí thư"),
+            ("Đ/c Huyện ủy viên", "đ trên xê huyện ủy viên"),
+            ("Đ/c Tỉnh phát biểu", "đ trên xê tỉnh phát biểu"),
+            ("Tổ 5 Đ/c Nam", "tổ năm đ trên xê nam"),
+            ("gặp đ/c Nam", "gặp địa chỉ nam"),
+            ("Đ/c: 5 Lê Lợi", "địa chỉ, năm lê lợi"),
+            ("Đ/c số 5 Lê Lợi", "địa chỉ số năm lê lợi"),
+            ("Đ/C TỈNH LONG AN", "địa chỉ tỉnh long an"),
+            ("đ/c5 Lê Lợi", "địa chỉ năm lê lợi"),
+            ("Áo 25.000đ/c", "áo hai mươi lăm nghìn đồng trên xê"),
+        ] {
+            let read = normalized_sentences_by_para(text, true, &norm).concat().join(" ");
+            assert_eq!(read.trim_end_matches('.'), want, "{text}");
+        }
+    }
+
     /// The dashes the app leaves in a text on purpose (`keeps` in `src/domain.test.ts`), the ones it writes as a minus, and stars that are
     /// not emphasis.
     #[test]
@@ -760,6 +877,15 @@ mod tests {
             ),
             ("***123", "sao sao sao một trăm hai mươi ba"),
             ("=SUM(A1*B1)*(C1*D1)", "bằng sum, a một sao bê một, sao, xê một sao đê một"),
+            ("=SUM(A1:A5)*2", "bằng sum, a một, a năm, sao hai"),
+            ("S = (5-3)*2", "ét bằng, năm trừ ba, sao hai"),
+            ("Tính (5-3)*2", "tính, năm đến ba, sao hai"),
+            ("Khách (5-10)*85.000đ", "khách, năm đến mười, sao tám mươi lăm nghìn đồng"),
+            (r"Mở D:\Data\*.xlsx", "mở đê hai chấm gạch chéo data sao. xlsx"),
+            ("Tổng [A] + [B]", "tổng [A] cộng [B]"),
+            ("+ <en>5 points</en>", "cộng <en>5 points</en>"),
+            ("Gõ <en>*args</en> và <en>-64GB</en>", "gõ <en>*args</en> và <en>-64GB</en>"),
+            ("[cười] + Phòng ngủ", "<|emotion_1|> phòng ngủ"),
             ("[cười] -5 cm vải", "<|emotion_1|> năm xen ti mét vải"),
         ] {
             assert_eq!(read(text).trim_end_matches(['.', ',']), want.trim_end_matches('.'), "{text}");

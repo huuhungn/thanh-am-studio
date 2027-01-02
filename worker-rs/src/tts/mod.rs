@@ -177,11 +177,10 @@ impl Checkers {
         let (_, checker) = self.0.iter_mut().find(|(d, _)| d == model_dir).expect("loaded before the first take");
         match checker.as_mut().map_err(|m| m.clone()).and_then(|c| c.heard(take).map_err(|e| e.message)) {
             Ok((heard, words)) => {
-                let (wer, mismatches) = check::compare_words(
-                    text,
-                    &heard,
-                    Some(&|t: &str| front.normalizer().normalize(&self::text::keep_signs(t), false)),
-                );
+                // By sentence, as the text was read: the rules for signs and for lines in capitals look at one sentence.
+                let speak =
+                    |t: &str| self::text::normalized_sentences_by_para(t, false, front.normalizer()).concat().join(" ");
+                let (wer, mismatches) = check::compare_words(text, &heard, Some(&speak));
                 let words: Vec<Value> = words
                     .iter()
                     .map(|(w, start)| json!({"text": w, "start_ms": (start * 1000.0).round_ties_even() as i64}))
@@ -453,8 +452,10 @@ mod tests {
         for line in lines {
             let want: Value = serde_json::from_str(line).unwrap();
             let text = want["text"].as_str().unwrap();
-            if text::keep_signs(text) != text {
-                kept += 1; // the worker's own rule, tested in text.rs: Python reads these signs otherwise
+            let norm = front.normalizer();
+            let sentences = text.split('\n').flat_map(text::split_into_sentences);
+            if sentences.into_iter().any(|s| text::normalize(&s, norm) != norm.normalize(&s, false)) {
+                kept += 1; // the worker's own rules, tested in text.rs: Python reads these sentences otherwise
                 continue;
             }
             let got = record(text, &front);
@@ -466,7 +467,7 @@ mod tests {
                 }
             }
         }
-        eprintln!("rows L and P1: {total} lines, {differ} differ; {kept} more read by the worker's own rule");
+        eprintln!("rows L and P1: {total} lines, {differ} differ; {kept} more read by the worker's own rules");
         assert!(total > 0 && differ == 0);
     }
 
