@@ -36,9 +36,12 @@ pub(crate) use engine::cpu_count;
 use engine::{Aloud, Care, Draws, Engine, Paths, Voice, Vote, CLONED_TEMPERATURE, PRESET_TEMPERATURE};
 pub(crate) use exp::{isa, ucrt_log10f, Isa};
 use serde_json::{json, Map, Value};
+use std::cell::Cell;
 #[cfg(feature = "ct2")]
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// numpy's OpenBLAS, which the engine head loads from the private Python runtime.
 pub(crate) const OPENBLAS_DLL: &str = "libscipy_openblas64_-63c857e738469261263c764a36be9436.dll";
@@ -206,6 +209,9 @@ fn load_listeners(engine: &Engine, items: &[Value]) -> Result<Option<(Ear, RefCe
     Ok(Some((Ear::load(env, options, &dir.join("ear"))?, RefCell::new(vote))))
 }
 
+/// Gets each bit of the sound of a take: its file and how many seconds it lasts.
+type Heard<'a> = &'a dyn Fn(&Path, f64);
+
 /// `synth(item)`: one take, or the error to report for it.
 /// With `sound`, the take is heard while it is made: it gets a WAV file for each further bit, the last one before the result. `aloud` of
 /// the item says "take" when the take is kept too: then a doubtful reading is read again after it was heard, for the take alone.
@@ -217,7 +223,7 @@ fn synth(
     clones: &mut Clones,
     item: &Value,
     output_dir: &Path,
-    sound: Option<&dyn Fn(&Path)>,
+    sound: Option<Heard>,
     listeners: Option<(&Ear, &Vote)>,
     done: &dyn Fn(f64),
 ) -> Result<Value> {
@@ -268,7 +274,7 @@ fn synth(
             let ceiling = audio::PEAK_CEILING as f32;
             let more: Vec<f32> = more.iter().map(|x| x.clamp(-ceiling, ceiling)).collect();
             audio::save_wav(&path, &more).map_err(|e| WorkerError::py("OSError", e))?;
-            sound(&path);
+            sound(&path, more.len() as f64 / audio::SR as f64);
             bits += 1;
         }
         Ok(())
@@ -409,37 +415,88 @@ fn refuse_texts(items: &[Value], batch: bool, emit_item: &dyn Fn(usize, &str, Va
     Ok(refused)
 }
 
-/// Somebody waits to hear this: until it is dropped this process goes before the programs a busy computer runs at normal priority.
-struct Ahead(u32);
+/// Somebody listens to this while it is made. Until it is dropped this process goes before the programs a busy computer runs at normal
+/// priority, but only as long as the voice would soon run out of sound: a small computer stutters under it.
+struct Ahead {
+    usual: u32,
+    pace: Arc<Mutex<Pace>>,
+}
+
+#[derive(Default)]
+struct Pace {
+    /// When the first sound was there, and the seconds of sound made since.
+    begun: Option<Instant>,
+    made: f64,
+    done: bool,
+}
 
 impl Ahead {
     fn new() -> Self {
-        #[cfg(windows)]
-        {
-            use windows_sys::Win32::System::Threading::{
-                GetCurrentProcess, GetPriorityClass, SetPriorityClass, ABOVE_NORMAL_PRIORITY_CLASS,
-            };
-            // SAFETY: both only touch the priority of this process, whose pseudo handle is always valid.
-            unsafe {
-                let before = GetPriorityClass(GetCurrentProcess());
-                SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
-                Ahead(before)
+        let (usual, pace) = (priority(), Arc::new(Mutex::new(Pace::default())));
+        set_priority(ABOVE_NORMAL);
+        let watched = pace.clone();
+        std::thread::spawn(move || {
+            let mut ahead = true;
+            loop {
+                std::thread::sleep(Duration::from_millis(100));
+                // Held while the priority is changed, so that it stays as `drop` leaves it.
+                let pace = watched.lock().unwrap();
+                if pace.done {
+                    break;
+                }
+                let spare = pace.made - pace.begun.map_or(0.0, |t| t.elapsed().as_secs_f64());
+                let wanted = goes_first(ahead, spare);
+                if wanted != ahead {
+                    set_priority(if wanted { ABOVE_NORMAL } else { usual });
+                }
+                ahead = wanted;
             }
-        }
-        #[cfg(not(windows))]
-        Ahead(0)
+        });
+        Ahead { usual, pace }
+    }
+
+    fn made(&self, seconds: f64) {
+        let mut pace = self.pace.lock().unwrap();
+        pace.begun.get_or_insert_with(Instant::now);
+        pace.made += seconds;
     }
 }
 
 impl Drop for Ahead {
     fn drop(&mut self) {
-        #[cfg(windows)]
-        {
-            use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetPriorityClass};
-            // SAFETY: as in `new`; 0, when the class could not be read, is refused and changes nothing.
-            unsafe { SetPriorityClass(GetCurrentProcess(), self.0) };
-        }
+        self.pace.lock().unwrap().done = true;
+        set_priority(self.usual);
     }
+}
+
+/// Whether the voice goes first with `spare` seconds of sound nobody has heard yet; two limits, so it does not change with every sound.
+fn goes_first(ahead: bool, spare: f64) -> bool {
+    spare < if ahead { 2.0 } else { 1.0 }
+}
+
+const ABOVE_NORMAL: u32 = 0x8000;
+
+fn priority() -> u32 {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetPriorityClass};
+        // SAFETY: a plain query about this process, whose pseudo handle is always valid.
+        unsafe { GetPriorityClass(GetCurrentProcess()) }
+    }
+    #[cfg(not(windows))]
+    0
+}
+
+/// A class Windows refuses (0, when it could not be read) changes nothing.
+fn set_priority(class: u32) {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetPriorityClass};
+        // SAFETY: changes only this process, whose pseudo handle is always valid.
+        unsafe { SetPriorityClass(GetCurrentProcess(), class) };
+    }
+    #[cfg(not(windows))]
+    let _ = class;
 }
 
 /// `tts(payload, output_dir, progress, emit_item)`: one item, or `payload["items"]` with one engine load, each reported through
@@ -455,7 +512,7 @@ pub fn tts(
     let batch = payload.contains_key("items");
     let single = [Value::Object(payload.clone())];
     let listed = if batch { payload["items"].as_array().map(Vec::as_slice) } else { Some(&single[..]) };
-    let _ahead = listed.unwrap_or_default().iter().any(|i| asks(i, "aloud")).then(Ahead::new);
+    let ahead = listed.unwrap_or_default().iter().any(|i| asks(i, "aloud")).then(Ahead::new);
     #[cfg(not(feature = "ct2"))]
     if listed.unwrap_or_default().iter().any(|i| asks(i, "check_model_path") || asks(i, "listen_model_path")) {
         return Err(WorkerError::new("WORKER_ERROR", "This build has no engine that listens to takes."));
@@ -500,18 +557,17 @@ pub fn tts(
     let mut checkers =
         Checkers::load(items.iter().zip(&refused).filter(|(_, refused)| !**refused).map(|(item, _)| item))?;
     #[cfg_attr(not(feature = "ct2"), allow(unused_mut))]
-    let mut take =
-        |draws: &mut Draws, clones: &mut Clones, item: &Value, sound: Option<&dyn Fn(&Path)>, done: &dyn Fn(f64)| {
-            #[cfg_attr(not(feature = "ct2"), allow(unused_mut))]
-            let mut result = synth(engine, draws, clones, item, output_dir, sound, listeners, done)?;
-            #[cfg(feature = "ct2")]
-            if asks(item, "check_model_path") {
-                let [path, text, model] =
-                    [&result["path"], &item["text"], &item["check_model_path"]].map(|v| v.as_str().unwrap_or(""));
-                result["check"] = checkers.check(Path::new(path), text, model, engine.front());
-            }
-            Ok::<_, WorkerError>(result)
-        };
+    let mut take = |draws: &mut Draws, clones: &mut Clones, item: &Value, sound: Option<Heard>, done: &dyn Fn(f64)| {
+        #[cfg_attr(not(feature = "ct2"), allow(unused_mut))]
+        let mut result = synth(engine, draws, clones, item, output_dir, sound, listeners, done)?;
+        #[cfg(feature = "ct2")]
+        if asks(item, "check_model_path") {
+            let [path, text, model] =
+                [&result["path"], &item["text"], &item["check_model_path"]].map(|v| v.as_str().unwrap_or(""));
+            result["check"] = checkers.check(Path::new(path), text, model, engine.front());
+        }
+        Ok::<_, WorkerError>(result)
+    };
     crate::protocol::wanted()?;
     std::fs::create_dir_all(output_dir).map_err(|e| WorkerError::py("OSError", e))?;
     let mut draws = Draws::from_env();
@@ -532,9 +588,20 @@ pub fn tts(
         done(0.0);
         // What is heard early must be what is kept, and a careful reading is chosen only when it is whole.
         let aloud = asks(item, "aloud") && !asks(item, "careful");
-        let sound = |path: &Path| emit_item(i, "sound", json!(path.to_string_lossy()));
+        let heard = Cell::new(false);
+        let made = |seconds: f64| ahead.iter().for_each(|a| a.made(seconds));
+        let sound = |path: &Path, seconds: f64| {
+            heard.set(true);
+            emit_item(i, "sound", json!(path.to_string_lossy()));
+            made(seconds);
+        };
         match take(&mut draws, &mut clones, item, aloud.then_some(&sound as _), &done) {
-            Ok(result) => emit_item(i, "result", result),
+            Ok(result) => {
+                if !heard.get() {
+                    made(result["duration_ms"].as_f64().unwrap_or(0.0) / 1000.0);
+                }
+                emit_item(i, "result", result)
+            }
             Err(e) if e.code == "CANCELLED" => return Err(e),
             Err(e) => emit_item(i, "error", json!({"code": e.code, "message": e.message})),
         }
@@ -558,14 +625,25 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn a_reading_goes_ahead_and_steps_back_when_it_is_done() {
-        use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetPriorityClass, ABOVE_NORMAL_PRIORITY_CLASS};
-        let class = || unsafe { GetPriorityClass(GetCurrentProcess()) };
-        let before = class();
+    fn a_reading_goes_first_only_while_its_sound_runs_short() {
+        assert_eq!([0.0, 1.5, 2.5].map(|spare| goes_first(true, spare)), [true, true, false]);
+        assert_eq!([2.5, 1.5, 0.5, -3.0].map(|spare| goes_first(false, spare)), [false, false, true, true]);
+        let becomes = |class: u32| {
+            let asked = Instant::now();
+            while priority() != class && asked.elapsed().as_secs() < 20 {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            priority() == class
+        };
+        let usual = priority();
         let ahead = Ahead::new();
-        assert_eq!(class(), ABOVE_NORMAL_PRIORITY_CLASS);
+        assert_eq!(priority(), ABOVE_NORMAL);
+        ahead.made(3.0);
+        assert!(becomes(usual), "enough to hear");
+        assert!(becomes(ABOVE_NORMAL), "it runs out");
         drop(ahead);
-        assert_eq!(class(), before);
+        std::thread::sleep(Duration::from_millis(250));
+        assert_eq!(priority(), usual);
     }
 
     #[test]
