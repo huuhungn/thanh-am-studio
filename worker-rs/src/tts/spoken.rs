@@ -365,9 +365,22 @@ fn lasts(chars: &[char], i: usize) -> bool {
         || rule!(r#"^\d{1,2}(?:[^\p{L}\d/"'’”x×]|$)"#).is_match(&after)
 }
 
-/// Inches: a word for a thing that is sized so, or for a length, or a second measure behind the mark.
+/// Inches: a word for a thing that is sized so, or for a length, or a second measure behind the mark. Not behind a verb ("điện thoại reo 20\"",
+/// "van mở 5\", đóng 10\""), a year ("ảnh chụp ở Huế, 1975\"") or a shutter time ("1/125\"").
 fn measures(chars: &[char], i: usize) -> bool {
     let (before, after) = around(chars, i);
+    let digits = chars[..i].iter().rev().take_while(|c| c.is_ascii_digit()).take(5).count();
+    let number: String = chars[i - digits..i].iter().collect();
+    let verb = rule!(concat!(
+        r"(?i)(?:^|[^\p{L}])(?:reo|chuông|kêu|ngân|chạy|quay|mở|đóng|bật|tắt|hấp|nướng|hâm|chiên|rán|nóng|bếp|ép|mài|nhanh|chậm|sai|đếm|rung|nháy|sáng|dốc)\s+",
+        r#"(?:(?:thêm|khoảng|đúng|gần|hơn)\s+)*(?:\d+["”]\s*(?:,|-|–|và|hoặc|hay|đến|tới)?\s*)*$"#
+    ));
+    if verb.is_match(&before)
+        || rule!(r"^(?:19|20)\d\d$").is_match(&number)
+        || before.ends_with('/') && number.parse::<u32>().is_ok_and(|n| n >= 32)
+    {
+        return false;
+    }
     rule!(SIZED).is_match(&before)
         || rule!(r"(?i)(?:^|[^\p{L}])(?:dài|rộng|cao|dày|sâu|chiều|bản|loại)(?:[^\p{L}]|$)").is_match(&before)
         || rule!(r"(?i)^\s*(?:[x×]|inch|full ?hd|[248]k|oled|ips|led|lcd|\d+ ?hz|màn)").is_match(&after)
@@ -1144,6 +1157,7 @@ mod tests {
             ("Tivi chạy Android 55\"", "Tivi chạy Android 55 inch"),
             ("Điện thoại quay video 4K 6.7\"", "Điện thoại quay video 4K 6.7 inch"),
             ("iPad chạy chip M2 11\" và 13\"", "iPad chạy chip M2 11 inch và 13 inch"),
+            ("Ống 1/2\", ren 3/4\", bánh pizza 9\", 12\"", "Ống 1/2 inch, ren 3/4 inch, bánh pizza 9 inch, 12 inch"),
             ("Lốp trước 17\", sau 18\"", "Lốp trước 17 inch, sau 18 inch"),
             ("Video trên tivi dài 15\"", "Video trên tivi dài 15 giây"),
             ("Tắt màn hình sau 30\"", "Tắt màn hình sau 30 giây"),
@@ -1405,6 +1419,9 @@ mod tests {
             "Tuyển nữ từ 90' đến 2000', tìm bạn nữ 98' đi chơi",
             "Honda Cub 81' chạy êm, Mercedes 92' đi khỏe",
             "Nhạc Việt từ 90' tới nay",
+            "Điện thoại reo 20\" mới nghe, bánh mì nướng thêm 30\" cho giòn",
+            "Van mở 5\", đóng 10\". Đồng hồ nhanh 30\" mỗi ngày",
+            "Chụp ảnh tốc độ 1/125\"",
             "Hồi đó, khoảng 85', đường còn đất",
             "Cước container đi Mỹ 40' là 5.000 USD",
             "Xe chở cont rỗng 40' chạy đêm",
