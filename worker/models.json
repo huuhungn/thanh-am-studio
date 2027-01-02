@@ -269,7 +269,7 @@
           "revision": "49150f8afd7d27527420fd172ae84d965e1b55d4",
           "filename": "int8/tokens.txt",
           "size": 106912,
-          "git_blob_sha1": "d804ed574bfc2e81c6e5c75a75824ee8b1f1cd37"
+          "sha256": "bcf511255ff5a63c6572885accac84265203fba0be304b7243cb912c3975d1e4"
         },
         {
           "path": "vote/LICENSE",

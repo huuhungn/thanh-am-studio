@@ -3,3 +3,8 @@ Copyright 2026 Vang contributors
 
 Original source in this repository is licensed under Apache License 2.0.
 Third-party source, models, runtimes, codecs and voice assets retain their own licenses; see worker/README.md and docs/STATUS.md before redistribution.
+
+The optional model pack "reading-check" (downloaded on request, not part of the installer) holds:
+- viet-asr, https://huggingface.co/coflar-ai/viet-asr, Apache License 2.0.
+- PhoWhisper-small, Copyright VinAI Research, BSD 3-Clause License, https://huggingface.co/vinai/PhoWhisper-small, as the int8 conversion
+  https://huggingface.co/mrdoanit/PhoWhisper-small-ct2-int8; its licence text is installed with the pack (vote/LICENSE).
