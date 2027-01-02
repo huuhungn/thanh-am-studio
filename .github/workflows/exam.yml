@@ -1,0 +1,64 @@
+name: exam
+# Throwaway branch: the final exam of 2.8.0 for passages with preset voices. Both versions read them on the same machine.
+on:
+  push:
+    branches: ['exam/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  read:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7]
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DRY_RUN: '53313293442'
+      VIENEU: C:/dev-cache/vang28-exam/models/vieneu-v3
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Both versions as their installers lay them out
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $w = 'C:/dev-cache/vang28-exam'
+          New-Item -ItemType Directory -Force "$w/bin", 'D:/new', 'C:/Users/User/AppData/Local/Vang' | Out-Null
+          gh release download v2.7.0 -p '*_x64-setup.exe' -O D:/old.exe
+          gh run download $env:DRY_RUN -n release-dry-run -D D:/new
+          7z x D:/old.exe -oD:/a27 -y | Out-Null
+          7z x (Get-ChildItem D:/new -Recurse -Filter '*_x64-setup.exe')[0].FullName -oD:/a28 -y | Out-Null
+          Move-Item D:/a27/worker "$w/bin/27"
+          Copy-Item -Recurse D:/a28/worker "$w/bin/28"
+          Copy-Item -Recurse D:/a28/runtime C:/Users/User/AppData/Local/Vang/runtime
+          Get-FileHash "$w/bin/27/vang-worker.exe", "$w/bin/28/vang-worker.exe" | Format-List
+      - name: Models
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $py = 'C:/Users/User/AppData/Local/Vang/runtime/python/python.exe'
+          & $py -I worker-rs/parity/fetch_models.py --exe C:/dev-cache/vang28-exam/bin/28/vang-worker.exe --models C:/dev-cache/vang28-exam/models --only vieneu-v3
+          & $py -I worker-rs/parity/fetch_models.py --exe C:/dev-cache/vang28-exam/bin/28/vang-worker.exe --models C:/dev-cache/vang28-exam/models --only reading-check
+          python -m pip install -q numpy soundfile
+          python exam/shard.py ${{ matrix.part }} 8
+      - name: Quick readings of both versions, two seeds, then the careful ones
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $w = 'C:/dev-cache/vang28-exam'; $x = 'D:/dev-cold/vang-work/round-2.8.0/exam'
+          foreach ($seed in '2029', '2028') {
+            $env:SEED = $seed
+            python exam/run_tts.py q27 0
+            python exam/run_tts.py q28 0
+            if ($seed -eq '2028') { python exam/run_tts.py c28 0 }
+            New-Item -ItemType Directory -Force "D:/out/$seed" | Out-Null
+            Move-Item "$w/takes", "$w/full", "$x/results" "D:/out/$seed/"
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: exam-${{ matrix.part }}
+          path: D:/out/
+          retention-days: 3

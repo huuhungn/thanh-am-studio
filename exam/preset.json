@@ -1,0 +1,2348 @@
+{
+ "careful": [
+  "H05",
+  "S07",
+  "T05",
+  "L07",
+  "L06",
+  "N01",
+  "N10",
+  "I05",
+  "S01",
+  "H06",
+  "R04",
+  "R06",
+  "P03",
+  "U01",
+  "U10",
+  "P04",
+  "S08",
+  "P02",
+  "E06",
+  "U12",
+  "I03",
+  "D03",
+  "U04",
+  "E08",
+  "L05",
+  "U11",
+  "D11",
+  "D06",
+  "N02",
+  "S10",
+  "D04",
+  "R07"
+ ],
+ "items27": [
+  {
+   "id": "N01",
+   "kind": "news",
+   "text": "Sáng nay, mưa lớn kéo dài khiến nhiều tuyến đường ở phía nam thành phố ngập sâu, học sinh phải nghỉ buổi đầu tuần.",
+   "voice": {
+    "preset": "Đức Trí"
+   },
+   "segments": [
+    {
+     "text": "Sáng nay, mưa lớn kéo dài khiến nhiều tuyến đường ở phía nam thành phố ngập sâu, học sinh phải nghỉ buổi đầu tuần.",
+     "spoken": "Sáng nay, mưa lớn kéo dài khiến nhiều tuyến đường ở phía nam thành phố ngập sâu, học sinh phải nghỉ buổi đầu tuần.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "N02",
+   "kind": "news",
+   "text": "Giá cà phê trong nước tiếp tục giảm nhẹ. Các đại lý cho biết nông dân vẫn giữ hàng, chờ giá nhích lên trước Tết.",
+   "voice": {
+    "preset": "Xuân Vĩnh"
+   },
+   "segments": [
+    {
+     "text": "Giá cà phê trong nước tiếp tục giảm nhẹ. Các đại lý cho biết nông dân vẫn giữ hàng, chờ giá nhích lên trước Tết.",
+     "spoken": "Giá cà phê trong nước tiếp tục giảm nhẹ. Các đại lý cho biết nông dân vẫn giữ hàng, chờ giá nhích lên trước Tết.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "N03",
+   "kind": "news",
+   "text": "Ban quản lý chợ vừa thông báo sẽ sửa lại toàn bộ mái tôn đã dột, dự kiến hoàn thành trước mùa mưa bão.",
+   "voice": {
+    "preset": "Ngọc Trân"
+   },
+   "segments": [
+    {
+     "text": "Ban quản lý chợ vừa thông báo sẽ sửa lại toàn bộ mái tôn đã dột, dự kiến hoàn thành trước mùa mưa bão.",
+     "spoken": "Ban quản lý chợ vừa thông báo sẽ sửa lại toàn bộ mái tôn đã dột, dự kiến hoàn thành trước mùa mưa bão.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "N04",
+   "kind": "news",
+   "text": "Một đàn voọc quý hiếm vừa được nhìn thấy trên vách đá, sau nhiều năm tưởng như đã biến mất khỏi khu rừng này.",
+   "voice": {
+    "preset": "Minh Triết"
+   },
+   "segments": [
+    {
+     "text": "Một đàn voọc quý hiếm vừa được nhìn thấy trên vách đá, sau nhiều năm tưởng như đã biến mất khỏi khu rừng này.",
+     "spoken": "Một đàn voọc quý hiếm vừa được nhìn thấy trên vách đá, sau nhiều năm tưởng như đã biến mất khỏi khu rừng này.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "N09",
+   "kind": "news",
+   "text": "Dự báo chiều tối mai gió mùa đông bắc tràn về, vùng núi có nơi rét hại, khả năng xảy ra sương muối và băng giá.",
+   "voice": {
+    "preset": "Đức Trí"
+   },
+   "segments": [
+    {
+     "text": "Dự báo chiều tối mai gió mùa đông bắc tràn về, vùng núi có nơi rét hại, khả năng xảy ra sương muối và băng giá.",
+     "spoken": "Dự báo chiều tối mai gió mùa đông bắc tràn về, vùng núi có nơi rét hại, khả năng xảy ra sương muối và băng giá.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "N10",
+   "kind": "news",
+   "text": "Thư viện tỉnh mở cửa trở lại sau nửa năm tu sửa, với phòng đọc rộng rãi dành riêng cho trẻ nhỏ và người khiếm thị.",
+   "voice": {
+    "preset": "Xuân Vĩnh"
+   },
+   "segments": [
+    {
+     "text": "Thư viện tỉnh mở cửa trở lại sau nửa năm tu sửa, với phòng đọc rộng rãi dành riêng cho trẻ nhỏ và người khiếm thị.",
+     "spoken": "Thư viện tỉnh mở cửa trở lại sau nửa năm tu sửa, với phòng đọc rộng rãi dành riêng cho trẻ nhỏ và người khiếm thị.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "S01",
+   "kind": "story",
+   "text": "Bà lão chống gậy bước ra hiên, nheo mắt nhìn đám mây xám xịt phía cuối làng, rồi lẩm bẩm: trời lại sắp đổ mưa rồi.",
+   "voice": {
+    "preset": "Ngọc Trân"
+   },
+   "segments": [
+    {
+     "text": "Bà lão chống gậy bước ra hiên, nheo mắt nhìn đám mây xám xịt phía cuối làng, rồi lẩm bẩm: trời lại sắp đổ mưa rồi.",
+     "spoken": "Bà lão chống gậy bước ra hiên, nheo mắt nhìn đám mây xám xịt phía cuối làng, rồi lẩm bẩm: trời lại sắp đổ mưa rồi.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "S02",
+   "kind": "story",
+   "text": "Con thuyền thúng chòng chành giữa sóng. Thằng bé nắm chặt mái chèo, răng va vào nhau lập cập, nhưng nó không khóc.",
+   "voice": {
+    "preset": "Minh Triết"
+   },
+   "segments": [
+    {
+     "text": "Con thuyền thúng chòng chành giữa sóng. Thằng bé nắm chặt mái chèo, răng va vào nhau lập cập, nhưng nó không khóc.",
+     "spoken": "Con thuyền thúng chòng chành giữa sóng. Thằng bé nắm chặt mái chèo, răng va vào nhau lập cập, nhưng nó không khóc.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "S07",
+   "kind": "story",
+   "text": "Khói bếp quẩn quanh mái rạ, mùi khoai nướng thơm nức. Lũ trẻ xúm xít bên đống tro, đứa nào đứa nấy mặt mũi lem luốc.",
+   "voice": {
+    "preset": "Đức Trí"
+   },
+   "segments": [
+    {
+     "text": "Khói bếp quẩn quanh mái rạ, mùi khoai nướng thơm nức. Lũ trẻ xúm xít bên đống tro, đứa nào đứa nấy mặt mũi lem luốc.",
+     "spoken": "Khói bếp quẩn quanh mái rạ, mùi khoai nướng thơm nức. Lũ trẻ xúm xít bên đống tro, đứa nào đứa nấy mặt mũi lem luốc.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "S08",
+   "kind": "story",
+   "text": "Anh lính trẻ gỡ chiếc mũ, vuốt nước mưa trên trán, lặng lẽ đứng trước ngôi nhà chỉ còn trơ bức tường loang lổ.",
+   "voice": {
+    "preset": "Xuân Vĩnh"
+   },
+   "segments": [
+    {
+     "text": "Anh lính trẻ gỡ chiếc mũ, vuốt nước mưa trên trán, lặng lẽ đứng trước ngôi nhà chỉ còn trơ bức tường loang lổ.",
+     "spoken": "Anh lính trẻ gỡ chiếc mũ, vuốt nước mưa trên trán, lặng lẽ đứng trước ngôi nhà chỉ còn trơ bức tường loang lổ.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "S09",
+   "kind": "story",
+   "text": "Con mèo mướp nhảy phắt lên cửa sổ, vẫy đuôi, rồi biến mất sau rặng chuối. Chẳng ai biết nó đi đâu mỗi tối.",
+   "voice": {
+    "preset": "Ngọc Trân"
+   },
+   "segments": [
+    {
+     "text": "Con mèo mướp nhảy phắt lên cửa sổ, vẫy đuôi, rồi biến mất sau rặng chuối. Chẳng ai biết nó đi đâu mỗi tối.",
+     "spoken": "Con mèo mướp nhảy phắt lên cửa sổ, vẫy đuôi, rồi biến mất sau rặng chuối. Chẳng ai biết nó đi đâu mỗi tối.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "S10",
+   "kind": "story",
+   "text": "Gió thổi. Lá rơi. Ông cụ vẫn ngồi đó, bên bàn cờ bỏ dở, đợi người bạn đã hẹn từ mùa thu năm ngoái.",
+   "voice": {
+    "preset": "Minh Triết"
+   },
+   "segments": [
+    {
+     "text": "Gió thổi. Lá rơi. Ông cụ vẫn ngồi đó, bên bàn cờ bỏ dở, đợi người bạn đã hẹn từ mùa thu năm ngoái.",
+     "spoken": "Gió thổi. Lá rơi. Ông cụ vẫn ngồi đó, bên bàn cờ bỏ dở, đợi người bạn đã hẹn từ mùa thu năm ngoái.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "D03",
+   "kind": "dialogue",
+   "text": "– Mẹ ơi, sao lá cây lại đổi màu hả mẹ?\n– Vì trời trở lạnh đấy con ạ.\n– Thế cây có biết rét không?",
+   "voice": {
+    "preset": "Đức Trí"
+   },
+   "segments": [
+    {
+     "text": "– Mẹ ơi, sao lá cây lại đổi màu hả mẹ?",
+     "spoken": "– Mẹ ơi, sao lá cây lại đổi màu hả mẹ?",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "– Vì trời trở lạnh đấy con ạ.",
+     "spoken": "– Vì trời trở lạnh đấy con ạ.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "– Thế cây có biết rét không?",
+     "spoken": "– Thế cây có biết rét không?",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "D04",
+   "kind": "dialogue",
+   "text": "– Trời ơi! Sao anh lại để cửa mở thế này?\n– Anh quên mất. Xin lỗi em!",
+   "voice": {
+    "preset": "Xuân Vĩnh"
+   },
+   "segments": [
+    {
+     "text": "– Trời ơi! Sao anh lại để cửa mở thế này?",
+     "spoken": "– Trời ơi! Sao anh lại để cửa mở thế này?",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "– Anh quên mất. Xin lỗi em!",
+     "spoken": "– Anh quên mất. Xin lỗi em!",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "D05",
+   "kind": "dialogue",
+   "text": "– Cái này bao nhiêu tiền một cân hả chị?\n– Em lấy rẻ thôi, chị mua giúp em mở hàng nhé!\n– Bớt chút nữa được không?",
+   "voice": {
+    "preset": "Ngọc Trân"
+   },
+   "segments": [
+    {
+     "text": "– Cái này bao nhiêu tiền một cân hả chị?",
+     "spoken": "– Cái này bao nhiêu tiền một cân hả chị?",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "– Em lấy rẻ thôi, chị mua giúp em mở hàng nhé!",
+     "spoken": "– Em lấy rẻ thôi, chị mua giúp em mở hàng nhé!",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "– Bớt chút nữa được không?",
+     "spoken": "– Bớt chút nữa được không?",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "D06",
+   "kind": "dialogue",
+   "text": "– Bác sĩ ơi, cháu nhà tôi có phải nằm viện không?\n– Không cần đâu, chị cho cháu uống nhiều nước và nghỉ ngơi là khỏi.",
+   "voice": {
+    "preset": "Minh Triết"
+   },
+   "segments": [
+    {
+     "text": "– Bác sĩ ơi, cháu nhà tôi có phải nằm viện không?",
+     "spoken": "– Bác sĩ ơi, cháu nhà tôi có phải nằm viện không?",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "– Không cần đâu, chị cho cháu uống nhiều nước và nghỉ ngơi là khỏi.",
+     "spoken": "– Không cần đâu, chị cho cháu uống nhiều nước và nghỉ ngơi là khỏi.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "D11",
+   "kind": "dialogue",
+   "text": "– Anh định bao giờ thì về quê?\n– Có lẽ cuối tháng, nếu xin được nghỉ phép.\n– Cho em về cùng với được không ạ?",
+   "voice": {
+    "preset": "Đức Trí"
+   },
+   "segments": [
+    {
+     "text": "– Anh định bao giờ thì về quê?",
+     "spoken": "– Anh định bao giờ thì về quê?",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "– Có lẽ cuối tháng, nếu xin được nghỉ phép.",
+     "spoken": "– Có lẽ cuối tháng, nếu xin được nghỉ phép.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "– Cho em về cùng với được không ạ?",
+     "spoken": "– Cho em về cùng với được không ạ?",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "D12",
+   "kind": "dialogue",
+   "text": "– Ủa, sao bữa nay quán đóng cửa vậy ta?\n– Chủ quán đi đám cưới dưới quê rồi chị ơi!",
+   "voice": {
+    "preset": "Xuân Vĩnh"
+   },
+   "segments": [
+    {
+     "text": "– Ủa, sao bữa nay quán đóng cửa vậy ta?",
+     "spoken": "– Ủa, sao bữa nay quán đóng cửa vậy ta?",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "– Chủ quán đi đám cưới dưới quê rồi chị ơi!",
+     "spoken": "– Chủ quán đi đám cưới dưới quê rồi chị ơi!",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "D13",
+   "kind": "dialogue",
+   "text": "– Thầy ơi, bài này khó quá, em nghĩ mãi không ra!\n– Em thử đọc lại đề xem, có bỏ sót chữ nào không?",
+   "voice": {
+    "preset": "Ngọc Trân"
+   },
+   "segments": [
+    {
+     "text": "– Thầy ơi, bài này khó quá, em nghĩ mãi không ra!",
+     "spoken": "– Thầy ơi, bài này khó quá, em nghĩ mãi không ra!",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "– Em thử đọc lại đề xem, có bỏ sót chữ nào không?",
+     "spoken": "– Em thử đọc lại đề xem, có bỏ sót chữ nào không?",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "D14",
+   "kind": "dialogue",
+   "text": "Cô hỏi nhỏ: \"Anh còn nhớ em không?\" Anh im lặng hồi lâu, rồi gật đầu: \"Nhớ chứ. Làm sao mà quên được!\"",
+   "voice": {
+    "preset": "Minh Triết"
+   },
+   "segments": [
+    {
+     "text": "Cô hỏi nhỏ: \"Anh còn nhớ em không?\" Anh im lặng hồi lâu, rồi gật đầu: \"Nhớ chứ. Làm sao mà quên được!\"",
+     "spoken": "Cô hỏi nhỏ: \"Anh còn nhớ em không?\" Anh im lặng hồi lâu, rồi gật đầu: \"Nhớ chứ. Làm sao mà quên được!\"",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "L05",
+   "kind": "lesson",
+   "text": "Rễ cây hút nước và muối khoáng từ đất. Lá cây dùng ánh sáng để tạo ra chất dinh dưỡng, đồng thời thải khí ô xi.",
+   "voice": {
+    "preset": "Đức Trí"
+   },
+   "segments": [
+    {
+     "text": "Rễ cây hút nước và muối khoáng từ đất. Lá cây dùng ánh sáng để tạo ra chất dinh dưỡng, đồng thời thải khí ô xi.",
+     "spoken": "Rễ cây hút nước và muối khoáng từ đất. Lá cây dùng ánh sáng để tạo ra chất dinh dưỡng, đồng thời thải khí ô xi.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "L06",
+   "kind": "lesson",
+   "text": "Danh từ chỉ sự vật, động từ chỉ hoạt động, còn tính từ chỉ đặc điểm. Vậy từ \"ngủ\" thuộc loại nào?",
+   "voice": {
+    "preset": "Xuân Vĩnh"
+   },
+   "segments": [
+    {
+     "text": "Danh từ chỉ sự vật, động từ chỉ hoạt động, còn tính từ chỉ đặc điểm. Vậy từ \"ngủ\" thuộc loại nào?",
+     "spoken": "Danh từ chỉ sự vật, động từ chỉ hoạt động, còn tính từ chỉ đặc điểm. Vậy từ \"ngủ\" thuộc loại nào?",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "L07",
+   "kind": "lesson",
+   "text": "Khi kể lại một kỷ niệm, em nên viết theo thứ tự thời gian, và đừng quên nói rõ cảm nghĩ của mình ở cuối bài.",
+   "voice": {
+    "preset": "Ngọc Trân"
+   },
+   "segments": [
+    {
+     "text": "Khi kể lại một kỷ niệm, em nên viết theo thứ tự thời gian, và đừng quên nói rõ cảm nghĩ của mình ở cuối bài.",
+     "spoken": "Khi kể lại một kỷ niệm, em nên viết theo thứ tự thời gian, và đừng quên nói rõ cảm nghĩ của mình ở cuối bài.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "L08",
+   "kind": "lesson",
+   "text": "Trước khi sửa ổ điện, phải ngắt cầu dao, lau khô tay, đi dép cao su và dùng bút thử kiểm tra lại một lần nữa.",
+   "voice": {
+    "preset": "Minh Triết"
+   },
+   "segments": [
+    {
+     "text": "Trước khi sửa ổ điện, phải ngắt cầu dao, lau khô tay, đi dép cao su và dùng bút thử kiểm tra lại một lần nữa.",
+     "spoken": "Trước khi sửa ổ điện, phải ngắt cầu dao, lau khô tay, đi dép cao su và dùng bút thử kiểm tra lại một lần nữa.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "R04",
+   "kind": "recipe",
+   "text": "Trộn đều bột gạo với nước cốt dừa, thêm một nhúm muối, để bột nghỉ nửa tiếng cho bánh mềm và dẻo.",
+   "voice": {
+    "preset": "Đức Trí"
+   },
+   "segments": [
+    {
+     "text": "Trộn đều bột gạo với nước cốt dừa, thêm một nhúm muối, để bột nghỉ nửa tiếng cho bánh mềm và dẻo.",
+     "spoken": "Trộn đều bột gạo với nước cốt dừa, thêm một nhúm muối, để bột nghỉ nửa tiếng cho bánh mềm và dẻo.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "R05",
+   "kind": "recipe",
+   "text": "Muốn trứng hấp mịn, đừng đánh quá mạnh tay. Lọc qua rây, hớt bỏ bọt, đậy khăn lên miệng nồi rồi mới hấp.",
+   "voice": {
+    "preset": "Xuân Vĩnh"
+   },
+   "segments": [
+    {
+     "text": "Muốn trứng hấp mịn, đừng đánh quá mạnh tay. Lọc qua rây, hớt bỏ bọt, đậy khăn lên miệng nồi rồi mới hấp.",
+     "spoken": "Muốn trứng hấp mịn, đừng đánh quá mạnh tay. Lọc qua rây, hớt bỏ bọt, đậy khăn lên miệng nồi rồi mới hấp.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "R06",
+   "kind": "recipe",
+   "text": "Rửa cải thật kỹ, để ráo, xát muối từng bẹ. Hôm sau vắt khô, trộn ớt bột, tỏi, gừng, nén chặt vào hũ.",
+   "voice": {
+    "preset": "Ngọc Trân"
+   },
+   "segments": [
+    {
+     "text": "Rửa cải thật kỹ, để ráo, xát muối từng bẹ. Hôm sau vắt khô, trộn ớt bột, tỏi, gừng, nén chặt vào hũ.",
+     "spoken": "Rửa cải thật kỹ, để ráo, xát muối từng bẹ. Hôm sau vắt khô, trộn ớt bột, tỏi, gừng, nén chặt vào hũ.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "R07",
+   "kind": "recipe",
+   "text": "Ướp 500 g thịt với 2 thìa nước mắm, 1 thìa đường và 3 tép tỏi trong 30 phút.",
+   "ref": "ướp năm trăm [gam|gờ ram|gram] thịt với hai thìa nước mắm một thìa đường và ba tép tỏi trong ba mươi phút",
+   "voice": {
+    "preset": "Minh Triết"
+   },
+   "segments": [
+    {
+     "text": "Ướp 500 g thịt với 2 thìa nước mắm, 1 thìa đường và 3 tép tỏi trong 30 phút.",
+     "spoken": "Ướp 500 g thịt với 2 thìa nước mắm, 1 thìa đường và 3 tép tỏi trong 30 phút.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "H03",
+   "kind": "shop",
+   "text": "Chảo chống dính đáy dày, tay cầm gỗ không nóng, dùng được trên cả bếp từ lẫn bếp ga.",
+   "voice": {
+    "preset": "Đức Trí"
+   },
+   "segments": [
+    {
+     "text": "Chảo chống dính đáy dày, tay cầm gỗ không nóng, dùng được trên cả bếp từ lẫn bếp ga.",
+     "spoken": "Chảo chống dính đáy dày, tay cầm gỗ không nóng, dùng được trên cả bếp từ lẫn bếp ga.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "H04",
+   "kind": "shop",
+   "text": "Nồi cơm điện nhỏ gọn, nấu nhanh, giữ ấm suốt buổi. Bảo hành hai năm, lỗi là đổi ngay, không hỏi lý do.",
+   "voice": {
+    "preset": "Xuân Vĩnh"
+   },
+   "segments": [
+    {
+     "text": "Nồi cơm điện nhỏ gọn, nấu nhanh, giữ ấm suốt buổi. Bảo hành hai năm, lỗi là đổi ngay, không hỏi lý do.",
+     "spoken": "Nồi cơm điện nhỏ gọn, nấu nhanh, giữ ấm suốt buổi. Bảo hành hai năm, lỗi là đổi ngay, không hỏi lý do.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "H05",
+   "kind": "shop",
+   "text": "Giảm 30% cho đơn từ 499.000đ, miễn phí giao hàng nội thành.",
+   "ref": "giảm ba mươi phần trăm cho đơn từ bốn trăm chín mươi chín [nghìn|] đồng miễn phí giao hàng nội thành",
+   "voice": {
+    "preset": "Ngọc Trân"
+   },
+   "segments": [
+    {
+     "text": "Giảm 30% cho đơn từ 499.000đ, miễn phí giao hàng nội thành.",
+     "spoken": "Giảm 30% cho đơn từ 499.000 đồng, miễn phí giao hàng nội thành.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "H06",
+   "kind": "shop",
+   "text": "Nến thơm mùi sả chanh, cháy đều, không khói. Món quà nhỏ xinh cho người bạn thương mến.",
+   "voice": {
+    "preset": "Minh Triết"
+   },
+   "segments": [
+    {
+     "text": "Nến thơm mùi sả chanh, cháy đều, không khói. Món quà nhỏ xinh cho người bạn thương mến.",
+     "spoken": "Nến thơm mùi sả chanh, cháy đều, không khói. Món quà nhỏ xinh cho người bạn thương mến.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "P02",
+   "kind": "names",
+   "text": "Từ Hà Nội đi Lạng Sơn, xe chạy qua Bắc Ninh, Bắc Giang, rồi đến ải Chi Lăng.",
+   "voice": {
+    "preset": "Đức Trí"
+   },
+   "segments": [
+    {
+     "text": "Từ Hà Nội đi Lạng Sơn, xe chạy qua Bắc Ninh, Bắc Giang, rồi đến ải Chi Lăng.",
+     "spoken": "Từ Hà Nội đi Lạng Sơn, xe chạy qua Bắc Ninh, Bắc Giang, rồi đến ải Chi Lăng.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "P03",
+   "kind": "names",
+   "text": "Ông Huỳnh Văn Nghĩa quê ở Sa Đéc, lấy vợ người Rạch Giá, nay mở tiệm vàng ở Cần Thơ.",
+   "voice": {
+    "preset": "Xuân Vĩnh"
+   },
+   "segments": [
+    {
+     "text": "Ông Huỳnh Văn Nghĩa quê ở Sa Đéc, lấy vợ người Rạch Giá, nay mở tiệm vàng ở Cần Thơ.",
+     "spoken": "Ông Huỳnh Văn Nghĩa quê ở Sa Đéc, lấy vợ người Rạch Giá, nay mở tiệm vàng ở Cần Thơ.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "P04",
+   "kind": "names",
+   "text": "Phan Thiết nổi tiếng với nước mắm, Phú Quốc có hồ tiêu, còn Phan Rang thì nắng cháy quanh năm.",
+   "voice": {
+    "preset": "Ngọc Trân"
+   },
+   "segments": [
+    {
+     "text": "Phan Thiết nổi tiếng với nước mắm, Phú Quốc có hồ tiêu, còn Phan Rang thì nắng cháy quanh năm.",
+     "spoken": "Phan Thiết nổi tiếng với nước mắm, Phú Quốc có hồ tiêu, còn Phan Rang thì nắng cháy quanh năm.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "P05",
+   "kind": "names",
+   "text": "Cụ Nguyễn Khuyến được người đời gọi là nhà thơ của làng cảnh Việt Nam, với ba bài thơ thu nổi tiếng.",
+   "voice": {
+    "preset": "Minh Triết"
+   },
+   "segments": [
+    {
+     "text": "Cụ Nguyễn Khuyến được người đời gọi là nhà thơ của làng cảnh Việt Nam, với ba bài thơ thu nổi tiếng.",
+     "spoken": "Cụ Nguyễn Khuyến được người đời gọi là nhà thơ của làng cảnh Việt Nam, với ba bài thơ thu nổi tiếng.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "U01",
+   "kind": "numbers",
+   "text": "Cuộc họp bắt đầu lúc 8h30 ngày 14/3/2026 tại phòng 205.",
+   "ref": "cuộc họp bắt đầu lúc tám giờ ba mươi [phút|] ngày mười bốn tháng ba năm hai nghìn không trăm hai mươi sáu tại phòng [hai trăm linh năm|hai không năm|hai linh năm]",
+   "voice": {
+    "preset": "Đức Trí"
+   },
+   "segments": [
+    {
+     "text": "Cuộc họp bắt đầu lúc 8h30 ngày 14/3/2026 tại phòng 205.",
+     "spoken": "Cuộc họp bắt đầu lúc 8h30 ngày 14 tháng 3 năm 2026 tại phòng 205.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "U02",
+   "kind": "numbers",
+   "text": "Dân số của xã là 12.845 người, tăng 3,7% so với năm 2019.",
+   "ref": "dân số của xã là mười hai nghìn tám trăm bốn mươi lăm người tăng ba phẩy bảy phần trăm so với năm hai nghìn không trăm mười chín",
+   "voice": {
+    "preset": "Xuân Vĩnh"
+   },
+   "segments": [
+    {
+     "text": "Dân số của xã là 12.845 người, tăng 3,7% so với năm 2019.",
+     "spoken": "Dân số của xã là 12.845 người, tăng 3,7% so với năm 2019.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "U03",
+   "kind": "numbers",
+   "text": "Gọi số 0912 345 678 để được tư vấn miễn phí từ thứ 2 đến thứ 7.",
+   "ref": "gọi số không chín [một|mốt] hai ba bốn năm sáu bảy tám để được tư vấn miễn phí từ thứ hai đến thứ bảy",
+   "voice": {
+    "preset": "Ngọc Trân"
+   },
+   "segments": [
+    {
+     "text": "Gọi số 0912 345 678 để được tư vấn miễn phí từ thứ 2 đến thứ 7.",
+     "spoken": "Gọi số 0912 345 678 để được tư vấn miễn phí từ thứ 2 đến thứ 7.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "U04",
+   "kind": "numbers",
+   "text": "Căn nhà rộng 75 m², giá 2,4 tỷ đồng, cách bến xe 500 m.",
+   "ref": "căn nhà rộng bảy mươi lăm mét vuông giá hai phẩy bốn tỷ đồng cách bến xe năm trăm mét",
+   "voice": {
+    "preset": "Minh Triết"
+   },
+   "segments": [
+    {
+     "text": "Căn nhà rộng 75 m², giá 2,4 tỷ đồng, cách bến xe 500 m.",
+     "spoken": "Căn nhà rộng 75 m², giá 2,4 tỷ đồng, cách bến xe 500 m.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "U09",
+   "kind": "numbers",
+   "text": "Vua Lê Thánh Tông lên ngôi vào thế kỷ XV, trị vì 37 năm.",
+   "ref": "vua lê thánh tông lên ngôi vào thế kỷ mười lăm trị vì ba mươi bảy năm",
+   "voice": {
+    "preset": "Đức Trí"
+   },
+   "segments": [
+    {
+     "text": "Vua Lê Thánh Tông lên ngôi vào thế kỷ XV, trị vì 37 năm.",
+     "spoken": "Vua Lê Thánh Tông lên ngôi vào thế kỷ XV, trị vì 37 năm.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "U10",
+   "kind": "numbers",
+   "text": "Nhiệt độ thấp nhất là -2°C, cao nhất 11°C, gió giật cấp 6-7.",
+   "ref": "nhiệt độ thấp nhất là [âm|trừ] hai độ [xê|c|] cao nhất mười một độ [xê|c|] gió giật cấp sáu [đến|] bảy",
+   "voice": {
+    "preset": "Xuân Vĩnh"
+   },
+   "segments": [
+    {
+     "text": "Nhiệt độ thấp nhất là -2°C, cao nhất 11°C, gió giật cấp 6-7.",
+     "spoken": "Nhiệt độ thấp nhất là -2°C, cao nhất 11°C, gió giật cấp 6-7.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "U11",
+   "kind": "numbers",
+   "text": "Mỗi suất gồm 24 chiếc bánh, chia đều cho 8 bàn, tức là mỗi bàn được 3 chiếc.",
+   "ref": "mỗi suất gồm hai mươi [bốn|tư] chiếc bánh chia đều cho tám bàn tức là mỗi bàn được ba chiếc",
+   "voice": {
+    "preset": "Ngọc Trân"
+   },
+   "segments": [
+    {
+     "text": "Mỗi suất gồm 24 chiếc bánh, chia đều cho 8 bàn, tức là mỗi bàn được 3 chiếc.",
+     "spoken": "Mỗi suất gồm 24 chiếc bánh, chia đều cho 8 bàn, tức là mỗi bàn được 3 chiếc.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "U12",
+   "kind": "numbers",
+   "text": "Điều 15, khoản 2 quy định người lao động được nghỉ 12 ngày phép mỗi năm.",
+   "ref": "điều mười lăm khoản hai quy định người lao động được nghỉ mười hai ngày phép mỗi năm",
+   "voice": {
+    "preset": "Minh Triết"
+   },
+   "segments": [
+    {
+     "text": "Điều 15, khoản 2 quy định người lao động được nghỉ 12 ngày phép mỗi năm.",
+     "spoken": "Điều 15, khoản 2 quy định người lao động được nghỉ 12 ngày phép mỗi năm.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "E05",
+   "kind": "english",
+   "text": "Team marketing vừa chốt deadline là thứ sáu, ai cũng than trời.",
+   "ref": "[~team|tim] [~marketing] vừa chốt [~deadline|đét lai] là thứ sáu ai cũng than trời",
+   "voice": {
+    "preset": "Đức Trí"
+   },
+   "segments": [
+    {
+     "text": "Team marketing vừa chốt deadline là thứ sáu, ai cũng than trời.",
+     "spoken": "Team marketing vừa chốt deadline là thứ sáu, ai cũng than trời.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "E06",
+   "kind": "english",
+   "text": "Cô giáo dạy chúng em hát bài Happy Birthday để mừng sinh nhật bạn Lan.",
+   "ref": "cô giáo dạy chúng em hát bài [~happy birthday] để mừng sinh nhật bạn lan",
+   "voice": {
+    "preset": "Xuân Vĩnh"
+   },
+   "segments": [
+    {
+     "text": "Cô giáo dạy chúng em hát bài Happy Birthday để mừng sinh nhật bạn Lan.",
+     "spoken": "Cô giáo dạy chúng em hát bài Happy Birthday để mừng sinh nhật bạn Lan.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "E07",
+   "kind": "english",
+   "text": "Bộ phim Titanic làm cả rạp sụt sùi, dù ai cũng biết trước kết cục.",
+   "ref": "bộ phim [~titanic|ti ta níc] làm cả rạp sụt sùi dù ai cũng biết trước kết cục",
+   "voice": {
+    "preset": "Ngọc Trân"
+   },
+   "segments": [
+    {
+     "text": "Bộ phim Titanic làm cả rạp sụt sùi, dù ai cũng biết trước kết cục.",
+     "spoken": "Bộ phim Titanic làm cả rạp sụt sùi, dù ai cũng biết trước kết cục.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "E08",
+   "kind": "english",
+   "text": "Anh ấy học ngành AI ở London, mỗi năm chỉ về nước một lần.",
+   "ref": "anh ấy học ngành [~ai|ây ai|a i] ở [~london|luân đôn|lơn đơn] mỗi năm chỉ về nước một lần",
+   "voice": {
+    "preset": "Minh Triết"
+   },
+   "segments": [
+    {
+     "text": "Anh ấy học ngành AI ở London, mỗi năm chỉ về nước một lần.",
+     "spoken": "Anh ấy học ngành AI ở London, mỗi năm chỉ về nước một lần.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "W04",
+   "kind": "oneword",
+   "text": "Ngủ.",
+   "voice": {
+    "preset": "Đức Trí"
+   },
+   "segments": [
+    {
+     "text": "Ngủ.",
+     "spoken": "Ngủ.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "W05",
+   "kind": "oneword",
+   "text": "Dừng lại!",
+   "voice": {
+    "preset": "Xuân Vĩnh"
+   },
+   "segments": [
+    {
+     "text": "Dừng lại!",
+     "spoken": "Dừng lại!",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "W06",
+   "kind": "oneword",
+   "text": "Cảm ơn.",
+   "voice": {
+    "preset": "Ngọc Trân"
+   },
+   "segments": [
+    {
+     "text": "Cảm ơn.",
+     "spoken": "Cảm ơn.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "W07",
+   "kind": "oneword",
+   "text": "Phở.",
+   "voice": {
+    "preset": "Minh Triết"
+   },
+   "segments": [
+    {
+     "text": "Phở.",
+     "spoken": "Phở.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "I02",
+   "kind": "list",
+   "text": "1. Rút phích cắm.\n2. Tháo nắp sau.\n3. Lau sạch bụi.\n4. Lắp lại như cũ.",
+   "ref": "[một|] rút phích cắm [hai|] tháo nắp sau [ba|] lau sạch bụi [bốn|] lắp lại như cũ",
+   "voice": {
+    "preset": "Đức Trí"
+   },
+   "segments": [
+    {
+     "text": "1. Rút phích cắm.",
+     "spoken": "1. Rút phích cắm.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "2. Tháo nắp sau.",
+     "spoken": "2. Tháo nắp sau.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "3. Lau sạch bụi.",
+     "spoken": "3. Lau sạch bụi.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "4. Lắp lại như cũ.",
+     "spoken": "4. Lắp lại như cũ.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "I03",
+   "kind": "list",
+   "text": "Thực đơn hôm nay: canh rau ngót, đậu phụ rán, cá kho tộ, cà pháo mắm tôm, chè đỗ đen.",
+   "voice": {
+    "preset": "Xuân Vĩnh"
+   },
+   "segments": [
+    {
+     "text": "Thực đơn hôm nay: canh rau ngót, đậu phụ rán, cá kho tộ, cà pháo mắm tôm, chè đỗ đen.",
+     "spoken": "Thực đơn hôm nay: canh rau ngót, đậu phụ rán, cá kho tộ, cà pháo mắm tôm, chè đỗ đen.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "I04",
+   "kind": "list",
+   "text": "a) Đúng\nb) Sai\nc) Chưa đủ dữ kiện",
+   "ref": "[a|] đúng [b|bê|bờ|] sai [c|xê|cờ|] chưa đủ dữ kiện",
+   "voice": {
+    "preset": "Ngọc Trân"
+   },
+   "segments": [
+    {
+     "text": "a) Đúng",
+     "spoken": "a) Đúng",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "b) Sai",
+     "spoken": "b) Sai",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "c) Chưa đủ dữ kiện",
+     "spoken": "c) Chưa đủ dữ kiện",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "I05",
+   "kind": "list",
+   "text": "Hành lý gồm có:\n• áo mưa\n• đèn pin\n• thuốc đau bụng\n• một cuốn sổ nhỏ",
+   "voice": {
+    "preset": "Minh Triết"
+   },
+   "segments": [
+    {
+     "text": "Hành lý gồm có:",
+     "spoken": "Hành lý gồm có:",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "• áo mưa",
+     "spoken": "• áo mưa",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "• đèn pin",
+     "spoken": "• đèn pin",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "• thuốc đau bụng",
+     "spoken": "• thuốc đau bụng",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "• một cuốn sổ nhỏ",
+     "spoken": "• một cuốn sổ nhỏ",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "V03",
+   "kind": "long",
+   "text": "Người đàn ông ấy đi bộ suốt từ bến phà lên tới tận đỉnh dốc mà không hề ngoảnh lại dù chỉ một lần bởi ông biết rõ rằng nếu ngoảnh lại thì ông sẽ chẳng còn đủ can đảm để rời khỏi mảnh đất đã nuôi ông khôn lớn.",
+   "voice": {
+    "preset": "Đức Trí"
+   },
+   "segments": [
+    {
+     "text": "Người đàn ông ấy đi bộ suốt từ bến phà lên tới tận đỉnh dốc mà không hề ngoảnh lại dù chỉ một lần bởi ông biết rõ rằng nếu ngoảnh lại thì ông sẽ chẳng còn đủ can đảm để rời khỏi mảnh đất đã nuôi ông khôn lớn.",
+     "spoken": "Người đàn ông ấy đi bộ suốt từ bến phà lên tới tận đỉnh dốc mà không hề ngoảnh lại dù chỉ một lần bởi ông biết rõ rằng nếu ngoảnh lại thì ông sẽ chẳng còn đủ can đảm để rời khỏi mảnh đất đã nuôi ông khôn lớn.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "V04",
+   "kind": "long",
+   "text": "Nếu bạn định trồng hoa hồng trên sân thượng, hãy chọn chậu đủ rộng, trộn đất với trấu hun và phân bò đã ủ hoai, tưới vào sáng sớm chứ đừng tưới lúc giữa trưa, tỉa bỏ những cành khẳng khiu, và quan trọng nhất là kiên nhẫn, vì phải sau vài tháng bén rễ cây mới chịu ra những nụ đầu tiên.",
+   "voice": {
+    "preset": "Xuân Vĩnh"
+   },
+   "segments": [
+    {
+     "text": "Nếu bạn định trồng hoa hồng trên sân thượng, hãy chọn chậu đủ rộng, trộn đất với trấu hun và phân bò đã ủ hoai, tưới vào sáng sớm chứ đừng tưới lúc giữa trưa, tỉa bỏ những cành khẳng khiu, và quan trọng nhất là kiên nhẫn, vì phải sau vài tháng bén rễ cây mới chịu ra những nụ đầu tiên.",
+     "spoken": "Nếu bạn định trồng hoa hồng trên sân thượng, hãy chọn chậu đủ rộng, trộn đất với trấu hun và phân bò đã ủ hoai, tưới vào sáng sớm chứ đừng tưới lúc giữa trưa, tỉa bỏ những cành khẳng khiu, và quan trọng nhất là kiên nhẫn, vì phải sau vài tháng bén rễ cây mới chịu ra những nụ đầu tiên.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "V05",
+   "kind": "long",
+   "text": "Tôi hỏi anh rằng liệu có khi nào, giữa những chuyến đi dài dằng dặc, qua bao nhiêu tỉnh thành, gặp bao nhiêu gương mặt, anh bỗng muốn dừng hẳn lại, dựng một túp lều nhỏ, trồng dăm luống rau và sống như một người chưa từng biết đến đường xa hay không?",
+   "voice": {
+    "preset": "Ngọc Trân"
+   },
+   "segments": [
+    {
+     "text": "Tôi hỏi anh rằng liệu có khi nào, giữa những chuyến đi dài dằng dặc, qua bao nhiêu tỉnh thành, gặp bao nhiêu gương mặt, anh bỗng muốn dừng hẳn lại, dựng một túp lều nhỏ, trồng dăm luống rau và sống như một người chưa từng biết đến đường xa hay không?",
+     "spoken": "Tôi hỏi anh rằng liệu có khi nào, giữa những chuyến đi dài dằng dặc, qua bao nhiêu tỉnh thành, gặp bao nhiêu gương mặt, anh bỗng muốn dừng hẳn lại, dựng một túp lều nhỏ, trồng dăm luống rau và sống như một người chưa từng biết đến đường xa hay không?",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "V06",
+   "kind": "long",
+   "text": "Hợp đồng này được lập thành hai bản có giá trị pháp lý như nhau, mỗi bên giữ một bản, mọi sửa đổi hoặc bổ sung chỉ có hiệu lực khi được lập thành văn bản và có đầy đủ chữ ký của cả hai bên, trừ những trường hợp bất khả kháng như thiên tai, hỏa hoạn, dịch bệnh.",
+   "voice": {
+    "preset": "Minh Triết"
+   },
+   "segments": [
+    {
+     "text": "Hợp đồng này được lập thành hai bản có giá trị pháp lý như nhau, mỗi bên giữ một bản, mọi sửa đổi hoặc bổ sung chỉ có hiệu lực khi được lập thành văn bản và có đầy đủ chữ ký của cả hai bên, trừ những trường hợp bất khả kháng như thiên tai, hỏa hoạn, dịch bệnh.",
+     "spoken": "Hợp đồng này được lập thành hai bản có giá trị pháp lý như nhau, mỗi bên giữ một bản, mọi sửa đổi hoặc bổ sung chỉ có hiệu lực khi được lập thành văn bản và có đầy đủ chữ ký của cả hai bên, trừ những trường hợp bất khả kháng như thiên tai, hỏa hoạn, dịch bệnh.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "T03",
+   "kind": "pause",
+   "text": "Câu trả lời là [nghỉ 800ms] con cá voi.",
+   "voice": {
+    "preset": "Đức Trí"
+   },
+   "segments": [
+    {
+     "text": "Câu trả lời là [nghỉ 800ms] con cá voi.",
+     "spoken": "Câu trả lời là [nghỉ 800ms] con cá voi.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "T04",
+   "kind": "pause",
+   "text": "Hết phần mở đầu. [nghỉ] Chúng ta sang phần chính.",
+   "voice": {
+    "preset": "Xuân Vĩnh"
+   },
+   "segments": [
+    {
+     "text": "Hết phần mở đầu. [nghỉ] Chúng ta sang phần chính.",
+     "spoken": "Hết phần mở đầu. [nghỉ] Chúng ta sang phần chính.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "T05",
+   "kind": "pause",
+   "text": "Nhắm mắt lại, [nghỉ 0,5s] nghĩ về biển cả, [pause 1 sec] và lắng nghe tiếng sóng vỗ.",
+   "voice": {
+    "preset": "Ngọc Trân"
+   },
+   "segments": [
+    {
+     "text": "Nhắm mắt lại, [nghỉ 0,5s] nghĩ về biển cả, [pause 1 sec] và lắng nghe tiếng sóng vỗ.",
+     "spoken": "Nhắm mắt lại, [nghỉ 0,5s] nghĩ về biển cả, [pause 1 sec] và lắng nghe tiếng sóng vỗ.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "T06",
+   "kind": "pause",
+   "text": "Ai là thủ phạm? [nghỉ 1250ms] Chính là người quản gia!",
+   "voice": {
+    "preset": "Minh Triết"
+   },
+   "segments": [
+    {
+     "text": "Ai là thủ phạm? [nghỉ 1250ms] Chính là người quản gia!",
+     "spoken": "Ai là thủ phạm? [nghỉ 1250ms] Chính là người quản gia!",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  }
+ ],
+ "items28": [
+  {
+   "id": "N01",
+   "kind": "news",
+   "text": "Sáng nay, mưa lớn kéo dài khiến nhiều tuyến đường ở phía nam thành phố ngập sâu, học sinh phải nghỉ buổi đầu tuần.",
+   "voice": {
+    "preset": "Đức Trí"
+   },
+   "segments": [
+    {
+     "text": "Sáng nay, mưa lớn kéo dài khiến nhiều tuyến đường ở phía nam thành phố ngập sâu, học sinh phải nghỉ buổi đầu tuần.",
+     "spoken": "Sáng nay, mưa lớn kéo dài khiến nhiều tuyến đường ở phía nam thành phố ngập sâu, học sinh phải nghỉ buổi đầu tuần.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "N02",
+   "kind": "news",
+   "text": "Giá cà phê trong nước tiếp tục giảm nhẹ. Các đại lý cho biết nông dân vẫn giữ hàng, chờ giá nhích lên trước Tết.",
+   "voice": {
+    "preset": "Xuân Vĩnh"
+   },
+   "segments": [
+    {
+     "text": "Giá cà phê trong nước tiếp tục giảm nhẹ. Các đại lý cho biết nông dân vẫn giữ hàng, chờ giá nhích lên trước Tết.",
+     "spoken": "Giá cà phê trong nước tiếp tục giảm nhẹ. Các đại lý cho biết nông dân vẫn giữ hàng, chờ giá nhích lên trước Tết.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "N03",
+   "kind": "news",
+   "text": "Ban quản lý chợ vừa thông báo sẽ sửa lại toàn bộ mái tôn đã dột, dự kiến hoàn thành trước mùa mưa bão.",
+   "voice": {
+    "preset": "Ngọc Trân"
+   },
+   "segments": [
+    {
+     "text": "Ban quản lý chợ vừa thông báo sẽ sửa lại toàn bộ mái tôn đã dột, dự kiến hoàn thành trước mùa mưa bão.",
+     "spoken": "Ban quản lý chợ vừa thông báo sẽ sửa lại toàn bộ mái tôn đã dột, dự kiến hoàn thành trước mùa mưa bão.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "N04",
+   "kind": "news",
+   "text": "Một đàn voọc quý hiếm vừa được nhìn thấy trên vách đá, sau nhiều năm tưởng như đã biến mất khỏi khu rừng này.",
+   "voice": {
+    "preset": "Minh Triết"
+   },
+   "segments": [
+    {
+     "text": "Một đàn voọc quý hiếm vừa được nhìn thấy trên vách đá, sau nhiều năm tưởng như đã biến mất khỏi khu rừng này.",
+     "spoken": "Một đàn voọc quý hiếm vừa được nhìn thấy trên vách đá, sau nhiều năm tưởng như đã biến mất khỏi khu rừng này.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "N09",
+   "kind": "news",
+   "text": "Dự báo chiều tối mai gió mùa đông bắc tràn về, vùng núi có nơi rét hại, khả năng xảy ra sương muối và băng giá.",
+   "voice": {
+    "preset": "Đức Trí"
+   },
+   "segments": [
+    {
+     "text": "Dự báo chiều tối mai gió mùa đông bắc tràn về, vùng núi có nơi rét hại, khả năng xảy ra sương muối và băng giá.",
+     "spoken": "Dự báo chiều tối mai gió mùa đông bắc tràn về, vùng núi có nơi rét hại, khả năng xảy ra sương muối và băng giá.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "N10",
+   "kind": "news",
+   "text": "Thư viện tỉnh mở cửa trở lại sau nửa năm tu sửa, với phòng đọc rộng rãi dành riêng cho trẻ nhỏ và người khiếm thị.",
+   "voice": {
+    "preset": "Xuân Vĩnh"
+   },
+   "segments": [
+    {
+     "text": "Thư viện tỉnh mở cửa trở lại sau nửa năm tu sửa, với phòng đọc rộng rãi dành riêng cho trẻ nhỏ và người khiếm thị.",
+     "spoken": "Thư viện tỉnh mở cửa trở lại sau nửa năm tu sửa, với phòng đọc rộng rãi dành riêng cho trẻ nhỏ và người khiếm thị.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "S01",
+   "kind": "story",
+   "text": "Bà lão chống gậy bước ra hiên, nheo mắt nhìn đám mây xám xịt phía cuối làng, rồi lẩm bẩm: trời lại sắp đổ mưa rồi.",
+   "voice": {
+    "preset": "Ngọc Trân"
+   },
+   "segments": [
+    {
+     "text": "Bà lão chống gậy bước ra hiên, nheo mắt nhìn đám mây xám xịt phía cuối làng, rồi lẩm bẩm: trời lại sắp đổ mưa rồi.",
+     "spoken": "Bà lão chống gậy bước ra hiên, nheo mắt nhìn đám mây xám xịt phía cuối làng, rồi lẩm bẩm: trời lại sắp đổ mưa rồi.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "S02",
+   "kind": "story",
+   "text": "Con thuyền thúng chòng chành giữa sóng. Thằng bé nắm chặt mái chèo, răng va vào nhau lập cập, nhưng nó không khóc.",
+   "voice": {
+    "preset": "Minh Triết"
+   },
+   "segments": [
+    {
+     "text": "Con thuyền thúng chòng chành giữa sóng. Thằng bé nắm chặt mái chèo, răng va vào nhau lập cập, nhưng nó không khóc.",
+     "spoken": "Con thuyền thúng chòng chành giữa sóng. Thằng bé nắm chặt mái chèo, răng va vào nhau lập cập, nhưng nó không khóc.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "S07",
+   "kind": "story",
+   "text": "Khói bếp quẩn quanh mái rạ, mùi khoai nướng thơm nức. Lũ trẻ xúm xít bên đống tro, đứa nào đứa nấy mặt mũi lem luốc.",
+   "voice": {
+    "preset": "Đức Trí"
+   },
+   "segments": [
+    {
+     "text": "Khói bếp quẩn quanh mái rạ, mùi khoai nướng thơm nức. Lũ trẻ xúm xít bên đống tro, đứa nào đứa nấy mặt mũi lem luốc.",
+     "spoken": "Khói bếp quẩn quanh mái rạ, mùi khoai nướng thơm nức. Lũ trẻ xúm xít bên đống tro, đứa nào đứa nấy mặt mũi lem luốc.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "S08",
+   "kind": "story",
+   "text": "Anh lính trẻ gỡ chiếc mũ, vuốt nước mưa trên trán, lặng lẽ đứng trước ngôi nhà chỉ còn trơ bức tường loang lổ.",
+   "voice": {
+    "preset": "Xuân Vĩnh"
+   },
+   "segments": [
+    {
+     "text": "Anh lính trẻ gỡ chiếc mũ, vuốt nước mưa trên trán, lặng lẽ đứng trước ngôi nhà chỉ còn trơ bức tường loang lổ.",
+     "spoken": "Anh lính trẻ gỡ chiếc mũ, vuốt nước mưa trên trán, lặng lẽ đứng trước ngôi nhà chỉ còn trơ bức tường loang lổ.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "S09",
+   "kind": "story",
+   "text": "Con mèo mướp nhảy phắt lên cửa sổ, vẫy đuôi, rồi biến mất sau rặng chuối. Chẳng ai biết nó đi đâu mỗi tối.",
+   "voice": {
+    "preset": "Ngọc Trân"
+   },
+   "segments": [
+    {
+     "text": "Con mèo mướp nhảy phắt lên cửa sổ, vẫy đuôi, rồi biến mất sau rặng chuối. Chẳng ai biết nó đi đâu mỗi tối.",
+     "spoken": "Con mèo mướp nhảy phắt lên cửa sổ, vẫy đuôi, rồi biến mất sau rặng chuối. Chẳng ai biết nó đi đâu mỗi tối.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "S10",
+   "kind": "story",
+   "text": "Gió thổi. Lá rơi. Ông cụ vẫn ngồi đó, bên bàn cờ bỏ dở, đợi người bạn đã hẹn từ mùa thu năm ngoái.",
+   "voice": {
+    "preset": "Minh Triết"
+   },
+   "segments": [
+    {
+     "text": "Gió thổi. Lá rơi. Ông cụ vẫn ngồi đó, bên bàn cờ bỏ dở, đợi người bạn đã hẹn từ mùa thu năm ngoái.",
+     "spoken": "Gió thổi. Lá rơi. Ông cụ vẫn ngồi đó, bên bàn cờ bỏ dở, đợi người bạn đã hẹn từ mùa thu năm ngoái.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "D03",
+   "kind": "dialogue",
+   "text": "– Mẹ ơi, sao lá cây lại đổi màu hả mẹ?\n– Vì trời trở lạnh đấy con ạ.\n– Thế cây có biết rét không?",
+   "voice": {
+    "preset": "Đức Trí"
+   },
+   "segments": [
+    {
+     "text": "– Mẹ ơi, sao lá cây lại đổi màu hả mẹ?",
+     "spoken": "– Mẹ ơi, sao lá cây lại đổi màu hả mẹ?",
+     "gap_ms": 611,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "– Vì trời trở lạnh đấy con ạ.",
+     "spoken": "– Vì trời trở lạnh đấy con ạ.",
+     "gap_ms": 490,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "– Thế cây có biết rét không?",
+     "spoken": "– Thế cây có biết rét không?",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "D04",
+   "kind": "dialogue",
+   "text": "– Trời ơi! Sao anh lại để cửa mở thế này?\n– Anh quên mất. Xin lỗi em!",
+   "voice": {
+    "preset": "Xuân Vĩnh"
+   },
+   "segments": [
+    {
+     "text": "– Trời ơi! Sao anh lại để cửa mở thế này?",
+     "spoken": "– Trời ơi! Sao anh lại để cửa mở thế này?",
+     "gap_ms": 518,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "– Anh quên mất. Xin lỗi em!",
+     "spoken": "– Anh quên mất. Xin lỗi em!",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "D05",
+   "kind": "dialogue",
+   "text": "– Cái này bao nhiêu tiền một cân hả chị?\n– Em lấy rẻ thôi, chị mua giúp em mở hàng nhé!\n– Bớt chút nữa được không?",
+   "voice": {
+    "preset": "Ngọc Trân"
+   },
+   "segments": [
+    {
+     "text": "– Cái này bao nhiêu tiền một cân hả chị?",
+     "spoken": "– Cái này bao nhiêu tiền một cân hả chị?",
+     "gap_ms": 532,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "– Em lấy rẻ thôi, chị mua giúp em mở hàng nhé!",
+     "spoken": "– Em lấy rẻ thôi, chị mua giúp em mở hàng nhé!",
+     "gap_ms": 490,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "– Bớt chút nữa được không?",
+     "spoken": "– Bớt chút nữa được không?",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "D06",
+   "kind": "dialogue",
+   "text": "– Bác sĩ ơi, cháu nhà tôi có phải nằm viện không?\n– Không cần đâu, chị cho cháu uống nhiều nước và nghỉ ngơi là khỏi.",
+   "voice": {
+    "preset": "Minh Triết"
+   },
+   "segments": [
+    {
+     "text": "– Bác sĩ ơi, cháu nhà tôi có phải nằm viện không?",
+     "spoken": "– Bác sĩ ơi, cháu nhà tôi có phải nằm viện không?",
+     "gap_ms": 649,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "– Không cần đâu, chị cho cháu uống nhiều nước và nghỉ ngơi là khỏi.",
+     "spoken": "– Không cần đâu, chị cho cháu uống nhiều nước và nghỉ ngơi là khỏi.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "D11",
+   "kind": "dialogue",
+   "text": "– Anh định bao giờ thì về quê?\n– Có lẽ cuối tháng, nếu xin được nghỉ phép.\n– Cho em về cùng với được không ạ?",
+   "voice": {
+    "preset": "Đức Trí"
+   },
+   "segments": [
+    {
+     "text": "– Anh định bao giờ thì về quê?",
+     "spoken": "– Anh định bao giờ thì về quê?",
+     "gap_ms": 382,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "– Có lẽ cuối tháng, nếu xin được nghỉ phép.",
+     "spoken": "– Có lẽ cuối tháng, nếu xin được nghỉ phép.",
+     "gap_ms": 579,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "– Cho em về cùng với được không ạ?",
+     "spoken": "– Cho em về cùng với được không ạ?",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "D12",
+   "kind": "dialogue",
+   "text": "– Ủa, sao bữa nay quán đóng cửa vậy ta?\n– Chủ quán đi đám cưới dưới quê rồi chị ơi!",
+   "voice": {
+    "preset": "Xuân Vĩnh"
+   },
+   "segments": [
+    {
+     "text": "– Ủa, sao bữa nay quán đóng cửa vậy ta?",
+     "spoken": "– Ủa, sao bữa nay quán đóng cửa vậy ta?",
+     "gap_ms": 940,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "– Chủ quán đi đám cưới dưới quê rồi chị ơi!",
+     "spoken": "– Chủ quán đi đám cưới dưới quê rồi chị ơi!",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "D13",
+   "kind": "dialogue",
+   "text": "– Thầy ơi, bài này khó quá, em nghĩ mãi không ra!\n– Em thử đọc lại đề xem, có bỏ sót chữ nào không?",
+   "voice": {
+    "preset": "Ngọc Trân"
+   },
+   "segments": [
+    {
+     "text": "– Thầy ơi, bài này khó quá, em nghĩ mãi không ra!",
+     "spoken": "– Thầy ơi, bài này khó quá, em nghĩ mãi không ra!",
+     "gap_ms": 866,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "– Em thử đọc lại đề xem, có bỏ sót chữ nào không?",
+     "spoken": "– Em thử đọc lại đề xem, có bỏ sót chữ nào không?",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "D14",
+   "kind": "dialogue",
+   "text": "Cô hỏi nhỏ: \"Anh còn nhớ em không?\" Anh im lặng hồi lâu, rồi gật đầu: \"Nhớ chứ. Làm sao mà quên được!\"",
+   "voice": {
+    "preset": "Minh Triết"
+   },
+   "segments": [
+    {
+     "text": "Cô hỏi nhỏ: \"Anh còn nhớ em không?\" Anh im lặng hồi lâu, rồi gật đầu: \"Nhớ chứ. Làm sao mà quên được!\"",
+     "spoken": "Cô hỏi nhỏ: \"Anh còn nhớ em không?\" Anh im lặng hồi lâu, rồi gật đầu: \"Nhớ chứ. Làm sao mà quên được!\"",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "L05",
+   "kind": "lesson",
+   "text": "Rễ cây hút nước và muối khoáng từ đất. Lá cây dùng ánh sáng để tạo ra chất dinh dưỡng, đồng thời thải khí ô xi.",
+   "voice": {
+    "preset": "Đức Trí"
+   },
+   "segments": [
+    {
+     "text": "Rễ cây hút nước và muối khoáng từ đất. Lá cây dùng ánh sáng để tạo ra chất dinh dưỡng, đồng thời thải khí ô xi.",
+     "spoken": "Rễ cây hút nước và muối khoáng từ đất. Lá cây dùng ánh sáng để tạo ra chất dinh dưỡng, đồng thời thải khí ô xi.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "L06",
+   "kind": "lesson",
+   "text": "Danh từ chỉ sự vật, động từ chỉ hoạt động, còn tính từ chỉ đặc điểm. Vậy từ \"ngủ\" thuộc loại nào?",
+   "voice": {
+    "preset": "Xuân Vĩnh"
+   },
+   "segments": [
+    {
+     "text": "Danh từ chỉ sự vật, động từ chỉ hoạt động, còn tính từ chỉ đặc điểm. Vậy từ \"ngủ\" thuộc loại nào?",
+     "spoken": "Danh từ chỉ sự vật, động từ chỉ hoạt động, còn tính từ chỉ đặc điểm. Vậy từ \"ngủ\" thuộc loại nào?",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "L07",
+   "kind": "lesson",
+   "text": "Khi kể lại một kỷ niệm, em nên viết theo thứ tự thời gian, và đừng quên nói rõ cảm nghĩ của mình ở cuối bài.",
+   "voice": {
+    "preset": "Ngọc Trân"
+   },
+   "segments": [
+    {
+     "text": "Khi kể lại một kỷ niệm, em nên viết theo thứ tự thời gian, và đừng quên nói rõ cảm nghĩ của mình ở cuối bài.",
+     "spoken": "Khi kể lại một kỷ niệm, em nên viết theo thứ tự thời gian, và đừng quên nói rõ cảm nghĩ của mình ở cuối bài.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "L08",
+   "kind": "lesson",
+   "text": "Trước khi sửa ổ điện, phải ngắt cầu dao, lau khô tay, đi dép cao su và dùng bút thử kiểm tra lại một lần nữa.",
+   "voice": {
+    "preset": "Minh Triết"
+   },
+   "segments": [
+    {
+     "text": "Trước khi sửa ổ điện, phải ngắt cầu dao, lau khô tay, đi dép cao su và dùng bút thử kiểm tra lại một lần nữa.",
+     "spoken": "Trước khi sửa ổ điện, phải ngắt cầu dao, lau khô tay, đi dép cao su và dùng bút thử kiểm tra lại một lần nữa.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "R04",
+   "kind": "recipe",
+   "text": "Trộn đều bột gạo với nước cốt dừa, thêm một nhúm muối, để bột nghỉ nửa tiếng cho bánh mềm và dẻo.",
+   "voice": {
+    "preset": "Đức Trí"
+   },
+   "segments": [
+    {
+     "text": "Trộn đều bột gạo với nước cốt dừa, thêm một nhúm muối, để bột nghỉ nửa tiếng cho bánh mềm và dẻo.",
+     "spoken": "Trộn đều bột gạo với nước cốt dừa, thêm một nhúm muối, để bột nghỉ nửa tiếng cho bánh mềm và dẻo.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "R05",
+   "kind": "recipe",
+   "text": "Muốn trứng hấp mịn, đừng đánh quá mạnh tay. Lọc qua rây, hớt bỏ bọt, đậy khăn lên miệng nồi rồi mới hấp.",
+   "voice": {
+    "preset": "Xuân Vĩnh"
+   },
+   "segments": [
+    {
+     "text": "Muốn trứng hấp mịn, đừng đánh quá mạnh tay. Lọc qua rây, hớt bỏ bọt, đậy khăn lên miệng nồi rồi mới hấp.",
+     "spoken": "Muốn trứng hấp mịn, đừng đánh quá mạnh tay. Lọc qua rây, hớt bỏ bọt, đậy khăn lên miệng nồi rồi mới hấp.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "R06",
+   "kind": "recipe",
+   "text": "Rửa cải thật kỹ, để ráo, xát muối từng bẹ. Hôm sau vắt khô, trộn ớt bột, tỏi, gừng, nén chặt vào hũ.",
+   "voice": {
+    "preset": "Ngọc Trân"
+   },
+   "segments": [
+    {
+     "text": "Rửa cải thật kỹ, để ráo, xát muối từng bẹ. Hôm sau vắt khô, trộn ớt bột, tỏi, gừng, nén chặt vào hũ.",
+     "spoken": "Rửa cải thật kỹ, để ráo, xát muối từng bẹ. Hôm sau vắt khô, trộn ớt bột, tỏi, gừng, nén chặt vào hũ.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "R07",
+   "kind": "recipe",
+   "text": "Ướp 500 g thịt với 2 thìa nước mắm, 1 thìa đường và 3 tép tỏi trong 30 phút.",
+   "ref": "ướp năm trăm [gam|gờ ram|gram] thịt với hai thìa nước mắm một thìa đường và ba tép tỏi trong ba mươi phút",
+   "voice": {
+    "preset": "Minh Triết"
+   },
+   "segments": [
+    {
+     "text": "Ướp 500 g thịt với 2 thìa nước mắm, 1 thìa đường và 3 tép tỏi trong 30 phút.",
+     "spoken": "Ướp 500 g thịt với 2 thìa nước mắm, 1 thìa đường và 3 tép tỏi trong 30 phút.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "H03",
+   "kind": "shop",
+   "text": "Chảo chống dính đáy dày, tay cầm gỗ không nóng, dùng được trên cả bếp từ lẫn bếp ga.",
+   "voice": {
+    "preset": "Đức Trí"
+   },
+   "segments": [
+    {
+     "text": "Chảo chống dính đáy dày, tay cầm gỗ không nóng, dùng được trên cả bếp từ lẫn bếp ga.",
+     "spoken": "Chảo chống dính đáy dày, tay cầm gỗ không nóng, dùng được trên cả bếp từ lẫn bếp ga.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "H04",
+   "kind": "shop",
+   "text": "Nồi cơm điện nhỏ gọn, nấu nhanh, giữ ấm suốt buổi. Bảo hành hai năm, lỗi là đổi ngay, không hỏi lý do.",
+   "voice": {
+    "preset": "Xuân Vĩnh"
+   },
+   "segments": [
+    {
+     "text": "Nồi cơm điện nhỏ gọn, nấu nhanh, giữ ấm suốt buổi. Bảo hành hai năm, lỗi là đổi ngay, không hỏi lý do.",
+     "spoken": "Nồi cơm điện nhỏ gọn, nấu nhanh, giữ ấm suốt buổi. Bảo hành hai năm, lỗi là đổi ngay, không hỏi lý do.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "H05",
+   "kind": "shop",
+   "text": "Giảm 30% cho đơn từ 499.000đ, miễn phí giao hàng nội thành.",
+   "ref": "giảm ba mươi phần trăm cho đơn từ bốn trăm chín mươi chín [nghìn|] đồng miễn phí giao hàng nội thành",
+   "voice": {
+    "preset": "Ngọc Trân"
+   },
+   "segments": [
+    {
+     "text": "Giảm 30% cho đơn từ 499.000đ, miễn phí giao hàng nội thành.",
+     "spoken": "Giảm 30% cho đơn từ 499.000 đồng, miễn phí giao hàng nội thành.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "H06",
+   "kind": "shop",
+   "text": "Nến thơm mùi sả chanh, cháy đều, không khói. Món quà nhỏ xinh cho người bạn thương mến.",
+   "voice": {
+    "preset": "Minh Triết"
+   },
+   "segments": [
+    {
+     "text": "Nến thơm mùi sả chanh, cháy đều, không khói. Món quà nhỏ xinh cho người bạn thương mến.",
+     "spoken": "Nến thơm mùi sả chanh, cháy đều, không khói. Món quà nhỏ xinh cho người bạn thương mến.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "P02",
+   "kind": "names",
+   "text": "Từ Hà Nội đi Lạng Sơn, xe chạy qua Bắc Ninh, Bắc Giang, rồi đến ải Chi Lăng.",
+   "voice": {
+    "preset": "Đức Trí"
+   },
+   "segments": [
+    {
+     "text": "Từ Hà Nội đi Lạng Sơn, xe chạy qua Bắc Ninh, Bắc Giang, rồi đến ải Chi Lăng.",
+     "spoken": "Từ Hà Nội đi Lạng Sơn, xe chạy qua Bắc Ninh, Bắc Giang, rồi đến ải Chi Lăng.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "P03",
+   "kind": "names",
+   "text": "Ông Huỳnh Văn Nghĩa quê ở Sa Đéc, lấy vợ người Rạch Giá, nay mở tiệm vàng ở Cần Thơ.",
+   "voice": {
+    "preset": "Xuân Vĩnh"
+   },
+   "segments": [
+    {
+     "text": "Ông Huỳnh Văn Nghĩa quê ở Sa Đéc, lấy vợ người Rạch Giá, nay mở tiệm vàng ở Cần Thơ.",
+     "spoken": "Ông Huỳnh Văn Nghĩa quê ở Sa Đéc, lấy vợ người Rạch Giá, nay mở tiệm vàng ở Cần Thơ.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "P04",
+   "kind": "names",
+   "text": "Phan Thiết nổi tiếng với nước mắm, Phú Quốc có hồ tiêu, còn Phan Rang thì nắng cháy quanh năm.",
+   "voice": {
+    "preset": "Ngọc Trân"
+   },
+   "segments": [
+    {
+     "text": "Phan Thiết nổi tiếng với nước mắm, Phú Quốc có hồ tiêu, còn Phan Rang thì nắng cháy quanh năm.",
+     "spoken": "Phan Thiết nổi tiếng với nước mắm, Phú Quốc có hồ tiêu, còn Phan Rang thì nắng cháy quanh năm.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "P05",
+   "kind": "names",
+   "text": "Cụ Nguyễn Khuyến được người đời gọi là nhà thơ của làng cảnh Việt Nam, với ba bài thơ thu nổi tiếng.",
+   "voice": {
+    "preset": "Minh Triết"
+   },
+   "segments": [
+    {
+     "text": "Cụ Nguyễn Khuyến được người đời gọi là nhà thơ của làng cảnh Việt Nam, với ba bài thơ thu nổi tiếng.",
+     "spoken": "Cụ Nguyễn Khuyến được người đời gọi là nhà thơ của làng cảnh Việt Nam, với ba bài thơ thu nổi tiếng.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "U01",
+   "kind": "numbers",
+   "text": "Cuộc họp bắt đầu lúc 8h30 ngày 14/3/2026 tại phòng 205.",
+   "ref": "cuộc họp bắt đầu lúc tám giờ ba mươi [phút|] ngày mười bốn tháng ba năm hai nghìn không trăm hai mươi sáu tại phòng [hai trăm linh năm|hai không năm|hai linh năm]",
+   "voice": {
+    "preset": "Đức Trí"
+   },
+   "segments": [
+    {
+     "text": "Cuộc họp bắt đầu lúc 8h30 ngày 14/3/2026 tại phòng 205.",
+     "spoken": "Cuộc họp bắt đầu lúc 8h30 ngày 14 tháng 3 năm 2026 tại phòng 205.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "U02",
+   "kind": "numbers",
+   "text": "Dân số của xã là 12.845 người, tăng 3,7% so với năm 2019.",
+   "ref": "dân số của xã là mười hai nghìn tám trăm bốn mươi lăm người tăng ba phẩy bảy phần trăm so với năm hai nghìn không trăm mười chín",
+   "voice": {
+    "preset": "Xuân Vĩnh"
+   },
+   "segments": [
+    {
+     "text": "Dân số của xã là 12.845 người, tăng 3,7% so với năm 2019.",
+     "spoken": "Dân số của xã là 12.845 người, tăng 3,7% so với năm 2019.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "U03",
+   "kind": "numbers",
+   "text": "Gọi số 0912 345 678 để được tư vấn miễn phí từ thứ 2 đến thứ 7.",
+   "ref": "gọi số không chín [một|mốt] hai ba bốn năm sáu bảy tám để được tư vấn miễn phí từ thứ hai đến thứ bảy",
+   "voice": {
+    "preset": "Ngọc Trân"
+   },
+   "segments": [
+    {
+     "text": "Gọi số 0912 345 678 để được tư vấn miễn phí từ thứ 2 đến thứ 7.",
+     "spoken": "Gọi số 0912 345 678 để được tư vấn miễn phí từ thứ 2 đến thứ 7.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "U04",
+   "kind": "numbers",
+   "text": "Căn nhà rộng 75 m², giá 2,4 tỷ đồng, cách bến xe 500 m.",
+   "ref": "căn nhà rộng bảy mươi lăm mét vuông giá hai phẩy bốn tỷ đồng cách bến xe năm trăm mét",
+   "voice": {
+    "preset": "Minh Triết"
+   },
+   "segments": [
+    {
+     "text": "Căn nhà rộng 75 m², giá 2,4 tỷ đồng, cách bến xe 500 m.",
+     "spoken": "Căn nhà rộng 75 m², giá 2,4 tỷ đồng, cách bến xe 500 m.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "U09",
+   "kind": "numbers",
+   "text": "Vua Lê Thánh Tông lên ngôi vào thế kỷ XV, trị vì 37 năm.",
+   "ref": "vua lê thánh tông lên ngôi vào thế kỷ mười lăm trị vì ba mươi bảy năm",
+   "voice": {
+    "preset": "Đức Trí"
+   },
+   "segments": [
+    {
+     "text": "Vua Lê Thánh Tông lên ngôi vào thế kỷ XV, trị vì 37 năm.",
+     "spoken": "Vua Lê Thánh Tông lên ngôi vào thế kỷ XV, trị vì 37 năm.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "U10",
+   "kind": "numbers",
+   "text": "Nhiệt độ thấp nhất là -2°C, cao nhất 11°C, gió giật cấp 6-7.",
+   "ref": "nhiệt độ thấp nhất là [âm|trừ] hai độ [xê|c|] cao nhất mười một độ [xê|c|] gió giật cấp sáu [đến|] bảy",
+   "voice": {
+    "preset": "Xuân Vĩnh"
+   },
+   "segments": [
+    {
+     "text": "Nhiệt độ thấp nhất là -2°C, cao nhất 11°C, gió giật cấp 6-7.",
+     "spoken": "Nhiệt độ thấp nhất là -2°C, cao nhất 11°C, gió giật cấp 6-7.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "U11",
+   "kind": "numbers",
+   "text": "Mỗi suất gồm 24 chiếc bánh, chia đều cho 8 bàn, tức là mỗi bàn được 3 chiếc.",
+   "ref": "mỗi suất gồm hai mươi [bốn|tư] chiếc bánh chia đều cho tám bàn tức là mỗi bàn được ba chiếc",
+   "voice": {
+    "preset": "Ngọc Trân"
+   },
+   "segments": [
+    {
+     "text": "Mỗi suất gồm 24 chiếc bánh, chia đều cho 8 bàn, tức là mỗi bàn được 3 chiếc.",
+     "spoken": "Mỗi suất gồm 24 chiếc bánh, chia đều cho 8 bàn, tức là mỗi bàn được 3 chiếc.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "U12",
+   "kind": "numbers",
+   "text": "Điều 15, khoản 2 quy định người lao động được nghỉ 12 ngày phép mỗi năm.",
+   "ref": "điều mười lăm khoản hai quy định người lao động được nghỉ mười hai ngày phép mỗi năm",
+   "voice": {
+    "preset": "Minh Triết"
+   },
+   "segments": [
+    {
+     "text": "Điều 15, khoản 2 quy định người lao động được nghỉ 12 ngày phép mỗi năm.",
+     "spoken": "Điều 15, khoản 2 quy định người lao động được nghỉ 12 ngày phép mỗi năm.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "E05",
+   "kind": "english",
+   "text": "Team marketing vừa chốt deadline là thứ sáu, ai cũng than trời.",
+   "ref": "[~team|tim] [~marketing] vừa chốt [~deadline|đét lai] là thứ sáu ai cũng than trời",
+   "voice": {
+    "preset": "Đức Trí"
+   },
+   "segments": [
+    {
+     "text": "Team marketing vừa chốt deadline là thứ sáu, ai cũng than trời.",
+     "spoken": "Team marketing vừa chốt deadline là thứ sáu, ai cũng than trời.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "E06",
+   "kind": "english",
+   "text": "Cô giáo dạy chúng em hát bài Happy Birthday để mừng sinh nhật bạn Lan.",
+   "ref": "cô giáo dạy chúng em hát bài [~happy birthday] để mừng sinh nhật bạn lan",
+   "voice": {
+    "preset": "Xuân Vĩnh"
+   },
+   "segments": [
+    {
+     "text": "Cô giáo dạy chúng em hát bài Happy Birthday để mừng sinh nhật bạn Lan.",
+     "spoken": "Cô giáo dạy chúng em hát bài Happy Birthday để mừng sinh nhật bạn Lan.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "E07",
+   "kind": "english",
+   "text": "Bộ phim Titanic làm cả rạp sụt sùi, dù ai cũng biết trước kết cục.",
+   "ref": "bộ phim [~titanic|ti ta níc] làm cả rạp sụt sùi dù ai cũng biết trước kết cục",
+   "voice": {
+    "preset": "Ngọc Trân"
+   },
+   "segments": [
+    {
+     "text": "Bộ phim Titanic làm cả rạp sụt sùi, dù ai cũng biết trước kết cục.",
+     "spoken": "Bộ phim Titanic làm cả rạp sụt sùi, dù ai cũng biết trước kết cục.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "E08",
+   "kind": "english",
+   "text": "Anh ấy học ngành AI ở London, mỗi năm chỉ về nước một lần.",
+   "ref": "anh ấy học ngành [~ai|ây ai|a i] ở [~london|luân đôn|lơn đơn] mỗi năm chỉ về nước một lần",
+   "voice": {
+    "preset": "Minh Triết"
+   },
+   "segments": [
+    {
+     "text": "Anh ấy học ngành AI ở London, mỗi năm chỉ về nước một lần.",
+     "spoken": "Anh ấy học ngành AI ở London, mỗi năm chỉ về nước một lần.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "W04",
+   "kind": "oneword",
+   "text": "Ngủ.",
+   "voice": {
+    "preset": "Đức Trí"
+   },
+   "segments": [
+    {
+     "text": "Ngủ.",
+     "spoken": "Ngủ.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "W05",
+   "kind": "oneword",
+   "text": "Dừng lại!",
+   "voice": {
+    "preset": "Xuân Vĩnh"
+   },
+   "segments": [
+    {
+     "text": "Dừng lại!",
+     "spoken": "Dừng lại!",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "W06",
+   "kind": "oneword",
+   "text": "Cảm ơn.",
+   "voice": {
+    "preset": "Ngọc Trân"
+   },
+   "segments": [
+    {
+     "text": "Cảm ơn.",
+     "spoken": "Cảm ơn.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "W07",
+   "kind": "oneword",
+   "text": "Phở.",
+   "voice": {
+    "preset": "Minh Triết"
+   },
+   "segments": [
+    {
+     "text": "Phở.",
+     "spoken": "Phở.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "I02",
+   "kind": "list",
+   "text": "1. Rút phích cắm.\n2. Tháo nắp sau.\n3. Lau sạch bụi.\n4. Lắp lại như cũ.",
+   "ref": "[một|] rút phích cắm [hai|] tháo nắp sau [ba|] lau sạch bụi [bốn|] lắp lại như cũ",
+   "voice": {
+    "preset": "Đức Trí"
+   },
+   "segments": [
+    {
+     "text": "1. Rút phích cắm.",
+     "spoken": "1. Rút phích cắm.",
+     "gap_ms": 342,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "2. Tháo nắp sau.",
+     "spoken": "2. Tháo nắp sau.",
+     "gap_ms": 649,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "3. Lau sạch bụi.",
+     "spoken": "3. Lau sạch bụi.",
+     "gap_ms": 562,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "4. Lắp lại như cũ.",
+     "spoken": "4. Lắp lại như cũ.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "I03",
+   "kind": "list",
+   "text": "Thực đơn hôm nay: canh rau ngót, đậu phụ rán, cá kho tộ, cà pháo mắm tôm, chè đỗ đen.",
+   "voice": {
+    "preset": "Xuân Vĩnh"
+   },
+   "segments": [
+    {
+     "text": "Thực đơn hôm nay: canh rau ngót, đậu phụ rán, cá kho tộ, cà pháo mắm tôm, chè đỗ đen.",
+     "spoken": "Thực đơn hôm nay: canh rau ngót, đậu phụ rán, cá kho tộ, cà pháo mắm tôm, chè đỗ đen.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "I04",
+   "kind": "list",
+   "text": "a) Đúng\nb) Sai\nc) Chưa đủ dữ kiện",
+   "ref": "[a|] đúng [b|bê|bờ|] sai [c|xê|cờ|] chưa đủ dữ kiện",
+   "voice": {
+    "preset": "Ngọc Trân"
+   },
+   "segments": [
+    {
+     "text": "a) Đúng",
+     "spoken": "a) Đúng",
+     "gap_ms": 241,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "b) Sai",
+     "spoken": "b) Sai",
+     "gap_ms": 137,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "c) Chưa đủ dữ kiện",
+     "spoken": "c) Chưa đủ dữ kiện",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "I05",
+   "kind": "list",
+   "text": "Hành lý gồm có:\n• áo mưa\n• đèn pin\n• thuốc đau bụng\n• một cuốn sổ nhỏ",
+   "voice": {
+    "preset": "Minh Triết"
+   },
+   "segments": [
+    {
+     "text": "Hành lý gồm có:",
+     "spoken": "Hành lý gồm có:",
+     "gap_ms": 649,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "• áo mưa",
+     "spoken": "• áo mưa",
+     "gap_ms": 562,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "• đèn pin",
+     "spoken": "• đèn pin",
+     "gap_ms": 940,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "• thuốc đau bụng",
+     "spoken": "• thuốc đau bụng",
+     "gap_ms": 446,
+     "speaker": "Người dẫn"
+    },
+    {
+     "text": "• một cuốn sổ nhỏ",
+     "spoken": "• một cuốn sổ nhỏ",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "V03",
+   "kind": "long",
+   "text": "Người đàn ông ấy đi bộ suốt từ bến phà lên tới tận đỉnh dốc mà không hề ngoảnh lại dù chỉ một lần bởi ông biết rõ rằng nếu ngoảnh lại thì ông sẽ chẳng còn đủ can đảm để rời khỏi mảnh đất đã nuôi ông khôn lớn.",
+   "voice": {
+    "preset": "Đức Trí"
+   },
+   "segments": [
+    {
+     "text": "Người đàn ông ấy đi bộ suốt từ bến phà lên tới tận đỉnh dốc mà không hề ngoảnh lại dù chỉ một lần bởi ông biết rõ rằng nếu ngoảnh lại thì ông sẽ chẳng còn đủ can đảm để rời khỏi mảnh đất đã nuôi ông khôn lớn.",
+     "spoken": "Người đàn ông ấy đi bộ suốt từ bến phà lên tới tận đỉnh dốc mà không hề ngoảnh lại dù chỉ một lần bởi ông biết rõ rằng nếu ngoảnh lại thì ông sẽ chẳng còn đủ can đảm để rời khỏi mảnh đất đã nuôi ông khôn lớn.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "V04",
+   "kind": "long",
+   "text": "Nếu bạn định trồng hoa hồng trên sân thượng, hãy chọn chậu đủ rộng, trộn đất với trấu hun và phân bò đã ủ hoai, tưới vào sáng sớm chứ đừng tưới lúc giữa trưa, tỉa bỏ những cành khẳng khiu, và quan trọng nhất là kiên nhẫn, vì phải sau vài tháng bén rễ cây mới chịu ra những nụ đầu tiên.",
+   "voice": {
+    "preset": "Xuân Vĩnh"
+   },
+   "segments": [
+    {
+     "text": "Nếu bạn định trồng hoa hồng trên sân thượng, hãy chọn chậu đủ rộng, trộn đất với trấu hun và phân bò đã ủ hoai, tưới vào sáng sớm chứ đừng tưới lúc giữa trưa, tỉa bỏ những cành khẳng khiu, và quan trọng nhất là kiên nhẫn, vì phải sau vài tháng bén rễ cây mới chịu ra những nụ đầu tiên.",
+     "spoken": "Nếu bạn định trồng hoa hồng trên sân thượng, hãy chọn chậu đủ rộng, trộn đất với trấu hun và phân bò đã ủ hoai, tưới vào sáng sớm chứ đừng tưới lúc giữa trưa, tỉa bỏ những cành khẳng khiu, và quan trọng nhất là kiên nhẫn, vì phải sau vài tháng bén rễ cây mới chịu ra những nụ đầu tiên.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "V05",
+   "kind": "long",
+   "text": "Tôi hỏi anh rằng liệu có khi nào, giữa những chuyến đi dài dằng dặc, qua bao nhiêu tỉnh thành, gặp bao nhiêu gương mặt, anh bỗng muốn dừng hẳn lại, dựng một túp lều nhỏ, trồng dăm luống rau và sống như một người chưa từng biết đến đường xa hay không?",
+   "voice": {
+    "preset": "Ngọc Trân"
+   },
+   "segments": [
+    {
+     "text": "Tôi hỏi anh rằng liệu có khi nào, giữa những chuyến đi dài dằng dặc, qua bao nhiêu tỉnh thành, gặp bao nhiêu gương mặt, anh bỗng muốn dừng hẳn lại, dựng một túp lều nhỏ, trồng dăm luống rau và sống như một người chưa từng biết đến đường xa hay không?",
+     "spoken": "Tôi hỏi anh rằng liệu có khi nào, giữa những chuyến đi dài dằng dặc, qua bao nhiêu tỉnh thành, gặp bao nhiêu gương mặt, anh bỗng muốn dừng hẳn lại, dựng một túp lều nhỏ, trồng dăm luống rau và sống như một người chưa từng biết đến đường xa hay không?",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "V06",
+   "kind": "long",
+   "text": "Hợp đồng này được lập thành hai bản có giá trị pháp lý như nhau, mỗi bên giữ một bản, mọi sửa đổi hoặc bổ sung chỉ có hiệu lực khi được lập thành văn bản và có đầy đủ chữ ký của cả hai bên, trừ những trường hợp bất khả kháng như thiên tai, hỏa hoạn, dịch bệnh.",
+   "voice": {
+    "preset": "Minh Triết"
+   },
+   "segments": [
+    {
+     "text": "Hợp đồng này được lập thành hai bản có giá trị pháp lý như nhau, mỗi bên giữ một bản, mọi sửa đổi hoặc bổ sung chỉ có hiệu lực khi được lập thành văn bản và có đầy đủ chữ ký của cả hai bên, trừ những trường hợp bất khả kháng như thiên tai, hỏa hoạn, dịch bệnh.",
+     "spoken": "Hợp đồng này được lập thành hai bản có giá trị pháp lý như nhau, mỗi bên giữ một bản, mọi sửa đổi hoặc bổ sung chỉ có hiệu lực khi được lập thành văn bản và có đầy đủ chữ ký của cả hai bên, trừ những trường hợp bất khả kháng như thiên tai, hỏa hoạn, dịch bệnh.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "T03",
+   "kind": "pause",
+   "text": "Câu trả lời là [nghỉ 800ms] con cá voi.",
+   "voice": {
+    "preset": "Đức Trí"
+   },
+   "segments": [
+    {
+     "text": "Câu trả lời là [nghỉ 800ms] con cá voi.",
+     "spoken": "Câu trả lời là [nghỉ 800ms] con cá voi.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "T04",
+   "kind": "pause",
+   "text": "Hết phần mở đầu. [nghỉ] Chúng ta sang phần chính.",
+   "voice": {
+    "preset": "Xuân Vĩnh"
+   },
+   "segments": [
+    {
+     "text": "Hết phần mở đầu. [nghỉ] Chúng ta sang phần chính.",
+     "spoken": "Hết phần mở đầu. [nghỉ] Chúng ta sang phần chính.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "T05",
+   "kind": "pause",
+   "text": "Nhắm mắt lại, [nghỉ 0,5s] nghĩ về biển cả, [pause 1 sec] và lắng nghe tiếng sóng vỗ.",
+   "voice": {
+    "preset": "Ngọc Trân"
+   },
+   "segments": [
+    {
+     "text": "Nhắm mắt lại, [nghỉ 0,5s] nghĩ về biển cả, [pause 1 sec] và lắng nghe tiếng sóng vỗ.",
+     "spoken": "Nhắm mắt lại, [nghỉ 0,5s] nghĩ về biển cả, [pause 1 sec] và lắng nghe tiếng sóng vỗ.",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  },
+  {
+   "id": "T06",
+   "kind": "pause",
+   "text": "Ai là thủ phạm? [nghỉ 1250ms] Chính là người quản gia!",
+   "voice": {
+    "preset": "Minh Triết"
+   },
+   "segments": [
+    {
+     "text": "Ai là thủ phạm? [nghỉ 1250ms] Chính là người quản gia!",
+     "spoken": "Ai là thủ phạm? [nghỉ 1250ms] Chính là người quản gia!",
+     "gap_ms": 300,
+     "speaker": "Người dẫn"
+    }
+   ]
+  }
+ ]
+}
