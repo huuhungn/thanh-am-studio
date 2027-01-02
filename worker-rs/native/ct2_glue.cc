@@ -189,7 +189,7 @@ extern "C" int vang_whisper_generate(void* whisper, const void* features, const 
 extern "C" int vang_whisper_align(void* whisper, const void* features, const std::size_t* start, std::size_t start_len,
                                   const std::size_t* tokens, const std::size_t* token_lens, std::size_t texts,
                                   std::size_t num_frames, std::size_t median_filter_width, void* ctx,
-                                  void (*alignment)(void*, const std::int64_t*, std::size_t),
+                                  void (*alignment)(void*, const std::int64_t*, std::size_t, const float*, std::size_t),
                                   vang_ct2_error* error) {
   return guarded(error, [&] {
     std::vector<std::vector<std::size_t>> text_tokens;
@@ -206,7 +206,7 @@ extern "C" int vang_whisper_align(void* whisper, const void* features, const std
         pairs.push_back(p.first);
         pairs.push_back(p.second);
       }
-      alignment(ctx, pairs.data(), result.alignments.size());
+      alignment(ctx, pairs.data(), result.alignments.size(), result.text_token_probs.data(), result.text_token_probs.size());
     }
   });
 }

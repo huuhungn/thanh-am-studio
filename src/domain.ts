@@ -345,8 +345,8 @@ export function titleFrom(text:string):string{
 /** A project name as a file name Windows accepts; 'vang' when nothing is left of it. */
 export const fileName=(name:string)=>[...name.normalize('NFC').replace(/[\\/:*?"<>|\p{Cc}]/gu,' ').replace(/\s+/g,' ').trim()].slice(0,80).join('').replace(/[. ]+$/,'')||'vang';
 export function chapterFileName(order:number,label:string):string{const clean=[...label.normalize('NFC').trim().replace(/\s+/g,'_').replace(/[^\p{L}\p{N}_-]/gu,'')].slice(0,80).join('');return String(order).padStart(3,'0')+(clean?`-${clean}`:'');}
-export function splitTranscript(row:TranscriptSegment):[TranscriptSegment,TranscriptSegment]{const words=row.text.split(/\s+/);if(words.length<2||row.end_ms-row.start_ms<2)throw Error('Cần ít nhất hai từ để chia đoạn');const n=Math.ceil(words.length/2);const mid=Math.round(row.start_ms+(row.end_ms-row.start_ms)*n/words.length);return [{...row,text:words.slice(0,n).join(' '),end_ms:mid},{id:uid(),start_ms:mid,end_ms:row.end_ms,text:words.slice(n).join(' '),...(row.speaker!==undefined&&{speaker:row.speaker})}];}
-export function mergeTranscript(a:TranscriptSegment,b:TranscriptSegment):TranscriptSegment{return {...a,start_ms:Math.min(a.start_ms,b.start_ms),end_ms:Math.max(a.end_ms,b.end_ms),text:a.text+' '+b.text};}
+export function splitTranscript(row:TranscriptSegment):[TranscriptSegment,TranscriptSegment]{const words=row.text.split(/\s+/);if(words.length<2||row.end_ms-row.start_ms<2)throw Error('Cần ít nhất hai từ để chia đoạn');const n=Math.ceil(words.length/2);const mid=Math.round(row.start_ms+(row.end_ms-row.start_ms)*n/words.length);return [{...row,text:words.slice(0,n).join(' '),end_ms:mid},{id:uid(),start_ms:mid,end_ms:row.end_ms,text:words.slice(n).join(' '),...(row.speaker!==undefined&&{speaker:row.speaker}),...(row.doubt&&{doubt:row.doubt})}];}
+export function mergeTranscript(a:TranscriptSegment,b:TranscriptSegment):TranscriptSegment{return {...a,start_ms:Math.min(a.start_ms,b.start_ms),end_ms:Math.max(a.end_ms,b.end_ms),text:a.text+' '+b.text,...((a.doubt||b.doubt)&&{doubt:[...a.doubt??[],...b.doubt??[]]})};}
 export interface Recipe {duration_ms:number;trim_start_ms:number;trim_end_ms:number|null;gap_ms:number;fade_in_ms:number;fade_out_ms:number;gain_db:number}
 export function validateRecipe(c:Recipe):void {const end=c.trim_end_ms??c.duration_ms;if(![c.duration_ms,c.trim_start_ms,end,c.gap_ms,c.fade_in_ms,c.fade_out_ms,c.gain_db].every(Number.isFinite)||c.trim_start_ms<0||end>c.duration_ms||end<=c.trim_start_ms||c.gap_ms<0)throw Error('Điểm cắt và khoảng nghỉ phải nằm trong thời lượng bản đọc');if(c.fade_in_ms<0||c.fade_out_ms<0||c.fade_in_ms+c.fade_out_ms>end-c.trim_start_ms)throw Error('To dần và nhỏ dần dài hơn đoạn');}
 export function clipDuration(c:Recipe):number {validateRecipe(c);return (c.trim_end_ms??c.duration_ms)-c.trim_start_ms+c.gap_ms;}
@@ -377,12 +377,16 @@ export const validRange=(start:number,end:number)=>Number.isFinite(start)&&Numbe
 export function addTranscriptRow(rows:TranscriptSegment[],afterId:string|null):TranscriptSegment[]{const found=rows.findIndex(r=>r.id===afterId),i=found<0?rows.length-1:found,start_ms=rows[i]?.end_ms??0;return [...rows.slice(0,i+1),{id:uid(),start_ms,end_ms:start_ms+1000,text:''},...rows.slice(i+1)];}
 /** A row this long with fewer than SUSPECT_MIN_CPS letters and digits per second is usually Whisper making text up over silence. */
 export const SUSPECT_SILENT_MS=4000,SUSPECT_MIN_CPS=2;
-export type SuspectReason='silence'|'repeat'|'range';
+export type SuspectReason='silence'|'repeat'|'range'|'doubt';
 export const suspectLabel:Record<SuspectReason,{short:string;why:string}>={
  silence:{short:'Gần như im lặng',why:'Đoạn dài nhưng gần như không có chữ. Máy hay bịa chữ hoặc bỏ trống ở chỗ im lặng.'},
  repeat:{short:'Lặp dòng trước',why:'Nội dung giống hệt dòng ngay trước. Máy chép lời hay lặp như vậy.'},
- range:{short:'Sai thời gian',why:'Thời gian kết thúc không lớn hơn thời gian bắt đầu.'}
+ range:{short:'Sai thời gian',why:'Thời gian kết thúc không lớn hơn thời gian bắt đầu.'},
+ doubt:{short:'Chưa chắc',why:'Máy nghe chưa chắc các từ này. Nghe lại để kiểm.'}
 };
+const spoken=(s:string)=>s.normalize('NFC').toLowerCase().match(/[\p{L}\p{N}]+/gu)??[];
+/** The words of a row the machine was unsure of, without those corrected since: a word gone from the text is settled. */
+export function doubtWords(row:TranscriptSegment):string[]{if(!row.doubt?.length)return [];const left=new Set(spoken(row.text));return [...new Set(row.doubt)].filter(w=>{const parts=spoken(w);return parts.length>0&&parts.every(p=>left.has(p));});}
 const repeatKey=(s:string)=>s.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 /** Rows that look like Whisper mistakes, by row id. Only flags them: nothing is changed or removed. Two different speakers saying the same short line is a conversation, not a loop. */
 export function suspiciousRows(rows:TranscriptSegment[]):Map<string,SuspectReason[]>{
@@ -391,6 +395,7 @@ export function suspiciousRows(rows:TranscriptSegment[]):Map<string,SuspectReaso
   const why:SuspectReason[]=[],ms=r.end_ms-r.start_ms,chars=(r.text.match(/[\p{L}\p{N}]/gu)??[]).length;
   if(!(ms>0))why.push('range');else if(ms>=SUSPECT_SILENT_MS&&chars*1000<SUSPECT_MIN_CPS*ms)why.push('silence');
   const key=repeatKey(r.text),prev=rows[i-1];if(key&&key===before&&!(r.speaker!==undefined&&prev?.speaker!==undefined&&r.speaker!==prev.speaker))why.push('repeat');before=key;
+  if(doubtWords(r).length)why.push('doubt');
   if(why.length)out.set(r.id,why);
  });
  return out;

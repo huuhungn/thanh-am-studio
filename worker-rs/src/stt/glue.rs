@@ -156,6 +156,8 @@ pub fn py_strip(s: &str) -> &str {
 }
 
 const PUNCTUATION: &str = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"; // string.punctuation
+/// Frames (10 ms) left after the last row that are too few to hold a word.
+const LEFTOVER: i64 = 20;
 const PREPEND: &str = "\"'\u{201c}\u{bf}([{-"; // transcribe() default prepend_punctuations
 const APPEND: &str = "\"'.\u{3002},\u{ff0c}!\u{ff01}?\u{ff1f}:\u{ff1a}\u{201d})]}\u{3001}"; // append_punctuations
 const SENTENCE_END: &str = ".\u{3002}!\u{ff01}?\u{ff1f}";
@@ -565,9 +567,10 @@ pub struct GenResult {
     pub no_speech_prob: f64,
 }
 
-/// `align`'s (text index, time index) pairs; faster-whisper's word probabilities are not used by the worker.
+/// `align`'s (text index, time index) pairs and the probability of each text token.
 pub struct AlignResult {
     pub alignments: Vec<(i64, i64)>,
+    pub token_probs: Vec<f32>,
 }
 
 /// The engine (CTranslate2 Whisper), the VAD (Silero in production) and optional trace hooks.
@@ -622,6 +625,10 @@ pub struct Word {
     pub start: f64,
     pub end: f64,
     pub text: String,
+    /// The mean probability of its tokens.
+    pub p: f32,
+    /// Marked as doubtful, which only the second hearing does (`join`).
+    pub doubt: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -637,6 +644,7 @@ struct TWord {
     word: String,
     start: Num,
     end: Num,
+    probability: f32,
 }
 
 #[derive(Clone, Debug)]
@@ -660,6 +668,7 @@ struct AlignWord {
     tokens: Vec<u32>,
     start: Num,
     end: Num,
+    probability: f32,
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -760,7 +769,13 @@ impl Transcriber {
                 s.words
                     .unwrap_or_default()
                     .into_iter()
-                    .map(|w| Word { start: offset + w.start.v(), end: offset + w.end.v(), text: w.word })
+                    .map(|w| Word {
+                        start: offset + w.start.v(),
+                        end: offset + w.end.v(),
+                        text: w.word,
+                        p: w.probability,
+                        doubt: false,
+                    })
                     .collect()
             } else {
                 Vec::new()
@@ -840,7 +855,8 @@ impl Transcriber {
             if seek < clip.0 {
                 seek = clip.0;
             }
-            if seek >= clip_end {
+            // Only transcripts: the checker of readings (no chunks) keeps faster-whisper's way.
+            if seek >= clip_end || (!chunks.is_empty() && leftover(seek, clip_end)) {
                 done_clip = true;
                 continue;
             }
@@ -1064,10 +1080,10 @@ impl Transcriber {
                         tokens: word_tokens[k].clone(),
                         start: Num::Np(jump_times[boundaries[k]]),
                         end: Num::Np(jump_times[boundaries[k + 1]]),
+                        probability: mean(result.token_probs.get(boundaries[k]..boundaries[k + 1]).unwrap_or(&[])),
                     })
                     .collect(),
             );
-            // shortcut: word probabilities are not computed; they only feed the hallucination checks, which the worker leaves off.
         }
         Ok(out)
     }
@@ -1120,6 +1136,7 @@ impl Transcriber {
                         word: timing.word.clone(),
                         start: time_offset.add(timing.start).round2(),
                         end: time_offset.add(timing.end).round2(),
+                        probability: timing.probability,
                     });
                 }
                 saved += timing.tokens.len();
@@ -1155,6 +1172,20 @@ impl Transcriber {
         }
         Ok(())
     }
+}
+
+/// The mean of a word's token probabilities; 1 (no doubt) when the engine gave none.
+fn mean(p: &[f32]) -> f32 {
+    if p.is_empty() {
+        1.0
+    } else {
+        p.iter().sum::<f32>() / p.len() as f32
+    }
+}
+
+/// What is left of the recording after the last row holds no word; faster-whisper decodes it all the same and makes one up.
+fn leftover(seek: i64, end: i64) -> bool {
+    seek > 0 && end - seek < LEFTOVER
 }
 
 /// `get_end`: the end of the last word of the last segment with words, else the last segment's end.
@@ -1254,6 +1285,13 @@ mod tests {
             assert_eq!(py_round2(x).to_bits(), py.to_bits(), "round({x:?}, 2)");
             assert_eq!(np_round2(x).to_bits(), np.to_bits(), "np.round({x:?}, 2)");
         }
+    }
+
+    #[test]
+    fn only_a_tail_after_the_last_row_is_left_out() {
+        assert!(leftover(5981, 6000)); // 0.19 s: Whisper answers it with a whole invented sentence
+        assert!(!leftover(5980, 6000));
+        assert!(!leftover(0, 15)); // a recording this short is still heard
     }
 
     #[test]

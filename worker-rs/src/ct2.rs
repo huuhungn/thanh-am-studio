@@ -120,7 +120,7 @@ extern "C" {
         num_frames: usize,
         median_filter_width: usize,
         ctx: *mut c_void,
-        alignment: unsafe extern "C" fn(*mut c_void, *const i64, usize),
+        alignment: unsafe extern "C" fn(*mut c_void, *const i64, usize, *const f32, usize),
         error: *mut Ct2Error,
     ) -> c_int;
     fn vang_whisper_detect_language(
@@ -162,12 +162,17 @@ unsafe extern "C" fn push_sequence(ctx: *mut c_void, ids: *const usize, n: usize
     out.push((ids.iter().map(|&i| i as u32).collect(), f64::from(score)));
 }
 
-unsafe extern "C" fn push_alignment(ctx: *mut c_void, pairs: *const i64, n: usize) {
+unsafe extern "C" fn push_alignment(ctx: *mut c_void, pairs: *const i64, n: usize, probs: *const f32, tokens: usize) {
     // SAFETY: `ctx` is the `Vec<AlignResult>` of `align`, alive and not otherwise borrowed during the call.
     let out = unsafe { &mut *(ctx as *mut Vec<AlignResult>) };
     // SAFETY: the engine passes `n` pairs as 2n readable values.
     let pairs = if n == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(pairs, 2 * n) } };
-    out.push(AlignResult { alignments: pairs.chunks_exact(2).map(|p| (p[0], p[1])).collect() });
+    // SAFETY: and the probability of each of the `tokens` text tokens.
+    let probs = if tokens == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(probs, tokens) } };
+    out.push(AlignResult {
+        alignments: pairs.chunks_exact(2).map(|p| (p[0], p[1])).collect(),
+        token_probs: probs.to_vec(),
+    });
 }
 
 unsafe extern "C" fn push_language(ctx: *mut c_void, token: *const c_char, probability: f32) {

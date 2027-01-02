@@ -538,9 +538,9 @@ class WorkerTests(unittest.TestCase):
     def test_stt_progress_is_linear_in_audio_time(self):
         from types import SimpleNamespace
         from unittest import mock
-        seg = lambda start, end: SimpleNamespace(start=start, end=end, text=' xin chào ')
+        seg = lambda start, end: SimpleNamespace(seek=0, start=start, end=end, text=' xin chào ')
         model = mock.Mock()
-        model.transcribe.return_value = ([seg(0, 10), seg(10, 50), seg(50, 100)], SimpleNamespace(duration=100, language='vi'))
+        model.transcribe.return_value = ([seg(0, 10), seg(10, 50), seg(50, 100)], SimpleNamespace(duration=100, duration_after_vad=100, language='vi'))
         seen = []
         import numpy as np
         with tempfile.TemporaryDirectory() as td, \
@@ -554,14 +554,25 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(result['segments'][0]['text'], 'xin chào')
         self.assertFalse(model.transcribe.call_args.kwargs['word_timestamps'])  # no word-timing cost without speakers
 
+    def test_stt_leaves_out_what_whisper_writes_for_a_tail_too_short_for_a_word(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        seg = lambda seek, text: SimpleNamespace(seek=seek, start=seek / 100, end=seek / 100 + .1, text=text, words=None)
+        model = mock.Mock()
+        rows = lambda last: ([seg(0, 'có'), seg(last, 'Hẹn gặp lại các bạn.')], SimpleNamespace(duration=60, duration_after_vad=50, language='vi'))
+        model.transcribe.side_effect = [rows(4981), rows(4980)]
+        told = lambda: [r['text'] for r in worker.stt_window(model, None, 0, 'vi', False, 60, lambda *a: None)[0]]
+        self.assertEqual(told(), ['có'])
+        self.assertEqual(len(told()), 2)
+
     def test_stt_with_speakers_splits_a_row_where_the_speaker_changes(self):
         from types import SimpleNamespace
         from unittest import mock
         import numpy as np
         w = lambda start, end, text: SimpleNamespace(start=start, end=end, word=text)
-        segment = SimpleNamespace(start=0, end=4, text=' Xin chào. Vâng.', words=[w(0, 1, ' Xin'), w(1, 2, ' chào.'), w(2, 4, ' Vâng.')])
+        segment = SimpleNamespace(seek=0, start=0, end=4, text=' Xin chào. Vâng.', words=[w(0, 1, ' Xin'), w(1, 2, ' chào.'), w(2, 4, ' Vâng.')])
         model = mock.Mock()
-        model.transcribe.return_value = ([segment], SimpleNamespace(duration=4, language='vi'))
+        model.transcribe.return_value = ([segment], SimpleNamespace(duration=4, duration_after_vad=4, language='vi'))
         sherpa = mock.Mock()  # the diarization engine finds speaker 0 until 2 s, then speaker 1
         sherpa.OfflineSpeakerDiarization.return_value.sample_rate = 16000
         sherpa.OfflineSpeakerDiarization.return_value.process.return_value.sort_by_start_time.return_value = [
@@ -576,11 +587,16 @@ class WorkerTests(unittest.TestCase):
                 (Path(td) / name).parent.mkdir(parents=True, exist_ok=True); (Path(td) / name).write_bytes(b'')
             source = Path(td) / 'a.wav'; source.write_bytes(b'x')
             payload = {'model_path': td, 'input_path': str(source), 'diarize_model_path': td}
+            heard_once = worker.stt({'model_path': td, 'input_path': str(source), 'hear_model_path': td}, lambda *a: None)
             result = worker.stt(payload, lambda *a: None)
             worker.stt({**payload, 'num_speakers': 2}, lambda *a: None)
             worker.stt({**payload, 'min_speakers': 2, 'max_speakers': 3}, lambda *a: None)
             sherpa.OfflineSpeakerDiarization.side_effect = RuntimeError('engine failed')
             fallback = worker.stt(payload, lambda *a: None)
+        # Only the native worker hears a recording twice: this one says that it did not.
+        self.assertIn('native worker', heard_once['hear_error'])
+        self.assertEqual(heard_once['segments'], [{'start': 0, 'end': 4, 'text': 'Xin chào. Vâng.'}])
+        self.assertNotIn('hear_error', result)
         self.assertTrue(model.transcribe.call_args.kwargs['word_timestamps'])
         # A known count is sent as min = max, so an automatic result with that many speakers is kept.
         self.assertEqual(calls[:3], [[None, None, None], [None, 2, 2], [None, 2, 3]])
@@ -594,13 +610,13 @@ class WorkerTests(unittest.TestCase):
         from types import SimpleNamespace
         from unittest import mock
         import numpy as np
-        segment = SimpleNamespace(start=0, end=4, text=' Xin chào. Vâng.', words=None)
+        segment = SimpleNamespace(seek=0, start=0, end=4, text=' Xin chào. Vâng.', words=None)
         def segments(with_words):  # faster-whisper 1.2.1 raises mid-generator on CTranslate2's empty alignment
             yield segment
             if with_words:
                 raise IndexError('index 0 is out of bounds for axis 0 with size 0')
         model = mock.Mock()
-        model.transcribe.side_effect = lambda *a, **k: (segments(k['word_timestamps']), SimpleNamespace(duration=4, language='vi'))
+        model.transcribe.side_effect = lambda *a, **k: (segments(k['word_timestamps']), SimpleNamespace(duration=4, duration_after_vad=4, language='vi'))
         sherpa = mock.Mock()
         sherpa.OfflineSpeakerDiarization.return_value.sample_rate = 16000
         sherpa.OfflineSpeakerDiarization.return_value.process.return_value.sort_by_start_time.return_value = [
@@ -615,7 +631,7 @@ class WorkerTests(unittest.TestCase):
             source = Path(td) / 'a.wav'; source.write_bytes(b'x')
             result = worker.stt({'model_path': td, 'input_path': str(source), 'diarize_model_path': td}, lambda *a: None)
             with self.assertRaises(IndexError):  # without speakers nothing asks for word times, so a real error stays one
-                model.transcribe.side_effect = lambda *a, **k: (segments(True), SimpleNamespace(duration=4, language='vi'))
+                model.transcribe.side_effect = lambda *a, **k: (segments(True), SimpleNamespace(duration=4, duration_after_vad=4, language='vi'))
                 worker.stt({'model_path': td, 'input_path': str(source)}, lambda *a: None)
         self.assertEqual([c.kwargs['word_timestamps'] for c in model.transcribe.call_args_list[:2]], [True, False])
         self.assertNotIn('diarize_error', result)

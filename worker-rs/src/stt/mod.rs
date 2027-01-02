@@ -4,6 +4,10 @@
 pub mod decode;
 pub mod diarize;
 pub mod glue;
+#[cfg(any(feature = "ct2", test))]
+pub mod hear;
+#[cfg(any(feature = "ct2", test))]
+pub mod join;
 #[cfg(feature = "ct2")]
 mod op;
 pub mod vad;

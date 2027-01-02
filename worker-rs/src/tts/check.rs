@@ -15,7 +15,7 @@ const SAME_WORD: [(&str, &str, &[&str]); 4] = [
     ("tư", "bốn", &["mươi", "linh", "tháng", "thứ", "quý"]),
 ];
 /// `SAME_ENDING`: the two places of the tone mark (hoà/hòa, uỷ/ủy).
-const SAME_ENDING: [(&str, &str); 15] = [
+pub(crate) const SAME_ENDING: [(&str, &str); 15] = [
     ("oà", "òa"),
     ("oá", "óa"),
     ("oả", "ỏa"),
