@@ -27,11 +27,12 @@ export function keepPlace(project:string,place:Place|null){try{const rest=places
 export function resumeAt(place:Place|null,seg:string|undefined,take:string|undefined,startMs:number,endMs:number):number{return place&&seg===place.seg&&!!take&&take===place.take&&place.ms-startMs>=1500&&endMs-place.ms>=1000?place.ms-startMs:0;}
 // Seconds of work for a second of sound, until this computer has made takes of its own: measured on a PC with 8 cores.
 const CAREFUL_PACE=20,QUICK_PACE=.8,CHARS_PER_S=17;
-/** About how many minutes it takes to read `chars` aloud, by how long the latest takes read the same way took. */
+/** About how many minutes it takes to read `chars` aloud, by how long the latest takes read the same way took. The usual pace counts as 90 s of sound among them,
+ * and a take as four times faster or slower at most, so that no single odd one (a PC that slept meanwhile) sets the time; loading outweighs the reading of a very short one. */
 export function makingMinutes(chars:number,careful:boolean,jobs:Job[]):number{
- let took=0,sound=0;
- for(const {kind,status,result:r} of jobs){if(sound>=120e3)break;if(kind==='tts'&&status==='succeeded'&&(r?.careful===true)===careful&&Number(r?.took_ms)>0&&Number(r?.duration_ms)>0){took+=Number(r!.took_ms);sound+=Number(r!.duration_ms);}}
- return chars/CHARS_PER_S*(sound?took/sound:careful?CAREFUL_PACE:QUICK_PACE)/60;
+ const usual=careful?CAREFUL_PACE:QUICK_PACE;let sound=90e3,took=usual*sound;
+ for(const {kind,status,result:r} of jobs){if(sound>=690e3)break;const ms=Number(r?.duration_ms),t=Number(r?.took_ms);if(kind==='tts'&&status==='succeeded'&&(r?.careful===true)===careful&&t>0&&ms>=5e3){took+=Math.min(Math.max(t,ms*usual/4),ms*usual*4);sound+=ms;}}
+ return chars/CHARS_PER_S*took/sound/60;
 }
 export const spokenMinutes=(m:number)=>{const n=Math.max(1,Math.round(m<30?m:Math.round(m/5)*5));return n<60?`${n} phút`:`${Math.floor(n/60)} giờ${n%60?` ${n%60} phút`:''}`;};
 /** Whole minutes until the rest of the text is made, at the speed so far; null while that is only a guess. */

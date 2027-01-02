@@ -36,8 +36,10 @@ describe('the place in a project',()=>{
 it('judges how long a text takes by the latest takes read the same way, and by a usual pace before there are any',()=>{
  const job=(careful:boolean,took_ms:number,duration_ms=60e3)=>({kind:'tts',status:'succeeded',result:{careful,took_ms,duration_ms}}) as unknown as Job;
  expect(makingMinutes(1020,true,[])).toBe(20);expect(makingMinutes(1020,false,[])).toBeCloseTo(.8);
- expect(makingMinutes(1020,true,[job(false,30e3),job(true,600e3)]),'only the careful takes count').toBe(10);expect(makingMinutes(1020,false,[job(false,30e3),job(true,600e3)])).toBe(.5);
- expect(makingMinutes(1020,true,[job(true,300e3),job(true,300e3),job(true,9e6)]),'two minutes of sound are enough').toBe(5);
+ expect(makingMinutes(1020,true,[job(false,30e3),job(true,600e3)]),'only the careful takes count').toBe(16);expect(makingMinutes(1020,false,[job(false,30e3),job(true,600e3)])).toBeCloseTo(.68);
+ expect(makingMinutes(1020,true,[...Array<Job>(10).fill(job(true,600e3)),job(true,9e6)]),'ten minutes of sound are enough').toBeCloseTo(11.3,1);
+ expect(makingMinutes(1020,true,[job(true,60e3,1e3)]),'a heading says nothing of the pace').toBe(20);
+ expect(makingMinutes(1020,true,[job(true,8*3600e3,10e3)]),'the PC slept while it was made').toBe(26);expect(makingMinutes(1020,true,[job(true,1,10e3)])).toBe(18.5);
  expect(makingMinutes(1020,true,[{...job(true,1),status:'failed'} as Job,{kind:'tts',status:'succeeded',result:{careful:true,duration_ms:5}} as unknown as Job])).toBe(20);
  expect([.2,7.4,42,58,61,130].map(spokenMinutes)).toEqual(['1 phút','7 phút','40 phút','1 giờ','1 giờ','2 giờ 10 phút']);
 });
