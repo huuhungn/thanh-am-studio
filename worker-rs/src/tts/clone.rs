@@ -177,6 +177,13 @@ pub fn py_path(path: &str) -> String {
 pub struct Crop(Result<(Audio, usize, usize)>);
 
 impl Crop {
+    /// A second of mono sound a worker has read.
+    #[cfg(test)]
+    pub fn of(samples: Vec<f32>) -> Self {
+        let end = samples.len();
+        Crop(Ok((Audio { rate: 48_000, channels: 1, samples }, 0, end)))
+    }
+
     /// Whether `error`, met while hearing this, is the fault of the recording: it cannot be read, or nothing of it is left. Anything else (a full
     /// disk, FFmpeg that does not start) would fail with every recording.
     pub fn is_to_blame(&self, error: &WorkerError) -> bool {

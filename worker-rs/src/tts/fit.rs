@@ -1,7 +1,7 @@
 //! `voice_fit`: one voice made of all the recordings of a person. Each is heard in stretches as long as the one a cloned `tts` would
 //! enroll; the speaker embedding of the voice is the mean of those that agree, and the reference codes come from one of them.
 
-use super::clone::{self, py_path, Enroller, Io, Trace, MAX_RECORDINGS};
+use super::clone::{self, py_path, Crop, Enroller, Io, Trace, MAX_RECORDINGS};
 use crate::error::{Result, WorkerError};
 use crate::paths::contained_path;
 use ortffi::{Env, SessionOptions};
@@ -47,7 +47,8 @@ fn median(mut v: Vec<f32>) -> f32 {
 
 /// The direction the unit vectors `all` point to together, and which of them it is the mean of: one that is no more like the rest than
 /// another person would be, or far less like them than they are like each other, is left out. Who the person is says the one most like all
-/// the others: only what sounds like that one can count, so that two people are never blended, however many recordings each has. Of two that
+/// the others: only what sounds like that one can count, so that two people are rarely blended, however many recordings each has. Measured with
+/// pairs of real people: 0 to 14 % of the voices, as some sound as much alike as one person does; of five people 40 to 52 %. Of two that
 /// differ the first one stays.
 fn centre(all: &[Vec<f32>]) -> (Vec<f32>, Vec<bool>) {
     let mean = |used: &[bool]| {
@@ -98,6 +99,44 @@ fn person(parts: &[Part]) -> (Vec<f32>, Vec<bool>) {
     (middle, parts.iter().map(|p| of_them(p) && near.next() == Some(true)).collect())
 }
 
+/// What the stretches of one recording give to the voice, each with the length of its embedding, or why they give nothing. Only what is the
+/// recording's own fault leaves it out; any other error would come with every recording and ends the job.
+fn listen(
+    recording: usize,
+    crops: &[Crop],
+    clean: impl Fn(&Crop) -> Result<Vec<f32>>,
+    embedding: impl Fn(&[f32]) -> Result<Vec<f32>>,
+    step: impl Fn(usize),
+) -> Result<(Vec<(Part, f32)>, Option<&'static str>)> {
+    let (mut parts, mut why) = (Vec::new(), Some("unreadable"));
+    for (j, crop) in crops.iter().enumerate() {
+        step(j);
+        let sound = match clean(crop) {
+            Ok(sound) => sound,
+            Err(e) if crop.is_to_blame(&e) => continue,
+            Err(e) => return Err(e),
+        };
+        // Silence has an embedding of its own, and would pull the voice towards it.
+        if sound.iter().all(|v| v.abs() < 1e-3) {
+            why = why.and(Some("silent"));
+            continue;
+        }
+        let emb = match embedding(&sound) {
+            Ok(emb) => emb,
+            Err(e) if crop.is_to_blame(&e) => continue,
+            Err(e) => return Err(e),
+        };
+        let rank = match crop.problem() {
+            None => 0,
+            Some("quiet") => 1,
+            _ => 2,
+        };
+        why = None;
+        parts.push((Part { recording, emb: unit(&emb), clean: sound, rank }, norm(&emb)));
+    }
+    Ok((parts, why))
+}
+
 /// `voice_fit(payload, output_dir, progress)`: `{"path", "recordings": [{"id", "used", "why"}]}`, `why` a recording is left out being
 /// `unreadable`, `silent` or `other` (not like the rest). The file is a kept enrollment (`clone::remember`) a `tts` reads as `voice_cache`.
 pub fn voice_fit(
@@ -123,33 +162,22 @@ pub fn voice_fit(
     let (mut parts, mut whys): (Vec<Part>, Vec<Option<&str>>) = (Vec::new(), Vec::new());
     for (i, (_, recording)) in all.iter().enumerate() {
         let crops = io.crops(&py_path(recording), (MOST / all.len()).max(1), &trace);
-        let (count, mut why) = (crops.len(), Some("unreadable"));
-        for (j, crop) in crops.iter().enumerate() {
-            let at = (i as f64 + j as f64 / count as f64) / all.len() as f64;
-            progress(0.05 + 0.9 * at, "Listening to the recordings");
-            let clean = match enroller.clean(&io, crop, &trace) {
-                Ok(clean) => clean,
-                Err(e) if crop.is_to_blame(&e) => continue,
-                Err(e) => return Err(e),
-            };
-            // Silence has an embedding of its own, and would pull the voice towards it.
-            if clean.iter().all(|v| v.abs() < 1e-3) {
-                why = why.and(Some("silent"));
-                continue;
-            }
-            let emb = match enroller.embedding(&io, &clean, &trace) {
-                Ok(emb) => emb,
-                Err(e) if crop.is_to_blame(&e) => continue,
-                Err(e) => return Err(e),
-            };
-            let rank = match crop.problem() {
-                None => 0,
-                Some("quiet") => 1,
-                _ => 2,
-            };
-            why = None;
-            parts.push(Part { recording: i, emb: unit(&emb), clean, rank });
-            lengths.push(norm(&emb));
+        let count = crops.len();
+        let (heard, why) = listen(
+            i,
+            &crops,
+            |crop| enroller.clean(&io, crop, &trace),
+            |clean| enroller.embedding(&io, clean, &trace),
+            |j| {
+                progress(
+                    0.05 + 0.9 * (i as f64 + j as f64 / count as f64) / all.len() as f64,
+                    "Listening to the recordings",
+                )
+            },
+        )?;
+        for (part, length) in heard {
+            parts.push(part);
+            lengths.push(length);
         }
         whys.push(why);
     }
@@ -177,6 +205,23 @@ pub fn voice_fit(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_recordings_own_fault_leaves_it_out() {
+        let (crops, sound) = ([Crop::of(vec![0.3; 48_000]), Crop::of(vec![0.3; 48_000])], vec![0.3f32; 4]);
+        let short = || WorkerError::new("WORKER_ERROR", "The cleaned reference is too short for the denoiser.");
+        let full = || WorkerError::py("OSError", "no space left");
+        let emb = |_: &[f32]| Ok(vec![3.0, 4.0]);
+        let (parts, why) = listen(7, &crops, |_| Ok(sound.clone()), emb, |_| ()).unwrap();
+        assert_eq!((parts.len(), parts[0].0.recording, parts[0].1, why), (2, 7, 5.0, None));
+        let (parts, why) = listen(0, &crops, |_| Err(short()), emb, |_| ()).unwrap();
+        assert_eq!((parts.len(), why), (0, Some("unreadable")));
+        let (parts, why) = listen(0, &crops, |_| Ok(vec![0.0; 4]), emb, |_| ()).unwrap();
+        assert_eq!((parts.len(), why), (0, Some("silent")));
+        assert!(listen(0, &crops, |_| Err(full()), emb, |_| ()).is_err_and(|e| e.message.contains("no space")));
+        assert!(listen(0, &crops, |_| Ok(sound.clone()), |_| Err(full()), |_| ())
+            .is_err_and(|e| e.message.contains("no space")));
+    }
 
     /// A unit vector `degrees` away from the first axis, in the plane of the first and the `axis`-th.
     fn at(degrees: f32, axis: usize) -> Vec<f32> {
@@ -212,7 +257,7 @@ mod tests {
     }
 
     #[test]
-    fn two_people_are_never_blended_however_many_recordings_each_has() {
+    fn people_who_do_not_sound_alike_are_not_blended_however_many_recordings_each_has() {
         // recordings of a person 30 degrees around them (0.75 to each other), the people a right angle apart or more
         let of = |who: usize, take: usize| {
             let mut v = vec![0.0; 16];
