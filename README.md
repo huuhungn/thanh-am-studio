@@ -8,12 +8,13 @@ your projects, voices and downloaded models.
 
 ![Vang reading a short story: the word being spoken is marked in yellow, with one play button and one save button below](docs/vang.png)
 
-- **Read.** 25 preset voices, or your own cloned voice, made on the voices page from audio or video files or with the microphone, and carried to another computer as one file. Paste text or open TXT, Word, PDF, EPUB, SRT or VTT (a book keeps its chapters); the word
+- **Read.** 25 preset voices, or your own cloned voice, made on the voices page from up to 20 recordings, files or the microphone, and carried to another computer as one file. Paste text or open TXT, Word, PDF, EPUB, SRT or VTT (a book keeps its chapters); the word
   being read lights up in the text. Save as MP3, WAV, M4A, FLAC, Opus, an M4B audiobook with chapters, or an MP4 video
-  with the words on screen, each lit as it is said (9:16, 16:9 or 1:1).
+  with the words on screen, each lit as it is said (9:16, 16:9 or 1:1). Vang reads each sentence several times and keeps the
+  best reading, or reads once when it has to be quick.
 - **Read anywhere.** Select text in any other application, press `Ctrl+Alt+G`, and Vang reads it. Press it again to stop. Vang can wait beside the clock for it, from the moment Windows starts.
   The key can be changed or turned off in the settings.
-- **Transcribe.** Audio or video to text, with speakers told apart. Save as TXT, SRT or VTT, or have it
+- **Transcribe.** Audio or video to text, with speakers told apart. Vietnamese is heard twice, and the words it is unsure of are marked. Save as TXT, SRT or VTT, or have it
   read back in other voices.
 - **Adjust, when you need to.** One voice per speaker, takes to compare, trim, fades, pauses, a pronunciation
   dictionary, and dubbing at subtitle times over the source video's own background.

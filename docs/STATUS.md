@@ -1628,3 +1628,22 @@ Published on 2026-12-31. The sections "In v2.0.0" and "After v1.0.32" above desc
   same in `script.rs`): both versions of the engine joined the two numbers into one. Amounts that can be a range stay (`Combo 2 - 3 triệu`).
 - The native worker reads with sea-g2p 0.13.1 (#419), which knows Vietnamese brand names; signs, headlines in capitals and English articles that
   0.13.1 reads worse keep the reading of 0.10.0 (`keep_signs`, `normalize`, `keep_article` in `text.rs`). The Python fallback stays at 0.10.0.
+
+## v2.8.0
+
+- A passage is read the careful way by default (`careful` of the tts payload): up to twelve readings per sentence, chosen by viet-asr and
+  PhoWhisper Small together, pack `reading-check`. On 538 passages that no setting was chosen on (5,872 words) the errors per 100 words go from
+  15.91 to 14.60 (wav2vec2) and from 5.96 to 4.68 (ChunkFormer); neither judge is in the app. The first numbers, 15.44 to 12.62, came from the
+  passages the settings were chosen on and flattered it. It takes about 15 s for 1 s of sound (quick way 1 s). Without the pack a passage is read once.
+- The mark "may be misread" is right about three times in four (14 of 19 by wav2vec2), so a take can be called fine.
+- Tried for the readings and left out: best of twelve at a lower temperature, the sentence before as context, zipformer-vi instead of viet-asr, one
+  recogniser alone for the mark, asking PhoWhisper less often. Neither recogniser can tell "pê" from "bê": one P in four is heard as "b" in both ways.
+- Pauses are drawn from a log-normal spread (0.27) measured on 113 minutes of human readings, one genre. The length of the phrase and room tone were
+  measured and left out. The numbers of an old project stay.
+- A voice is made of up to 20 recordings (`voice_fit`): the mean voice print of all and the cleanest windows. Likeness to sound of the person that was never used, 20 recordings against one:
+  +0.049 and +0.044 by two encoders that are not in the app. The gain is in likeness, not in fewer wrong words. Background noise is named (104 of 107 noisy samples found, none of 75 clean ones).
+- A Vietnamese transcript is heard a second time by a Zipformer (pack `zipformer-vi`) and joined with Whisper's (`join.rs`). Word errors on 318 clips scored after
+  the last change: Turbo 26.83 to 10.91, Small 25.47 to 11.43. Made-up words rise (Turbo 1.60 to 3.53), missing ones fall (10.58 to 3.43). No news, noisy or far recordings in that set.
+- Numbers, signs and abbreviations are read by rules of the native worker (`spoken.rs`): Roman numerals, fractions, scores, dates, units, prices per
+  piece, the letter P. Against 2.7.0 on 119,022 corpus lines no line is known that reads worse. The Python fallback does not have these rules.
+- The queue has one order (`clone_preview` in CONTRACT.md): quick jobs, then separations and the making of voices, careful readings last; after ten jobs that were passed over the oldest one goes.
