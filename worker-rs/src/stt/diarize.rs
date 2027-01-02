@@ -4,6 +4,7 @@
 
 use super::glue::{py_strip, Row, Word};
 use serde_json::{json, Value};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// A run of words shorter than this joins a neighbour run (diarize.py MIN_RUN_S).
@@ -196,19 +197,19 @@ pub fn split_rows(rows: &[Row], words: &[Vec<Word>], turns: &[Turn]) -> Vec<Spea
     out
 }
 
-/// `np.save` of a 1-D float32 array (format 1.0, header padded to 64 bytes).
+/// `np.save` of a 1-D float32 array (format 1.0, header padded to 64 bytes), written piece by piece: hours of sound are not held twice.
 pub(super) fn write_npy(path: &Path, audio: &[f32]) -> std::io::Result<()> {
     let mut header = format!("{{'descr': '<f4', 'fortran_order': False, 'shape': ({},), }}", audio.len());
     header.push_str(&" ".repeat((64 - (10 + header.len() + 1) % 64) % 64));
     header.push('\n');
-    let mut bytes = Vec::with_capacity(10 + header.len() + 4 * audio.len());
-    bytes.extend_from_slice(b"\x93NUMPY\x01\x00");
-    bytes.extend_from_slice(&(header.len() as u16).to_le_bytes());
-    bytes.extend_from_slice(header.as_bytes());
+    let mut file = std::io::BufWriter::with_capacity(1 << 16, std::fs::File::create(path)?);
+    file.write_all(b"\x93NUMPY\x01\x00")?;
+    file.write_all(&(header.len() as u16).to_le_bytes())?;
+    file.write_all(header.as_bytes())?;
     for v in audio {
-        bytes.extend_from_slice(&v.to_le_bytes());
+        file.write_all(&v.to_le_bytes())?;
     }
-    std::fs::write(path, bytes)
+    file.flush()
 }
 
 /// `vang-diarize.exe` ships next to the worker exe.
