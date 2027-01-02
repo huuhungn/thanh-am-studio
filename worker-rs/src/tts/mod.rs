@@ -856,8 +856,9 @@ mod tests {
                 || spoken::spoken(&probe) != probe
                 || ours(&probe)
                 || text.split('\n').flat_map(text::split_into_sentences).any(|s| {
-                    // The text on each side of a cue is normalised by itself.
-                    ours(&s) || text::emotion_split(&s).iter().step_by(2).any(|part| ours(part))
+                    // The text on each side of a cue is normalised by itself, and so is a bracket that is no cue.
+                    let said = |(i, part): (usize, &&str)| i % 2 == 0 || text::emotion_tag_token(part).is_none();
+                    ours(&s) || text::emotion_split(&s).iter().enumerate().any(|at| said(at) && ours(at.1))
                 })
             {
                 kept += 1; // the worker's own rules, tested in text.rs: Python reads these sentences otherwise
