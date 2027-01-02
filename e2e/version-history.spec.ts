@@ -1,4 +1,5 @@
 import {test,expect,type Page} from '@playwright/test';
+import {expectHeard,listen} from './heard';
 // An in-memory desktop mock of the version store: save_project and restore_project_version keep the project and bump its revision as the real store does, and every call is logged.
 type V={id:string;state_at:string;reason:'auto'|'before_restore';segments:number;transcript:number;content:[string,string][]};
 const pad=(n:number)=>String(n).padStart(2,'0'),dm=(d:Date)=>`${pad(d.getDate())}/${pad(d.getMonth()+1)}`,hm=(d:Date)=>`${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -65,14 +66,14 @@ test('rows read "Hôm nay | Hôm qua | dd/MM lúc HH:mm · n đoạn · m dòng 
  await expect(rows.nth(2).getByRole('button',{name:`Khôi phục trạng thái lúc ${hm(OLDER)} ngày ${dm(OLDER)}`})).toBeVisible();
 });
 test('restoring saves unsaved edits first, restores at the saved revision, then shows the state, a 6 s status and focus in the first segment; undo history is cleared',async({page})=>{
- await install(page,versions());await openProject(page);
+ await listen(page);await install(page,versions());await openProject(page);
  await edit(page);await expect(page.getByRole('button',{name:'Hoàn tác (Ctrl+Z)'})).toBeEnabled();
  await topbar(page).click();await restoreButtons(page).first().click();
  await expect(dialog(page)).toHaveCount(0);await expect(first(page)).toHaveValue('Bản cũ một.');await expect(first(page)).toBeFocused();
  expect(await calls(page)).toEqual(['save','saved','restore:6']);
  await expect(page.getByRole('button',{name:'Đã lưu'})).toBeVisible();
  const status=page.getByRole('status').filter({hasText:'Đã khôi phục trạng thái lúc'});
- await expect(status).toHaveText(`Đã khôi phục trạng thái lúc ${hm(OLD)}. Trạng thái trước đó được lưu thành phiên bản “Trước khi khôi phục”.`);
+ await expect(status).toHaveText(`Đã khôi phục trạng thái lúc ${hm(OLD)}. Trạng thái trước đó được lưu thành phiên bản “Trước khi khôi phục”.`);await expectHeard(page,'Đã khôi phục trạng thái lúc');
  await expect(page.getByRole('button',{name:'Hoàn tác (Ctrl+Z)'})).toBeDisabled();
  await page.keyboard.press('Control+z');await expect(first(page)).toHaveValue('Bản cũ một.');await expect(page.getByRole('button',{name:'Đã lưu'})).toBeVisible();
  await expect(status).toHaveCount(0,{timeout:9000});

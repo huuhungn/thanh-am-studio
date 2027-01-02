@@ -1,5 +1,6 @@
 import {test,expect} from '@playwright/test';
 import type {Page} from '@playwright/test';
+import {expectHeard,listen} from './heard';
 // Round 1.0.26 S3a: "Hàng đợi" in the top bar opens the queue as a drawer, never as a page: a column beside the page above 1200 px, an overlay over its right side at 1200 px
 // and below, which closes when focus or a pointer press goes outside it. Escape inside the drawer closes it and gives focus back to the button; Escape elsewhere leaves it open.
 // The chapter notice ("Đang làm N tệp, mỗi chương một tệp…") clears when the drawer opens, its "Mở hàng đợi" opens the drawer, a repeat is a new status element (read again),
@@ -37,7 +38,7 @@ const enqueued=(page:Page)=>page.evaluate(()=>(window as any).__calls.filter((c:
 const box=async(page:Page,selector:string)=>(await page.locator(selector).boundingBox())!;
 const perChapter=async(page:Page)=>{await page.getByRole('button',{name:'Tùy chọn lưu',exact:true}).click();await page.getByRole('checkbox',{name:'Mỗi chương một tệp'}).check();};
 const exportAudio=(page:Page)=>page.getByRole('button',{name:'Lưu âm thanh',exact:true});
-const notice=(page:Page)=>page.getByRole('status').filter({hasText:'Đang làm 2 tệp, mỗi chương một tệp. Xong thì lưu trong Hàng đợi.'});
+const notice=(page:Page)=>page.locator('.alert.notice').filter({hasText:'Đang làm 2 tệp, mỗi chương một tệp. Xong thì lưu trong Hàng đợi.'});
 
 test('Hàng đợi opens the drawer beside the current page; Escape inside closes it; Escape elsewhere does not',async({page})=>{
  await open(page);const button=queueButton(page),drawer=drawerOf(page);
@@ -90,12 +91,12 @@ test('the drawer is not modal: nothing goes inert, its controls show the focus r
  expect(await drawer.evaluate(d=>getComputedStyle(d).animationName)).toBe('none');
 });
 
-test('the chapter notice: a repeat is a new status element, "Mở hàng đợi" opens the drawer and clears it, and closing the drawer does not bring it back',async({page})=>{
- await open(page);await perChapter(page);
+test('the chapter notice: a repeat is a new element and is said again, "Mở hàng đợi" opens the drawer and clears it, and closing the drawer does not bring it back',async({page})=>{
+ await listen(page);await open(page);await perChapter(page);
  await exportAudio(page).click();await expect(notice(page)).toBeVisible();await expect.poll(()=>enqueued(page)).toBe(2);
  const first=await notice(page).elementHandle();await expect(exportAudio(page)).toBeEnabled();
  await exportAudio(page).click();await expect.poll(()=>enqueued(page)).toBe(4);
- await expect(notice(page)).toBeVisible();expect(await first!.evaluate(e=>e.isConnected),'the repeated notice is a new element, so a screen reader reads it again').toBe(false);
+ await expect(notice(page)).toBeVisible();expect(await first!.evaluate(e=>e.isConnected),'the repeated notice is a new element, so a screen reader reads it again').toBe(false);await expectHeard(page,'Đang làm 2 tệp, mỗi chương một tệp.',2);
  await notice(page).getByRole('button',{name:'Mở hàng đợi',exact:true}).click();
  await expect(drawerOf(page)).toBeVisible();await expect(drawerOf(page)).toBeFocused();await expect(notice(page)).toHaveCount(0);await expect(current(page)).toHaveAccessibleName('Đọc');
  await page.keyboard.press('Escape');await expect(drawerOf(page)).toBeHidden();await expect(notice(page)).toHaveCount(0);

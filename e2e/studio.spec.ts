@@ -73,7 +73,7 @@ test('project dictionary imports a semicolon CSV in one undo step and exports it
  await page.goto('/');await write(page,'Một câu.');await page.getByText('Từ điển phát âm',{exact:true}).click();await expect(page.getByRole('button',{name:'Lưu CSV'})).toBeDisabled();
  const chooser=page.waitForEvent('filechooser');await page.getByRole('button',{name:'Nhập CSV'}).click();
  await (await chooser).setFiles({name:'tu-dien.csv',mimeType:'text/csv',buffer:Buffer.from('\uFEFFTừ gốc;Cách đọc\r\nTP.HCM;Thành phố Hồ Chí Minh\r\n"AI; ML";trí tuệ nhân tạo\r\nchỉ một cột\r\n')});
- await expect(page.getByText('Đã nhập CSV: thêm 2, cập nhật 0, bỏ qua 1 dòng không hợp lệ (dòng 4).',{exact:false})).toBeVisible();await expect(page.getByText('TP.HCM → Thành phố Hồ Chí Minh')).toBeVisible();
+ await expect(page.getByRole('main').getByText('Đã nhập CSV: thêm 2, cập nhật 0, bỏ qua 1 dòng không hợp lệ (dòng 4).',{exact:false})).toBeVisible();await expect(page.getByText('TP.HCM → Thành phố Hồ Chí Minh')).toBeVisible();
  const download=page.waitForEvent('download');await page.getByRole('button',{name:'Lưu CSV'}).click();
  expect(readFileSync(await (await download).path(),'utf8')).toBe('\uFEFFTừ gốc,Cách đọc\r\nTP.HCM,Thành phố Hồ Chí Minh\r\n"AI; ML",trí tuệ nhân tạo\r\n');
  await page.keyboard.press('Control+z');await expect(page.getByText('TP.HCM → Thành phố Hồ Chí Minh')).toHaveCount(0);await expect(page.getByText('AI; ML → trí tuệ nhân tạo')).toHaveCount(0);
@@ -86,7 +86,7 @@ test('speaker panel summarizes diarized rows and merges one speaker into another
  const panel=page.getByRole('group',{name:'Người nói'});await expect(panel).toContainText('Người 1');await expect(panel).toContainText('2 dòng · 5 giây');await expect(panel).toContainText('Người 3');
  await expect(page.getByRole('button',{name:'Nghe mẫu Người 1 (cần tệp gốc)'})).toBeDisabled();
  await page.getByRole('combobox',{name:'Gộp Người 3 vào'}).selectOption('Người 1');await page.getByRole('button',{name:'Gộp Người 3 vào Người 1'}).click();
- await expect(page.getByText('Đã gộp 2 dòng của Người 3 vào Người 1.',{exact:false})).toBeVisible();await expect(page.getByRole('combobox',{name:'Gộp Người 3 vào'})).toHaveCount(0);
+ await expect(page.getByRole('main').getByText('Đã gộp 2 dòng của Người 3 vào Người 1.',{exact:false})).toBeVisible();await expect(page.getByRole('combobox',{name:'Gộp Người 3 vào'})).toHaveCount(0);
  await expect(panel).toContainText('4 dòng · 9 giây');
  const chips=page.getByRole('combobox',{name:/^Người nói tại/});await expect(chips.nth(2)).toHaveValue('0');await expect(chips.nth(4)).toHaveValue('0');
  await page.keyboard.press('Control+z');await expect(chips.nth(2)).toHaveValue('2');await expect(page.getByRole('combobox',{name:'Gộp Người 3 vào'})).toBeVisible();

@@ -1,4 +1,5 @@
 import {test,expect,type Page} from '@playwright/test';
+import {expectHeard,listen} from './heard';
 // One voice as a file: saved from the voices page, and opened there into the form of a new voice. Tauri is mocked; `import_voice` answers what the test put in `__voiceFile`.
 const mock=()=>{
  const w=window as any,calls:any[]=[],callbacks:any[]=[];w.isTauri=true;w.__calls=calls;w.__listeners={};
@@ -35,17 +36,18 @@ const file=(name:string,...ids:string[])=>({name,recordings:ids.map(id=>({id,pat
 const answer=(page:Page,yes:boolean)=>new Promise<string>(r=>page.once('dialog',async d=>{r(d.message());await (yes?d.accept():d.dismiss());}));
 
 test('a voice of one\'s own is saved as a file, with a word about whom to give it to',async({page})=>{
- await voices(page);await button(page,/^An/).click();await expect(button(page,'Lưu ra tệp'),'a built-in voice is on every computer').toHaveCount(0);
+ await listen(page);await voices(page);await button(page,/^An/).click();await expect(button(page,'Lưu ra tệp'),'a built-in voice is on every computer').toHaveCount(0);
  await own(page);const save=button(page,'Lưu ra tệp');await save.focus();await page.keyboard.press('Enter');
  await expect.poll(()=>calls(page,'export_voice')).toEqual([{id:'own1',path:'D:\\usb\\Mẹ kể chuyện.vangvoice'}]);
  expect(await calls(page,'plugin:dialog|save')).toMatchObject([{options:{defaultPath:'Mẹ kể chuyện.vangvoice',filters:[{extensions:['vangvoice']}]}}]);
- await expect(page.getByText('Đã lưu Mẹ kể chuyện.vangvoice')).toBeVisible();await expect(page.getByText('Chỉ đưa cho người bạn tin.')).toBeVisible();
- await button(page,'Chép lời').click();await expect(page.getByText('Chỉ đưa cho người bạn tin.'),'it was said where it was done').toHaveCount(0);
+ await expect(page.getByRole('main').getByText('Đã lưu Mẹ kể chuyện.vangvoice')).toBeVisible();await expect(page.getByRole('main').getByText('Chỉ đưa cho người bạn tin.')).toBeVisible();
+ await expectHeard(page,'Đã lưu Mẹ kể chuyện.vangvoice');await expectHeard(page,'Chỉ đưa cho người bạn tin.');
+ await button(page,'Chép lời').click();await expect(page.getByRole('main').getByText('Chỉ đưa cho người bạn tin.'),'it was said where it was done').toHaveCount(0);
 });
 test('a cancelled or failed save says nothing of a saved file',async({page})=>{
  await voices(page);await own(page);await set(page,{__save:null});await button(page,'Lưu ra tệp').click();await expect(button(page,'Lưu ra tệp')).toBeEnabled();expect(await calls(page,'export_voice')).toEqual([]);
  await set(page,{__save:'D:\\x.vangvoice',__refuse:'VOICE_FILE_TOO_LARGE'});await button(page,'Lưu ra tệp').click();await expect(page.getByRole('alert')).toContainText('vượt 500 MB');
- await expect(page.getByText(/^Đã lưu/)).toHaveCount(0);await expect(page.getByText('Chỉ đưa cho người bạn tin.')).toHaveCount(0);
+ await expect(page.getByText(/^Đã lưu/)).toHaveCount(0);await expect(page.getByRole('main').getByText('Chỉ đưa cho người bạn tin.')).toHaveCount(0);
 });
 test('a voice file fills the form and only the user saves it, by keyboard alone',async({page})=>{
  await voices(page);await button(page,'Mở tệp giọng').focus();await page.keyboard.press('Enter');
@@ -54,7 +56,7 @@ test('a voice file fills the form and only the user saves it, by keyboard alone'
  await expect(consent(page)).not.toBeChecked();await expect(button(page,'Thêm giọng')).toHaveAttribute('aria-disabled','true');await button(page,'Thêm giọng').focus();await page.keyboard.press('Enter');expect(await calls(page,'save_voice')).toEqual([]);
  await consent(page).focus();await page.keyboard.press('Space');await button(page,'Thêm giọng').focus();await page.keyboard.press('Enter');
  await expect.poll(()=>calls(page,'save_voice')).toEqual([{voice:{id:expect.any(String),name:'Giọng bà',kind:'reference',engine_voice_id:null,reference_asset_id:'b1',more_asset_ids:['b2'],consent:true}}]);
- await expect(page.getByText('Đã thêm giọng Giọng bà.')).toBeVisible();
+ await expect(page.getByRole('main').getByText('Đã thêm giọng Giọng bà.')).toBeVisible();
 });
 test('a voice file dropped on any page opens the same form, one at a time',async({page})=>{
  await voices(page);await button(page,'Chép lời').click();await drop(page,'C:\\a.vangvoice','C:\\b.vangvoice');await expect(page.getByRole('alert')).toContainText('Mỗi lần chỉ mở được một tệp giọng.');expect(await calls(page,'import_voice')).toEqual([]);
@@ -63,9 +65,9 @@ test('a voice file dropped on any page opens the same form, one at a time',async
  expect(await calls(page,'enqueue_job'),'cleaned like any sample, not transcribed').toMatchObject([{kind:'clone_preview',payload:{asset_id:'b1'}}]);
 });
 test('a voice that is there already is named and no form opens; a damaged or newer file says so',async({page})=>{
- await voices(page);const voice={id:'own1',name:'Mẹ: kể/chuyện',kind:'reference',reference_asset_id:'a9',consent:true,engine_voice_id:null};
+ await listen(page);await voices(page);const voice={id:'own1',name:'Mẹ: kể/chuyện',kind:'reference',reference_asset_id:'a9',consent:true,engine_voice_id:null};
  for(const [restored,said] of [[false,'Giọng này đã có trong Vang, tên là “Mẹ: kể/chuyện”.'],[true,'Đã lấy lại bản ghi âm của giọng “Mẹ: kể/chuyện” từ tệp này.']] as const){await set(page,{__voiceFile:{voice,restored}});
-  await button(page,'Mở tệp giọng').click();await expect(page.getByText(said)).toBeVisible();await expect(maker(page)).toHaveCount(0);}
+  await button(page,'Mở tệp giọng').click();await expect(page.getByRole('main').getByText(said)).toBeVisible();await expectHeard(page,said);await expect(maker(page)).toHaveCount(0);}
  for(const [code,said] of [['INVALID_VOICE_FILE','tệp đã hỏng hoặc không phải tệp giọng của Vang'],['VOICE_FILE_NEWER','do một bản Vang mới hơn tạo ra'],
   ['There is not enough space on the disk. (os error 112)','Ổ đĩa đã đầy. Hãy dọn bớt rồi thử lại.'],['i/o error: There is not enough space on the disk. (os error 112)','Ổ đĩa đã đầy.'],['The system cannot find the file specified. (os error 2)','Không tìm thấy tệp hoặc thư mục'],['The system cannot find the path specified. (os error 3)','ổ đĩa đã được rút ra'],['The device is not ready. (os error 21)','ổ đĩa đã được rút ra']]){
   await set(page,{__refuse:code});await button(page,'Mở tệp giọng').click();await expect(page.getByRole('alert')).toContainText(said);await expect(maker(page)).toHaveCount(0);}

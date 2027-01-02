@@ -1,5 +1,6 @@
 import {test,expect,type Page} from '@playwright/test';
-// Round 1.0.30 A1: a notice or saved-file banner that repeats with the same text mounts a fresh status node, so a screen reader reads it again.
+import {expectHeard,listen} from './heard';
+// Round 1.0.30 A1: a notice or saved-file banner that repeats with the same text is a fresh element and is said again.
 // Tauri is mocked as in busy-generate.spec.ts.
 const mock=()=>{
  const w=window as any;w.isTauri=true;
@@ -20,17 +21,17 @@ const open=async(page:Page)=>{
 };
 const mark=(banner:import('@playwright/test').Locator)=>banner.evaluate(el=>el.setAttribute('data-first','1'));
 
-test('turning the transcript into segments twice shows the same notice in a new status element the second time',async({page})=>{
- await open(page);
+test('turning the transcript into segments twice shows the same notice and says it again the second time',async({page})=>{
+ await listen(page);await open(page);
  const read=async()=>{await page.getByRole('button',{name:'Chép lời',exact:true}).click();await page.getByRole('button',{name:'Đọc bản này'}).click();},banner=page.locator('.alert.notice',{hasText:'Đã thêm 1 đoạn, mỗi người nói là một nhân vật.'});
  await read();await expect(page.locator('article.segment')).toHaveCount(2);await expect(banner).toHaveCount(1);await mark(banner);
  await read();await expect(page.locator('article.segment')).toHaveCount(3);
- await expect(banner).toHaveCount(1);await expect(banner).not.toHaveAttribute('data-first','1');await expect(banner).toHaveAttribute('role','status');
+ await expect(banner).toHaveCount(1);await expect(banner).not.toHaveAttribute('data-first','1');await expectHeard(page,'Đã thêm 1 đoạn, mỗi người nói là một nhân vật.',2);
 });
 
-test('a file saved twice under the same name shows the saved banner in a new status element the second time',async({page})=>{
- await open(page);
+test('a file saved twice under the same name shows the saved banner and says it again the second time',async({page})=>{
+ await listen(page);await open(page);
  const saved=()=>page.evaluate(()=>window.dispatchEvent(new CustomEvent('vang-saved',{detail:'C:/Xuất/bản-xuất.wav'}))),banner=page.locator('.alert.notice',{hasText:'Đã lưu bản-xuất.wav'});
  await saved();await expect(banner).toHaveCount(1);await mark(banner);
- await saved();await expect(banner).toHaveCount(1);await expect(banner).not.toHaveAttribute('data-first','1');
+ await saved();await expect(banner).toHaveCount(1);await expect(banner).not.toHaveAttribute('data-first','1');await expectHeard(page,'Đã lưu bản-xuất.wav',2);
 });
