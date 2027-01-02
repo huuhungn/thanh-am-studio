@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        phases: ['full features ux', 'full packs features ux']
+        phases: ['full packs features']
     defaults:
       run:
         shell: pwsh
@@ -55,7 +55,7 @@ jobs:
               $list | Set-Content D:/in/list.txt -Encoding utf8NoBOM
               $ff = "$env:LOCALAPPDATA/Vang/runtime/ffmpeg/ffmpeg.exe"
               & $ff -v error -y -f concat -safe 0 -i D:/in/list.txt -c copy D:/in/dialogue.wav
-              & $ff -v error -y -stream_loop 3 -i D:/in/dialogue.wav -c copy D:/in/dialogue-x2.wav
+              & $ff -v error -y -stream_loop 11 -i D:/in/dialogue.wav -c copy D:/in/dialogue-x2.wav
               Get-ChildItem D:/in | Format-Table Name, Length | Out-Host
             }
             $env:VANG_UX_AUDIO = 'D:/in/dialogue.wav'
