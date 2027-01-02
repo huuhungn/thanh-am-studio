@@ -3,6 +3,7 @@
   "Bấm là nghe ngay: trên máy thử, câu đầu phát ra sau khoảng nửa giây thay vì 2,5 giây hoặc lâu hơn, kể cả lúc máy đang bận. Phím đọc ở ứng dụng khác cũng nhanh như vậy sau khi lấy được chữ. Vang giữ sẵn giọng đọc trong bộ nhớ (khoảng 1,3 GB) trên máy từ 16 GB RAM; bật hoặc tắt trong Cài đặt.",
   "Mang giọng của bạn sang máy khác: lưu giọng ra một tệp, rồi mở tệp đó trong Vang ở máy kia.",
   "Khi tạo giọng, Vang báo ngay nếu bản thu quá nhỏ, bị rè vì quá to hoặc quá ngắn, và chỉ cách thu lại. Có nhiều bản thu thì Vang đọc theo bản tốt.",
+  "Đọc đúng hơn các tên quen thuộc như Zalo, MoMo, Viettel, VNPay, Vietcombank, TPBank, MISA, và không còn đọc dấu cộng ở đầu mỗi dòng danh sách.",
   "Mở sách EPUB thì bài và sách nói mang đúng tên cuốn sách. Mở được cả PDF có tên tác giả bị hỏng và bản thu ghi sai độ dài."
  ]},
  {"version": "2.6.0", "date": "2027-01-01", "changes": [
