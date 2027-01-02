@@ -64,7 +64,7 @@ fn setup(rust:Value,python:Value)->Env{
 }
 impl Env{
  fn log(&self)->Vec<Value>{fs::read_to_string(self.store.root.join("worker-fallbacks.jsonl")).unwrap_or_default().lines().map(|l|serde_json::from_str(l).unwrap()).collect()}
- fn calls(&self,role:&str)->Vec<Value>{let f=self.dir.path().join("res").join(if role=="python"{"runtime/python"}else{"worker"}).join("calls.jsonl");fs::read_to_string(f).unwrap_or_default().lines().map(|l|serde_json::from_str(l).unwrap()).collect()}
+ fn calls(&self,role:&str)->Vec<Value>{let f=self.dir.path().join("res").join(if role=="python"{"runtime/python"}else{"worker"}).join("calls.jsonl");fs::read_to_string(f).unwrap_or_default().split_inclusive('\n').filter(|l|l.ends_with('\n')).map(|l|serde_json::from_str(l).unwrap()).collect()} // a line may still be half written
  fn download(&self)->(Value,Result<(),String>){let j=self.store.enqueue("model_download",None,json!({"model_id":"whisper-small"})).unwrap();let job=self.store.claim_next().unwrap().unwrap();let r=self.rt.execute(&self.store,&[job]);let id=j["id"].as_str().unwrap();if let Err(e)=&r{self.store.fail(id,e).unwrap()} // the queue loop does this for an Err
   (self.store.job(id).unwrap(),r)}
  fn tts(&self,n:usize)->(Vec<Value>,Result<(),String>){
