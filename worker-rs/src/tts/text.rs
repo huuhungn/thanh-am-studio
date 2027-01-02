@@ -315,48 +315,75 @@ fn is_english(line: &str) -> bool {
 
 /// Since 0.13 the "_" of an emphasis is stripped, and its words count like any other: one in capitals is spelled out ("_SALE_ 50%"), and one
 /// without an accent can make the line an English one, numbers included ("_Hotline_: 1900 1234 mua ngay"). Behind a "_" of its own a word is
-/// read as in 0.10. Not a word in capitals without a vowel ("__CTKM THÁNG 5__"), where spelling is right, not a file name, and
-/// not an abbreviation ("_UBND_") or a brand that gets a Vietnamese reading.
+/// read as in 0.10. Not a part of an address or a file name, and not what is read better now: a unit, an abbreviation ("_UBND_"), letters
+/// without a vowel ("dùng _GFDL_") or a brand. In a headline in capitals those would have the other words spelled out, so the unit and the
+/// abbreviation are written in full there. In "_Combo 2_ - 99k" the dash is not a range.
 fn keep_words(text: &str) -> Cow<'_, str> {
-    static P: OnceLock<[Regex; 4]> = OnceLock::new();
+    static P: OnceLock<[Regex; 3]> = OnceLock::new();
     if !text.contains('_') {
         return Cow::Borrowed(text);
     }
-    let [emphasis, file, first, last] = P.get_or_init(|| {
+    let [emphasis, glued_before, glued_after] = P.get_or_init(|| {
         [
-            r"(?is)<en>.*?</en>|\b_{1,3}([^\s_](?:[^_\n]*?[^\s_])?)_{1,3}\b",
-            r"^[.@/\\][A-Za-z0-9]",                                // "__init__.py"
-            r"^[A-Za-z][A-Za-z-]*[A-Za-z](?:\.?(?:\s|$)|[:,;!?])", // not "_shop@a.vn_"
-            r"\s[A-Za-z][A-Za-z-]*[A-Za-z]$",
+            r"(?is)<en>.*?</en>|\b_{1,3}([^\s_](?:[^_\n]*?[^\s_])?)_{1,3}\b(\s+[-–—]\s+)?",
+            r"[\p{L}\p{N}][.@]?$",   // "_shop@a.vn_"
+            r"^_*[.@]?[\p{L}\p{N}]", // "__init__.py"
         ]
         .map(|rule| Regex::new(rule).unwrap())
     });
     emphasis.replace_all(text, |c: &regex::Captures| {
-        let Some(body) = c.get(1).map(|m| m.as_str()) else {
+        let Some(body) = c.get(1) else {
             return c[0].to_string();
         };
+        let (body, at) = (body.as_str(), body.start());
+        let no_letter = |c: char| !c.is_alphabetic() && c != '-';
+        let (first, last) = (body.split(no_letter).next().unwrap(), body.rsplit(no_letter).next().unwrap());
         let brand = |name: &str| BRAND_NAMES_VI.contains_key(&name.to_lowercase());
-        let mark = |w: &regex::Captures| {
-            let word = w[0].trim_matches(|c: char| !c.is_ascii_alphabetic());
-            let at = c.get(0).unwrap().start();
-            let line = || sentence_rule().find_iter(text).find(|s| s.end() > at).map_or("", |s| s.as_str());
-            if !word.contains(|c: char| c.is_ascii_lowercase() || "AEIOUY".contains(c))
-                || VI_ABBREV.replacement(word).is_some()
-                || (brand(word) || brand(body)) && !is_english(line())
-            {
-                return w[0].to_string();
+        let line = || sentence_rule().find_iter(text).find(|s| s.end() > at).map_or("", |s| s.as_str());
+        let digit = |c: char| c.is_ascii_digit();
+        let mut words = body.to_string();
+        let mut mark = |word: &str, start: usize| {
+            let (before, after) = (&body[..start], &text[at + start + word.len()..]);
+            if word.chars().count() < 2 || glued_before.is_match(before) || glued_after.is_match(after) {
+                return;
             }
-            let marked = match word.rsplit_once('-') {
-                Some((start, end)) => format!("_{start}-_{end}"), // "_PRE-ORDER_"
-                None => format!("_{word}"),
+            let capitals = !line().contains(char::is_lowercase);
+            let full = if before.trim_end().ends_with(digit) {
+                MEASUREMENT_KEY_VI.get(word.to_lowercase().as_str()).copied()
+            } else {
+                None
             };
-            w[0].replacen(word, &marked, 1)
+            if let Some(full) = full.or_else(|| VI_ABBREV.replacement(word)) {
+                if capitals {
+                    let full = format!("_{}", full.to_uppercase().replace(' ', " _"));
+                    words.replace_range(start..start + word.len(), &full); // left to 0.13 it has the whole headline spelled out
+                }
+                return;
+            }
+            let letters = word.chars().all(|c| "BCDĐFGHJKLMNPQRSTVWXZ-".contains(c));
+            if letters && !capitals || (brand(word) || brand(body)) && !is_english(line()) {
+                return;
+            }
+            if let Some(dash) = word.rfind('-') {
+                words.insert(start + dash + 1, '_'); // "_PRE-ORDER_"
+            }
+            words.insert(start, '_');
         };
-        let words = last.replace(&first.replace(body, mark), mark).into_owned();
-        if words == body || file.is_match(&text[c.get(0).unwrap().end()..]) {
+        if last.len() < body.len() {
+            mark(last, body.len() - last.len());
+        }
+        mark(first, 0);
+        let dash = c.get(2).map_or("", |m| m.as_str());
+        if !dash.is_empty()
+            && body.contains(char::is_alphabetic)
+            && body.ends_with(digit)
+            && text[c.get(0).unwrap().end()..].starts_with(digit)
+        {
+            words + ", "
+        } else if words == body {
             c[0].to_string()
         } else {
-            words
+            words + dash
         }
     })
 }
@@ -446,19 +473,22 @@ fn keep_signs(text: &str) -> String {
 
 /// Since 0.13 "Đ/c" is always an address; 0.10 read only "đ/c" as one. Here "Đ/c" is an address before a colon, a number or a word of an
 /// address ("Đ/c số 5 Lê Lợi"), and reads as in 0.10 before a person ("Đ/c Nguyễn Văn A", "Đ/c Huyện ủy viên"). Glued to an amount it is a
-/// price for one ("25.000đ/c"), which both versions get wrong.
+/// price for one ("25.000đ/c"), which both versions get wrong. So is the "P/S:" of a postscript, read as a unit.
 fn keep_slashes(text: &str) -> Cow<'_, str> {
     static P: OnceLock<Regex> = OnceLock::new();
     let rule = P.get_or_init(|| {
         Regex::new(concat!(
             r"(?i)(?:(\dk?)|\b)(đ/c)(?:(?:\s+\p{L}+){1,2}\s+(?:ủy|uỷ|đội|đoàn|trưởng)\b|(\s*[:\d]|\s+(?:(?:số|đại lộ|ngõ|ngách|hẻm|phường|xã|",
             r"thị trấn|thị xã|thôn|ấp|xóm|khu|tòa|toà|tầng|quận|huyện|thành phố|chung cư|tp|kcn|kđt|kdc)\b|(?:lô|kiệt|km|ql)\s*\p{L}{0,2}\d|",
-            r"(?:đường|phố|tỉnh)\s+(?:số|(?-i:[\p{Lu}\d]))))|\b)", // also names of people: "Đ/c Tỉnh phát biểu"
+            r"(?:đường|phố|tỉnh)\s+(?:số|(?-i:[\p{Lu}\d]))))|\b)|(\b|_)p/s(\s*:)", // also names of people: "Đ/c Tỉnh phát biểu"
         ))
         .unwrap()
     });
     rule.replace_all(text, |c: &regex::Captures| {
-        let rest = &c[0][c.get(2).unwrap().end() - c.get(0).unwrap().start()..];
+        let Some(address) = c.get(2) else {
+            return format!("{}PS{}", &c[4], &c[5]);
+        };
+        let rest = &c[0][address.end() - c.get(0).unwrap().start()..];
         match (c.get(1), c.get(3)) {
             (Some(digit), _) => format!("{} đồng/c{rest}", digit.as_str()),
             (_, Some(address)) if &c[2] == "đ/c" => format!("đ/c {}", address.as_str().trim_start()), // "đ/c5"
@@ -918,6 +948,13 @@ mod tests {
             // an emphasis neither spells a word out nor makes the numbers English
             ("_SALE_ 50%", "sale năm mươi phần trăm"),
             ("_SALE_ 50% mua ngay", "sale năm mươi phần trăm mua ngay"),
+            ("_ÁO SƠMI_ giảm 50%", "áo sơmi giảm năm mươi phần trăm"),
+            ("_SALE/HOT_ mua ngay hôm nay", "sale trên hot mua ngay hôm nay"),
+            ("_Combo 2_ - 99 nghìn", "combo hai, chín mươi chín nghìn"),
+            ("IPHONE 15 _TPHCM_", "iphone mười lăm thành phố hồ chí minh"),
+            ("GIAO HÀNG _5 KG_ SALE", "giao hàng năm ki lô gam sale"),
+            ("_500 ml_ nước", "năm trăm mi li lít nước"),
+            ("_P/S: nhớ nhé_", "phê ét, nhớ nhé"),
             ("_Flash sale_ 50% mua ngay", "flash sale năm mươi phần trăm mua ngay"),
             ("_BEST-SELLER_ 50% mua ngay", "best seller năm mươi phần trăm mua ngay"),
             ("_Zalo_ 50% mua ngay", "<en>zalo</en> năm mươi phần trăm mua ngay"),
