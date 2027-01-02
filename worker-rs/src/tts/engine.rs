@@ -4,7 +4,7 @@
 
 use super::audio::{self, Babble};
 use super::blas::OpenBlas;
-use super::check;
+use super::check::{self, Missed};
 use super::ear::Ear;
 use super::front::Front;
 use super::head::{sample, ChannelWindow, Params, Weights, AUDIO_VOCAB, HIDDEN, N_VQ};
@@ -14,6 +14,7 @@ use crate::error::{Result, WorkerError};
 use ortffi::{Env, ExecutionMode, GraphOptimizationLevel, Session, SessionOptions, Value};
 use serde_json::Value as Json;
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -30,13 +31,14 @@ const TOP_P: f64 = 0.95;
 const REP_PEN: f64 = 1.2;
 const REP_WINDOW: usize = 64;
 const MAX_NEW_FRAMES: usize = 300;
-/// The most often a careful reading reads one piece, with the listeners and, when their models are not installed, without.
+/// The most often a careful reading reads one piece.
 const MOST_READINGS: usize = 12;
-const MOST_UNHEARD: usize = 5;
 /// The ear is content with a word that is likelier than this (log-probability).
 const CLEAR: f64 = -1.0;
 /// What one word can take off a reading's score: a word the ear does not know must not outweigh the others.
 const WORST_WORD: f64 = -4.0;
+/// A silence of so many seconds where the text has no mark is a fault of the sound.
+const HOLE_S: f64 = 0.7;
 
 /// Files the engine needs.
 pub struct Paths {
@@ -248,15 +250,16 @@ pub struct Reading {
     pub doubtful: Vec<String>,
     /// The words that both listeners miss in every reading of their piece; a careful reading only.
     pub misread: Vec<String>,
+    /// Whether a piece of a careful reading was read only once, because a listener failed.
+    pub unheard: bool,
 }
 
-/// What another recogniser makes of a reading (48 kHz) of a text: the part of the words it hears wrong, and these words.
-pub type Vote<'a> = dyn Fn(&[f32], &str) -> Result<(f64, Vec<String>)> + 'a;
+/// What another recogniser makes of a reading (48 kHz) of a text in which some words are foreign.
+pub type Vote<'a> = dyn Fn(&[f32], &str, &HashSet<String>) -> Result<Missed> + 'a;
 
-/// A careful reading: the ear and the second vote that compare the readings of a piece (none when their models are not installed), and
-/// where to tell which part of the text is done.
+/// A careful reading: the ear and the second vote that compare the readings of a piece, and where to tell which part of the text is done.
 pub struct Care<'a> {
-    pub listeners: Option<(&'a Ear, &'a Vote<'a>)>,
+    pub listeners: (&'a Ear, &'a Vote<'a>),
     pub done: &'a dyn Fn(f64),
 }
 
@@ -802,15 +805,14 @@ impl Engine {
             let mut read = || self.infer_phonemes(ph, voice, temperature, rng, &mut trace, aloud);
             let (ph_ids, wav, reread, doubtful) = match care {
                 Some(care) => {
-                    let said = text::strip_frame_markup(&chunk);
-                    let most = if care.listeners.is_some() { MOST_READINGS } else { MOST_UNHEARD };
                     let (best, misread) = best_of(
-                        most,
+                        MOST_READINGS,
                         read,
-                        |(_, wav, _, doubtful)| judge(wav, *doubtful, &said, care.listeners),
-                        |readings| (care.done)((at as f64 + readings as f64 / most as f64) / phs.len() as f64),
+                        |(_, wav, _, doubtful)| judge(wav, *doubtful, &chunk, care.listeners),
+                        |readings| (care.done)((at as f64 + readings as f64 / MOST_READINGS as f64) / phs.len() as f64),
                     )?;
-                    reading.misread.extend(misread);
+                    reading.unheard |= misread.is_none();
+                    reading.misread.extend(misread.unwrap_or_default());
                     best
                 }
                 None => read()?,
@@ -845,55 +847,76 @@ struct Verdict {
     misread: Vec<String>,
 }
 
-/// Judges a reading of the piece `text` by its sound and by what the listeners hear in it.
-fn judge(wav: &[f32], doubtful: bool, text: &str, listeners: Option<(&Ear, &Vote)>) -> Result<Verdict> {
-    let words = check::words(text, None);
-    let sound = !doubtful && !wav.is_empty();
-    let Some((ear, vote)) = listeners.filter(|_| !words.is_empty() && !wav.is_empty()) else {
-        return Ok(weigh(sound, &[], (0.0, Vec::new())));
-    };
+/// Judges a reading of a normalised chunk by its sound and by what the listeners hear in it.
+fn judge(wav: &[f32], doubtful: bool, chunk: &str, (ear, vote): (&Ear, &Vote)) -> Result<Verdict> {
+    let text = text::strip_frame_markup(chunk);
+    let words = check::words(&text, None);
+    if words.is_empty() || wav.is_empty() {
+        return Ok(weigh(!doubtful && !wav.is_empty(), &[], Missed::default()));
+    }
+    let foreign = check::foreign_words(&text::strip_emotions(chunk));
     let likely = ear.listen(wav, &words)?;
+    let places: Vec<f64> = likely.iter().map(|(_, at)| *at).collect();
+    let sound = !doubtful && !breaks_off(&audio::holes(wav, HOLE_S), &places, &check::marks_after(&text));
     // A word the ear writes in pieces is a name or a foreign word: it is never sure of those.
-    let heard: Vec<_> = words.iter().zip(likely).map(|(w, p)| (w.as_str(), p, ear.knows(w))).collect();
-    Ok(weigh(sound, &heard, vote(wav, text)?))
+    let heard: Vec<_> =
+        words.iter().zip(likely).map(|(w, (p, _))| (w.as_str(), p, ear.knows(w) && !foreign.contains(w))).collect();
+    Ok(weigh(sound, &heard, vote(wav, &text, &foreign)?))
 }
 
-/// `heard`: each word, how likely it is to the ear, and whether the ear knows it; `missed`: the second vote. Both weigh the same, a
-/// reading is clean when both are content, and a word counts as misread when both miss it: one alone is wrong about half of the time.
-fn weigh(sound: bool, heard: &[(&str, f64, bool)], (part, missed): (f64, Vec<String>)) -> Verdict {
+/// Whether one of the long silences is where no mark asks for a pause. `places`: the second of each word, `marks`: whether a mark follows it.
+fn breaks_off(holes: &[(f64, f64)], places: &[f64], marks: &[bool]) -> bool {
+    holes.iter().any(|(from, to)| {
+        let before = places.iter().filter(|at| **at < (from + to) / 2.0).count();
+        before > 0 && before < places.len() && !marks.get(before - 1).copied().unwrap_or(true)
+    })
+}
+
+/// `heard`: each word, how likely it is to the ear, and whether it is a word the ear can be trusted with; `missed`: the second vote. Both
+/// weigh the same, a reading is clean when both are content, and a word counts as misread when both miss it: one alone is wrong about half
+/// of the time.
+fn weigh(sound: bool, heard: &[(&str, f64, bool)], missed: Missed) -> Verdict {
     let likely = heard.iter().map(|(_, p, _)| p.max(WORST_WORD)).sum::<f64>() / heard.len().max(1) as f64;
     let unsure: Vec<&str> = heard.iter().filter(|(_, p, known)| *known && *p < CLEAR).map(|(w, ..)| *w).collect();
     Verdict {
-        score: likely - part - if sound { 0.0 } else { 1.0 },
-        clean: sound && unsure.is_empty() && part == 0.0,
-        misread: unsure.into_iter().filter(|w| missed.iter().any(|m| m == w)).map(String::from).collect(),
+        score: likely - missed.part - if sound { 0.0 } else { 1.0 },
+        clean: sound && unsure.is_empty() && !missed.counts,
+        misread: unsure.into_iter().filter(|w| missed.words.iter().any(|m| m == w)).map(String::from).collect(),
     }
 }
 
 /// Reads until a reading is clean, at most `most` times, and returns the best reading with the words misread in every one. `again` hears how
-/// many readings are done before each further one.
+/// many readings are done before each further one. When `judge` fails, the best reading so far stays: without words when it was the first.
 fn best_of<R>(
     most: usize,
     mut read: impl FnMut() -> Result<R>,
     judge: impl Fn(&R) -> Result<Verdict>,
     again: impl Fn(usize),
-) -> Result<(R, Vec<String>)> {
+) -> Result<(R, Option<Vec<String>>)> {
+    let judge = |reading: &R| match judge(reading) {
+        Ok(verdict) => Ok(Some(verdict)),
+        Err(e) if e.code == "CANCELLED" => Err(e),
+        Err(e) => {
+            eprintln!("The readings are not compared any more: {}", e.message);
+            Ok(None)
+        }
+    };
     let mut best = read()?;
-    let mut verdict = judge(&best)?;
+    let Some(mut verdict) = judge(&best)? else { return Ok((best, None)) };
     for done in 1..most {
         if verdict.clean {
             break;
         }
         again(done);
         let next = read()?;
-        let mut heard = judge(&next)?;
+        let Some(mut heard) = judge(&next)? else { break };
         verdict.misread.retain(|w| heard.misread.contains(w));
         heard.misread.clone_from(&verdict.misread);
         if heard.clean || heard.score > verdict.score {
             (best, verdict) = (next, heard);
         }
     }
-    Ok((best, verdict.misread))
+    Ok((best, Some(verdict.misread)))
 }
 
 /// `_load_v3_voices` (`repo = false`) and `_load_repo_voices` (`repo = true`, which skips presets without an embedding and takes the
@@ -958,7 +981,7 @@ pub(super) fn describe_voices(data: &Json) -> (serde_json::Map<String, Json>, Op
 
 #[cfg(test)]
 mod tests {
-    use super::{best_of, judge, weigh, Verdict};
+    use super::{best_of, breaks_off, check, weigh, Missed, Verdict};
 
     /// The readings `scores` (score, clean) one after the other: which is kept, and after how many.
     fn kept(scores: &[(f64, bool)]) -> (usize, usize) {
@@ -989,26 +1012,44 @@ mod tests {
         };
         assert_eq!(
             missed(&[(-1.0, &["bã", "bạ"]), (-3.0, &["bã"]), (-2.0, &["ba", "bã"])]),
-            (0, vec!["bã".to_string()])
+            (0, Some(vec!["bã".to_string()]))
         );
-        assert_eq!(missed(&[(-3.0, &["bã"]), (-1.0, &["bạ"]), (-2.0, &["bã"])]), (1, vec![]));
-        assert_eq!(missed(&[(-3.0, &["bã"]), (-1.0, &[]), (-2.0, &["bã"])]), (1, vec![]));
+        assert_eq!(missed(&[(-3.0, &["bã"]), (-1.0, &["bạ"]), (-2.0, &["bã"])]), (1, Some(vec![])));
+        assert_eq!(missed(&[(-3.0, &["bã"]), (-1.0, &[]), (-2.0, &["bã"])]), (1, Some(vec![])));
     }
 
     #[test]
-    fn without_listeners_only_the_sound_counts() {
-        let verdict = |wav: &[f32], doubtful| judge(wav, doubtful, "xin", None).unwrap();
-        assert!(verdict(&[0.1], false).clean);
-        assert!(!verdict(&[0.1], true).clean && !verdict(&[], false).clean);
-        assert!(verdict(&[0.1], false).score > verdict(&[0.1], true).score);
+    fn a_listener_that_fails_ends_the_readings_and_the_best_stays() {
+        let kept = |fails_at: usize, code: &'static str| {
+            let made = std::cell::Cell::new(0);
+            let judge = |&i: &usize| match i {
+                i if i == fails_at => Err(crate::error::WorkerError::new(code, "broken")),
+                _ => Ok(Verdict { score: -2.0 - i as f64, clean: false, misread: vec!["bã".into()] }),
+            };
+            best_of(9, || Ok(made.replace(made.get() + 1)), judge, |_| ()).map(|best| (best, made.get()))
+        };
+        assert_eq!(kept(2, "WORKER_ERROR").unwrap(), ((0, Some(vec!["bã".to_string()])), 3));
+        assert_eq!(kept(0, "WORKER_ERROR").unwrap(), ((0, None), 1));
+        assert_eq!(kept(2, "CANCELLED").unwrap_err().code, "CANCELLED");
+    }
+
+    #[test]
+    fn a_long_silence_needs_a_mark() {
+        // "xin chào, tôi là lan": a mark after the second word; the words are heard a second apart.
+        let (places, marks) = ([0.5, 1.5, 2.5, 3.5, 4.5], check::marks_after("Xin chào, tôi là Lan."));
+        let off = |hole| breaks_off(&[hole], &places, &marks);
+        assert!(!off((1.7, 2.5)), "at the comma");
+        assert!(off((2.7, 3.5)), "inside a phrase");
+        assert!(!off((0.1, 0.4)) && !off((4.6, 5.5)), "before and after the words");
     }
 
     #[test]
     fn both_listeners_weigh_the_same_and_must_be_content() {
-        let missed = |part, words: &[&str]| (part, words.iter().map(|w| w.to_string()).collect::<Vec<_>>());
+        let words = |words: &[&str]| words.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+        let missed = |part, of: &[&str]| Missed { part, counts: part > 0.0, words: words(of) };
         let sure = [("xin", -0.5, true), ("chào", -0.5, true)];
         let unsure = [("xin", -2.0, true), ("chào", -9.0, true)];
-        let verdict = |score, clean, misread: &[&str]| Verdict { score, clean, misread: missed(0.0, misread).1 };
+        let verdict = |score, clean, misread: &[&str]| Verdict { score, clean, misread: words(misread) };
         assert_eq!(weigh(true, &sure, missed(0.0, &[])), verdict(-0.5, true, &[]));
         assert_eq!(weigh(false, &sure, missed(0.0, &[])), verdict(-1.5, false, &[]), "a fault of the sound");
         assert_eq!(weigh(true, &sure, missed(0.5, &["chào"])), verdict(-1.0, false, &[]), "only the vote misses it");
@@ -1016,6 +1057,8 @@ mod tests {
         assert_eq!(weigh(true, &unsure, missed(0.5, &["chào"])), verdict(-3.5, false, &["chào"]));
         let name = [("xin", -0.5, true), ("john", -3.5, false)];
         assert_eq!(weigh(true, &name, missed(0.0, &[])), verdict(-2.0, true, &[]), "the ear does not know the name");
+        let other = Missed { part: 0.5, counts: false, words: vec![] };
+        assert_eq!(weigh(true, &name, other), verdict(-2.5, true, &[]), "a name written in another way");
     }
 
     #[test]

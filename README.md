@@ -43,8 +43,10 @@ check off or checks on request. Versions
 
 Models are downloaded from their original publishers and keep their licences (VieNeu v3 Turbo and
 the MOSS audio tokenizer: Apache-2.0; faster-whisper conversions: MIT; pyannote segmentation-3.0:
-MIT; 3D-Speaker CAM++: Apache-2.0; VietASR zipformer: Apache-2.0; viet-asr: Apache-2.0; VinAI PhoWhisper-small: BSD-3-Clause, in a published
-int8 conversion that our own conversion of the weights reproduces byte for byte). The preset voices come with the VieNeu model. Its model card
+MIT; 3D-Speaker CAM++: Apache-2.0; VietASR zipformer: Apache-2.0; viet-asr: Apache-2.0; VinAI PhoWhisper-small: BSD-3-Clause).
+The PhoWhisper weights in the pack "Nghe so bản đọc" do not come from VinAI's page, which asks for a login: they are the int8 conversion
+[mrdoanit/PhoWhisper-small-ct2-int8](https://huggingface.co/mrdoanit/PhoWhisper-small-ct2-int8) of another user of Hugging Face, which our own
+conversion of VinAI's weights reproduces byte for byte; the app checks the SHA-256 of every file, so that page cannot change what is installed. The preset voices come with the VieNeu model. Its model card
 at the revision the app pins
 ([pnnbao-ump/VieNeu-TTS-v3-Turbo@61b85e3](https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo/blob/61b85e3d937fbbacb387714180e8182823512523/README.md),
 "Usage Rights & Licensing FAQ") states that Apache-2.0 also covers the preset voices, that audio made

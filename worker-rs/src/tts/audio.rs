@@ -258,6 +258,26 @@ pub fn without_click(wav: &[f32]) -> Option<Vec<f32>> {
     Some(out)
 }
 
+/// The silences of at least `least` seconds inside the speech of a reading: the second where each begins and ends.
+pub fn holes(wav: &[f32], least: f64) -> Vec<(f64, f64)> {
+    let env = envelope(&wav.iter().map(|&x| f64::from(x)).collect::<Vec<_>>());
+    let peak = env.iter().copied().fold(0.0, f64::max);
+    let loud = |e: &&f64| **e > 0.02 * peak;
+    let (Some(first), Some(last)) = (env.iter().position(|e| loud(&e)), env.iter().rposition(|e| loud(&e))) else {
+        return Vec::new();
+    };
+    let (mut found, mut from) = (Vec::new(), first);
+    for i in first..=last {
+        if env[i] >= 0.01 * peak {
+            if (i - from) as f64 / 100.0 >= least {
+                found.push((from as f64 / 100.0, i as f64 / 100.0));
+            }
+            from = i + 1;
+        }
+    }
+    found
+}
+
 /// `edge_silence(wav, sr)`: `(lead, tail)` samples of silence.
 pub fn edge_silence(wav: &[f32]) -> (usize, usize) {
     let n_samp = wav.len();

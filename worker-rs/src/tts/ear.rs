@@ -11,6 +11,8 @@ const MELS: usize = 80;
 const RATE: i32 = 16_000;
 /// Silence put around a reading, in samples of 16 kHz: without it the recogniser misses the word at the edge.
 const PAD: (usize, usize) = (3_200, 6_400);
+/// The seconds of a frame of the encoder: four rows of 10 ms.
+const FRAME_S: f64 = 0.04;
 extern "C" {
     fn vang_knf_fbank_lhotse(wav: *const f32, n: i32, sample_rate: i32, n_mels: i32, out: *mut f32, max: i32) -> i32;
 }
@@ -98,12 +100,19 @@ impl Ear {
         })
     }
 
-    /// How likely each of `words` (small letters, numbers written out) is at its place in a 48 kHz reading, as log-probabilities.
-    pub fn listen(&self, wav: &[f32], words: &[String]) -> Result<Vec<f64>> {
+    /// How likely each of `words` (small letters, numbers written out) is at its place in a 48 kHz reading, as a log-probability, and the
+    /// second where it is heard. A word of which the ear can write no letter is where the one before it is.
+    pub fn listen(&self, wav: &[f32], words: &[String]) -> Result<Vec<(f64, f64)>> {
         let steps: Vec<Step> = (0..words.len()).flat_map(|word| self.steps(word, &words[word])).collect();
-        let mut heard = vec![0.0; words.len()];
-        for (step, p) in steps.iter().zip(self.align(wav, &steps)?) {
-            heard[step.word] += p;
+        let (mut heard, mut at) = (vec![(0.0, 0.0); words.len()], vec![None; words.len()]);
+        for (step, (p, frame)) in steps.iter().zip(self.align(wav, &steps)?) {
+            heard[step.word].0 += p;
+            at[step.word].get_or_insert(frame as f64 * FRAME_S - PAD.0 as f64 / f64::from(RATE));
+        }
+        let mut last = 0.0;
+        for (word, at) in heard.iter_mut().zip(at) {
+            last = at.unwrap_or(last);
+            word.1 = last;
         }
         Ok(heard)
     }
@@ -161,8 +170,8 @@ impl Ear {
         steps
     }
 
-    /// The likeliest way through the sound that writes just `steps`: the log-probability of each at its place.
-    fn align(&self, wav: &[f32], steps: &[Step]) -> Result<Vec<f64>> {
+    /// The likeliest way through the sound that writes just `steps`: the log-probability of each at its place, and the frame.
+    fn align(&self, wav: &[f32], steps: &[Step]) -> Result<Vec<(f64, usize)>> {
         let (sound, width) = self.encode(wav)?;
         // What the decoder answers after each step; it looks back two tokens.
         let (mut after, mut last) = (Vec::new(), [0i64; 2]);
@@ -192,11 +201,11 @@ impl Ear {
             wrote.push(here);
             said.push(now);
         }
-        let (mut places, mut u, mut t) = (vec![0.0; n], n, wrote.len());
+        let (mut places, mut u, mut t) = (vec![(0.0, 0); n], n, wrote.len());
         while u > 0 && t > 0 {
             if wrote[t - 1][u] {
                 u -= 1;
-                places[u] = said[t - 1][u];
+                places[u] = (said[t - 1][u], t - 1);
             } else {
                 t -= 1;
             }

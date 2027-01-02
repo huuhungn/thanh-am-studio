@@ -4,7 +4,7 @@ use super::pyuni;
 use super::text::{class_body, folded, pause_mark_pattern, py_s};
 use regex::Regex;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 /// `SAME_WORD`: number words with two spellings or regional forms, and the words they follow in a number (none: any).
@@ -216,19 +216,118 @@ pub fn compare_words(expected: &str, heard: &str, speak: Speak) -> (f64, Vec<Val
     (rate.parse().unwrap_or_default(), spans)
 }
 
-/// The words that differ in `heard` as a part of the words of `expected`, and those of `expected` that are certainly other words there.
+/// A vowel with each of its six tones.
+const VOWELS: [&str; 12] = [
+    "aàảãáạ",
+    "ăằẳẵắặ",
+    "âầẩẫấậ",
+    "eèẻẽéẹ",
+    "êềểễếệ",
+    "iìỉĩíị",
+    "oòỏõóọ",
+    "ôồổỗốộ",
+    "ơờởỡớợ",
+    "uùủũúụ",
+    "ưừửữứự",
+    "yỳỷỹýỵ",
+];
+/// What a Vietnamese syllable begins with, the longest first, and what follows it without the tone.
+const ONSETS: &str = "ngh ng nh ch gh gi kh ph qu th tr b c d đ g h k l m n p r s t v x";
+const RIMES: &str = "a ac ach ai am an ang anh ao ap at au ay ăc ăm ăn ăng ăp ăt âc âm ân âng âp ât âu ây e ec em en eng eo ep et ê êch \
+    êm ên ênh êp êt êu i ia ich iêc iêm iên iêng iêp iêt iêu im in inh ip it iu o oa oac oach oai oam oan oang oanh oao oap oat oay \
+    oăc oăm oăn oăng oăt oc oe oen oeo oet oi om on ong oong ooc op ot ô ôc ôi ôm ôn ông ôp ôt ơ ơi ơm ơn ơp ơt u ua uân uâng uât uây \
+    uc uê uêch uênh ui um un ung uơ uôc uôi uôm uôn uông uôt up ut uy uya uych uyên uyêt uynh uyp uyt uyu ư ưa ưc ưi ưng ươc ươi ươm ươn \
+    ương ươp ươt ươu ưt ưu y ynh yt yêm yên yêng yêt yêu";
+
+/// Whether a word in small letters can be a Vietnamese syllable: both listeners write others in many ways ("shop", "email").
+fn is_syllable(word: &str) -> bool {
+    let mut tone = 0;
+    let plain: String = word
+        .chars()
+        .map(|c| match VOWELS.iter().find_map(|v| Some((v.chars().next()?, v.chars().position(|x| x == c)?))) {
+            Some((vowel, t)) => {
+                tone = tone.max(t);
+                vowel
+            }
+            None => c,
+        })
+        .collect();
+    let rime = |r: &str| {
+        let stopped = r.ends_with(['c', 'p', 't']) || r.ends_with("ch");
+        RIMES.split_whitespace().any(|known| known == r) && (!stopped || tone > 3)
+    };
+    let front = |r: &str| r.starts_with(['e', 'ê', 'i', 'y']);
+    rime(&plain)
+        || ONSETS.split(' ').filter_map(|o| Some((o, plain.strip_prefix(o)?))).any(|(onset, r)| match onset {
+            "k" | "gh" | "ngh" => front(r) && rime(r),
+            "c" | "ng" => !front(r) && rime(r),
+            // "gì", "gìn" and "giếng" write one i for two.
+            "gi" => r.is_empty() || rime(r) || rime(&format!("i{r}")),
+            _ => rime(r),
+        })
+}
+
+/// The words of a normalised text (`words`) that a listener can be wrong about: they are not Vietnamese, or stand in `<en>`, or are plain
+/// letters next to such a word ("open the app").
+pub fn foreign_words(text: &str) -> HashSet<String> {
+    let mut all: Vec<(String, bool)> = Vec::new();
+    for (i, part) in text.split("<en>").enumerate() {
+        let (tagged, rest) = if i == 0 { ("", part) } else { part.split_once("</en>").unwrap_or((part, "")) };
+        all.extend(words(tagged, None).into_iter().map(|w| (w, true)));
+        all.extend(words(rest, None).into_iter().map(|w| (w.clone(), !is_syllable(&w))));
+    }
+    let beside = |i: usize| i > 0 && all[i - 1].1 || all.get(i + 1).is_some_and(|w| w.1);
+    let foreign = all.iter().enumerate().filter(|(i, (w, foreign))| *foreign || w.is_ascii() && beside(*i));
+    foreign.map(|(_, (w, _))| w.clone()).collect()
+}
+
+/// Whether a punctuation mark follows each of the `words` of a text without markup.
+pub fn marks_after(text: &str) -> Vec<bool> {
+    let mut marks = Vec::new();
+    for token in text.split_whitespace() {
+        let more = words(token, None).len();
+        marks.resize(marks.len() + more, false);
+        if let Some(last) = marks.last_mut() {
+            *last |= !token.ends_with(char::is_alphanumeric);
+        }
+    }
+    marks
+}
+
+/// What a second listener makes of a reading.
+#[derive(Debug, Default, PartialEq)]
+pub struct Missed {
+    /// The words that differ, as a part of the words of the text.
+    pub part: f64,
+    /// Whether one of them is more than a foreign word written in another way.
+    pub counts: bool,
+    /// The words of the text that are certainly other words in the reading.
+    pub words: Vec<String>,
+}
+
+/// Compares what was `heard` in a reading with the `expected` words, of which `foreign` are not Vietnamese.
 /// Unlike the rate of a take check the part counts sounds that are alike in southern speech too: between two readings they tell.
-pub fn missed_words(expected: &str, heard: &str, speak: Speak) -> (f64, Vec<String>) {
+pub fn missed_words(expected: &str, heard: &str, foreign: &HashSet<String>, speak: Speak) -> Missed {
     let (_, spans) = compare_words(expected, heard, speak);
     let side = |span: &Value, key: &str| span[key].as_str().unwrap_or_default().split_whitespace().count();
     let differ: usize = spans.iter().map(|s| side(s, "expected").max(side(s, "heard"))).sum();
     let hard = spans.iter().filter(|s| s["soft"] == false).filter_map(|s| s["expected"].as_str());
-    let missed = hard.flat_map(|s| s.split_whitespace().map(String::from)).collect();
-    (differ as f64 / words(expected, None).len().max(1) as f64, missed)
+    let missed = hard.flat_map(|s| s.split_whitespace()).filter(|w| !foreign.contains(*w)).map(String::from).collect();
+    let only_foreign = |s: &Value| {
+        let wanted = s["expected"].as_str().unwrap_or_default();
+        !wanted.is_empty() && wanted.split_whitespace().all(|w| foreign.contains(w))
+    };
+    Missed {
+        part: differ as f64 / words(expected, None).len().max(1) as f64,
+        counts: !spans.iter().all(only_foreign),
+        words: missed,
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     /// `parity/tts/compare.json`, written by `parity/compare_cases.py` from `worker/main.py`.
     #[test]
     fn recorded_comparisons_match_python() {
@@ -252,11 +351,52 @@ mod tests {
 
     #[test]
     fn a_vote_counts_every_differing_word_and_names_the_certain_ones() {
-        let missed = |expected, heard| super::missed_words(expected, heard, None);
+        let missed = |expected, heard| {
+            let Missed { part, words, .. } = missed_words(expected, heard, &foreign_words(expected), None);
+            (part, words)
+        };
         assert_eq!(missed("Chiếu mới.", "chiều mới"), (0.5, vec!["chiếu".to_string()]));
         assert_eq!(missed("Trăng sáng.", "chăng sáng"), (0.5, vec![]), "alike in southern speech");
         assert_eq!(missed("Trăng sáng.", "trăng sáng quá"), (0.5, vec![]), "a word too many");
         assert_eq!(missed("Trăng sáng.", ""), (1.0, vec!["trăng".to_string(), "sáng".to_string()]));
         assert_eq!(missed("...", ""), (0.0, vec![]));
+    }
+
+    #[test]
+    fn a_word_that_is_not_vietnamese_is_never_misread() {
+        let missed = |expected: &str, heard: &str| {
+            let plain = expected.replace("<en>", "").replace("</en>", "");
+            let Missed { counts, words, .. } = missed_words(&plain, heard, &foreign_words(expected), None);
+            (counts, words)
+        };
+        assert_eq!(missed("gửi email cho shop nhé", "gửi y meo cho sóp nhé"), (false, vec![]));
+        assert_eq!(missed("xem <en>YouTube</en> đi", "xem du túp đi"), (false, vec![]));
+        assert_eq!(missed("mở <en>I can</en> ra", "mở ai khen ra"), (false, vec![]), "syllables of Vietnamese too");
+        assert_eq!(missed("bấm open in app nhé", "bấm âu bần ín áp nhé"), (false, vec![]), "beside a foreign word");
+        assert_eq!(missed("gửi email cho bã", "gửi y meo cho bá"), (true, vec!["bã".to_string()]));
+        assert_eq!(missed("gửi email", "gửi email rồi"), (true, vec![]), "a word too many");
+    }
+
+    #[test]
+    fn syllables_of_vietnamese() {
+        let yes = "nghiêng giếng gì gìn quốc quý khuỷu thuở xoong ngoằn ngoèo đẹp ách yêu ưỡn huỵch boong pin ga tuýp khuya kẹo quỳnh quýt";
+        let no = "email online shop video internet laptop game show live sale menu chat new you tube zalo face book tik cet dep ce john \
+            facebook windows a1 2027 ok";
+        for word in yes.split_whitespace() {
+            assert!(is_syllable(word), "{word}");
+        }
+        for word in no.split_whitespace() {
+            assert!(!is_syllable(word), "{word}");
+        }
+        for (_, said) in SAME_ENDING {
+            assert!(is_syllable(&format!("h{said}")), "{said}");
+        }
+    }
+
+    #[test]
+    fn marks_follow_words() {
+        let marks = |t: &str| marks_after(t).iter().map(|m| if *m { ',' } else { '-' }).collect::<String>();
+        assert_eq!(marks("tôi là Lan, còn anh – anh là ai?"), "--,-,--,");
+        assert_eq!(marks("(xin) chào"), ",-");
     }
 }
