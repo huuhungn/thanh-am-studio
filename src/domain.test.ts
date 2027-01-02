@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {doubtWords,fileName,titleFrom,jsonEqual,matchWords,audiobook,videoTitles,chapterFileName,chapterGroups,dubPlan,dubSummary,dubOverruns,takeTrim,progressLabel,jobProgressLabel,taskbarProgress,parseSubtitles,exportSubtitles,normalizeText,splitText,splitTranscript,mergeTranscript,clipDuration,validateRecipe,ttsTranscript,makeSegment,splitSegment,mergeSegments,restoreSnapshot,addTranscriptRow,validRange,replaceInTranscript,searchParts,suspiciousRows,rowAt,spokenText,insertAtCursor,checkSummary,normalizedParts,transcriptToScript,barState,speakerSlots,scriptChunks,seconds,timestamp} from './domain';
+import {confirmWords,doubtWords,fileName,titleFrom,jsonEqual,matchWords,audiobook,videoTitles,chapterFileName,chapterGroups,dubPlan,dubSummary,dubOverruns,takeTrim,progressLabel,jobProgressLabel,taskbarProgress,parseSubtitles,exportSubtitles,normalizeText,splitText,splitTranscript,mergeTranscript,clipDuration,validateRecipe,ttsTranscript,makeSegment,splitSegment,mergeSegments,restoreSnapshot,addTranscriptRow,validRange,replaceInTranscript,searchParts,suspiciousRows,rowAt,spokenText,insertAtCursor,checkSummary,normalizedParts,transcriptToScript,barState,speakerSlots,scriptChunks,seconds,timestamp} from './domain';
 import {fuzzyRank,hasWords,takeSummary} from './domain';
 import type {Project,Take} from './types';
 describe('subtitle and text contracts',()=>{
@@ -466,6 +466,11 @@ describe('suspiciousRows',()=>{
   expect(suspiciousRows([{...doubtful,text:'Sau khi cấy que'}]).size).toBe(0);
   const [a,b]=splitTranscript(doubtful);expect([doubtWords(a),doubtWords(b)]).toEqual([['quê'],['bác']]);expect(doubtWords(mergeTranscript(a,b))).toEqual(['quê','bác']);
   expect(doubtWords(row('b',0,1,'quê'))).toEqual([]);expect(mergeTranscript(row('a',0,1,'x'),row('b',1,2,'y'))).not.toHaveProperty('doubt');
+ });
+ it('lets a doubtful word be confirmed, one at a time or all',()=>{
+  const doubtful={...row('a',0,4000,'Bác nói với mẹ, bác sĩ về'),doubt:['Bác','bác','mẹ']};
+  expect(doubtWords(confirmWords(doubtful,['Bác']))).toEqual(['bác','mẹ']);expect(doubtful.doubt).toHaveLength(3);
+  const done=confirmWords(doubtful,doubtWords(doubtful));expect(done).not.toHaveProperty('doubt');expect(done.text).toBe(doubtful.text);expect(suspiciousRows([done]).size).toBe(0);
  });
  it('reports several reasons for one row and leaves the rows untouched',()=>{
   const rows=[row('a',0,5000,'Xin chào'),row('b',5000,10000,'xin chào')],before=JSON.stringify(rows);

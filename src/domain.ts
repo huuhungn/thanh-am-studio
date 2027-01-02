@@ -355,6 +355,8 @@ export const suspectLabel:Record<SuspectReason,{short:string;why:string}>={
 const spoken=(s:string)=>s.normalize('NFC').toLowerCase().match(/[\p{L}\p{N}]+/gu)??[];
 /** The words of a row the machine was unsure of, without those corrected since: a word gone from the text is settled. */
 export function doubtWords(row:TranscriptSegment):string[]{if(!row.doubt?.length)return [];const left=new Set(spoken(row.text));return [...new Set(row.doubt)].filter(w=>{const parts=spoken(w);return parts.length>0&&parts.every(p=>left.has(p));});}
+/** The row with these words confirmed: they are right as they stand. */
+export function confirmWords(row:TranscriptSegment,words:string[]):TranscriptSegment{const {doubt,...rest}=row,left=doubt?.filter(w=>!words.includes(w));return left?.length?{...rest,doubt:left}:rest;}
 const repeatKey=(s:string)=>s.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 /** Rows that look like Whisper mistakes, by row id. Only flags them: nothing is changed or removed. Two different speakers saying the same short line is a conversation, not a loop. */
 export function suspiciousRows(rows:TranscriptSegment[]):Map<string,SuspectReason[]>{
