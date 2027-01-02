@@ -20,6 +20,7 @@ mod npy;
 mod pyuni;
 mod sndfile;
 mod sort;
+mod spoken;
 mod text;
 
 use crate::download::verify_model;
@@ -806,7 +807,15 @@ mod tests {
             let text = want["text"].as_str().unwrap();
             let norm = front.normalizer();
             let ours = |s: &str| text::normalize(s, norm, false) != norm.normalize(s, false);
-            if text.split('\n').flat_map(text::split_into_sentences).any(|s| ours(&s)) {
+            // `Front::phonemes` adds a word to a short line, and the line is no longer all in capitals.
+            let probe = format!("{text} ơi");
+            if ours(text)
+                || spoken::spoken(&probe) != probe
+                || text.split('\n').flat_map(text::split_into_sentences).any(|s| {
+                    // The text on each side of a cue is normalised by itself.
+                    ours(&s) || text::emotion_split(&s).iter().step_by(2).any(|part| ours(part))
+                })
+            {
                 kept += 1; // the worker's own rules, tested in text.rs: Python reads these sentences otherwise
                 continue;
             }
