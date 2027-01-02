@@ -139,21 +139,21 @@ test('a cast is read by parts, each part in a voice of its own, and can be read 
 
 test('a book opens with its chapters, and what people say in it is not taken for a cast',async({page})=>{
  await start(page);await page.getByRole('button',{name:'Mở tệp chữ'}).click();await expect(page.locator('article.segment')).toHaveCount(5);
- await expect(page.getByText('Đã mở sách, 2 chương. Khi lưu, chọn định dạng M4B để có sách nói chia chương.')).toBeVisible();await expect(page.locator('.chapter-map button')).toHaveText([/^Chương 1/,/^Chương 2/]);
+ await expect(page.getByRole('main').getByText('Đã mở sách, 2 chương. Khi lưu, chọn định dạng M4B để có sách nói chia chương.')).toBeVisible();await expect(page.locator('.chapter-map button')).toHaveText([/^Chương 1/,/^Chương 2/]);
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 2',exact:true})).toHaveValue('Lan nói: Đi thôi.');await expect(page.getByRole('textbox',{name:'Tên dự án'})).toHaveValue('Bến sông');
 });
 for(const [ext,kind] of [['docx','Word'],['pdf','PDF']])test(`a ${kind} file with chapters says how many it has`,async({page})=>{
  await start(page,{file:`C:/sách/Bến sông.${ext}`});await page.getByRole('button',{name:'Mở tệp chữ'}).click();
- await expect(page.getByText(`Đã mở tệp ${kind}, 2 chương. Khi lưu, chọn định dạng M4B để có sách nói chia chương.`)).toBeVisible();await expect(page.locator('.chapter-map button')).toHaveText([/^Chương 1/,/^Chương 2/]);
+ await expect(page.getByRole('main').getByText(`Đã mở tệp ${kind}, 2 chương. Khi lưu, chọn định dạng M4B để có sách nói chia chương.`)).toBeVisible();await expect(page.locator('.chapter-map button')).toHaveText([/^Chương 1/,/^Chương 2/]);
 });
 test('a file typed for old fonts opens as any other and says it was converted',async({page})=>{
  await start(page,{file:'C:/sách/Bến sông.docx',oldFont:true});await page.getByRole('button',{name:'Mở tệp chữ'}).click();
- await expect(page.getByText('Đã mở tệp Word, 2 chương. Khi lưu, chọn định dạng M4B để có sách nói chia chương. Tệp dùng phông chữ cũ (.VnTime hoặc VNI) nên Vang đã chuyển lại cho đúng chữ.')).toBeVisible();await expect(page.locator('.chapter-map button')).toHaveText([/^Chương 1/,/^Chương 2/]);
+ await expect(page.getByRole('main').getByText('Đã mở tệp Word, 2 chương. Khi lưu, chọn định dạng M4B để có sách nói chia chương. Tệp dùng phông chữ cũ (.VnTime hoặc VNI) nên Vang đã chuyển lại cho đúng chữ.')).toBeVisible();await expect(page.locator('.chapter-map button')).toHaveText([/^Chương 1/,/^Chương 2/]);
 });
 for(const [was,shown] of [['Dự án mới','Bến sông'],['Truyện của tôi','Truyện của tôi']])test(`a file added to the project "${was}" leaves it named "${shown}"`,async({page})=>{
  await page.addInitScript(name=>{if(!sessionStorage.getItem('store'))sessionStorage.setItem('store',JSON.stringify({projects:[{id:'p1',name,updated_at:new Date().toISOString(),revision:1,segments:[{id:'s1',speaker:'Người dẫn',text:'Có sẵn.',voice_id:'Trúc Ly',speed:1,gap_ms:250,chapter:'Cũ',takes:[],selected_take_id:null}],transcript:[],dictionary:{},source_asset_id:null}]}));},was);
  await start(page);await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.locator('.row-open').click();await expect(page.getByRole('textbox',{name:'Tên dự án'})).toHaveValue(was);
- await page.getByRole('button',{name:'Mở tệp chữ'}).click();await expect(page.getByText('Đã mở sách, 2 chương.')).toBeVisible(); // not the chapter that was there before
+ await page.getByRole('button',{name:'Mở tệp chữ'}).click();await expect(page.getByRole('main').getByText('Đã mở sách, 2 chương.')).toBeVisible(); // not the chapter that was there before
  await expect(page.getByRole('textbox',{name:'Tên dự án'})).toHaveValue(shown);await expect.poll(()=>db(page,d=>d.projects[0].name)).toBe(shown);
 });
 
@@ -188,7 +188,7 @@ test('an older take the user went back to is still the one read after a restart'
 test('opening another project while a save waits gives the save up and says so',async({page})=>{
  await start(page,{jobMs:700});await other(page);await read(page,TEXT);await expect(page.locator('article.segment')).toHaveCount(3);
  const save=page.locator('.export-controls button').first();await save.click();await expect(save).toHaveAccessibleName('Thôi lưu');await expect(save,'the button keeps focus when it changes its name').toBeFocused();
- await openFromLibrary(page,/Bài khác/);await expect(page.getByText('Đã thôi lưu âm thanh của dự án trước.')).toBeVisible();await expect(save).toHaveAccessibleName('Lưu âm thanh');
+ await openFromLibrary(page,/Bài khác/);await expect(page.getByRole('main').getByText('Đã thôi lưu âm thanh của dự án trước.')).toBeVisible();await expect(save).toHaveAccessibleName('Lưu âm thanh');
  expect(await db(page,d=>d.saved)).toBeNull();
 });
 
@@ -221,7 +221,7 @@ test('words changed while a save is still asking are asked for once, as they are
 
 test('a new project gives up a waiting save too',async({page})=>{
  await start(page,{jobMs:700});await read(page,TEXT);await page.locator('.export-controls button').first().click();await expect(page.getByRole('button',{name:'Thôi lưu'})).toBeVisible();
- await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.getByRole('button',{name:'Dự án mới'}).click();await expect(page.getByText('Đã thôi lưu âm thanh của dự án trước.')).toBeVisible();
+ await page.getByRole('button',{name:'Thư viện',exact:true}).click();await page.getByRole('button',{name:'Dự án mới'}).click();await expect(page.getByRole('main').getByText('Đã thôi lưu âm thanh của dự án trước.')).toBeVisible();
 });
 
 test('another voice does not wait for the parts queued in the old one',async({page})=>{
@@ -278,14 +278,14 @@ test('the place is kept however the reading ends: another segment chosen, or the
 test('a stop time lets the segment end, then rests at the next one',async({page})=>{
  await start(page,{len:3000});await box(page).fill(TEXT);await page.locator('.composer').getByRole('button',{name:'Đọc'}).click();await expect.poll(()=>db(page,d=>d.played.length),{timeout:15000}).toBe(1);
  await page.keyboard.press('Control+k');await page.getByRole('combobox').fill('hen gio 15');await page.keyboard.press('Enter');
- await expect(page.getByText(/^Vang sẽ dừng đọc lúc \d\d:\d\d, khi hết đoạn đang đọc\.$/)).toBeVisible();await expect(page.locator('.dock-time')).toHaveText(/^Dừng lúc \d\d:\d\d$/);await expect(page.locator('.audio-dock').getByRole('status')).toHaveText(/^Dừng lúc \d\d:\d\d$/);
+ await expect(page.getByRole('main').getByText(/^Vang sẽ dừng đọc lúc \d\d:\d\d, khi hết đoạn đang đọc\.$/)).toBeVisible();await expect(page.locator('.dock-time')).toHaveText(/^Dừng lúc \d\d:\d\d$/);await expect(page.locator('.audio-dock').getByRole('status')).toHaveText(/^Dừng lúc \d\d:\d\d$/);
  await page.evaluate(()=>{const now=Date.now;Date.now=()=>now()+16*60e3;});await expect(play(page)).toHaveAttribute('aria-label','Nghe',{timeout:10000});await expect(row(page,2)).toHaveClass(/selected/);await page.waitForTimeout(800);expect(await db(page,d=>d.played.length)).toBe(1);
  await play(page).click();await expect.poll(()=>db(page,d=>d.played.length),{timeout:15000}).toBeGreaterThan(1);await expect(page.locator('.dock-time')).not.toHaveText(/Dừng lúc/);
 });
 
 test('a stop time that passes while the next segment is still being made stops the reading there',async({page})=>{
  await start(page,{jobMs:8000});await box(page).fill(TEXT);await page.locator('.composer').getByRole('button',{name:'Đọc'}).click();await expect.poll(()=>db(page,d=>d.played.length),{timeout:20000}).toBe(1);await expect(row(page,2)).toHaveClass(/selected/);
- await page.keyboard.press('Control+k');await page.getByRole('combobox').fill('hen gio 15');await page.keyboard.press('Enter');await expect(page.getByText(/^Vang sẽ dừng đọc lúc/)).toBeVisible();
+ await page.keyboard.press('Control+k');await page.getByRole('combobox').fill('hen gio 15');await page.keyboard.press('Enter');await expect(page.getByRole('main').getByText(/^Vang sẽ dừng đọc lúc/)).toBeVisible();
  await page.evaluate(()=>{const now=Date.now;Date.now=()=>now()+16*60e3;});await expect(play(page)).toHaveAttribute('aria-label',/^Nghe/,{timeout:20000});await page.waitForTimeout(800);expect(await db(page,d=>d.played.length)).toBe(1);await expect(row(page,2)).toHaveClass(/selected/);
 });
 

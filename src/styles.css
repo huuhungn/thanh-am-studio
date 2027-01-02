@@ -454,7 +454,7 @@ html:has(.transcript-panel .search input:not(:placeholder-shown)){scroll-padding
 .recordings strong{display:block;overflow:hidden;font-size:14px;font-weight:600;text-overflow:ellipsis;white-space:nowrap}
 .recordings small{display:block}
 .recordings small.is-problem{color:var(--danger)}
-.recordings .hint:empty{margin:0}
+:is(.recordings,.palette) .hint:empty{margin:0}
 .recorder{flex:1 0 100%;min-width:0;padding:16px;border-radius:16px;background:var(--surface)}
 .recorder-text{margin:10px 0 14px;font-size:18px;line-height:1.7}
 .recorder-live{display:flex;align-items:center;gap:12px;font-variant-numeric:tabular-nums}

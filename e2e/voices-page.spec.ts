@@ -1,4 +1,5 @@
 import {test,expect,type Page} from '@playwright/test';
+import {expectHeard,listen} from './heard';
 import {readFileSync} from 'node:fs';
 // The page of the voices, and the choice of a voice before the first reading. Tauri is mocked; play() records the source, and `read_speak` answers when the test lets it.
 const presets=JSON.parse(readFileSync('worker/voices.json','utf8')).voices.map((v:any)=>({id:v.id,name:v.id,kind:'preset',reference_asset_id:null,consent:false,engine_voice_id:v.id}));
@@ -57,11 +58,11 @@ test('without the voice pack a sentence cannot be tried, and the page says why a
  await button(page,'Nghe').click();await expect.poll(async()=>(await played(page)).length).toBe(1); // its own clip ships with the app
 });
 test('one of your own voices is renamed in place and deleted after a question',async({page})=>{
- await voices(page);await button(page,/^Giọng mẹ/).click();await button(page,'Đổi tên giọng Giọng mẹ').click();const field=page.getByLabel('Tên mới của giọng');await expect(field).toBeFocused();
+ await listen(page);await voices(page);await button(page,/^Giọng mẹ/).click();await button(page,'Đổi tên giọng Giọng mẹ').click();const field=page.getByLabel('Tên mới của giọng');await expect(field).toBeFocused();
  await field.fill('Bỏ');await field.press('Escape');await expect(stage(page).getByRole('heading')).toHaveText('Giọng mẹ');expect(await calls(page,'save_voice')).toEqual([]);await expect(button(page,'Đổi tên giọng Giọng mẹ')).toBeFocused();
  await page.keyboard.press('Enter');await field.fill('Giọng bà');await field.press('Enter');await expect(stage(page).getByRole('heading')).toHaveText('Giọng bà');expect(await calls(page,'save_voice')).toMatchObject([{voice:{id:'own1',name:'Giọng bà',reference_asset_id:'a9'}}]);
- await button(page,'Xóa giọng Giọng bà').click();await expect(page.getByText('Đã xóa giọng Giọng bà.')).toBeVisible();await expect(stage(page).getByRole('heading')).toHaveText(first);expect(await calls(page,'delete_voice')).toEqual([{id:'own1'}]);await expect(button(page,/^Giọng bà/)).toHaveCount(0);await expect(button(page,/^Tạo giọng của chính bạn/)).toBeVisible();
- await button(page,'Chép lời').click();await expect(page.getByText('Đã xóa giọng Giọng bà.'),'it was said where it was done').toHaveCount(0);
+ await button(page,'Xóa giọng Giọng bà').click();await expect(page.getByRole('main').getByText('Đã xóa giọng Giọng bà.')).toBeVisible();await expectHeard(page,'Đã xóa giọng Giọng bà.');await expect(stage(page).getByRole('heading')).toHaveText(first);expect(await calls(page,'delete_voice')).toEqual([{id:'own1'}]);await expect(button(page,/^Giọng bà/)).toHaveCount(0);await expect(button(page,/^Tạo giọng của chính bạn/)).toBeVisible();
+ await button(page,'Chép lời').click();await expect(page.getByRole('main').getByText('Đã xóa giọng Giọng bà.'),'it was said where it was done').toHaveCount(0);
 });
 test('a voice stays when the question is answered no, or when a job still needs it',async({page})=>{
  await voices(page,{refuse:'VOICE_BUSY'});await page.evaluate(()=>{window.confirm=()=>false;});await button(page,/^Giọng mẹ/).click();await button(page,'Xóa giọng Giọng mẹ').click();await page.waitForTimeout(200);expect(await calls(page,'delete_voice')).toEqual([]);
@@ -89,18 +90,18 @@ test('a voice being made waits while another page is open, without the recording
  await voices(page);const again=()=>page.locator('.voice-new').click(),name=page.getByLabel('Tên giọng');
  await drop(page,'C:\\mẹ.m4a');await name.fill('Giọng dì');await page.getByRole('checkbox',{name:/^Tôi có quyền/}).check();await button(page,'Tất cả giọng').click();
  await button(page,'Chép lời').click();await button(page,'Giọng').click();await again();await expect(name).toHaveValue('Giọng dì');await expect(page.getByText('mẹ.m4a')).toBeVisible();
- await button(page,'Tất cả giọng').click();await button(page,/^Giọng mẹ/).click();await button(page,'Xóa giọng Giọng mẹ').click();await expect(page.getByText('Đã xóa giọng Giọng mẹ.')).toBeVisible();
+ await button(page,'Tất cả giọng').click();await button(page,/^Giọng mẹ/).click();await button(page,'Xóa giọng Giọng mẹ').click();await expect(page.getByRole('main').getByText('Đã xóa giọng Giọng mẹ.')).toBeVisible();
  await again();await expect(name).toHaveValue('Giọng dì');await expect(button(page,'Chọn tệp có sẵn')).toBeVisible();await expect(page.getByRole('checkbox',{name:/^Tôi có quyền/})).not.toBeChecked();
 });
 test('a file that arrives during a trial silences it, and files for a voice that waits are counted with those it has',async({page})=>{
  await voices(page,{hold:true});await page.getByLabel('Cho giọng này đọc thử câu của bạn').press('Enter');await expect(button(page,'Đang đọc thử… Bỏ')).toBeVisible();
  const list=page.getByRole('list',{name:'Các bản thu'}).getByRole('listitem');await drop(page,...'abcd'.split('').map(x=>`C:\\${x}.m4a`));await expect(list).toHaveCount(4);
  await page.evaluate(()=>(window as any).__speak());await page.waitForTimeout(150);expect(await played(page)).toEqual([]);
- await button(page,'Tất cả giọng').click();await drop(page,'C:\\e.m4a','C:\\f.m4a');await expect(list).toHaveCount(5);await expect(page.getByText('Một giọng nhận nhiều nhất 5 bản thu, phần còn lại được bỏ qua.')).toBeVisible();
+ await button(page,'Tất cả giọng').click();await drop(page,'C:\\e.m4a','C:\\f.m4a');await expect(list).toHaveCount(5);await expect(page.getByRole('main').getByText('Một giọng nhận nhiều nhất 5 bản thu, phần còn lại được bỏ qua.')).toBeVisible();
 });
 test('a voice that waits goes back to the form of one recording when the others were deleted',async({page})=>{
  await voices(page);await drop(page,'C:\\mẹ.m4a','C:\\AN222.m4a');await expect(page.getByRole('list',{name:'Các bản thu'}).getByRole('listitem')).toHaveCount(2);await button(page,'Tất cả giọng').click();
- await button(page,/^Giọng mẹ/).click();await button(page,'Xóa giọng Giọng mẹ').click();await expect(page.getByText('Đã xóa giọng Giọng mẹ.')).toBeVisible();
+ await button(page,/^Giọng mẹ/).click();await button(page,'Xóa giọng Giọng mẹ').click();await expect(page.getByRole('main').getByText('Đã xóa giọng Giọng mẹ.')).toBeVisible();
  await page.locator('.voice-new').click();await expect(page.getByText('AN222.m4a')).toBeVisible();await expect(button(page,'Chọn tệp khác')).toBeVisible();
 });
 test('a voice put to work leaves an open transcript open',async({page})=>{

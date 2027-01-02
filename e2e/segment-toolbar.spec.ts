@@ -19,7 +19,7 @@ const mock=(o:{project:string;installed:boolean}):void=>{
  window.addEventListener('keydown',e=>{if(e.altKey&&e.key==='ArrowDown')w.__kd.push(e.defaultPrevented);});
  // Every action the app runs shows the busy indicator for a moment, so counting it tells whether a button's handler ran.
  // What the live region receives: a node added to it is what a screen reader reads.
- w.__said=[];new MutationObserver(l=>{for(const m of l)for(const n of m.addedNodes)if(n instanceof HTMLElement&&n.parentElement?.matches('.sr-only[aria-live=polite]'))w.__said.push(n.textContent);}).observe(document,{childList:true,subtree:true});
+ w.__said=[];new MutationObserver(l=>{for(const m of l)for(const n of m.addedNodes)if(n instanceof HTMLElement&&n.parentElement?.matches('.sr-only[aria-live=polite]'))w.__said.push(n.textContent!.trim());}).observe(document,{childList:true,subtree:true});
  w.__busy=0;new MutationObserver(l=>{for(const m of l)for(const n of m.addedNodes)if(n instanceof HTMLElement&&n.classList.contains('busy-indicator'))w.__busy++;}).observe(document,{childList:true,subtree:true});
 };
 const open=async(page:Page,o:{width?:number;installed?:boolean;empty?:boolean}={})=>{

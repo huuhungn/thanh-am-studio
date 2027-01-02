@@ -15,7 +15,7 @@ import {DEMO_NAME,demoProject} from './demo';
 import {BookOptions} from './BookOptions';
 import {ReadAnywhere} from './ReadAnywhere';
 import {DEFAULT_HOTKEY,hotkeyLabel} from './hotkey';
-import {InstallOnClose,Modal,UpdateBanner,UpdateSettings,WhatsNew,feedEntry,useEscape,useUpdates} from './Updates';
+import {InstallOnClose,Modal,UpdateBanner,UpdateSettings,WhatsNew,feedEntry,updateLine,useEscape,useUpdates} from './Updates';
 import {CommandPalette,ShortcutSheet} from './Palette';
 import {BusyIndicator,Empty,IconButton,MenuButton,NARROW,NumberField,ReasonBubble,ReasonButton,calm,scrollToSegment,useMediaQuery,whyBlocked} from './ui';
 import {formatBytes,modelSize,plainModel,starterIds,sttDefault} from './models';
@@ -71,6 +71,8 @@ type Format=keyof typeof FORMATS;
 const JOB_NOW:Record<string,string>={tts:'Đang tạo giọng',stt:'Đang chép lời',render:'Đang lưu tệp',separate:'Đang tách nhạc nền',clone_preview:'Đang làm sạch mẫu giọng',model_download:'Đang tải'};
 const baseName=(path:string)=>path.split(/[\\/]/).pop()!.replace(/\.[^.]+$/,'');
 const blank=(s:Segment)=>!hasWords(s.text)&&!s.takes.length&&!s.chapter; // a row without words left in the script: reading and saving pass it by
+const savedLine=(path:string)=>`Đã lưu ${path.split(/[\\/]/).pop()}`,queuedLine=(n:number)=>`Đang làm ${n} tệp, mỗi chương một tệp. Xong thì lưu trong Hàng đợi.`;
+// A screen reader says what changes in a live region, not a region that comes with its text in it. So the bars and toasts below are silent, and the one region that is always there says them. NVDA also stays silent when the same words take the place of the old ones: every second text ends in a space that is not read.
 let sayingTick:string|null=null;
 let errorTick:string|null=null;
 const say=(text:string)=>{sayingTick=sayingTick===null?text:`${sayingTick}${/[.!?…]$/.test(sayingTick)?' ':'. '}${text}`;const joined=sayingTick;return (d:Saying|null):Saying=>({text:joined,n:(d?.n??0)+1});}; // the one live region holds one line: announcements made before the render that shows them (one effect pass of one poll) are joined as sentences so none is lost to the overwrite; the layout effect below ends that pass before any announcement effect of the next commit runs, so a later action replaces the line. n makes it a new element, so it is read again
@@ -90,7 +92,7 @@ export default function App(){
  const [page,setPage]=useState<Page>('tts'),[project,setProject]=useState<Project|null>(null),[projects,setProjects]=useState<ProjectSummary[]>([]),[voices,setVoices]=useState<Voice[]>([]),[jobs,setJobs]=useState<Job[]>([]),[models,setModels]=useState<ModelInfo[]>([]),[runtime,setRuntime]=useState<RuntimeStatus|null>(null);
  const runningRef=useRef(0);runningRef.current=jobs.filter(j=>j.status==='running').length;
  const [listenRate,setListenRate]=useState(1),[saved,setSaved]=useState<string|null>(null),[savedSeq,setSavedSeq]=useState(0);
- useEffect(()=>{const on=(e:Event)=>{setSaved((e as CustomEvent<string>).detail);setSavedSeq(n=>n+1);};window.addEventListener(SAVED_EVENT,on);return()=>window.removeEventListener(SAVED_EVENT,on);},[]);
+ useEffect(()=>{const on=(e:Event)=>{const path=(e as CustomEvent<string>).detail;setSaved(path);setSavedSeq(n=>n+1);setSaying(say(savedLine(path)));};window.addEventListener(SAVED_EVENT,on);return()=>window.removeEventListener(SAVED_EVENT,on);},[]);
  const updates=useUpdates(version),updateReadyRef=useRef(false),[askInstall,setAskInstall]=useState(false),[changes,setChanges]=useState<ChangelogEntry[]|null>(null);updateReadyRef.current=updates.state.phase==='ready';
  const [updateLater,setUpdateLater]=useState<string>(),newVersion=updates.state.phase==='ready'||updates.state.phase==='available'?updates.state.version:undefined;
  const installNow=()=>void run(async()=>{if(await readyToLeave())await updates.install(true);}),downloadUpdate=()=>void updates.check(true,true).catch(()=>{});
@@ -116,7 +118,7 @@ export default function App(){
  projectRef.current=project;dirtyRef.current=dirty;
  const setError=useCallback((m:string|((e:string)=>string))=>{if(typeof m!=='string'){setErrorText(m);return;}errorTick=m&&errorTick?`${errorTick}${/[.!?…]$/.test(errorTick)?' ':'. '}${m}`:m||null;setErrorText(errorTick??'');if(m)setErrorSeq(n=>n+1);},[]); // a repeated message is a new alert element, so a screen reader reads it again; the updater form only clears. Errors set in one pass (one effect pass of one poll) are joined as sentences, as say() does, so none is lost to the overwrite; the layout effect below ends the pass, so a later error replaces the line
  useLayoutEffect(()=>{errorTick=null;},[error,errorSeq]);
- const setNotice=useCallback((m:string)=>{setNoticeText(m);if(m)setNoticeSeq(n=>n+1);},[]); // a repeated notice is a new status element, so a screen reader reads it again, as with setError
+ const setNotice=useCallback((m:string)=>{setNoticeText(m);if(m){setNoticeSeq(n=>n+1);setSaying(say(m));}},[]);
  useEffect(()=>{if(!restored)return;const t=setTimeout(()=>setRestored(null),6000);return()=>clearTimeout(t);},[restored]);
  // Saving asks for the file first and keeps its path here by render job id; the file is written when that job succeeds. After a reload the path is gone and the queue's "Lưu tệp" saves.
  const exportPaths=useRef(new Map<string,string>()),failShown=useRef(new Map<string,string>()),retriedBare=useRef(new Set<string>()),[queuedChapters,setQueuedChapters]=useState(0),[queuedKey,setQueuedKey]=useState(0);useEffect(()=>{if(queueOpen&&queuedChapters)setQueuedChapters(0);},[queueOpen,queuedChapters]);useEffect(()=>{setQueuedChapters(0);},[project?.id]);useEffect(()=>{for(const j of jobs){const path=exportPaths.current.get(j.id);if(!path&&!retriedBare.current.has(j.id))continue;if(j.status==='succeeded'){exportPaths.current.delete(j.id);retriedBare.current.delete(j.id);failShown.current.delete(j.id);if(j.result?.asset_id){if(path)void saveAudio(String(j.result.asset_id),path).catch(e=>setError(`Âm thanh đã xong nhưng chưa ghi được ra tệp (${errorText(e)}). Mở Hàng đợi rồi bấm “Lưu tệp” để lưu lại.`));else setNotice('Âm thanh đã xong. Mở Hàng đợi rồi bấm “Lưu tệp”.');}}else if(j.status==='failed'&&failShown.current.get(j.id)!==j.updated_at){failShown.current.set(j.id,j.updated_at);setError(`Chưa lưu được âm thanh${j.error?': '+jobError(j.error,'render'):''}`);}}},[jobs,setError,setNotice]); // a failed, cancelled or interrupted export keeps its path, so "Thử lại" in the queue (same job id) saves to it; one failure alerts once (keyed by the job's updated_at), a retry that fails again alerts again; a render retried with no remembered path gets the "Lưu tệp" notice instead
@@ -166,7 +168,10 @@ export default function App(){
   doneSeen.current={project:project.id,status:now};
   if(done.size&&!readRef.current&&!pendingSave)setSaying(say(`Đã tạo xong đoạn ${[...done].sort((a,b)=>a-b).join(', ')}`)); // a new object each time, so the same text a second time is announced again and the 6 s clear restarts
  },[jobs,firstPoll,project?.id]);
- useEffect(()=>{if(!saying)return;const t=setTimeout(()=>setSaying(null),6000);return()=>clearTimeout(t);},[saying]);
+ useEffect(()=>{if(queuedChapters&&!queueOpen)setSaying(say(queuedLine(queuedChapters)));},[queuedKey]);
+ const updateSays=updates.state.phase+updates.state.version!==updateLater?updateLine(updates.state):null;
+ useEffect(()=>{if(updateSays&&page!=='models')setSaying(say(updateSays));},[updateSays]); // once, not each time the bar comes back from Settings, which says it there
+ useEffect(()=>{if(!saying)return;const t=setTimeout(()=>setSaying(d=>d===saying?null:d),6000);return()=>clearTimeout(t);},[saying]);
  // "Đã tải xong …" for a download this view saw queued or running and now sees succeeded, or an error when it failed; the first poll only sets the baseline, and a re-check of an installed package (installed when first seen) is not a download: it says "Đã kiểm tra xong …" and its failure reads "Kiểm tra … không thành công".
  useEffect(()=>{
   const was=dlSeen.current,next=new Map<string,{status:string;installed:boolean}>(),said:string[]=[],checked:string[]=[],name=(j:Job)=>models.find(m=>m.id===j.payload.model_id)?.name??String(j.payload.model_id);
@@ -194,7 +199,7 @@ export default function App(){
  function resetHistory(){undoRef.current=[];redoRef.current=[];setHist({u:0,r:0});setUndoToast(null);}
  // The toast's Undo is only offered while its change is still the latest one; any later edit, undo or redo bumps versionRef and retires it.
  const [undoToast,setUndoToast]=useState<{msg:string;v:number;restored?:{id:string;n:number}}|null>(null),[holdToast,setHoldToast]=useState(false),toastRef=useRef<typeof undoToast>(null);
- function offerUndo(msg:string,restored?:{id:string;n:number}){setUndoToast({msg,v:versionRef.current,restored});}
+ function offerUndo(msg:string,restored?:{id:string;n:number}){setUndoToast({msg,v:versionRef.current,restored});setSaying(say(msg));}
  // Focus goes to <main> because the button that had it (a toast's or an alert's close button) is gone.
  function focusMain(){const m=document.querySelector<HTMLElement>('main');if(m){m.tabIndex=-1;m.focus();}}
  function closeToast(undo=false){if(undo)travel('undo');setUndoToast(null);focusMain();}
@@ -356,7 +361,7 @@ export default function App(){
   try{
    const p=await restore;
    const keep=p.segments.some(x=>x.id===selected)?selected:p.segments[0]?.id??null;
-   flushSync(()=>{adopt(p,'Đã lưu');setSelected(keep);setPage('tts');setShowHistory(false);setRestored({text:restoredNotice(v)});});
+   flushSync(()=>{adopt(p,'Đã lưu');setSelected(keep);setPage('tts');setShowHistory(false);setRestored({text:restoredNotice(v)});setSaying(say(restoredNotice(v)));});
    markTtsLoaded(ttsDone(jobs,p.id));
    document.querySelector<HTMLElement>('textarea[aria-label="Nội dung đoạn 1"],#composer')?.focus();
    setSelected(keep); // focusing the first segment selects it; the selection stays where it was
@@ -575,9 +580,9 @@ export default function App(){
   <main>
    <div className="messages">
     {error&&<div className="alert error" role="alert" key={`error-${errorSeq}`}><TriangleAlert size={18}/><p>{error}</p>{project&&saveState===NOT_SAVED&&<button className="outlined" onClick={()=>void run(syncProject)}><RefreshCw size={15}/>Tải lại</button>}<IconButton label="Đóng lỗi" icon={X} onClick={()=>{setError('');focusMain();}}/></div>}
-    {notice&&<div className="alert notice" role="status" key={`notice-${noticeSeq}`}><span>{notice}</span><IconButton label="Đóng thông báo" icon={X} onClick={()=>{setNotice('');focusMain();}}/></div>}
-    {saved&&<div className="alert notice" role="status" key={`saved-${savedSeq}`}><Check size={18}/><span>Đã lưu {saved.split(/[\\/]/).pop()}</span><button className="quiet" onClick={()=>void run(()=>call('reveal_path',{path:saved}))}><FolderOpen size={14}/>Mở thư mục</button><IconButton label="Đóng thông báo đã lưu" icon={X} onClick={()=>{setSaved(null);focusMain();}}/></div>}
-    {queuedChapters>0&&!queueOpen&&<div key={`queued-${queuedKey}`} className="alert notice" role="status"><span>{`Đang làm ${queuedChapters} tệp, mỗi chương một tệp. Xong thì lưu trong Hàng đợi.`}</span><button className="quiet" onClick={()=>{setQueuedChapters(0);setQueueOpen(true);}}>Mở hàng đợi</button><IconButton label="Đóng thông báo hàng đợi" icon={X} onClick={()=>{setQueuedChapters(0);focusMain();}}/></div>}
+    {notice&&<div className="alert notice" role="status" aria-live="off" key={`notice-${noticeSeq}`}><span>{notice}</span><IconButton label="Đóng thông báo" icon={X} onClick={()=>{setNotice('');focusMain();}}/></div>}
+    {saved&&<div className="alert notice" role="status" aria-live="off" key={`saved-${savedSeq}`}><Check size={18}/><span>{savedLine(saved)}</span><button className="quiet" onClick={()=>void run(()=>call('reveal_path',{path:saved}))}><FolderOpen size={14}/>Mở thư mục</button><IconButton label="Đóng thông báo đã lưu" icon={X} onClick={()=>{setSaved(null);focusMain();}}/></div>}
+    {queuedChapters>0&&!queueOpen&&<div key={`queued-${queuedKey}`} className="alert notice" role="status" aria-live="off"><span>{queuedLine(queuedChapters)}</span><button className="quiet" onClick={()=>{setQueuedChapters(0);setQueueOpen(true);}}>Mở hàng đợi</button><IconButton label="Đóng thông báo hàng đợi" icon={X} onClick={()=>{setQueuedChapters(0);focusMain();}}/></div>}
     {(updates.trouble||updates.state.phase==='failed'||page!=='models'&&updates.state.phase+updates.state.version!==updateLater)&&<UpdateBanner state={updates.state} trouble={updates.trouble} onInstall={installNow} onDownload={()=>{downloadUpdate();focusMain();}} onShowChanges={()=>setChanges([feedEntry(updates.state)])} onDismiss={()=>{updates.dismiss();focusMain();}} onLater={()=>{setUpdateLater(updates.state.phase+updates.state.version);focusMain();}}/>}
    </div>
    {page==='voices'&&<VoicesPage voices={voices} jobs={jobs} ready={voiceReady} missing={ttsBlock} pack={needPack('vieneu-v3','Giọng đọc','Nghe thử câu của bạn và tạo giọng được')} busy={busy} playing={voicePlaying} level={voiceLevel} hear={hearSample} quiet={stopVoice} run={run} refresh={refresh} chosen={chosenVoice} draft={draft} setDraft={setDraft} kept={keptVoice} dictionary={dictionary} codeSwitch={codeSwitch} ask={ask} onPickSample={()=>void run(async()=>takeSamples(await pickFiles('audio',true)))} onOpenVoice={()=>void run(async()=>{const [path]=await pickFiles('voice');if(path)await takeVoice(path);})} onSaved={sayOfVoice}
@@ -645,11 +650,11 @@ export default function App(){
      <button className="outlined mc-diag" disabled={busy} onClick={()=>void run(saveDiagnostics)}><Download size={16}/>Lưu nhật ký chẩn đoán</button></details>
     <section className="about"><p>Vang {version}. Mọi thứ chạy trên máy bạn: chữ và giọng nói không gửi đi đâu. Vang chỉ hỏi GitHub để tìm bản mới, và tắt được ở mục Cập nhật.</p></section></div>}
   </main>
-  {undoToast&&<div className="toast" role="status" onMouseEnter={()=>setHoldToast(true)} onMouseLeave={()=>setHoldToast(false)} onFocus={()=>setHoldToast(true)} onBlur={()=>setHoldToast(false)}><span>{undoToast.msg}</span><button className="quiet" title="Hoàn tác (Ctrl+Z)" aria-keyshortcuts="Control+Z" onClick={()=>undoFromToast(undoToast.restored)}><Undo2 size={14}/>Hoàn tác</button><IconButton label="Đóng thông báo hoàn tác" icon={X} onClick={()=>closeToast()}/></div>}
-  <div className="sr-only" aria-live="polite" aria-atomic="true">{saying&&<span key={saying.n}>{saying.text}</span>}</div>{busy&&<BusyIndicator/>}
+  {undoToast&&<div className="toast" role="status" aria-live="off" onMouseEnter={()=>setHoldToast(true)} onMouseLeave={()=>setHoldToast(false)} onFocus={()=>setHoldToast(true)} onBlur={()=>setHoldToast(false)}><span>{undoToast.msg}</span><button className="quiet" title="Hoàn tác (Ctrl+Z)" aria-keyshortcuts="Control+Z" onClick={()=>undoFromToast(undoToast.restored)}><Undo2 size={14}/>Hoàn tác</button><IconButton label="Đóng thông báo hoàn tác" icon={X} onClick={()=>closeToast()}/></div>}
+  <div className="sr-only" aria-live="polite" aria-atomic="true">{saying&&<span key={saying.n}>{saying.text+(saying.n%2?'':'\u00a0')}</span>}</div>{busy&&<BusyIndicator/>}
   <ReasonBubble/>
   {showHistory&&project&&<VersionHistory projectId={project.id} jobsActive={jobs.some(j=>j.project_id===project.id&&(j.status==='queued'||j.status==='running'))} working={busy} onRestore={v=>void run(()=>restoreVersion(v).finally(()=>setShowHistory(false)))} onClose={()=>setShowHistory(false)} onError={e=>{setShowHistory(false);setError(String(e instanceof Error?e.message:e));}}/>}
-  {restored&&<div className="toast" role="status"><span>{restored.text}</span></div>}
+  {restored&&<div className="toast" role="status" aria-live="off"><span>{restored.text}</span></div>}
   {(changes??updates.whatsNew)&&<WhatsNew entries={changes??updates.whatsNew!} onClose={()=>{setChanges(null);updates.setWhatsNew(null);}}/>}
   {askInstall&&updates.state.version&&<InstallOnClose version={updates.state.version} onInstall={()=>void run(async()=>{if(await readyToLeave(false))await updates.install(hides.current);})} onLater={()=>void run(async()=>{if(await readyToLeave(false))await(hides.current?hide():getCurrentWindow().destroy());if(hides.current)setAskInstall(false);})} onCancel={()=>setAskInstall(false)}/>}
   {diffFor&&diffSeg&&diffTake?.check&&<TakeDiff key={diffFor} segment={diffSeg} take={diffTake} source={diffSource} dictionary={dictionary} projectDictionary={project?.dictionary??{}} codeSwitch={codeSwitch} blocked={whyBlocked.generate(ttsBlock,diffSeg)} busy={busy} run={run} onAdd={addProjectEntry} onUndo={v=>{if(versionRef.current!==v)return false;travel('undo');return true;}} onPlay={()=>{endReading();return playTake(diffTake);}} onGenerate={()=>generate([diffSeg])} onClose={()=>setDiffFor(null)}/>}

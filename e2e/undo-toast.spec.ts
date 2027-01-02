@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+import {expectHeard,listen} from './heard';
 // Actions the client history can undo no longer ask first: they happen at once and an Undo toast follows.
 const seedWithTake=()=>{
  const seg=(id:string,text:string,takes:unknown[])=>({id,text,normalized_text:text,voice_id:null,speaker:'',gap_ms:0,takes,selected_take_id:takes.length?'t1':null,trim_start_ms:0,trim_end_ms:null,fade_in_ms:0,fade_out_ms:0,gain_db:0});
@@ -10,11 +11,11 @@ const addTwo=async(page:import('@playwright/test').Page)=>{
  await expect(page.getByRole('textbox',{name:'Nội dung đoạn 2'})).toHaveValue('Câu hai.');
 };
 test('deleting a segment happens at once with no dialog, and the toast Undo brings it back',async({page})=>{
- let dialogs=0;page.on('dialog',d=>{dialogs++;void d.dismiss();});
+ await listen(page); let dialogs=0;page.on('dialog',d=>{dialogs++;void d.dismiss();});
  await addTwo(page);const toast=page.locator('.toast'),first=page.getByRole('textbox',{name:'Nội dung đoạn 1'});
  await page.getByRole('button',{name:'Xóa đoạn',exact:true}).first().click();
  await expect(first).toHaveValue('Câu hai.');await expect(page.getByRole('textbox',{name:'Nội dung đoạn 2'})).toHaveCount(0);
- await expect(toast).toHaveAttribute('role','status');await expect(toast).toContainText('Đã xóa đoạn 1');
+ await expect(toast).toContainText('Đã xóa đoạn 1');await expectHeard(page,'Đã xóa đoạn 1');
  await toast.getByRole('button',{name:'Hoàn tác',exact:true}).click();
  await expect(first).toHaveValue('Câu một.');await expect(page.getByRole('textbox',{name:'Nội dung đoạn 2'})).toHaveValue('Câu hai.');await expect(toast).toHaveCount(0);
  expect(dialogs).toBe(0);
@@ -28,6 +29,11 @@ for(const width of [900,1440])test(`the toast Undo of a delete reselects and foc
  const first=page.getByRole('textbox',{name:'Nội dung đoạn 1'});
  await expect(first).toHaveValue('Câu một.');await expect(first).toBeFocused();
  await expect(page.locator('article.segment.selected textarea')).toHaveValue('Câu một.');
+});
+test('two deletions with the same words are both said',async({page})=>{
+ await listen(page);await addTwo(page);const remove=page.getByRole('button',{name:'Xóa đoạn',exact:true}).first();
+ const region=()=>page.locator('.sr-only[aria-live=polite]').evaluate(e=>e.textContent);
+ await remove.click();await expectHeard(page,'Đã xóa đoạn 1');const first=await region();await remove.click();await expectHeard(page,'Đã xóa đoạn 1',2);expect(await region(),'NVDA says only a text that differs from the one before').not.toBe(first);
 });
 test('Ctrl+Z still undoes the delete and retires the toast; a later edit retires it too',async({page})=>{
  await addTwo(page);const toast=page.locator('.toast'),first=page.getByRole('textbox',{name:'Nội dung đoạn 1'});
