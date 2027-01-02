@@ -31,7 +31,7 @@ fn play(exe:&Path,role:&str,line:&str,kept:Option<&std::sync::mpsc::Receiver<Str
    "progress"=>emit(&id,json!({"event":"progress","progress":a["value"],"message":"working"})),
    "item"=>{let i=a["index"].as_u64().unwrap() as usize;
     if a["error"].is_object(){emit(&id,json!({"event":"item","index":i,"error":a["error"]}))}
-    else{let f=out.join(items[i]["output_name"].as_str().unwrap());fs::write(&f,role).unwrap();emit(&id,json!({"event":"item","index":i,"result":{"path":f,"duration_ms":10,"sample_rate":48000}}))}},
+    else{let f=out.join(items[i]["output_name"].as_str().unwrap());fs::write(&f,role).unwrap();let mut result=json!({"path":f,"duration_ms":10,"sample_rate":48000});for (k,v) in a["more"].as_object().into_iter().flatten(){result[k]=v.clone();}emit(&id,json!({"event":"item","index":i,"result":result}))}},
    "sound"=>{let (i,bit)=(a["index"].as_u64().unwrap() as usize,a["bit"].as_str().unwrap());let f=out.join(format!("{}.{bit}",items[i]["output_name"].as_str().unwrap()));fs::write(&f,bit).unwrap();emit(&id,json!({"event":"item","index":i,"sound":f}))},
    "result"=>emit(&id,json!({"event":"result","result":a["result"]})),
    "error"=>{let mut e=json!({"event":"error","code":a["code"],"message":a["message"]});if a["index"].is_number(){e["index"]=a["index"].clone();}emit(&id,e)},
@@ -63,13 +63,14 @@ fn setup(rust:Value,python:Value)->Env{
  Env{dir,rt,store}
 }
 impl Env{
+ fn reading_check(&self)->PathBuf{let d=self.store.models.join("reading-check");fs::create_dir_all(&d).unwrap();let marker=d.join("installed.json");fs::write(&marker,"{}").unwrap();marker}
  fn log(&self)->Vec<Value>{fs::read_to_string(self.store.root.join("worker-fallbacks.jsonl")).unwrap_or_default().lines().map(|l|serde_json::from_str(l).unwrap()).collect()}
  fn calls(&self,role:&str)->Vec<Value>{let f=self.dir.path().join("res").join(if role=="python"{"runtime/python"}else{"worker"}).join("calls.jsonl");fs::read_to_string(f).unwrap_or_default().split_inclusive('\n').filter(|l|l.ends_with('\n')).map(|l|serde_json::from_str(l).unwrap()).collect()} // a line may still be half written
  fn download(&self)->(Value,Result<(),String>){let j=self.store.enqueue("model_download",None,json!({"model_id":"whisper-small"})).unwrap();let job=self.store.claim_next().unwrap().unwrap();let r=self.rt.execute(&self.store,&[job]);let id=j["id"].as_str().unwrap();if let Err(e)=&r{self.store.fail(id,e).unwrap()} // the queue loop does this for an Err
   (self.store.job(id).unwrap(),r)}
  fn tts(&self,n:usize)->(Vec<Value>,Result<(),String>){
   let ids:Vec<String>=(0..n).map(|i|self.store.enqueue("tts",None,json!({"text":format!("câu {i}")})).unwrap()["id"].as_str().unwrap().to_string()).collect();
-  let first=self.store.claim_next().unwrap().unwrap();let mut jobs=vec![first];jobs.extend(self.store.claim_queued("tts",31).unwrap());
+  let first=self.store.claim_next().unwrap().unwrap();let mut jobs=vec![first];jobs.extend(self.store.claim_queued("tts",31,true).unwrap());
   let r=self.rt.execute(&self.store,&jobs);(ids.iter().map(|i|self.store.job(i).unwrap()).collect(),r)}
  fn stt(&self)->(Value,Result<(),String>){
   let wav=self.dir.path().join("in.wav");fs::write(&wav,b"RIFF0000WAVE").unwrap();let a=self.store.import_asset(&wav).unwrap();
@@ -118,6 +119,23 @@ fn a_stopped_reading_ends_its_worker_and_a_missing_voice_is_named(){
 }
 /// The processes of the native worker that read, and whether each was the kept reader.
 fn readers(e:&Env)->Vec<(u64,bool)>{e.calls("rust").iter().map(|c|(c["process"].as_u64().unwrap(),c["kept"]==true)).collect()}
+fn a_take_whose_readings_are_compared_runs_alone_after_the_others(){
+ let e=setup(json!([{"do":"sleep","ms":300},item(0),ok(json!({}))]),json!([]));e.reading_check();
+ let ask=|careful:bool|e.store.enqueue("tts",None,json!({"text":"câu","careful":careful})).unwrap()["id"].as_str().unwrap().to_string();let state=|id:&str|e.store.job(id).unwrap()["status"].as_str().unwrap().to_string();
+ let (first,second,quick)=(ask(true),ask(true),ask(false));
+ e.rt.run_next(&e.store).unwrap();assert_eq!([&first,&second,&quick].map(|i|state(i)),["queued","queued","succeeded"]);
+ // Called off at once, and the other one is read none the less.
+ thread::scope(|t|{let run=t.spawn(||{let at=std::time::Instant::now();e.rt.run_next(&e.store).unwrap();at.elapsed()});while e.calls("rust").len()<2{thread::sleep(Duration::from_millis(5))}e.store.cancel(&first).unwrap();assert!(run.join().unwrap()<Duration::from_secs(5));});
+ assert_eq!([&first,&second].map(|i|state(i)),["cancelled","queued"]);e.rt.run_next(&e.store).unwrap();assert_eq!(state(&second),"succeeded");
+ assert!(e.calls("rust").iter().all(|c|c["outputs"].as_array().unwrap().len()==1));
+ // Without the models they are read as the others are, many at once.
+ let e=setup(json!([item(0),item(1),ok(json!({}))]),json!([]));for careful in [true,false]{e.store.enqueue("tts",None,json!({"text":"câu","careful":careful})).unwrap();}e.rt.run_next(&e.store).unwrap();assert_eq!(e.calls("rust")[0]["outputs"].as_array().unwrap().len(),2);
+}
+fn models_that_cannot_compare_readings_are_offered_again(){
+ let mut take=item(0);take["more"]=json!({"careful":false,"reading_check":"damaged"});
+ let e=setup(json!([take,ok(json!({}))]),json!([]));let marker=e.reading_check();let id=e.store.enqueue("tts",None,json!({"text":"câu","careful":true})).unwrap()["id"].as_str().unwrap().to_string();
+ e.rt.run_next(&e.store).unwrap();let j=e.store.job(&id).unwrap();assert_eq!((&j["status"],&j["result"]["reading_check"],took(&j)),(&json!("succeeded"),&json!("damaged"),"rust".into()));assert!(!marker.exists());
+}
 fn a_take_is_heard_while_it_is_made_until_it_has_to_begin_again(){
  let (a,b,wait)=(json!({"do":"sound","index":0,"bit":"a"}),json!({"do":"sound","index":0,"bit":"b"}),json!({"do":"sleep","ms":1000}));
  let listen=|e:&Env,id:&str|{let heard=Arc::new(std::sync::Mutex::new(Vec::new()));let to=heard.clone();let on=e.rt.hear(&e.store,id,Box::new(move|w|to.lock().unwrap().push(String::from_utf8(w).unwrap()))).unwrap();(heard,on)};
@@ -131,8 +149,10 @@ fn a_take_is_heard_while_it_is_made_until_it_has_to_begin_again(){
   assert_eq!((late.lock().unwrap().join(","),early.lock().unwrap().join(",")),("a,b,".into(),"a".into()));
  });
  assert_eq!((listen(&e,&id).1,e.calls("rust")[0]["aloud"].clone(),took(&e.store.job(&id).unwrap())),(false,json!("take"),"rust".into()));assert!(e.rt.hear(&e.store,"no such job",Box::new(|_|{})).is_err());
- // A careful reading is chosen only when it is whole, so nothing of it is heard before the take is stored.
- let e=setup(json!([item(0),ok(json!({}))]),json!([]));e.rt.keep_reader(60);e.store.enqueue("tts",None,json!({"text":"câu","careful":true})).unwrap();e.rt.run_next(&e.store).unwrap();let call=&e.calls("rust")[0];assert_eq!((&call["aloud"],&call["kept"]),(&Value::Null,&json!(true)));
+ // A careful reading is chosen only when it is whole, so nothing of it is heard before the take is stored. Without its models it is as any other.
+ for (models,aloud,kept) in [(true,Value::Null,false),(false,json!("take"),true)]{
+  let e=setup(json!([item(0),ok(json!({}))]),json!([]));if models{e.reading_check();}e.rt.keep_reader(60);e.store.enqueue("tts",None,json!({"text":"câu","careful":true})).unwrap();e.rt.run_next(&e.store).unwrap();let call=&e.calls("rust")[0];assert_eq!((&call["aloud"],&call["kept"]),(&aloud,&json!(kept)));
+ }
  // Python reads it from the start: what was heard has no end, and nothing of the new take follows it.
  let e=setup(json!([a,{"do":"exit","code":101}]),json!([item(0),ok(json!({}))]));e.rt.keep_reader(60);let id=job(&e);let heard=listen(&e,&id).0;e.rt.run_next(&e.store).unwrap();
  assert_eq!((heard.lock().unwrap().join(","),took(&e.store.job(&id).unwrap())),("a".into(),"python".into()));
@@ -285,7 +305,7 @@ fn an_invalid_text_item_does_not_rerun(){
 fn a_first_job_that_cannot_be_prepared_fails_alone(){
  let e=setup(json!([{"do":"item","index":0},{"do":"item","index":1},ok(json!({"count":2}))]),json!([]));
  let ids:Vec<String>=["","câu 1","câu 2"].iter().map(|t|e.store.enqueue("tts",None,json!({"text":t})).unwrap()["id"].as_str().unwrap().to_string()).collect();
- let mut jobs=vec![e.store.claim_next().unwrap().unwrap()];jobs.extend(e.store.claim_queued("tts",31).unwrap());assert_eq!(jobs[0]["id"],ids[0].as_str());
+ let mut jobs=vec![e.store.claim_next().unwrap().unwrap()];jobs.extend(e.store.claim_queued("tts",31,true).unwrap());assert_eq!(jobs[0]["id"],ids[0].as_str());
  e.rt.execute(&e.store,&jobs).unwrap();
  let done:Vec<Value>=ids.iter().map(|i|e.store.job(i).unwrap()).collect();
  assert_eq!(done.iter().map(|j|j["status"].as_str().unwrap()).collect::<Vec<_>>(),["failed","succeeded","succeeded"]);
@@ -353,7 +373,7 @@ fn cloned_voices_route_by_reference_format_and_take_checks_run_natively(){
   let e=setup(json!(script),json!(script));
   let r=e.dir.path().join(format!("ref.{ext}"));fs::write(&r,b"RIFF0000WAVE").unwrap();let a=e.store.import_asset(&r).unwrap();
   let ids:Vec<String>=payloads.iter().map(|p|{let mut p=p.clone();for k in ["reference_asset_id","asset_id"]{if p[k]=="REF"{p[k]=a["id"].clone();}}e.store.enqueue(kind,None,p).unwrap()["id"].as_str().unwrap().to_string()}).collect();
-  let first=e.store.claim_next().unwrap().unwrap();let mut jobs=vec![first];jobs.extend(e.store.claim_queued(kind,31).unwrap());
+  let first=e.store.claim_next().unwrap().unwrap();let mut jobs=vec![first];jobs.extend(e.store.claim_queued(kind,31,true).unwrap());
   let _=e.rt.execute(&e.store,&jobs);
   let other=if engine=="rust"{"python"}else{"rust"};
   assert!(e.calls(other).is_empty()&&e.log().is_empty(),"{kind} {ext} {payloads:?}");assert_eq!(e.calls(engine).len(),1,"{kind} {ext} {payloads:?}");
@@ -416,7 +436,7 @@ fn diagnostics_hold_the_settings_and_both_logs(){
 fn a_job_cancelled_and_retried_while_its_batch_runs_stays_queued(){
  let e=setup(json!([{"do":"item","index":0},{"do":"sleep","ms":1500},{"do":"item","index":1},ok(json!({"count":2}))]),json!([]));
  let ids:Vec<String>=(0..2).map(|i|e.store.enqueue("tts",None,json!({"text":format!("câu {i}")})).unwrap()["id"].as_str().unwrap().to_string()).collect();
- let mut jobs=vec![e.store.claim_next().unwrap().unwrap()];jobs.extend(e.store.claim_queued("tts",31).unwrap());
+ let mut jobs=vec![e.store.claim_next().unwrap().unwrap()];jobs.extend(e.store.claim_queued("tts",31,true).unwrap());
  thread::scope(|t|{let run=t.spawn(||e.rt.execute(&e.store,&jobs));
   while e.store.job(&ids[0]).unwrap()["status"]!="succeeded"&&!run.is_finished(){thread::sleep(Duration::from_millis(20))}
   e.store.cancel(&ids[1]).unwrap();e.store.retry(&ids[1]).unwrap();
@@ -480,6 +500,8 @@ fn main(){
   ("a_reading_skips_what_has_no_words_and_says_why_when_nothing_has",a_reading_skips_what_has_no_words_and_says_why_when_nothing_has),
   ("a_stopped_reading_ends_its_worker_and_a_missing_voice_is_named",a_stopped_reading_ends_its_worker_and_a_missing_voice_is_named),
   ("the_kept_reader_reads_again_and_again_one_take_at_a_time",the_kept_reader_reads_again_and_again_one_take_at_a_time),
+  ("a_take_whose_readings_are_compared_runs_alone_after_the_others",a_take_whose_readings_are_compared_runs_alone_after_the_others),
+  ("models_that_cannot_compare_readings_are_offered_again",models_that_cannot_compare_readings_are_offered_again),
   ("a_take_is_heard_while_it_is_made_until_it_has_to_begin_again",a_take_is_heard_while_it_is_made_until_it_has_to_begin_again),
   ("a_stopped_reading_leaves_the_kept_reader_to_the_next_one_even_when_that_has_begun",a_stopped_reading_leaves_the_kept_reader_to_the_next_one_even_when_that_has_begun),
   ("a_kept_reader_that_hangs_fails_or_is_gone_is_replaced",a_kept_reader_that_hangs_fails_or_is_gone_is_replaced),

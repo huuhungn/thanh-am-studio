@@ -210,12 +210,13 @@ pub fn speak(host:&Host,a:&Speak,ctl:&Control)->Result<Value>{
 }
 /// Where the engine may have said words too often or wrong even after it read the piece again, for a person or an agent to listen to; null when nowhere. Times only: words of a document do not belong in a terminal or in what an agent is told.
 fn doubts(segments:&Value,jobs:&[Value])->Value{
- let (mut at,mut twice,mut wrong,mut once)=(0.0,Vec::new(),Vec::new(),false);
+ let (mut at,mut twice,mut wrong,mut once)=(0.0,Vec::new(),Vec::new(),None);
  for (s,j) in segments.as_array().into_iter().flatten().zip(jobs){let r=&j["result"];
-  let t=(at/1000.0) as u64;for (key,places) in [("doubtful",&mut twice),("misread",&mut wrong)]{if r[key].as_array().is_some_and(|d|!d.is_empty()){places.push(format!("{}:{:02}",t/60,t%60));}}once|=r["careful"]==false;
+  let t=(at/1000.0) as u64;for (key,places) in [("doubtful",&mut twice),("misread",&mut wrong)]{if r[key].as_array().is_some_and(|d|!d.is_empty()){places.push(format!("{}:{:02}",t/60,t%60));}}if r["careful"]==false{once=Some(r["reading_check"].as_str().unwrap_or(""));}
   at+=s["trim_end_ms"].as_f64().or(r["duration_ms"].as_f64()).unwrap_or(0.0)-s["trim_start_ms"].as_f64().unwrap_or(0.0)+s["gap_ms"].as_f64().unwrap_or(0.0);}
  let mut said:Vec<String>=[("words may be repeated",twice),("a word may be misread",wrong)].into_iter().filter(|(_,places)|!places.is_empty()).map(|(what,places)|format!("{what} in the passage from {}; listen to it, and read it again if so",places.join(", "))).collect();
- if once{said.push("some passages were read only once: the careful way did not run on this computer".into());}
+ let pack=|is:&str|format!("every sentence was read only once: the pack that compares readings {is}. Get it with: vang-cli models install reading-check --accept-license. Or read the quick way on purpose");
+ match once{None=>{},Some("missing")=>said.push(pack("is not installed")),Some("damaged")=>said.push(pack("is damaged or out of date")),Some(_)=>said.push("some passages were read only once: the careful way did not run on this computer".into())}
  if said.is_empty(){Value::Null}else{json!(said.join(". "))}
 }
 
@@ -327,6 +328,7 @@ pub fn main()->i32{
   let misread=json!({"result":{"duration_ms":2000,"misread":["chiếu"],"careful":true}});
   assert_eq!(doubts(&segments,&[misread.clone(),job(json!(["Đi, đi."]))]),"words may be repeated in the passage from 1:00; listen to it, and read it again if so. a word may be misread in the passage from 0:00; listen to it, and read it again if so");
   assert_eq!(doubts(&segments,&[json!({"result":{"duration_ms":2000,"careful":false}})]),"some passages were read only once: the careful way did not run on this computer");
+  for (why,says) in [("missing","is not installed"),("damaged","is damaged or out of date")]{let said=doubts(&segments,&[json!({"result":{"duration_ms":2000,"careful":false,"reading_check":why}})]);assert!(said.as_str().unwrap().contains(says)&&said.as_str().unwrap().contains("vang-cli models install reading-check --accept-license"),"{said}");}
  }
  #[test] fn a_name_that_appears_during_the_work_is_not_replaced(){
   let dir=tempfile::tempdir().unwrap();let out=dir.path().join("a.txt");let left=||fs::read_dir(dir.path()).unwrap().count();

@@ -77,9 +77,10 @@ fn a_clone_preview_is_claimed_before_earlier_queued_work_and_the_rest_stays_in_o
     let tmp = tempfile::tempdir().unwrap();
     let s = Store::open(tmp.path()).unwrap();
     let tts = s.enqueue("tts", None, json!({})).unwrap();
+    let careful = s.enqueue("tts", None, json!({"careful": true})).unwrap();
     let render = s.enqueue("render", None, json!({})).unwrap();
     let preview = s.enqueue("clone_preview", None, json!({})).unwrap();
-    for want in [&preview, &tts, &render] { assert_eq!(s.claim_next().unwrap().unwrap()["id"], want["id"]); }
+    for want in [&preview, &tts, &render, &careful] { assert_eq!(s.claim_next().unwrap().unwrap()["id"], want["id"]); }
 }
 
 #[test]
@@ -91,11 +92,13 @@ fn claim_queued_batches_only_queued_jobs_of_one_kind() {
     let c = s.enqueue("tts", None, json!({})).unwrap();
     s.cancel(c["id"].as_str().unwrap()).unwrap();
     s.enqueue("tts", None, json!({})).unwrap();
-    let got = s.claim_queued("tts", 10).unwrap();
+    let careful = s.enqueue("tts", None, json!({"careful": true})).unwrap();
+    let got = s.claim_queued("tts", 10, false).unwrap();
     assert_eq!(got.len(), 2);
     assert_eq!(got[0]["id"], a["id"]);
     assert!(got.iter().all(|j| s.job(j["id"].as_str().unwrap()).unwrap()["status"] == "running"));
-    assert!(s.claim_queued("tts", 10).unwrap().is_empty());
+    assert!(s.claim_queued("tts", 10, false).unwrap().is_empty());
+    assert_eq!(s.claim_queued("tts", 10, true).unwrap()[0]["id"], careful["id"]);
 }
 
 #[test]

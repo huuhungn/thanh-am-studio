@@ -115,7 +115,7 @@ pub fn prepare_request(s:&Store,j:&Value,ffmpeg:Option<&Path>)->Result<Value>{
    let voice_cache=reference.as_ref().map(|id|s.root.join("samples").join(crate::store::enrolled_name(id)));
    let reference_path=reference.map(|id|sample_path(s,&id,ffmpeg)).transpose()?;
    let mut payload=json!({"text":text,"voice_id":voice_id,"reference_path":reference_path,"voice_cache":voice_cache,"model_path":model_path(s,"vieneu-v3")?,"check_model_path":if p["check"]==true{Some(model_path(s,"whisper-small")?)}else{None},"speed":speed,"ffmpeg_path":ffmpeg.map(|p|p.to_string_lossy()),"output_name":format!("{id}.wav")});
-   // A careful reading without the models that compare readings still reads again what sounds wrong.
+   // Without the models that compare readings the worker reads as without `careful`, and says so.
    if p["careful"]==true{payload["careful"]=json!(true);payload["listen_model_path"]=json!(Some(model_path(s,"reading-check")?).filter(|d|d.join("installed.json").is_file()));}
    ("tts",payload)},
   "stt"=>{let a=s.asset(&required(p,"asset_id")?)?;let mid=required(p,"model_id")?;if !["whisper-small","whisper-turbo"].contains(&mid.as_str()){return Err("INVALID_MODEL".into())}let lang=p["language"].as_str().unwrap_or("vi");let count=|k:&str|->Result<Option<u64>>{match &p[k]{Value::Null=>Ok(None),v=>match v.as_u64(){Some(n@1..=8)=>Ok(Some(n)),_=>Err("INVALID_SPEAKERS".into())}}};let(speakers,lo,hi)=(count("num_speakers")?,count("min_speakers")?,count("max_speakers")?);if lo.zip(hi).is_some_and(|(a,b)|a>b)||(speakers.is_some()&&(lo.is_some()||hi.is_some())){return Err("INVALID_SPEAKERS".into())}if !["vi","auto"].contains(&lang){return Err("INVALID_LANGUAGE".into())}("stt",json!({"input_path":a["path"],"model_path":model_path(s,&mid)?,"language":lang,"hear_model_path":if p["hear"]==true{Some(model_path(s,"zipformer-vi")?)}else{None},"diarize_model_path":if p["diarize"]==true{Some(model_path(s,"diarization")?)}else{None},"num_speakers":if p["diarize"]==true{speakers}else{None},"min_speakers":if p["diarize"]==true{lo}else{None},"max_speakers":if p["diarize"]==true{hi}else{None}}))},
@@ -161,13 +161,16 @@ impl Runtime{
  pub fn start(self:Arc<Self>,store:Arc<Store>){thread::spawn(move||{let _=self.queue.set(thread::current());remove_imported_copies(&store.root);let _=store.sweep_samples();while !self.shutdown.load(Ordering::Relaxed){match self.run_next(&store){Ok(true)=>{},Ok(false)=>thread::park_timeout(Duration::from_millis(300)),Err(_)=>thread::sleep(Duration::from_secs(1))}}});}
  /// Has a job that was just put into the queue begin at once.
  pub fn wake(&self){if let Some(t)=self.queue.get(){t.unpark();}}
- /// Runs the next waiting job to its end, TTS jobs up to `TTS_BATCH` at once; false when none waits.
+ /// Runs the next waiting job to its end, TTS jobs up to `TTS_BATCH` at once; false when none waits. A take whose readings are compared
+ /// takes minutes, so it runs alone: it can be called off, and others need not wait for more than one.
  pub fn run_next(&self,store:&Store)->Result<bool>{
-  let Some(j)=store.claim_next()? else{return Ok(false)};let mut jobs=vec![j];if jobs[0]["kind"]=="tts"&&!self.one_by_one(store,&jobs[0]){jobs.extend(store.claim_queued("tts",TTS_BATCH-1).unwrap_or_default());}
+  let Some(j)=store.claim_next()? else{return Ok(false)};let mut jobs=vec![j];let compared=self.compares(store);if jobs[0]["kind"]=="tts"&&!(compared&&jobs[0]["payload"]["careful"]==true)&&!self.one_by_one(store,&jobs[0]){jobs.extend(store.claim_queued("tts",TTS_BATCH-1,!compared).unwrap_or_default());}
   if let Err(e)=self.execute(store,&jobs){if !self.shutdown.load(Ordering::Relaxed){for j in &jobs{let _=store.fail(j["id"].as_str().unwrap_or(""),&e);}}}
   if let (true,Some(id))=(leaves_partials(&jobs[0]["kind"]),jobs[0]["id"].as_str()){remove_partials(&store.root.join("jobs").join(id));}
   Ok(true)
  }
+ /// Whether a careful reading has its readings compared here: the native worker reads, and the models for it are there.
+ fn compares(&self,s:&Store)->bool{s.models.join("reading-check").join("installed.json").is_file()&&self.engine_for(s,&json!({"operation":"tts","payload":{}}))==Engine::Rust}
  /// Whether takes go to the kept reader one after another: it has the model already, and then one that is called off goes at once.
  fn one_by_one(&self,s:&Store,j:&Value)->bool{j["payload"]["check"]!=true&&self.engine_for(s,&json!({"operation":"tts","payload":{}}))==Engine::Rust&&self.reader.lock().unwrap().as_mut().is_some_and(|w|matches!(w.child.try_wait(),Ok(None)))}
  /// Gives `send` the sound of a take while it is made: what there is of it, then each further bit, and an empty one when the take is in
@@ -196,7 +199,7 @@ impl Runtime{
   let request=if is_tts{let (mut items,mut first)=(Vec::new(),None);for job in jobs{let jid=required(job,"id")?;match prepare_request(s,job,self.ffmpeg().as_deref()){Ok(r)=>{let mut item=r["payload"].clone();item["output_name"]=json!(format!("{jid}.wav"));items.push(item);ids.push(jid);first.get_or_insert(r);},Err(e)=>{let _=s.fail(&jid,&e);}}}let Some(mut r)=first else{return Ok(())};r["payload"]=json!({"model_path":items[0]["model_path"].clone(),"items":items});r}else{prepare_request(s,j,self.ffmpeg().as_deref())?};
   let out=PathBuf::from(request["output_dir"].as_str().ok_or("INVALID_OUTPUT")?);let _=fs::remove_dir_all(&out);fs::create_dir_all(&out).map_err(|e|e.to_string())?;
   let op=request["operation"].as_str().unwrap_or("").to_string();let engine=self.engine_for(s,&request);let mut request=request;
-  if is_tts&&ids.len()==1&&engine==Engine::Rust&&self.keep.load(Ordering::Relaxed)>0&&request["payload"]["items"][0]["careful"]!=true&&s.waiting("tts")?<=AHEAD{request["payload"]["items"][0]["aloud"]=json!("take");}
+  if is_tts&&ids.len()==1&&engine==Engine::Rust&&self.keep.load(Ordering::Relaxed)>0&&request["payload"]["items"][0]["listen_model_path"].is_null()&&s.waiting("tts")?<=AHEAD{request["payload"]["items"][0]["aloud"]=json!("take");}
   let mut run=self.attempt(s,engine,false,&request,&out,&ids)?;
   let Some((code,exit))=(engine==Engine::Rust).then(||fallback_reason(&run,&request,is_tts)).flatten() else{
    if engine==Engine::Rust{if let (Some(code),true)=(run.exit,run.result.is_some()){if code!=0{engine::log_fallback(&s.root,&op,"EXIT_AFTER_RESULT",Some(code),"exit_after_result",request["payload"]["reference_path"].is_string());}}}
@@ -235,8 +238,9 @@ impl Runtime{
  /// One worker process for one request: its events are applied to the queue as they arrive; the outcome says how it ended.
  fn attempt(&self,s:&Store,engine:Engine,fell_back:bool,request:&Value,out:&Path,ids:&[String])->Result<Attempt>{
   let id=request["id"].as_str().ok_or("INVALID_REQUEST")?.to_string();let is_tts=!ids.is_empty();
-  let mut run=Attempt{pending:(0..ids.len()).collect(),..Attempt::default()};
-  let one=ids.len()==1&&request["payload"]["items"][0]["check_model_path"].is_null();let mut line=None;
+  let mut run=Attempt{since:Some(Instant::now()),pending:(0..ids.len()).collect(),..Attempt::default()};
+  // The kept reader stays free for reading aloud while the readings of a take are compared.
+  let one=ids.len()==1&&["check_model_path","listen_model_path"].iter().all(|k|request["payload"]["items"][0][k].is_null());let mut line=None;
   let mut w=self.worker_for(s,engine,request,out,one)?;
   loop{
    let all_cancelled=if is_tts{run.pending.iter().all(|&i|s.job(&ids[i]).map(|x|x["status"]=="cancelled").unwrap_or(true))}else{s.job(&id)?["status"]=="cancelled"};
@@ -403,7 +407,12 @@ impl Runtime{
   if engine==Engine::Rust&&e["error"]["code"].as_str().is_some_and(engine::eligible_code){run.deferred.push(i);run.item_code=e["error"]["code"].as_str().map(str::to_string);return}
   run.pending.remove(&i);let jid=&ids[i];
   let outcome=(||->Result<()>{if !e["error"].is_null(){return Err(format!("{}: {}",e["error"]["code"].as_str().unwrap_or("WORKER_ERROR"),e["error"]["message"].as_str().unwrap_or("Lỗi worker")))}
-   let mut result=e["result"].clone();result["engine"]=json!(engine.name());result["fallback"]=json!(fell_back);let out=PathBuf::from(request["output_dir"].as_str().ok_or("INVALID_OUTPUT")?);import_output(s,&out,&mut result)?;s.finish(jid,result)?;Ok(())})();
+   let mut result=e["result"].clone();result["engine"]=json!(engine.name());result["fallback"]=json!(fell_back);
+   // The models cannot be used as they are, so they count as not installed and are offered again.
+   if result["reading_check"]=="damaged"&&s.models==s.root.join("models"){let _=fs::remove_file(model_path(s,"reading-check")?.join("installed.json"));}
+   // How long a take that ran alone took: what the time of the next ones is judged by.
+   if let (1,Some(t))=(ids.len(),run.since){result["took_ms"]=json!(t.elapsed().as_millis() as u64);}
+   let out=PathBuf::from(request["output_dir"].as_str().ok_or("INVALID_OUTPUT")?);import_output(s,&out,&mut result)?;s.finish(jid,result)?;Ok(())})();
   self.heard_out(jid,outcome.is_ok());if let Err(err)=outcome{let _=s.fail(jid,&err);}
  }
 }
@@ -415,7 +424,7 @@ fn is_last(e:&Value)->bool{e["event"]=="result"||e["event"]=="error"}
 struct Gone(PathBuf);impl Drop for Gone{fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
 /// How one worker process ended and what it reported.
 #[derive(Default)]
-struct Attempt{result:Option<Value>,failure:Option<String>,code:Option<String>,exit:Option<i32>,pending:std::collections::HashSet<usize>,deferred:Vec<usize>,item_code:Option<String>}
+struct Attempt{result:Option<Value>,failure:Option<String>,code:Option<String>,exit:Option<i32>,pending:std::collections::HashSet<usize>,deferred:Vec<usize>,item_code:Option<String>,/** When the worker got the request. */since:Option<Instant>}
 /// Why the native worker's run must be repeated on Python (code, exit code), or None when its outcome stands.
 fn fallback_reason(run:&Attempt,request:&Value,is_tts:bool)->Option<(String,Option<i32>)>{
  if engine::native_only(request){return None}
