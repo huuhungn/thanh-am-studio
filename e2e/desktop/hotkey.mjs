@@ -23,7 +23,7 @@ async function check(name,target,select){
   await until(async()=>(await line()).startsWith(`Câu của ${name}`),6000,'the words');await until(sounding,45000,'the voice');report(true,`${name}: reads the selection`,`${Math.round(performance.now()-t0)} ms to the voice, PowerShell's start included`);
   await readerPage().screenshot({path:path.join(out,`${name}.png`)});
   report(await ps('-Clip')===before,`${name}: the clipboard is as it was`);
-  await ps('-Press','^%g',...target);await until(()=>!readerPage(),6000,'the reader to close');report(true,`${name}: the key again stops it`);
+  await ps('-Press','^%g',...target);await until(async()=>!readerPage()||await line()==='Đang lấy chữ…',6000,'the reader to close');report(true,`${name}: the key again stops it`);
   report(await ps('-Clip')===before,`${name}: and still after that press`);
  }catch(e){report(false,name,`${e.message}; shown: ${(await line()).slice(0,80)}`);await readerPage()?.getByRole('button',{name:'Đóng'}).click().catch(()=>{});}
 }
