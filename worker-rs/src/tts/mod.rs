@@ -678,7 +678,10 @@ mod tests {
             let probe = format!("{text} ơi");
             if ours(text)
                 || spoken::spoken(&probe) != probe
-                || text.split('\n').flat_map(text::split_into_sentences).any(|s| ours(&s))
+                || text.split('\n').flat_map(text::split_into_sentences).any(|s| {
+                    // The text on each side of a cue is normalised by itself.
+                    ours(&s) || text::emotion_split(&s).iter().step_by(2).any(|part| ours(part))
+                })
             {
                 kept += 1; // the worker's own rules, tested in text.rs: Python reads these sentences otherwise
                 continue;
