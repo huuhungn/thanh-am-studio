@@ -52,6 +52,7 @@ pub fn hear_isolated(
         let mut child = child_command(exe, sherpa_lib)
             .arg("hear")
             .args([&audio_path, &words_path])
+            // shortcut: Windows takes 32,767 characters, the pieces of over 6 hours (then `hear_error`); a file when that is asked for
             .arg(json!([model_dir, pieces(audio)]).to_string())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
