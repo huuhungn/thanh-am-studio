@@ -1280,12 +1280,9 @@ fn the_making_of_a_voice_gives_way_three_times_and_goes_on_after_a_restart() {
     };
     let claim = || s.claim_next().unwrap().map(|j| j["id"].as_str().unwrap().to_string());
     let fit = add("voice_fit", json!("v-1"));
-    let mine = add("tts", json!("v-1"));
-    assert_eq!(claim().as_ref(), Some(&fit), "the reading with this voice waits for it");
-    assert_eq!(claim(), None);
-    assert!(s.claim_queued("tts", 9).unwrap().is_empty(), "nor does it join a batch");
+    assert_eq!(claim().as_ref(), Some(&fit));
     let long = add("separate", Value::Null);
-    assert!(!s.give_way(&fit).unwrap(), "a reading that waits for it and a long separation are no reason to stop");
+    assert!(!s.give_way(&fit).unwrap(), "a long separation is no reason to stop");
     for round in 1..=3 {
         let other = add(["tts", "stt", "tts"][round - 1], if round == 1 { Value::Null } else { json!("v-2") });
         assert!(s.give_way(&fit).unwrap());
@@ -1297,15 +1294,129 @@ fn the_making_of_a_voice_gives_way_three_times_and_goes_on_after_a_restart() {
     }
     // enough: it runs to its end, and what comes now does not overtake it either
     add("tts", json!("v-2"));
+    let mine = add("tts", json!("v-1"));
     assert!(!s.give_way(&fit).unwrap());
     drop(s);
     let s = Store::open(t.path()).unwrap();
     assert_eq!((&s.job(&fit).unwrap()["status"], &s.job(&fit).unwrap()["error"]), (&json!("queued"), &Value::Null));
     assert_eq!(s.claim_next().unwrap().unwrap()["id"], json!(fit));
     s.fail(&fit, "x").unwrap();
-    assert_eq!(s.claim_next().unwrap().unwrap()["id"], json!(mine), "without it the reading goes on");
     assert_eq!(s.claim_next().unwrap().unwrap()["payload"]["voice_id"], "v-2");
+    assert_eq!(s.claim_next().unwrap().unwrap()["id"], json!(mine), "without it the reading goes on");
     assert_eq!(s.claim_next().unwrap().unwrap()["id"], json!(long));
+}
+
+#[test]
+fn a_voice_that_a_reading_waits_for_is_made_in_the_place_of_that_reading() {
+    let t = tempfile::tempdir().unwrap();
+    let s = Store::open(t.path()).unwrap();
+    let add = |kind: &str, voice: &str| {
+        s.enqueue(kind, None, json!({"voice_id":voice,"text":"x"})).unwrap()["id"].as_str().unwrap().to_string()
+    };
+    let claim = || s.claim_next().unwrap().map(|j| j["id"].as_str().unwrap().to_string()).unwrap();
+    let done = |id: &str| s.finish(id, json!({})).unwrap();
+    let fit = add("voice_fit", "v-1");
+    add("separate", "");
+    let older = add("tts", "v-2");
+    let mine = add("tts", "v-1");
+    // one more job after each that ran: none of them goes before the two
+    add("tts", "v-2");
+    assert_eq!(claim(), older, "what was asked for before the reading goes first");
+    done(&older);
+    add("stt", "");
+    assert_eq!(claim(), fit);
+    assert!(!s.give_way(&fit).unwrap(), "nor does one of them stop it");
+    let preview = add("clone_preview", "");
+    assert!(s.give_way(&fit).unwrap(), "a preview is for somebody who stands there");
+    assert_eq!(claim(), preview);
+    done(&preview);
+    assert_eq!(claim(), fit);
+    s.fail(&fit, "x").unwrap();
+    assert_eq!(claim(), mine);
+
+    // running already when the reading comes: it stops for what is older than the reading, and for nothing later
+    let fit = add("voice_fit", "v-3");
+    while claim() != fit {}
+    let before = add("tts", "v-2");
+    add("tts", "v-3");
+    add("tts", "v-2");
+    assert!(s.give_way(&fit).unwrap());
+    assert_eq!(claim(), before);
+    done(&before);
+    assert_eq!(claim(), fit);
+    assert!(!s.give_way(&fit).unwrap());
+}
+
+#[test]
+fn a_reading_waits_for_a_voice_in_the_queue_but_not_for_one_whose_end_could_not_be_written_down() {
+    let t = tempfile::tempdir().unwrap();
+    let s = Store::open(t.path()).unwrap();
+    let job = |kind: &str| s.enqueue(kind, None, json!({"voice_id":"v-1","text":"x"})).unwrap()["id"].clone();
+    let fit = job("voice_fit");
+    let first = job("tts");
+    let second = job("tts");
+    assert!(s.claim_queued("tts", 9).unwrap().is_empty(), "nor does it join a batch");
+    assert_eq!(s.claim_next().unwrap().unwrap()["id"], fit);
+    // the disk was full: the job still says that it runs, and the queue goes on to the next one
+    assert_eq!(s.claim_next().unwrap().unwrap()["id"], first);
+    assert_eq!(s.claim_queued("tts", 9).unwrap()[0]["id"], second);
+}
+
+#[test]
+fn trying_the_making_of_a_voice_again_takes_the_place_of_any_other_and_counts_anew() {
+    let t = tempfile::tempdir().unwrap();
+    let s = Store::open(t.path()).unwrap();
+    let add = |kind: &str, voice: &str| {
+        s.enqueue(kind, None, json!({"voice_id":voice,"text":"x"})).unwrap()["id"].as_str().unwrap().to_string()
+    };
+    let claim = || s.claim_next().unwrap().map(|j| j["id"].as_str().unwrap().to_string());
+    let status = |id: &str| s.job(id).unwrap()["status"].as_str().unwrap().to_string();
+    let (first, of_another) = (add("voice_fit", "v-1"), add("voice_fit", "v-2"));
+    let second = add("voice_fit", "v-1");
+    assert_eq!((status(&first).as_str(), status(&second).as_str()), ("cancelled", "queued"));
+    s.retry(&first).unwrap();
+    assert_eq!(
+        (status(&first).as_str(), status(&second).as_str(), status(&of_another).as_str()),
+        ("queued", "cancelled", "queued")
+    );
+    assert_eq!(claim(), Some(of_another), "it is at the end of the queue");
+    assert_eq!(claim().as_ref(), Some(&first));
+    for _ in 0..3 {
+        let other = add("tts", "v-3");
+        assert!(s.give_way(&first).unwrap());
+        assert_eq!(claim(), Some(other));
+        assert_eq!(claim().as_ref(), Some(&first));
+    }
+    s.fail(&first, "x").unwrap();
+    let waiting = add("tts", "v-3");
+    s.retry(&first).unwrap();
+    assert_eq!(claim(), Some(waiting), "it gives way again");
+    assert_eq!(claim().as_ref(), Some(&first));
+    add("tts", "v-3");
+    assert!(s.give_way(&first).unwrap());
+}
+
+#[test]
+fn a_voice_an_older_version_could_not_make_is_made_after_all() {
+    let t = tempfile::tempdir().unwrap();
+    let s = Store::open(t.path()).unwrap();
+    let pack = s.models.join("vieneu-v3");
+    std::fs::create_dir_all(&pack).unwrap();
+    std::fs::write(pack.join("installed.json"), "pack").unwrap();
+    let p = t.path().join("a.wav");
+    std::fs::write(&p, "a").unwrap();
+    let a = s.import_asset(&p).unwrap()["id"].clone();
+    s.save_voice_to_make(json!({"id":"v-1","name":"Mẹ","kind":"reference","reference_asset_id":a,"consent":true})).unwrap();
+    let end = |error: &str| s.fail(s.claim_next().unwrap().unwrap()["id"].as_str().unwrap(), error).unwrap();
+    let waiting = || s.list_jobs().unwrap().iter().filter(|j| j["status"] == "queued").count();
+    end("INVALID_JOB_KIND");
+    assert_eq!(waiting(), 0);
+    s.make_due().unwrap();
+    s.make_due().unwrap();
+    assert_eq!(waiting(), 1);
+    end("INVALID_AUDIO: x");
+    s.make_due().unwrap();
+    assert_eq!(waiting(), 0, "one that failed by itself is not begun again at each start");
 }
 
 #[test]
