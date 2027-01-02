@@ -450,7 +450,8 @@ fn spans(text: &mut String) {
             .is_match(tail(before));
         let next = rule!(r"(?i)^\s+(?:đến|tới|tháng|phần trăm)\b").is_match(after);
         // Without a word of sport it may be a date ("nghỉ lễ 30-4"), two years ("69-64 TCN") or a power of ten that lost its height ("10-6").
-        let plain = glued && !dated && a < 13 && a != 10 && b < 13 && !before.ends_with('('); // "(5-3)*2"
+        let sum = rule!(r"^\)\s*[*x×:/+=-]").is_match(after); // "(5-3)*2"
+        let plain = glued && !dated && a < 13 && a != 10 && b < 13 && !sum;
         let days = rule!(r"(?i)^\s+(?:ngày|tuần|năm)\b").is_match(after);
         (!counted && !next && !days && (game || plain)).then(|| format!("{a} {b}"))
     });
@@ -537,7 +538,7 @@ fn slashes(text: &mut String) {
                     | "lấy"
             );
             let whole = rule!(
-                r"(?i)^\s+(?:số|dân|diện|tổng|thìa|muỗng|cốc|chén|bát|ly|tách|quả|trái|củ|viên|lượng|chặng|quãng|đoạn|thời gian|đời|doanh|chiều|thể tích|khối|sản|của|cả|lít|giờ|tiếng|gói|hộp|chai)\b"
+                r"(?i)^\s+(?:số|dân|diện|tổng|thìa|muỗng|cốc|chén|bát|ly|tách|quả|trái|củ|viên|lượng|chặng|quãng|đoạn|thời gian|đời|doanh|chiều|thể tích|khối|sản|của|còn lại|cả|lít|giờ|tiếng|gói|hộp|chai)\b"
             );
             if share || whole.is_match(after) {
                 return Some(format!("{a} phần {}", if b == 4 { "tư".into() } else { b.to_string() }));
@@ -678,6 +679,7 @@ mod tests {
             ("Ngày uống 2-3 lần", "Ngày uống 2 đến 3 lần"),
             ("Đội nhà thắng 3-1", "Đội nhà thắng 3 1"),
             ("Tỷ số 1 - 0", "Tỷ số 1 0"),
+            ("Giành cúp bằng đá 11m (5–4)", "Giành cúp bằng đá 11m (5 4)"),
             // slashes
             ("Thông tư 08/2021/TT-BTC", "Thông tư 08 trên 2021 trên TT-BTC"),
             ("Chỉ 1/3 số người", "Chỉ 1 phần 3 số người"),
@@ -719,6 +721,7 @@ mod tests {
             "Khoảng 7-5 ngày",
             "Ngày 2-3 người ta đi lễ",
             "x = 5-3",
+            "Tính (5-3)*2",
             "Số nhà 12/5 Lê Lợi",
             "Hẻm 25/4",
             "Đạt 7/10 điểm",
