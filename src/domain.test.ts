@@ -59,6 +59,7 @@ describe('subtitle and text contracts',()=>{
   expect(normalizeText('bay 7,9 km, nặng 12 KG, 2,5 kg/con, 30 km/ngày.',{})).toBe('bay 7,9 ki lô mét, nặng 12 ki lô gam, 2,5 ki lô gam/con, 30 ki lô mét/ngày.');
  });
  it('removes tags but never a comparison',()=>{
+  for(const [t,to] of [['Điều kiện:\n> 18 tuổi\n  > 1,5 triệu','Điều kiện:\nlớn hơn 18 tuổi\nlớn hơn 1,5 triệu'],['> 50%','lớn hơn 50%'],['> 18 tuổi em đi làm','18 tuổi em đi làm'],['> Trích dẫn','Trích dẫn'],['> 2026','2026']] as const)expect(normalizeText(t,{})).toBe(to);
   for(const t of ['nếu x<y và y>z thì','nếu a<b và b>c thì','nếu u<v và v>t thì','nếu p<q=r và s>t','a<p q=3 và r>2'])expect(normalizeText(t,{})).toBe(t);
   expect(normalizeText('<b>Đậm</b><br/><font color="red">đỏ</font> <a href="https://x.vn">đây</a> <c.vang>vàng</c> <v Lan>Chào</v>',{}).replace(/\s+/g,' ').trim()).toBe('Đậm đỏ đây vàng Chào');
   expect(normalizeText('<section>Mua<br>ngay</section> <td nowrap>nhé <https://x.com> xem<img src="a b.png" alt=x/> <break time="1s"/>thôi',{}).replace(/\s+/g,' ').trim()).toBe('Mua ngay nhé xem thôi');

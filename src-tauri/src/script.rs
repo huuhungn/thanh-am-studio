@@ -55,6 +55,7 @@ fn strip_book(s:&str)->String{
 }
 fn strip_markup(s:&str)->String{
  let s=sub(re!("u",r"\*\*(?=\S)([\s\S]*?\S)\*\*"),&strip_book(s),|g|g(1));
+ let s=put(re!("imu",r"^[ \t]*>[ \t]+(?=\d[\d.,]*[ \t]*(?:%|°C|tuổi|kg|g|[kcm]?m[2²]?|k|nghìn|ngàn|tr|triệu|tỷ|tỉ|đ|đồng|năm|tháng|ngày|giờ|phút|điểm|người)[ \t]*$)"),&s,"lớn hơn ");
  let s=put(re!("mu",r"^[ \t]*(?:#{1,6}|>|\*)[ \t]+"),&s,"");
  let s=sub(re!("u",r"(?<![*\p{L}\p{N}])\*(?=[^\s*])([^*\n]*[^\s*]|)\*(?![*\p{L}\p{N}])"),&s,|g|g(1));
  let s=sub(re!("u",r"\[([^\]\n]+)\]\((?:https?:|www\.)[^)\s]*\)"),&s,|g|g(1));
