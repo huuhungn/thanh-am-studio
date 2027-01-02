@@ -142,6 +142,7 @@ const ROWS:Row[]=[
  ['panel: Chữ sẽ được đọc','studio','tts',[],['text','Chữ sẽ được đọc',INSP]],
  ['panel: Phân vai, giọng','studio','tts',[],['combobox','Giọng của Nhân vật 1',INSP]],
  ['panel: Phân vai, nghe giọng','studio','tts',[],['button','Nghe giọng của Nhân vật 1',INSP]],
+ ['panel: Độ kỹ','studio','tts',[],['combobox','Độ kỹ',INSP]],
  ...each(['Đọc từ tiếng Anh','Tự nghe kiểm'],n=>[`panel: ${n}`,'studio','tts',[],['checkbox',n,INSP]]),
  ['panel: Tạo giọng tất cả','studio','tts',[],['button','Tạo giọng tất cả',INSP]],
  ['panel: Từ điển phát âm','studio','tts',[],WORDS],
