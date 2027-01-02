@@ -1307,3 +1307,30 @@ fn the_making_of_a_voice_gives_way_three_times_and_goes_on_after_a_restart() {
     assert_eq!(s.claim_next().unwrap().unwrap()["payload"]["voice_id"], "v-2");
     assert_eq!(s.claim_next().unwrap().unwrap()["id"], json!(long));
 }
+
+#[test]
+fn a_take_read_from_a_recording_does_not_keep_that_recording_when_the_voice_is_deleted() {
+    let t = tempfile::tempdir().unwrap();
+    let s = Store::open(t.path()).unwrap();
+    let p = t.path().join("me.wav");
+    std::fs::write(&p, "my voice").unwrap();
+    let asset = s.import_asset(&p).unwrap();
+    let id = asset["id"].as_str().unwrap();
+    s.save_voice(json!({"id":"v-1","name":"Me","kind":"reference","reference_asset_id":id,"consent":true})).unwrap();
+    let project = s.create_project("P").unwrap();
+    let pid = project["id"].as_str().unwrap();
+    let mut edited = project.clone();
+    edited["segments"] = json!([{"id":"s1","text":"x","takes":[],"selected_take_id":null}]);
+    s.save_project(edited).unwrap();
+    let job = s.enqueue("tts", Some(pid), json!({"segment_id":"s1","text":"x","voice_id":"v-1"})).unwrap();
+    s.claim_next().unwrap().unwrap();
+    let done = s.finish(job["id"].as_str().unwrap(), json!({"asset_id":"take","path":"take.wav","duration_ms":10,"voice_state":id})).unwrap();
+    assert_eq!(done["result"]["voice_state"], id, "the page compares it with the voice");
+    let take = s.load_project(pid).unwrap()["segments"][0]["takes"][0].clone();
+    assert_eq!((&take["asset_id"], &take["voice_state"]), (&json!("take"), &Value::Null));
+    let file = std::path::PathBuf::from(asset["path"].as_str().unwrap());
+    assert!(file.is_file());
+    s.delete_voice("v-1").unwrap();
+    assert!(!file.exists(), "the recording is deleted with the voice");
+    assert_eq!(s.asset(id).unwrap_err(), "ASSET_NOT_FOUND");
+}
