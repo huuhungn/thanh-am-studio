@@ -321,32 +321,36 @@ pub fn pauses(gaps: &[&str], mut draw: Option<&mut dyn FnMut() -> f64>) -> Vec<f
     gaps.iter().map(pause).collect()
 }
 
-/// Lets a chunk begin from silence, after a join.
+/// Lets a chunk begin from silence, after a pause.
 pub fn fade_in(wav: &mut [f32]) {
     wav.iter_mut().take(JOIN_FADE).enumerate().for_each(|(k, x)| *x *= k as f32 / JOIN_FADE as f32);
 }
 
-/// Lets a chunk end in silence, before a join.
+/// Lets a chunk end in silence, before a pause.
 pub fn fade_out(wav: &mut [f32]) {
     wav.iter_mut().rev().take(JOIN_FADE).enumerate().for_each(|(k, x)| *x *= k as f32 / JOIN_FADE as f32);
 }
 
-/// The chunks with `pauses` between them: `join_audio_chunks(chunks, 48000, silence_ps=pauses)`, and with `fade` no step at a join. The pad
+/// The chunks with `pauses` between them: `join_audio_chunks(chunks, 48000, silence_ps=pauses)`. With `fades` there is no step at a join, nor
+/// at the start and the end where its two say that the user wrote a pause there. The pad
 /// is silence because the model leaves the same: over 23 joins of preset and cloned voices the 20 ms before one were at least 79 dB below
 /// the speech. `engine::Aloud` gives the same sound bit by bit.
-pub fn join_audio_chunks(chunks: &[Vec<f32>], pauses: &[f64], fade: bool) -> Vec<f32> {
-    let Some(first) = chunks.first() else { return Vec::new() };
-    let mut out = first.clone();
-    for i in 1..chunks.len() {
-        if fade {
-            fade_out(&mut out);
+pub fn join_audio_chunks(chunks: &[Vec<f32>], pauses: &[f64], fades: Option<(bool, bool)>) -> Vec<f32> {
+    let mut out = Vec::new();
+    for (i, chunk) in chunks.iter().enumerate() {
+        if i > 0 {
+            let pad = pause_pad_samples(&chunks[i - 1], chunk, pauses.get(i - 1).copied().unwrap_or(0.0));
+            out.extend(std::iter::repeat(0.0f32).take(pad));
         }
-        let pad = pause_pad_samples(&chunks[i - 1], &chunks[i], pauses.get(i - 1).copied().unwrap_or(0.0));
-        out.extend(std::iter::repeat(0.0f32).take(pad));
         let start = out.len();
-        out.extend_from_slice(&chunks[i]);
-        if fade {
-            fade_in(&mut out[start..]);
+        out.extend_from_slice(chunk);
+        if let Some((starts, ends)) = fades {
+            if i > 0 || starts {
+                fade_in(&mut out[start..]);
+            }
+            if i + 1 < chunks.len() || ends {
+                fade_out(&mut out[start..]);
+            }
         }
     }
     out
@@ -458,15 +462,16 @@ mod tests {
         let rests = |wav: &[f32]| -> Vec<usize> {
             wav.split(|x| x.abs() > 1e-4).map(<[f32]>::len).filter(|n| *n > 1000).collect()
         };
-        assert_eq!(rests(&join_audio_chunks(&chunks, &pauses(&gaps, None), false)), [24000, 24000, 14400]);
+        assert_eq!(rests(&join_audio_chunks(&chunks, &pauses(&gaps, None), None)), [24000, 24000, 14400]);
         let mut zs = [0.0, 0.0, 5.0].into_iter();
-        let wav = join_audio_chunks(&chunks, &pauses(&gaps, Some(&mut || zs.next().unwrap())), true);
+        let wav = join_audio_chunks(&chunks, &pauses(&gaps, Some(&mut || zs.next().unwrap())), Some((true, true)));
         let got = rests(&wav);
         assert!(
             got[0].abs_diff(24000) < 4 && got[1].abs_diff(27469) < 4,
             "the same draw twice is not the same pause: {got:?}"
         );
         assert!(got[2].abs_diff(24711) < 4, "no pause is more than two spreads from its median: {got:?}");
+        assert_eq!((wav[0], wav[wav.len() - 1]), (0.0, 0.0), "a pause the user wrote begins or ends with a click");
         let step = wav.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0f32, f32::max);
         assert!(step < 0.001, "a step of {step} is a click");
     }

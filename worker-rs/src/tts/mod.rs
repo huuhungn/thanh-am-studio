@@ -196,6 +196,11 @@ impl Checkers {
 /// Gets each bit of the sound of a take: its file and how many seconds it lasts.
 type Heard<'a> = &'a dyn Fn(&Path, f64);
 
+/// Whether the user wrote a pause before part `i` of `split_pauses`, and after it.
+fn beside_pause(parts: &[(String, f64)], trailing: f64, i: usize) -> (bool, bool) {
+    (parts[i].1 > 0.0, parts.get(i + 1).map_or(trailing, |p| p.1) > 0.0)
+}
+
 /// `synth(item)`: one take, or the error to report for it.
 /// With `sound`, the take is heard while it is made: it gets a WAV file for each further bit, the last one before the result. `aloud` of
 /// the item says "take" when the take is kept too: then a doubtful reading is read again after it was heard, for the take alone.
@@ -260,13 +265,21 @@ fn synth(
     };
     let mut aloud = (sound.is_some() && ffmpeg.is_none() && parts[0].1 <= 0.0)
         .then(|| Aloud::new(&mut hear, item["aloud"] == "take"));
-    for (chunk, before) in &parts {
+    for (i, (chunk, before)) in parts.iter().enumerate() {
         pieces.push(silence(audio::py_round(before * 48000.0)));
         if let Some(aloud) = aloud.as_mut().filter(|_| pieces.len() > 1) {
             aloud.give(pieces[pieces.len() - 1].clone(), true)?;
         }
-        let engine::Reading { audio: reading, reread: again, doubtful: doubts } =
-            engine.infer(chunk, voice, temperature, draws, &name, &mut call, &mut aloud)?;
+        let engine::Reading { audio: reading, reread: again, doubtful: doubts } = engine.infer(
+            chunk,
+            voice,
+            temperature,
+            draws,
+            &name,
+            &mut call,
+            beside_pause(&parts, trailing, i),
+            &mut aloud,
+        )?;
         reread += again;
         doubtful.extend(doubts);
         if let Some(ff) = &ffmpeg {
@@ -360,6 +373,7 @@ impl Kept {
                 &mut Draws::from_env(),
                 "",
                 &mut 0,
+                (false, false),
                 &mut None,
             )?;
         }
@@ -571,6 +585,17 @@ pub fn voice_match(payload: &Map<String, Value>, progress: &dyn Fn(f64, &str)) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_part_knows_the_pauses_the_user_wrote_beside_it() {
+        let beside = |text: &str| -> Vec<(bool, bool)> {
+            let (parts, trailing) = text::split_pauses(text).unwrap();
+            (0..parts.len()).map(|i| beside_pause(&parts, trailing, i)).collect()
+        };
+        assert_eq!(beside("Một. Hai."), [(false, false)]);
+        assert_eq!(beside("Chờ. [nghỉ 0.5s] Xong. [nghỉ 1s] Đi."), [(false, true), (true, true), (true, false)]);
+        assert_eq!(beside("[nghỉ 1s] Đi. [nghỉ 1s]"), [(true, true)]);
+    }
 
     #[cfg(windows)]
     #[test]

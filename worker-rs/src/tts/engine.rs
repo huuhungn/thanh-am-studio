@@ -138,13 +138,28 @@ pub struct Aloud<'a> {
     begun: bool,
     /// The chunk before and the seconds of pause after it, until the first sound of this chunk.
     join: Option<(Vec<f32>, f64)>,
-    /// Another chunk follows this one, so its end fades as `audio::join_audio_chunks` has it.
-    goes_on: bool,
+    /// This chunk fades in, and it fades out, as `audio::join_audio_chunks` has it.
+    fades: (bool, bool),
 }
 
 impl<'a> Aloud<'a> {
     pub fn new(hear: &'a mut dyn FnMut(&[f32]) -> Result<()>, again: bool) -> Self {
-        Self { hear, again, begun: false, join: None, goes_on: false }
+        Self { hear, again, begun: false, join: None, fades: (false, false) }
+    }
+
+    /// The next chunk, which stands after `join`.
+    fn next(&mut self, join: Option<(Vec<f32>, f64)>, fades: (bool, bool)) -> Result<()> {
+        self.end()?;
+        (self.join, self.fades) = (join, fades);
+        Ok(())
+    }
+
+    /// The chunk is over. One that made no sound leaves the pause before it, as in the take.
+    fn end(&mut self) -> Result<()> {
+        if self.join.is_some() {
+            self.give(Vec::new(), false)?;
+        }
+        Ok(())
     }
 
     /// `last`: the chunk ends with it.
@@ -152,9 +167,11 @@ impl<'a> Aloud<'a> {
         self.begun = true;
         if let Some((before, pause)) = self.join.take() {
             (self.hear)(&vec![0.0; audio::pause_pad_samples(&before, &more, pause)])?;
+        }
+        if std::mem::take(&mut self.fades.0) {
             audio::fade_in(&mut more);
         }
-        if last && self.goes_on {
+        if last && self.fades.1 {
             audio::fade_out(&mut more);
         }
         (self.hear)(&more)
@@ -715,7 +732,7 @@ impl Engine {
 
     /// The wrapper's `infer(text, voice=..., temperature=...)`: chunk the text, phonemise every chunk, one engine call per chunk (the
     /// draws re-seeded first under `VANG_TTS_SEED`), then join with pauses drawn around the median of each boundary. `call` counts the
-    /// engine calls of the take. `aloud` hears the chunks and the pauses between them while they are made, or is None afterwards when it
+    /// engine calls of the take. `beside`: whether the user wrote a pause before the text, and after it. `aloud` hears the chunks and the pauses between them while they are made, or is None afterwards when it
     /// heard nothing.
     #[allow(clippy::too_many_arguments)] // as the wrapper's own, plus the draws
     pub fn infer(
@@ -726,6 +743,7 @@ impl Engine {
         draws: &mut Draws,
         output_name: &str,
         call: &mut usize,
+        beside: (bool, bool),
         aloud: &mut Option<Aloud>,
     ) -> Result<Reading> {
         let (chunks, gaps) = text::chunks_with_gaps(text, self.front.normalizer());
@@ -748,9 +766,9 @@ impl Engine {
         for (chunk, ph) in chunks.into_iter().zip(&phs) {
             *call += 1;
             if let Some(aloud) = aloud.as_mut() {
-                aloud.join =
+                let join =
                     wavs.last().map(|before| (before.clone(), pauses.get(wavs.len() - 1).copied().unwrap_or(0.0)));
-                aloud.goes_on = wavs.len() + 1 < phs.len();
+                aloud.next(join, (!wavs.is_empty() || beside.0, wavs.len() + 1 < phs.len() || beside.1))?;
             }
             let mut own = None;
             let rng = draws.stream(&format!("{output_name}|{call}"), &mut own);
@@ -772,7 +790,10 @@ impl Engine {
             reading.reread += reread;
             reading.doubtful.extend(doubtful.then_some(chunk));
         }
-        reading.audio = audio::join_audio_chunks(&wavs, &pauses, !even);
+        if let Some(aloud) = aloud.as_mut() {
+            aloud.end()?;
+        }
+        reading.audio = audio::join_audio_chunks(&wavs, &pauses, (!even).then_some(beside));
         Ok(reading)
     }
 }
@@ -843,6 +864,37 @@ mod tests {
     fn crc32_is_zlib_crc32() {
         assert_eq!(super::crc32(b"123456789"), 0xCBF4_3926);
         assert_eq!(super::crc32(b""), 0);
+    }
+
+    /// The chunks as `Engine::infer` lets them be heard, each in bits, against the same chunks as they are kept.
+    #[test]
+    fn what_is_heard_is_what_is_kept() {
+        let chunk = |n: usize| -> Vec<f32> { (0..n).map(|i| 0.3 + (i % 7) as f32 / 100.0).collect() };
+        let pauses = [0.4, 0.3, 0.001, 0.5];
+        for lens in [vec![9000], vec![9000, 7000], vec![9000, 0, 7000], vec![0, 9000, 0, 0, 7000], vec![9000, 7000, 0]]
+        {
+            let chunks: Vec<Vec<f32>> = lens.iter().map(|n| chunk(*n)).collect();
+            for beside in [(false, false), (true, false), (false, true), (true, true)] {
+                let mut heard = Vec::new();
+                let mut hear = |more: &[f32]| {
+                    heard.extend_from_slice(more);
+                    Ok(())
+                };
+                let mut aloud = super::Aloud::new(&mut hear, false);
+                for (i, wav) in chunks.iter().enumerate() {
+                    let join = (i > 0).then(|| (chunks[i - 1].clone(), pauses[i - 1]));
+                    aloud.next(join, (i > 0 || beside.0, i + 1 < chunks.len() || beside.1)).unwrap();
+                    if !wav.is_empty() {
+                        aloud.give(wav[..4000].to_vec(), false).unwrap();
+                        aloud.give(wav[4000..].to_vec(), true).unwrap();
+                    }
+                }
+                aloud.end().unwrap();
+                let kept = super::audio::join_audio_chunks(&chunks, &pauses, Some(beside));
+                assert!(heard == kept, "{lens:?} {beside:?}: {} samples heard, {} kept", heard.len(), kept.len());
+                assert_eq!(kept.len(), super::audio::join_audio_chunks(&chunks, &pauses, None).len());
+            }
+        }
     }
 
     #[test]
