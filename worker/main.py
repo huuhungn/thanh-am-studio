@@ -261,6 +261,19 @@ def voice_kwargs(item):
     return kwargs
 
 
+def kept_voice(path, model_dir):
+    """The voice the native worker keeps in this file (clone.rs, `remember`), or None when it is missing, damaged or of another model pack."""
+    import numpy as np
+    try:
+        kept, pack = Path(path).read_bytes(), (Path(model_dir) / 'installed.json').read_bytes()
+    except (OSError, TypeError):
+        return None
+    body, size = kept[32:], int.from_bytes(kept[32:36], 'little') * 4
+    if len(kept) < 36 or hashlib.sha256(pack + body).digest() != kept[:32] or (len(body) - 4 - size) % 128:
+        return None
+    return {'speaker_emb': np.frombuffer(body, '<f4', size // 4, 4).copy(), 'codes': np.frombuffer(body, '<i8', offset=4 + size).reshape(-1, 16).copy()}
+
+
 CLONE_SECONDS = 8.0  # pinned VieNeu clones from the first 8 s of a reference (_MAX_REF_SECONDS)
 
 
@@ -887,6 +900,9 @@ def tts(payload, output_dir: Path, progress, emit_item=None):
         final = contained_path(output_dir, name)
         if final.exists():
             raise WorkerError('OUTPUT_EXISTS', 'A take already exists at that output name.')
+        if 'ref_audio' in kwargs and (kept := kept_voice(item.get('voice_cache'), model_dir)):
+            kwargs['voice'] = kept  # made of all the recordings of this person, when there are several
+            del kwargs['ref_audio']
         if 'ref_audio' in kwargs:
             if kwargs['ref_audio'] not in crops:
                 crops[kwargs['ref_audio']] = clone_reference(kwargs['ref_audio'])

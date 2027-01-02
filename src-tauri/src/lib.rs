@@ -8,6 +8,7 @@ pub mod pdf;
 pub mod engine;
 pub mod docx;
 pub mod epub;
+pub mod fitted;
 pub mod oldfont;
 pub mod titlebar;
 pub mod read;

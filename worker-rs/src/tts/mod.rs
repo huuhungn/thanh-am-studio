@@ -11,6 +11,7 @@ mod clone;
 mod ear;
 mod engine;
 mod exp;
+mod fit;
 mod front;
 mod head;
 mod mt19937;
@@ -645,6 +646,11 @@ pub fn clone_preview(payload: &Map<String, Value>, output_dir: &Path, progress: 
 /// `voice_match(payload, progress)`.
 pub fn voice_match(payload: &Map<String, Value>, progress: &dyn Fn(f64, &str)) -> Result<Value> {
     clone::voice_match(payload, progress, &site_packages())
+}
+
+/// `voice_fit(payload, output_dir, progress)`.
+pub fn voice_fit(payload: &Map<String, Value>, output_dir: &Path, progress: &dyn Fn(f64, &str)) -> Result<Value> {
+    fit::voice_fit(payload, output_dir, progress, &site_packages())
 }
 
 #[cfg(test)]

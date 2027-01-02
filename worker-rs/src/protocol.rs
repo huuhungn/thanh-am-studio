@@ -14,8 +14,19 @@ use std::sync::{Arc, Mutex};
 /// A request line longer than this many characters is refused.
 const MAX_REQUEST_CHARS: usize = 4 * 1024 * 1024;
 
-const OPERATIONS: &[&str] =
-    &["health", "probe", "tts", "stt", "render", "download", "clone_preview", "voice_match", "warm", "separate"];
+const OPERATIONS: &[&str] = &[
+    "health",
+    "probe",
+    "tts",
+    "stt",
+    "render",
+    "download",
+    "clone_preview",
+    "voice_match",
+    "voice_fit",
+    "warm",
+    "separate",
+];
 
 /// How many requests the kept reader has been sent, which of them it works on and which was last called off (counted from 1).
 static SENT: AtomicUsize = AtomicUsize::new(0);

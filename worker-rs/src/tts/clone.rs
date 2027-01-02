@@ -126,6 +126,19 @@ fn clone_window(audio: &[f32], sr: u32) -> (usize, usize) {
     (start, start + size)
 }
 
+/// The `clone_window` of each of up to `most` stretches `audio` is divided in, none shorter than a window unless it is the only one.
+fn stretches(audio: &[f32], sr: u32, most: usize) -> Vec<(usize, usize)> {
+    let count = (audio.len() / (CLONE_SECONDS * f64::from(sr)) as usize).clamp(1, most.max(1));
+    (0..count)
+        .map(|i| {
+            let (from, to) =
+                (audio.len() / count * i, if i + 1 == count { audio.len() } else { audio.len() / count * (i + 1) });
+            let (start, end) = clone_window(&audio[from..to], sr);
+            (from + start, from + end)
+        })
+        .collect()
+}
+
 /// `librosa.effects.trim(y, top_db=30)` (librosa 0.11) as bounds: frame RMS (2048 / 512, centred with zero padding), dB against the
 /// loudest frame, the first and last frame above -30 dB. Float32 in numpy's order.
 fn trim(y: &[f32]) -> (usize, usize) {
@@ -236,6 +249,23 @@ impl Io {
             trace.ints("window", &[start as i64, end as i64]);
             (audio, start, end)
         }))
+    }
+
+    /// The recording in up to `most` stretches of equal length, `CLONE_SECONDS` or more each, every one cut as `crop` cuts a recording.
+    pub fn crops(&self, path: &str, most: usize, trace: &Trace) -> Vec<Crop> {
+        let audio = match self.snd.read(path) {
+            Ok(audio) => audio,
+            Err(e) => return vec![Crop(Err(e))],
+        };
+        let (rate, channels) = (audio.rate, audio.channels);
+        stretches(&mean_channels(&audio.samples, channels), rate, most)
+            .into_iter()
+            .map(|(start, end)| {
+                let samples = audio.samples[start * channels..end * channels].to_vec();
+                trace.ints("window", &[start as i64, end as i64]);
+                Crop(Ok((Audio { rate, channels, samples }, 0, end - start)))
+            })
+            .collect()
     }
 
     /// `_preclean_reference_audio` of what `clone_reference` returned (channel mean, trim, a PCM_16 WAV), then `_load_mono` of that
@@ -528,12 +558,26 @@ impl Enroller {
     /// `_enroll_reference(<the crop>, denoise=True, use_ref_codes=True)`: the 192-d speaker embedding and the reference codes
     /// `(T, 16)` row-major.
     pub fn enroll(&self, io: &Io, crop: &Crop, trace: &Trace) -> Result<(Vec<f32>, Vec<i64>)> {
+        let clean = self.clean(io, crop, trace)?;
+        Ok((self.embedding(io, &clean, trace)?, self.codes(io, &clean, trace)?))
+    }
+
+    /// The seconds of the crop that make a voice, without noise, at 44.1 kHz.
+    pub fn clean(&self, io: &Io, crop: &Crop, trace: &Trace) -> Result<Vec<f32>> {
         let (mut wav, sr) = io.cleaned(crop, trace)?;
         wav.truncate((CLONE_SECONDS * f64::from(sr)) as usize);
-        let clean = self.denoiser.denoise(io, &wav, sr, trace)?;
-        let emb = embed(&self.env, &self.speaker, io, &clean, WAV_RATE, trace)?;
+        self.denoiser.denoise(io, &wav, sr, trace)
+    }
+
+    /// The speaker embedding of 44.1 kHz sound.
+    pub fn embedding(&self, io: &Io, clean: &[f32], trace: &Trace) -> Result<Vec<f32>> {
+        embed(&self.env, &self.speaker, io, clean, WAV_RATE, trace)
+    }
+
+    /// The reference codes of 44.1 kHz sound.
+    pub fn codes(&self, io: &Io, clean: &[f32], trace: &Trace) -> Result<Vec<i64>> {
         // _encode_ref_wav: 48 kHz, zero-padded to whole codec frames, the same signal on two channels, cut to n_padded / 3840 frames
-        let mut wav48 = io.resample(&clean, WAV_RATE, CODEC_RATE, trace)?;
+        let mut wav48 = io.resample(clean, WAV_RATE, CODEC_RATE, trace)?;
         if wav48.len() % CODEC_FRAME != 0 {
             wav48.resize(wav48.len() + CODEC_FRAME - wav48.len() % CODEC_FRAME, 0.0);
         }
@@ -555,7 +599,7 @@ impl Enroller {
             let bytes: Vec<u8> = codes.iter().flat_map(|c| c.to_le_bytes()).collect();
             json!([Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>(), codes.len()])
         });
-        Ok((emb, codes))
+        Ok(codes)
     }
 }
 
@@ -649,10 +693,10 @@ pub fn clone_preview(
 }
 
 /// The most recordings one voice holds; the desktop has the same limit (`MAX_RECORDINGS` in store.rs).
-const MAX_RECORDINGS: usize = 5;
+pub const MAX_RECORDINGS: usize = 20;
 /// Two recordings whose speaker embeddings are less alike than this (cosine) do not sound like one person. Measured on 19 VIVOS speakers,
 /// clean, noisy, echoing and clipped: 1 of 486 pairs of one person is under it, 2.7 % of 6,400 pairs of two persons are not.
-const SAME_PERSON: f32 = 0.5;
+pub const SAME_PERSON: f32 = 0.5;
 
 /// Speech under this level (dB of full scale) makes a voice less like its owner.
 const QUIET_DB: f32 = -50.0;
@@ -695,7 +739,7 @@ fn at_the_top(mut x: Vec<f32>) -> f32 {
 impl Crop {
     /// What makes a voice of this recording worse, in the seconds the voice is cloned from and before the denoiser: `quiet`, `clipped`, `short` or
     /// nothing worth a word. An unreadable recording has an error instead.
-    fn problem(&self) -> Option<&'static str> {
+    pub fn problem(&self) -> Option<&'static str> {
         let (audio, start, end) = self.0.as_ref().ok()?;
         let channels = audio.channels;
         let heard = &audio.samples[start * channels..end * channels];
@@ -756,7 +800,7 @@ pub fn voice_match(payload: &Map<String, Json>, progress: &dyn Fn(f64, &str), si
     let listed = payload.get("reference_paths").and_then(Json::as_array).map(Vec::as_slice).unwrap_or_default();
     let paths: Vec<&str> = listed.iter().filter_map(Json::as_str).collect();
     if paths.len() != listed.len() || !(1..=MAX_RECORDINGS).contains(&paths.len()) {
-        return Err(WorkerError::new("INVALID_REQUEST", "reference_paths must list 1..5 recordings."));
+        return Err(WorkerError::new("INVALID_REQUEST", "reference_paths must list 1..20 recordings."));
     }
     let encoder = if paths.len() > 1 {
         crate::download::verify_model(&model_dir, Some("vieneu-v3"))?;
@@ -822,6 +866,23 @@ mod tests {
         let mut audio = vec![0.0f32; 16000 * 4];
         audio.extend((0..16000 * 10).map(|i| (i as f32 * 0.05).sin() * 0.5));
         assert_eq!(clone_window(&audio, 16000), (64000 - 640, 64000 - 640 + 128000));
+    }
+
+    #[test]
+    fn a_long_recording_is_heard_in_several_places() {
+        let sr = 1000;
+        // 8 s of sound in the middle of each 20 s
+        let long: Vec<f32> = (0..60 * sr).map(|i| if (6..14).contains(&(i / sr % 20)) { 0.3 } else { 0.0 }).collect();
+        let found = stretches(&long, sr as u32, 3);
+        assert_eq!(found.len(), 3);
+        for (i, (start, end)) in found.iter().enumerate() {
+            assert_eq!(end - start, 8 * sr);
+            assert!(start.abs_diff(i * 20 * sr + 6 * sr) <= sr / 10, "{found:?}");
+        }
+        assert_eq!(stretches(&long, sr as u32, 50).len(), 7, "none shorter than a window");
+        for short in [&long[..15 * sr], &long[..5 * sr]] {
+            assert_eq!(stretches(short, sr as u32, 50), [clone_window(short, sr as u32)], "as it was before");
+        }
     }
 
     #[test]

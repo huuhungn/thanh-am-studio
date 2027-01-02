@@ -10,7 +10,7 @@ pub type Result<T> = std::result::Result<T, String>;
 /// `models` is `root/models`; the command line, whose store is its own, points it at the app's.
 pub struct Store { db: Mutex<Connection>, pub root: PathBuf, pub models: PathBuf }
 /// The runtime runs it every 300 ms while idle; the `jobs_status` index keeps it off a scan of every job.
-pub const CLAIM_NEXT:&str="SELECT data FROM jobs WHERE status='queued' ORDER BY kind<>'clone_preview',kind='separate',created_at LIMIT 1";
+pub const CLAIM_NEXT:&str="SELECT data FROM jobs WHERE status='queued' ORDER BY kind<>'clone_preview',kind IN ('separate','voice_fit'),created_at LIMIT 1";
 fn now() -> String { Utc::now().to_rfc3339() }
 fn err(e: impl std::fmt::Display) -> String { e.to_string() }
 fn parse(s: String) -> Result<Value> { serde_json::from_str(&s).map_err(err) }
@@ -26,13 +26,15 @@ const MAX_INFLATED:usize=256*1024*1024;
 /// A persistent version-write failure logs once per save; past this size the log stops growing.
 const MAX_VERSION_LOG:u64=256*1024;
 /// The most recordings one voice holds (`RECORDINGS` in src/Recordings.tsx, `MAX_RECORDINGS` in the worker's clone.rs).
-pub const MAX_RECORDINGS:usize=5;
+pub const MAX_RECORDINGS:usize=20;
 /// The files that can become an asset with sound, by their extension.
 pub const MEDIA:[&str;14]=["wav","mp3","flac","ogg","opus","m4a","m4b","aac","mp4","mov","mkv","webm","wma","aiff"];
 /// The asset ids of a reference voice, the recording it reads from first.
 pub fn recordings(v:&Value)->Vec<String>{std::iter::once(&v["reference_asset_id"]).chain(v["more_asset_ids"].as_array().into_iter().flatten()).filter_map(|a|a.as_str().map(str::to_string)).collect()}
 /// What the worker made of a recording so that it can read with it, kept in `samples`. The version is in the name: another worker may make other numbers of the same sound.
 pub fn enrolled_name(asset:&str)->String{format!("{asset}.{}.voice",env!("CARGO_PKG_VERSION"))}
+/// Whether a job that waits or runs names this voice or recording.
+fn busy(tx:&rusqlite::Transaction,key:&str)->Result<bool>{tx.query_row("SELECT EXISTS(SELECT 1 FROM jobs WHERE status IN ('queued','running') AND instr(data,?1))",[key],|r|r.get(0)).map_err(err)}
 /// The files `samples` may hold for a recording.
 pub(crate) fn kept_samples(asset:&str)->[String;2]{[format!("{asset}.wav"),enrolled_name(asset)]}
 /// The rules a project must meet to be stored: what a client save and a restored version both pass.
@@ -180,7 +182,7 @@ impl Store {
  /// separation stems by asset id, renders are saved from the queue, and a transcript can be applied to another project.
  pub fn delete_project(&self,id:&str)->Result<()> { let mut db=self.db.lock().map_err(err)?; let tx=db.transaction().map_err(err)?; let n:i64=tx.query_row("SELECT count(*) FROM jobs WHERE project_id=?1 AND status IN ('queued','running')",[id],|r|r.get(0)).map_err(err)?;if n>0{return Err("PROJECT_BUSY: Hủy công việc trước khi xóa.".into())}tx.execute("DELETE FROM jobs WHERE project_id=?1 AND (status IN ('failed','cancelled','interrupted') OR (status='succeeded' AND kind='tts'))",[id]).map_err(err)?;tx.execute("DELETE FROM projects WHERE id=?1",[id]).map_err(err)?;tx.commit().map_err(err) }
  pub fn enqueue(&self,kind:&str,project:Option<&str>,payload:Value)->Result<Value>{
-  if !["tts","stt","render","model_download","clone_preview","separate"].contains(&kind){return Err("INVALID_JOB_KIND".into())}
+  if !["tts","stt","render","model_download","clone_preview","separate","voice_fit"].contains(&kind){return Err("INVALID_JOB_KIND".into())}
   let j=json!({"id":Uuid::new_v4().to_string(),"kind":kind,"project_id":project,"payload":payload,"status":"queued","progress":0.0,"error":null,"result":null,"created_at":now(),"updated_at":now()});
   // One lock for the check and the insert, so a concurrent delete_project cannot fall between them.
   let db=self.db.lock().map_err(err)?;
@@ -244,7 +246,18 @@ impl Store {
  pub fn asset(&self,id:&str)->Result<Value>{let d=self.db.lock().map_err(err)?.query_row("SELECT data FROM assets WHERE id=?1",[id],|r|r.get::<_,String>(0)).map_err(|_|"ASSET_NOT_FOUND".to_string())?;parse(d)}
  /// The newest first; a new name or recording leaves a voice at its place.
  pub fn list_voices(&self)->Result<Vec<Value>>{let db=self.db.lock().map_err(err)?;let mut q=db.prepare("SELECT data FROM voices ORDER BY rowid DESC").map_err(err)?;let r=q.query_map([],|r|r.get::<_,String>(0)).map_err(err)?;r.map(|v|parse(v.map_err(err)?)).collect()}
- pub fn save_voice(&self,mut v:Value)->Result<Value>{if v["id"].as_str().unwrap_or("").is_empty(){v["id"]=json!(Uuid::new_v4().to_string())}ident(&v,"name")?;if v["kind"]=="reference"{if v["consent"]!=true{return Err("VOICE_CONSENT_REQUIRED".into())}self.check_recordings(&mut v)?;}else if v["kind"]!="preset"{return Err("INVALID_VOICE_KIND".into())}self.db.lock().map_err(err)?.execute("INSERT INTO voices VALUES(?1,?2) ON CONFLICT(id) DO UPDATE SET data=excluded.data",params![v["id"].as_str(),v.to_string()]).map_err(err)?;Ok(v)}
+ pub fn save_voice(&self,mut v:Value)->Result<Value>{if v["id"].as_str().unwrap_or("").is_empty(){v["id"]=json!(Uuid::new_v4().to_string())}ident(&v,"name")?;if v["kind"]=="reference"{if v["consent"]!=true{return Err("VOICE_CONSENT_REQUIRED".into())}self.check_recordings(&mut v)?;}else if v["kind"]!="preset"{return Err("INVALID_VOICE_KIND".into())}
+  let mut db=self.db.lock().map_err(err)?;let tx=db.transaction().map_err(err)?;let old=tx.query_row("SELECT data FROM voices WHERE id=?1",[v["id"].as_str()],|r|r.get::<_,String>(0)).optional().map_err(err)?.map_or(Ok(Value::Null),parse)?;
+  // What a job made of the recordings is the store's own: a caller that read the voice before that job ended does not undo it.
+  v["fitted"]=old["fitted"].clone();if crate::fitted::file_name(&v).is_none(){if let Some(o)=v.as_object_mut(){o.remove("fitted");}}
+  let now=recordings(&v);if let Some(rows)=v.pointer_mut("/fitted/recordings").and_then(Value::as_array_mut){rows.retain(|r|r["id"].as_str().is_some_and(|a|now.iter().any(|n|n==a)));}let out:Vec<String>=recordings(&old).into_iter().filter(|a|!now.contains(a)).collect();
+  // So does a job that only names the voice, as it is made or read with.
+  for a in out.iter().map(String::as_str).chain((!out.is_empty()).then(||v["id"].as_str().unwrap_or(""))){if busy(&tx,a)?{return Err("VOICE_BUSY".into())}}
+  tx.execute("INSERT INTO voices VALUES(?1,?2) ON CONFLICT(id) DO UPDATE SET data=excluded.data",params![v["id"].as_str(),v.to_string()]).map_err(err)?;
+  // A recording taken out of a voice goes the way it would with the voice.
+  let (gone,mut made)=self.forget(&tx,&out)?;made.extend(self.replaced(&old,&v));tx.commit().map_err(err)?;drop(db);self.remove_files(&gone,&made);Ok(v)}
+ /// The file of the made voice `old` had and `now` has not. Another voice with the same one writes it anew (`fitted::file`).
+ fn replaced(&self,old:&Value,now:&Value)->Option<PathBuf>{let name=crate::fitted::file_name(old)?;(crate::fitted::file_name(now).as_ref()!=Some(&name)).then(||self.root.join("samples").join(name))}
  /// A voice reads from the recording `reference_asset_id`, all an older version knows; the others of the same person are in `more_asset_ids`,
  /// which a voice of one recording does not have.
  fn check_recordings(&self,v:&mut Value)->Result<()>{
@@ -258,16 +271,29 @@ impl Store {
    if !path.is_file(){return Err("ASSET_NOT_FOUND".into())}}
   Ok(())
  }
+ /// Gives a voice what a `voice_fit` job made of its recordings. Refused when one of those is no longer there.
+ pub fn set_fitted(&self,id:&str,fitted:Value)->Result<()>{
+  let db=self.db.lock().map_err(err)?;let mut v=parse(db.query_row("SELECT data FROM voices WHERE id=?1",[id],|r|r.get::<_,String>(0)).optional().map_err(err)?.ok_or("VOICE_NOT_FOUND")?)?;
+  let old=v.clone();v["fitted"]=fitted;if !crate::fitted::belongs(&v){return Err("VOICE_CHANGED: Các bản thu đã thay đổi trong lúc nâng cấp. Hãy nâng cấp lại.".into())}
+  db.execute("UPDATE voices SET data=?2 WHERE id=?1",params![id,v.to_string()]).map_err(err)?;drop(db);self.remove_files(&[],&self.replaced(&old,&v).into_iter().collect::<Vec<_>>());Ok(())
+ }
  /// Removes one of the user's own voices with its recordings: the file, what `samples` holds of it and its cleaned previews, each unless
  /// something else needs it. The takes read with it stay; a segment that still names it has to be given another voice.
  pub fn delete_voice(&self,id:&str)->Result<()>{
-  let mut db=self.db.lock().map_err(err)?;let tx=db.transaction().map_err(err)?;let (mut gone,mut made):(Vec<PathBuf>,Vec<PathBuf>)=Default::default();
+  let mut db=self.db.lock().map_err(err)?;let tx=db.transaction().map_err(err)?;let mut made=Vec::new();
   let v=parse(tx.query_row("SELECT data FROM voices WHERE id=?1",[id],|r|r.get::<_,String>(0)).optional().map_err(err)?.ok_or("VOICE_NOT_FOUND")?)?;
-  let recordings=recordings(&v);
-  let yes=|sql:&str,p:&str|tx.query_row(sql,[p],|r|r.get::<_,bool>(0)).map_err(err);
-  for key in std::iter::once(id).chain(recordings.iter().map(String::as_str)){if yes("SELECT EXISTS(SELECT 1 FROM jobs WHERE status IN ('queued','running') AND instr(data,?1))",key)?{return Err("VOICE_BUSY".into())}}
+  let all=recordings(&v);made.extend(crate::fitted::file_name(&v).map(|n|self.root.join("samples").join(n)));
+  for key in std::iter::once(id).chain(all.iter().map(String::as_str)){if busy(&tx,key)?{return Err("VOICE_BUSY".into())}}
   tx.execute("DELETE FROM voices WHERE id=?1",[id]).map_err(err)?;
-  for asset in &recordings{
+  let (gone,mut files)=self.forget(&tx,&all)?;made.append(&mut files);
+  tx.commit().map_err(err)?;drop(db);
+  self.remove_files(&gone,&made);
+  Ok(())
+ }
+ /// Takes recordings no voice has any more out of the database, each unless something else needs it: the files that are to go (`remove_files`).
+ fn forget(&self,tx:&rusqlite::Transaction,recordings:&[String])->Result<(Vec<PathBuf>,Vec<PathBuf>)>{
+  let (mut gone,mut made):(Vec<PathBuf>,Vec<PathBuf>)=Default::default();let yes=|sql:&str,p:&str|tx.query_row(sql,[p],|r|r.get::<_,bool>(0)).map_err(err);
+  for asset in recordings{
    // A tts job only names the recording it was read from, and a preview goes with the recording. A transcript's source is named by its project
    // and its stt job, so an older version of the project (deflated, not searched) finds it too.
    if yes("SELECT EXISTS(SELECT 1 FROM voices WHERE instr(data,?1))",asset)?{continue}
@@ -280,16 +306,17 @@ impl Store {
    for a in assets{if a!=*asset&&yes("SELECT EXISTS(SELECT 1 FROM jobs WHERE instr(data,?1)) OR EXISTS(SELECT 1 FROM projects WHERE instr(data,?1)) OR EXISTS(SELECT 1 FROM voices WHERE instr(data,?1))",&a)?{continue}
     if let Some(d)=tx.query_row("SELECT data FROM assets WHERE id=?1",[&a],|r|r.get::<_,String>(0)).optional().map_err(err)?{gone.extend(parse(d)?["path"].as_str().map(PathBuf::from));tx.execute("DELETE FROM assets WHERE id=?1",[&a]).map_err(err)?;}}
   }
-  tx.commit().map_err(err)?;drop(db);
+  Ok((gone,made))
+ }
+ fn remove_files(&self,gone:&[PathBuf],made:&[PathBuf]){
   // The window may still have just played one: a short wait lets go of it. A file that stays is only a file nobody lists.
   // What was made of a recording goes last: a worker that is reading with it takes back what it writes once the recording is gone.
-  for p in gone.iter().chain(&made).filter(|p|p.starts_with(&self.root)){for _ in 0..10{match fs::remove_file(p){Err(e) if e.kind()!=std::io::ErrorKind::NotFound=>std::thread::sleep(std::time::Duration::from_millis(50)),_=>break}}}
-  Ok(())
+  for p in gone.iter().chain(made).filter(|p|p.starts_with(&self.root)){for _ in 0..10{match fs::remove_file(p){Err(e) if e.kind()!=std::io::ErrorKind::NotFound=>std::thread::sleep(std::time::Duration::from_millis(50)),_=>break}}}
  }
  /// Removes the files in `samples` that no voice reads from: those of a recording that was only tried, of one that was still being made or
  /// read when its voice was deleted, and what another version of the app worked out. A file that is needed after all is made again.
  pub fn sweep_samples(&self)->Result<()>{
-  let voices=self.list_voices()?;let used=|n:&str|voices.iter().any(|v|std::iter::once(&v["reference_asset_id"]).chain(v["more_asset_ids"].as_array().into_iter().flatten()).filter_map(Value::as_str).any(|a|kept_samples(a).iter().any(|k|k==n)));
+  let keep:std::collections::HashSet<String>=self.list_voices()?.iter().flat_map(|v|recordings(v).iter().flat_map(|a|kept_samples(a)).chain(crate::fitted::file_name(v)).collect::<Vec<_>>()).collect();let used=|n:&str|keep.contains(n);
   for f in fs::read_dir(self.root.join("samples")).into_iter().flatten().flatten(){if !f.file_name().to_str().is_some_and(used){let _=fs::remove_file(f.path());}}
   Ok(())
  }

@@ -33,7 +33,9 @@ pub fn export(store: &Store, id: &str, to: &Path) -> Result<()> {
     if total > MAX_BYTES {
         return Err(TOO_LARGE.into());
     }
-    let manifest = json!({"format": "vang-voice", "version": 1, "name": voice["name"], "app": env!("CARGO_PKG_VERSION"), "recordings": listed});
+    // Vang 2.7.0 takes five and says that a file of a higher version needs a newer Vang.
+    let version = if listed.len() > 5 { 2 } else { 1 };
+    let manifest = json!({"format": "vang-voice", "version": version, "name": voice["name"], "app": env!("CARGO_PKG_VERSION"), "recordings": listed});
     crate::save_over(to, |f| {
         let mut zip = ZipWriter::new(fs::File::create(f)?);
         let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
@@ -126,8 +128,8 @@ fn manifest(zip: &mut impl Read) -> Result<(String, Vec<Recording>)> {
     }
     let v: Value = if text.len() as u64 > MAX_MANIFEST { Value::Null } else { serde_json::from_slice(&text).map_err(|_| INVALID)? };
     match (v["format"] == "vang-voice", v["version"].as_u64()) {
-        (true, Some(1)) => {}
-        (true, Some(2..)) => return Err(NEWER.into()),
+        (true, Some(1 | 2)) => {}
+        (true, Some(3..)) => return Err(NEWER.into()),
         _ => return Err(INVALID.into()),
     }
     let name = label(v["name"].as_str(), 170).ok_or(INVALID)?;

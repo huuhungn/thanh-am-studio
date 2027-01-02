@@ -208,7 +208,7 @@ const ROWS:Row[]=[
  ['settings: Tải gói in Thêm gói','fresh','models',[MORE],PACK],
  ['settings: Kiểm tra lại gói','studio','models',[],['button','Kiểm tra lại gói']],
  ...each(['Giọng thử Giọng của bạn','Hải Đăng Nam · tự nhiên','Tạo giọng mới Từ tệp có sẵn hoặc thu 10 giây','Nghe','Dùng cho Nhân vật 1','Đọc bài mới','Đọc thử','Tất cả','Nữ','Nam','Mở tệp giọng'],n=>[`voices: ${n}`,'studio','voices',[],['button',n,'main']]),
- ...each(['Đổi tên giọng Giọng thử','Lưu ra tệp','Xóa giọng Giọng thử'],n=>[`voices: ${n}`,'studio','voices',[['button','Giọng thử Giọng của bạn','main']],['button',n,'main']]),
+ ...each(['Đổi tên giọng Giọng thử','Nâng cấp giọng','Lưu ra tệp','Xóa giọng Giọng thử'],n=>[`voices: ${n}`,'studio','voices',[['button','Giọng thử Giọng của bạn','main']],['button',n,'main']]),
  ['voices: the sentence to try','studio','voices',[],['textbox','Cho giọng này đọc thử câu của bạn']],
  ['voices: the search','studio','voices',[],['searchbox','Tìm giọng']],
  ['making a voice: Tên giọng','studio','voices',[MAKE],['textbox','Tên giọng']],
