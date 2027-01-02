@@ -676,8 +676,7 @@ fn titles(text: &mut String) {
     );
     // "J.P. Morgan", "T.S. Eliot", but not "nạn nhân N.T. Công an ...".
     swap(text, rule!(r"\b(\p{Lu}\.[ ]?\p{Lu})\.([ ]+)(\p{Lu}\p{Ll}+)"), |c, before, _| {
-        (!before.ends_with('.') && !opens(&c[3]) && (c[1].contains(['J', 'W', 'F', 'Z']) || foreign(&c[3])))
-            .then(|| format!("{}{}{}", &c[1], &c[2], &c[3]))
+        (!before.ends_with('.') && !opens(&c[3]) && foreign(&c[3])).then(|| format!("{}{}{}", &c[1], &c[2], &c[3]))
     });
 }
 
@@ -687,20 +686,30 @@ fn named(title: &str, apart: bool, before: &str, after: &str) -> bool {
         return false;
     };
     let (first, second) = (&c[1], if c[2].starts_with('.') { "" } else { &c[3] });
+    let chain = rule!(r"^(?:PGS|GS|TSKH|TS|Th[Ss]|BS\p{Lu}*|KS|NCS|CK[I12]*)$").is_match(first);
+    if &c[2] == "." && !c[3].is_empty() && !chain {
+        return false; // "TS.Lan.docx"
+    }
     if first.starts_with(char::is_lowercase) {
         return first == "bác" || apart && !rule!(r"^(?:tôi|mình|em|anh|chị|nó|họ|hôm|nhưng|vậy)$").is_match(first);
     }
     let pair = format!("{first} {second}").to_lowercase();
     let full = second.starts_with(char::is_uppercase);
     if matches!(title, "TP" | "Tp") {
-        return rule!(r"^(?:huế|vinh|pleiku|hcm|hn|hp|đn|ct|bmt|brvt)$").is_match(&first.to_lowercase())
-            && !rule!(r"^vinh (?:quang|dự|hạnh)").is_match(&pair)
-            || full && (!opens(first) || rule!(r"^(?:cần thơ|bà rịa|tuy h(?:òa|oà)|từ sơn)").is_match(&pair));
+        // The cities of Vietnam, and two foreign words ("TP. New York"); "Hai đứa lên TP. Xe Phương Trang chạy cả đêm" are two sentences.
+        let city = rule!(concat!(
+            r"^(?:(?:hcm|hn|hp|đn|ct|bmt|brvt|huế|vinh|pleiku)(?: |$)|(?:hà nội|hồ chí|sài gòn|đà nẵng|hải phòng|cần thơ|thủ đức|bà rịa|bạc liêu|bảo lộc|bắc giang|bắc kạn|bắc ninh|bến cát|bến tre|biên h(?:òa|oà)|",
+            r"buôn (?:ma|mê)|cà mau|cam ranh|cao bằng|cao lãnh|cẩm phả|châu đốc|chí linh|dĩ an|đà lạt|điện biên|đông hà|đông triều|đồng hới|đồng xoài|gia nghĩa|gò công|hà giang|hà tiên|hà tĩnh|hạ long|hải dương|h(?:òa|oà) bình|hoa lư|",
+            r"hồng ngự|hội an|hưng yên|kon tum|lai châu|lạng sơn|lào cai|long khánh|long xuyên|móng cái|mỹ tho|nam định|ngã bảy|nha trang|ninh bình|phan rang|phan thiết|phổ yên|phú mỹ|phú quốc|phủ lý|phúc yên|quảng ngãi|quy nhơn|",
+            r"rạch giá|sa đéc|sầm sơn|sóc trăng|sông công|sơn la|sơn tây|tam điệp|tam kỳ|tân an|tân uyên|tây ninh|thái bình|thái nguyên|thanh h(?:óa|oá)|thủ dầu|thuận an|trà vinh|tuy h(?:òa|oà)|tuyên quang|từ sơn|uông bí|vị thanh|việt trì|",
+            r"vĩnh long|vĩnh yên|vũng tàu|yên bái)(?:$|[^\p{L}]))"
+        ));
+        return city.is_match(&pair) && !rule!(r"^vinh (?:quang|dự|hạnh)").is_match(&pair) || full && foreign(first);
     }
     if title.starts_with(['M', 'D']) {
         return !opens(first);
     }
-    if rule!(r"^(?:PGS|GS|TSKH|TS|Th[Ss]|BS\p{Lu}*|KS|NCS|CK[I12]*)$").is_match(first) {
+    if chain {
         return true;
     }
     // "Nhận bằng TS. Gia đình rất vui"
@@ -756,7 +765,7 @@ fn opens(word: &str) -> bool {
     rule!(concat!(
         r"(?i)^(?:tôi|ta|mình|chúng|họ|nó|anh|chị|em|ông|bà|cô|chú|bác|cậu|dì|thầy|con|cháu|bạn|bố|mẹ|cha|vợ|chồng|ai|mọi|người|nhiều|các|những|mỗi|một|hai|ba|bốn|cả|tất|hôm|ngày|tháng|năm|tuần|tết|thứ|chủ|sáng|trưa|chiều|tối|đêm|",
         r"nay|giờ|bây|hiện|lúc|khi|hồi|thời|trước|sau|đến|từ|tới|cuối|đầu|gần|mới|vừa|rồi|đã|đang|sẽ|cũng|còn|vẫn|chỉ|được|bị|có|không|chưa|chẳng|đừng|hãy|cần|phải|nên|thì|là|và|nhưng|hoặc|hay|nếu|tuy|dù|mặc|bởi|vì|do|nhờ|để|theo|",
-        r"với|cùng|ở|tại|trong|ngoài|trên|dưới|giữa|bên|qua|về|cho|của|đây|đó|kia|này|ấy|thế|vậy|vâng|dạ|ừ|ôi|à|thưa|xin|mời|chào|cảm|gặp|nghe|nhìn|thấy|biết|đi|ra|vào|lên|xuống|sao|gì|nào|bao|rất|quá|thật|cứ|lại|nơi|chỗ|việc|",
+        r"với|cùng|ở|tại|trong|ngoài|trên|dưới|giữa|bên|qua|về|cho|của|đây|đó|kia|này|ấy|thế|vậy|vâng|dạ|ừ|ôi|à|thưa|xin|mời|chào|cảm|gặp|nghe|nhìn|thấy|biết|đi|ra|vào|lên|xuống|sao|gì|nào|bao|rất|quá|thật|cứ|lại|nơi|chỗ|việc|xe|tàu|đường|phố|chợ|khán|biển|bãi|sông|cầu|quán|nhà|khách|hàng|mưa|nắng|nhớ|phòng|thuốc|trẻ|",
         r"the|he|she|they|it|we|you|but|and|in|on|at|this|that|there|then|after|when|his|her|my|our|if|so)$"
     ))
     .is_match(word)
@@ -1346,7 +1355,10 @@ mod tests {
             // addresses, years, documents
             ("Ở Tp. Hồ Chí Minh", "Ở thành phố Hồ Chí Minh"),
             ("Đi TP.HCM, TP. HCM rồi TP.Huế", "Đi thành phố HCM, thành phố HCM rồi thành phố Huế"),
-            ("Ở TP. Thủ Đức, TP. Bà Rịa, TP. Vinh", "Ở thành phố Thủ Đức, thành phố Bà Rịa, thành phố Vinh"),
+            (
+                "Ở TP. Thủ Đức, TP. Bà Rịa, TP. Vinh, TP. New York",
+                "Ở thành phố Thủ Đức, thành phố Bà Rịa, thành phố Vinh, thành phố New York",
+            ),
             ("BS.CKI. Lan và ThS. Hoa ở TP. Cần Thơ", "bác sĩ chuyên khoa một Lan và thạc sĩ Hoa ở thành phố Cần Thơ"),
             ("Gặp TS. Lê Thị Hoa, BS. Minh", "Gặp tiến sĩ Lê Thị Hoa, bác sĩ Minh"),
             ("PGS. TS. Trần Văn Bình dạy", "phó giáo sư tiến sĩ Trần Văn Bình dạy"),
@@ -1485,6 +1497,11 @@ mod tests {
             "Gặp BS. Nhớ mang theo sổ khám bệnh.",
             "HỎI BS. THUỐC NÀY UỐNG SAO?",
             "Trưởng phòng TP. Lan duyệt đơn.",
+            "Hai đứa lên TP. Xe Phương Trang chạy cả đêm.",
+            "ĐẾN TP. NHỚ GỌI CHO MẸ",
+            "Nạn nhân W.T. Cảnh sát đang điều tra. Cháu F.L. Gia đình đã trình báo.",
+            "Mở TS.Lan.docx",
+            "Nhận phòng KS. Biển Nha Trang rất đẹp.",
             "Nhận bằng ThS.\nHoa đến chúc mừng.",
             "Nạn nhân là N.T. Công an đang điều tra.",
             "Xem trên TV, gửi CV cho CEO",
