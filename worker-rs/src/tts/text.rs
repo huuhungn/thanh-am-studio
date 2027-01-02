@@ -316,10 +316,15 @@ fn keep_emphasis(text: &str) -> Cow<'_, str> {
     let rule =
         P.get_or_init(|| Regex::new(r"(?is)<en>.*?</en>|\b(_{1,3})[^\s_](?:[^_\n]*?[^\s_])?(_{1,3})\b").unwrap());
     rule.replace_all(text, |c: &regex::Captures| {
+        let (before, after) = (&text[..c.get(0).unwrap().start()], &text[c.get(0).unwrap().end()..]);
         let pair = c.get(1).is_some_and(|open| open.as_str() == &c[2]);
-        let name =
-            matches!(&text.as_bytes()[c.get(0).unwrap().end()..], [b'.', next, ..] if next.is_ascii_alphanumeric()); // "__init__.py"
-        format!("{}{}", if pair && !name { "_" } else { "" }, &c[0])
+        let name = matches!(after.as_bytes(), [b'.', next, ..] if next.is_ascii_lowercase()); // "__init__.py"
+        let more = match pair && !name {
+            true if before.ends_with(['/', '@']) => "ʼ", // in an address the "_" are read
+            true => "_",
+            false => "",
+        };
+        format!("{more}{}", &c[0])
     })
 }
 
@@ -371,7 +376,7 @@ fn keep_english(text: &str, line: String) -> String {
         names.sort_by_key(|n| std::cmp::Reverse(n.len())); // "zalo pay" before "zalo"
         let changed = names.iter().copied().filter(|n| BRAND_NAMES_VI[*n] != **n && *n != "vietcombank").collect();
         [
-            &format!(r"(?is)<en>.*?</en>|\b(the)\s+({})\b", any(names)),
+            &format!(r"(?is)<en>.*?</en>|(?:\b|_)(the)\s+({})(?:\b|_)", any(names)),
             &format!(r"(?is)<en>.*?</en>|\bthe ({})\b|\b({})\b", any(BRAND_NAMES_VI.values().collect()), any(changed)),
             r"^(?:MoMo|GoMo|VinMoMo|Vietcombank|(?i:co\.opmart)|\p{Lu}{2}.*\p{Ll}.*)$", // 0.10 cut these up, or spelled them in Vietnamese
         ]
@@ -415,13 +420,16 @@ fn keep_slashes(text: &str) -> Cow<'_, str> {
         Regex::new(concat!(
             r"(?i)(?:(\dk?)|\b)(đ/c)(?:(?:\s+\p{L}+){1,2}\s+(?:ủy|uỷ|đội|đoàn|trưởng)\b|(\s*[:\d]|\s+(?:(?:số|đại lộ|ngõ|ngách|hẻm|phường|xã|",
             r"thị trấn|thị xã|thôn|ấp|xóm|khu|tòa|toà|tầng|quận|huyện|thành phố|chung cư|tp|kcn|kđt|kdc)\b|(?:lô|kiệt|km|ql)\s*\p{L}{0,2}\d|",
-            r"(?:đường|phố|tỉnh)\s+(?:số|(?-i:[\p{Lu}\d]))))|\b)|\bp/s(\s*:)", // also names of people: "Đ/c Tỉnh phát biểu"
+            r"(?:đường|phố|tỉnh)\s+(?:số|(?-i:[\p{Lu}\d]))))|\b)|\bp/s(\s*:)|(?-i:_đ/c(?:\b|_)|đ/c_)", // also names of people: "Đ/c Tỉnh phát biểu"
         ))
         .unwrap()
     });
     rule.replace_all(text, |c: &regex::Captures| {
         let Some(address) = c.get(2) else {
-            return format!("PS{}", &c[4]);
+            return match c.get(4) {
+                Some(colon) => format!("PS{}", colon.as_str()),
+                None => c[0].replace("đ/c", "địa chỉ"), // 0.13 reads it only without a "_" beside it
+            };
         };
         let rest = &c[0][address.end() - c.get(0).unwrap().start()..];
         match (c.get(1), c.get(3)) {
@@ -892,6 +900,9 @@ mod tests {
             ("Khuyến mãi _ZALOPAY_ mua ngay", "khuyến mãi zalopay mua ngay"),
             ("IPHONE 15 _256 GB_ GIÁ TỐT", "iphone mười lăm hai trăm năm mươi sáu gb giá tốt"),
             ("_Nguồn: bao.vn/the-thao_", "nguồn, bao chấm vê nờ gạch chéo the gạch nối thao gạch dưới"),
+            ("_đ/c: 12 Lê Lợi_", "địa chỉ, mười hai lê lợi"),
+            ("_The Viettel Way_ rất hay", "<en>the</en> việt theo way rất hay"),
+            ("instagram.com/_shop_", "instagram chấm com gạch chéo ʼ gạch dưới shop gạch dưới"),
             ("__init__.py là tệp đầu tiên", "init chấm phê y là tệp đầu tiên"),
             ("THE VIETTEL APP IS FAST", "<en>the</en> việt theo app is fast"),
             ("Dịch câu: I use the Zalo app", "dịch câu, i use <en>the</en> da lô app"),
