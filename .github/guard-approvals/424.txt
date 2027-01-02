@@ -1,4 +1,4 @@
-reviewed 4a4012a799995b0b287a997e6744f3c860847177
+reviewed a49681a434ec0136949244ae4b3f1ea92f0c37eb
 src-tauri/src/engine.rs 4f3269860c04f63844af37a37789294312ebc362
 src-tauri/src/lib.rs b6ef49645b2d6a4ccd894c4362cc8628ee0c5297
 src-tauri/src/store.rs 3c2511275357082e75baeeffc228622ba20bb89f
@@ -25,7 +25,7 @@ worker-rs/src/tts/clone.rs 57f6aab4e309793737a8d563b042d9a9ff76a092
 worker-rs/src/tts/ear.rs ee31b4b56c96945b7101f1b15c2193e4009f328c
 worker-rs/src/tts/engine.rs 1ce213bbd390202311c5155704bfd066d938b50e
 worker-rs/src/tts/fit.rs 3a4de828945e02d02c2a66b7d9f57ec8b6a6a3f0
-worker-rs/src/tts/mod.rs 23d54e7e4299beb60b107727aa5ab2b8536c5369
+worker-rs/src/tts/mod.rs f39a148f09d919728d9cc3e75c77c8429491b544
 worker-rs/src/tts/spoken.rs cb13f23e23a22289f2dcf9d2f0d7d49fd520c26b
 worker-rs/src/tts/text.rs b83464b38c430952b9bdd99839a22edae349e2b5
 worker/README.md 12b7d6129dc1b779c69bb4760b32fc64b5417c0e
