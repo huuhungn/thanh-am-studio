@@ -858,7 +858,11 @@ mod tests {
                 || text.split('\n').flat_map(text::split_into_sentences).any(|s| {
                     // The text on each side of a cue is normalised by itself, and so is a bracket that is no cue.
                     let said = |(i, part): (usize, &&str)| i % 2 == 0 || text::emotion_tag_token(part).is_none();
-                    ours(&s) || text::emotion_split(&s).iter().enumerate().any(|at| said(at) && ours(at.1))
+                    // Behind a cue a mark starts no list: "[thở dài] + Huế" has its plus read.
+                    let sign = |(i, part): (usize, &&str)| {
+                        i > 0 && i % 2 == 0 && part.trim_start().starts_with(['+', '*', '#', '>'])
+                    };
+                    ours(&s) || text::emotion_split(&s).iter().enumerate().any(|at| said(at) && ours(at.1) || sign(at))
                 })
             {
                 kept += 1; // the worker's own rules, tested in text.rs: Python reads these sentences otherwise
