@@ -10,7 +10,7 @@ make their Python reference on the machine that runs them, from the private runt
 | W | download: 35 scenarios against a Hugging Face stand-in with fault injection | `w_compare.py`, `hf_stub.py` | `w/golden.json` |
 | R | protocol, validation and error cases (38) | `r_compare.py` | `r/cases.json` (recorded with `--record`) |
 | F | ORT FFI against the recorded Silero and VieNeu tensors | `cargo test -p ortffi` | `../crates/ortffi/fixtures/` |
-| L, P1 | preset TTS before the engine: the text check (token cap), pause marks, chunks and gaps, the readings and token ids of every chunk, and the preset voices as loaded; 10,000+ lines from `tts_corpus.py` | `tts_cases.py`, then `cargo test --release tts::` | made on the machine |
+| L, P1 | preset TTS before the engine: the text check (token cap), pause marks, chunks and gaps, the readings and token ids of every chunk, and the preset voices as loaded; 10,000+ lines from `tts_corpus.py`. The Python side reads with the sea-g2p version `Cargo.toml` pins (`tts/sea-g2p.txt`), not the runtime's 0.10.0; lines the worker's own rule (`keep_signs`) rewrites are left out | `tts_cases.py`, then `cargo test --release tts::` | made on the machine |
 | P-op, P3-P5 | preset `tts` seeded (`VANG_TTS_SEED`) in both workers: events, WAV and raw WAV bytes, and per engine call the logits (P3), codes (P4) and decoded PCM (P5); 150 items in `tts/items.json`, two of them refused before the engine loads, then a batch of only refused items | `tts_op.py` (with `tts_trace.py` on the Python side) | made on the machine |
 | P-op, K-cond (cloned) | cloned `tts` and `clone_preview` seeded in both workers: the P-op rows above, plus every step of reference enrollment (decode, window, trim, the PCM_16 file, each resample, the denoiser's STFT, ORT and output, fbank, embedding, codes; `VANG_CLONE_TRACE`) and the preview's bytes; 25 items in `tts/clone_items.json` over 20 references (rates 8 to 96 kHz, stereo, every importer format soundfile reads, and M4A) | `tts_op.py --refs --previews` | references made on the machine by `clone_refs.py` from preset takes (no recording in the repository) |
 | P-op (take checks) | seeded `tts` where each worker listens back to its take with whisper-small: what was heard, the word times, the word error rate, the differing spans, and the error for a missing model; in the `stt` job (feature `ct2`). `cargo test check::` compares the word comparison alone | `tts_op.py --checker` | made on the machine; `tts/compare.json` from `compare_cases.py` |
@@ -27,7 +27,8 @@ python parity/w_compare.py --exe target/release/vang-worker.exe --models <folder
 python parity/r_compare.py --exe target/release/vang-worker.exe
 ORTFFI_REQUIRE=1 cargo test -p ortffi        # with ORTFFI_DLL, ORTFFI_SHERPA_DLL, ORTFFI_SILERO and ORTFFI_VIENEU set
 <py> -I -X utf8 parity/tts_corpus.py .. corpus.jsonl
-<py> -I -X utf8 parity/tts_cases.py --corpus corpus.jsonl --model <models>/vieneu-v3 --out cases.jsonl
+uv pip install --python <py> --target <g2p> --no-deps --require-hashes -r parity/tts/sea-g2p.txt
+<py> -I -X utf8 parity/tts_cases.py --corpus corpus.jsonl --model <models>/vieneu-v3 --sea-g2p <g2p> --out cases.jsonl
 VANG_TTS_CASES=cases.jsonl VANG_TTS_MODEL=<models>/vieneu-v3 VANG_PYTHON=<py> cargo test --release tts::
 <py> -I parity/tts_op.py --python <py> --exe <staged vang-worker.exe> --model <models>/vieneu-v3 --ffmpeg <ffmpeg.exe> --items parity/tts/items.json --out <dir> [--rounds N]
 <py> -I parity/clone_refs.py --python <py> --model <models>/vieneu-v3 --ffmpeg <ffmpeg.exe> --out <refs>

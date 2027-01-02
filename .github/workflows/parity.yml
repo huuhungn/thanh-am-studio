@@ -125,7 +125,8 @@ jobs:
           $env:VANG_TTS_CASES = "$env:RUNNER_TEMP/tts-cases.jsonl"
           $env:VANG_PYTHON = $env:PY
           & $env:PY -I -X utf8 worker-rs/parity/tts_corpus.py . "$env:RUNNER_TEMP/tts-corpus.jsonl"
-          & $env:PY -I -X utf8 worker-rs/parity/tts_cases.py --corpus "$env:RUNNER_TEMP/tts-corpus.jsonl" --model $env:VANG_TTS_MODEL --out $env:VANG_TTS_CASES
+          uv pip install --python $env:PY --target "$env:RUNNER_TEMP/sea-g2p" --no-deps --require-hashes -r worker-rs/parity/tts/sea-g2p.txt
+          & $env:PY -I -X utf8 worker-rs/parity/tts_cases.py --corpus "$env:RUNNER_TEMP/tts-corpus.jsonl" --model $env:VANG_TTS_MODEL --sea-g2p "$env:RUNNER_TEMP/sea-g2p" --out $env:VANG_TTS_CASES
           Push-Location worker-rs
           cargo test --release --locked tts:: -- --nocapture
           Pop-Location

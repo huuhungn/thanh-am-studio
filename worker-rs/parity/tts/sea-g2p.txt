@@ -1,0 +1,3 @@
+# The wheel of the sea-g2p version worker-rs/Cargo.toml pins, for the Python side of rows L and P1 (tts_cases.py --sea-g2p): the runtime
+# still has 0.10.0, which its own fallback engine reads with. Windows x64, CPython 3.10 and newer.
+sea-g2p==0.13.1 --hash=sha256:323edcaf68ab60e15bebddd7b96fa2e36139f1d3c2a230e45f2009e9a0e40fa6

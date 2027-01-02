@@ -180,8 +180,10 @@ impl Checkers {
         let (_, checker) = self.0.iter_mut().find(|(d, _)| d == model_dir).expect("loaded before the first take");
         match checker.as_mut().map_err(|m| m.clone()).and_then(|c| c.heard(take).map_err(|e| e.message)) {
             Ok((heard, words)) => {
-                let (wer, mismatches) =
-                    check::compare_words(text, &heard, Some(&|t: &str| front.normalizer().normalize(t, false)));
+                // By sentence, as the text was read: the rules for signs and for lines in capitals look at one sentence.
+                let speak =
+                    |t: &str| self::text::normalized_sentences_by_para(t, false, front.normalizer()).concat().join(" ");
+                let (wer, mismatches) = check::compare_words(text, &heard, Some(&speak));
                 let words: Vec<Value> = words
                     .iter()
                     .map(|(w, start)| json!({"text": w, "start_ms": (start * 1000.0).round_ties_even() as i64}))
@@ -656,10 +658,26 @@ mod tests {
         let voices = std::fs::read(sp.join("vieneu").join("assets").join("voices_v3_turbo.json")).unwrap();
         let (described, default_voice) = engine::describe_voices(&serde_json::from_slice(&voices).unwrap());
         assert_eq!(json!({"voices": described, "default_voice": default_voice}), head, "preset voices");
-        let (mut total, mut differ) = (0, 0);
+        // The worker's own rules up to the sounds: a bracket that is no cue, also one the chunker cuts, and an English sentence with a brand.
+        let say = |t: &str| {
+            let chunks = text::chunks_with_gaps(t, front.normalizer()).0;
+            chunks.iter().map(|c| front.phonemes(c)).collect::<Vec<_>>().join(" ")
+        };
+        assert_eq!(say("[FREESHIP VIETTEL POST] Hôm nay"), say("freeship việt theo post hôm nay"));
+        let long = format!("[FLASH SALE ZALOPAY! {}]", "Con voi đi chậm rãi trong rừng. ".repeat(12));
+        assert!(say(&long).starts_with("flˈæʃ sˈeɪl zˈaː lˈo "), "{}", say(&long));
+        assert!(say("Thế đó. The TPBank app is fast.").contains("ðə tˌiːpˈiː bˈæŋk "));
+        let (mut total, mut differ, mut kept) = (0, 0, 0);
         for line in lines {
             let want: Value = serde_json::from_str(line).unwrap();
-            let got = record(want["text"].as_str().unwrap(), &front);
+            let text = want["text"].as_str().unwrap();
+            let norm = front.normalizer();
+            let ours = |s: &str| text::normalize(s, norm, false) != norm.normalize(s, false);
+            if text.split('\n').flat_map(text::split_into_sentences).any(|s| ours(&s)) {
+                kept += 1; // the worker's own rules, tested in text.rs: Python reads these sentences otherwise
+                continue;
+            }
+            let got = record(text, &front);
             total += 1;
             if got != want {
                 differ += 1;
@@ -668,7 +686,7 @@ mod tests {
                 }
             }
         }
-        eprintln!("rows L and P1: {total} lines, {differ} differ");
+        eprintln!("rows L and P1: {total} lines, {differ} differ; {kept} more read by the worker's own rules");
         assert!(total > 0 && differ == 0);
     }
 
