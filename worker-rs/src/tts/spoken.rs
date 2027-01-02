@@ -74,7 +74,7 @@ const DOSES: &str = "lần|viên|ly|cốc|bữa|buổi|quả|trái|lít|thìa|mu
 const COUNTED: &str = "cái|con|chiếc|người|học sinh|sinh viên|khách|bạn|trang|câu|bài|cuốn|quyển|bộ|tấm|lượt|đợt|cây|củ|tô|ổ|suất|phần|tầng|phòng|lớp|nhóm|chuyến|cuộc|căn|hộp|hạt|đồng|nghìn|ngàn|triệu|tỷ|tỉ|trăm|chục|điểm|độ|tuổi|bước|vòng|hiệp|mét|ki lô|cân|ký|kg|g|gam|ml|cm|mm|m|km|món|loại|kiểu|màu|vé|lá|que|tép|nhánh|lát|đĩa|tờ|dòng|từ|tiết|thành viên|nhân viên|cặp|đôi";
 
 pub(super) fn spoken(text: &str) -> Cow<'_, str> {
-    if !text.contains(|c: char| c.is_ascii_digit() || "IVXQHTSĐFNBOMP²³/".contains(c)) {
+    if !text.contains(|c: char| c.is_ascii_digit() || "IVXQHTSDĐFJNBOMP²³/".contains(c)) {
         return Cow::Borrowed(text);
     }
     // What stands between <en> tags goes to the English engine as written.
@@ -93,6 +93,7 @@ fn part(text: &str) -> String {
     quotes(&mut text);
     numerals(&mut text);
     names(&mut text);
+    titles(&mut text);
     capitals(&mut text);
     if text.contains('/') {
         prices(&mut text);
@@ -530,13 +531,6 @@ fn capitals_around(before: &str, after: &str) -> bool {
 
 /// Abbreviations of addresses, years and documents that the normaliser spells or ends a sentence after.
 fn names(text: &mut String) {
-    let cased = |before: &str, after: &str, word: &str| {
-        if capitals_around(before, after) {
-            word.to_uppercase()
-        } else {
-            word.to_string()
-        }
-    };
     if text.contains('.') || text.contains("Tp") {
         swap(text, rule!(r"\bTp(\.?\s*\p{Lu})"), |c, before, _| alone(before, "").then(|| format!("TP{}", &c[1])));
         const NAME: &str = r"((?:\p{Lu}\p{L}*[ \t]?){1,4}";
@@ -651,6 +645,137 @@ fn names(text: &mut String) {
             alone(before, "").then(|| format!("điện thoại{}", &c[1]))
         });
         swap(text, rule!(r"\bĐC(\s*:)"), |c, before, _| alone(before, "").then(|| format!("địa chỉ{}", &c[1])));
+    }
+}
+
+/// The full stop of a title or "TP." is not the end of a sentence when a name follows: "TP. HCM", "PGS. TS. Lê Văn Bình". It is one in
+/// "nhận bằng TS. Hôm sau anh về quê"; where neither shows, it stays.
+fn titles(text: &mut String) {
+    if !text.contains('.') {
+        return;
+    }
+    swap(
+        text,
+        rule!(r"\b(T[Pp]|PGS|GS|TSKH|TS|Th[Ss]|BS|KS|chuyên khoa (?:một|hai)|Mrs?|Dr)\.([ \t\u{a0}]*)"),
+        |c, before, after| {
+            let full = match &c[1] {
+                "TP" | "Tp" => "thành phố",
+                "PGS" => "phó giáo sư",
+                "GS" => "giáo sư",
+                "TSKH" => "tiến sĩ khoa học",
+                "TS" => "tiến sĩ",
+                "ThS" | "Ths" => "thạc sĩ",
+                "BS" => "bác sĩ",
+                "KS" => "kỹ sư",
+                other => other,
+            };
+            (!before.ends_with(['/', '\\', '@', '#', '&', '=', '_', '-'])
+                && named(&c[1], !c[2].is_empty(), before, after))
+            .then(|| format!("{} ", cased(before, after, full)))
+        },
+    );
+    // "J.P. Morgan", "T.S. Eliot", but not "nạn nhân N.T. Công an ...".
+    swap(text, rule!(r"\b(\p{Lu}\.[ ]?\p{Lu})\.([ ]+)(\p{Lu}\p{Ll}+)"), |c, before, _| {
+        (!before.ends_with('.') && !opens(&c[3]) && (c[1].contains(['J', 'W', 'F', 'Z']) || foreign(&c[3])))
+            .then(|| format!("{}{}{}", &c[1], &c[2], &c[3]))
+    });
+}
+
+/// The word behind a title belongs to it.
+fn named(title: &str, apart: bool, before: &str, after: &str) -> bool {
+    let Some(c) = rule!(r"^(\p{L}+)(\.?[ \t\u{a0}]*)(\p{L}*)").captures(after) else {
+        return false;
+    };
+    let (first, second) = (&c[1], if c[2].starts_with('.') { "" } else { &c[3] });
+    if first.starts_with(char::is_lowercase) {
+        return first == "bác" || apart && !rule!(r"^(?:tôi|mình|em|anh|chị|nó|họ|hôm|nhưng|vậy)$").is_match(first);
+    }
+    let pair = format!("{first} {second}").to_lowercase();
+    let full = second.starts_with(char::is_uppercase);
+    if matches!(title, "TP" | "Tp") {
+        return rule!(r"^(?:huế|vinh|pleiku|hcm|hn|hp|đn|ct|bmt|brvt)$").is_match(&first.to_lowercase())
+            && !rule!(r"^vinh (?:quang|dự|hạnh)").is_match(&pair)
+            || full && (!opens(first) || rule!(r"^(?:cần thơ|bà rịa|tuy h(?:òa|oà)|từ sơn)").is_match(&pair));
+    }
+    if title.starts_with(['M', 'D']) {
+        return !opens(first);
+    }
+    if rule!(r"^(?:PGS|GS|TSKH|TS|Th[Ss]|BS\p{Lu}*|KS|NCS|CK[I12]*)$").is_match(first) {
+        return true;
+    }
+    // "Nhận bằng TS. Gia đình rất vui"
+    let degree = rule!(
+        r"(?i)(?:^|[^\p{L}])(?:bằng|học vị|học hàm|trình độ|danh hiệu|chức danh|luận án|làm|thi|đỗ|đậu|học|lấy|lên|xong)\s+(?:(?:PGS|GS|TSKH|TS|ThS|BS|KS)\.?\s*)*$"
+    );
+    if degree.is_match(tail(before)) || opens(first) {
+        return false;
+    }
+    // In capitals ("HỎI BS. THUỐC NÀY UỐNG SAO?") only a family name or a given name shows.
+    if full && shouted(first) && first.chars().count() > 1 {
+        let family = rule!(
+            r"^(?:nguyễn|trần|lê|phạm|huỳnh|hoàng|phan|vũ|võ|đặng|bùi|đỗ|hồ|ngô|dương|lý|đinh|đoàn|trịnh|trương|lâm|đào|hà|tô|tạ|lưu|cao|châu|mai|quách|thái|từ) "
+        );
+        if family.is_match(&pair) {
+            return true;
+        }
+    } else if full {
+        let place = rule!(
+            r"^(?:việt nam|hà nội|sài gòn|đà nẵng|đà lạt|cần thơ|hải phòng|nha trang|bộ|sở|trường đ|đại học|quốc hội|ủy ban|uỷ ban|viện|bệnh|hàn quốc|nhật bản|trung quốc|hoa kỳ|thái lan)"
+        );
+        return !place.is_match(&pair);
+    }
+    // "Anh ấy là TS. Lan rất vui"
+    if !second.is_empty() && matches!(last_word(tail(before)).as_str(), "là" | "một" | "thành") {
+        return false;
+    }
+    // One word alone is a name when it is a usual given name and no other word is made with it ("Hoa", not "Hoa hồng").
+    let given = rule!(concat!(
+        r"^(?:an|ánh|bách|bảo|bình|bích|châu|chi|cường|cúc|cương|diễm|diệp|diệu|dũng|dung|duy|duyên|dương|đạt|điệp|đông|đức|giang|giàu|hà|hải|hạnh|hằng|hậu|hân|hiền|hiển|hiếu|",
+        r"hiệp|hoa|hòa|hoà|hoài|hoàn|hoàng|hoan|hồng|hợp|huân|huệ|hùng|huy|huyền|hưng|hương|hường|hữu|khải|khang|khanh|khánh|khôi|khuê|kiên|kiệt|kiều|kim|kỳ|lam|lan|lâm|lân|lệ|liên|liễu|linh|loan|",
+        r"long|lộc|lợi|luân|ly|mai|mạnh|minh|my|nam|nga|ngân|nghĩa|nghị|ngọc|nguyên|nguyệt|nhàn|nhân|nhi|nhung|oanh|phát|phong|phú|phúc|phương|phượng|phước|quang|quế|quốc|",
+        r"quý|quyên|quyết|quỳnh|sơn|tâm|tân|tấn|thái|thanh|thảo|thạch|thắm|thắng|thiện|thịnh|thoa|thu|thuận|thủy|thuỷ|thúy|thuý|thùy|thuỳ|thư|thương|tiến|tín|toản|",
+        r"trâm|trân|trí|trinh|trúc|trung|tú|tuấn|tuệ|tùng|tuyên|tuyền|tuyết|tường|uyên|vân|việt|vinh|vĩnh|vũ|vương|vy|xuân|yên|yến)$"
+    ));
+    let other = rule!(concat!(
+        r"^(?:an (?:ninh|toàn|tâm|ủi)|bảo (?:hiểm|vệ|đảm|tàng)|bình (?:thường|luận|quân|an)|chi (?:phí|tiết|nhánh|tiêu|bộ)|",
+        r"dung (?:dịch|lượng|môi)|duy (?:trì|nhất)|dương (?:tính|lịch)|đông (?:đảo|người)|hà mã|hải (?:quan|sản|quân|cảng)|hạnh phúc|hiệp (?:hội|định)|hoa (?:hồng|quả|nở|lá|văn)|hòa (?:bình|hợp|nhạc)|hoàn (?:cảnh|toàn|thành)|",
+        r"hoàng hôn|hồng (?:cầu|ngoại)|hợp (?:đồng|tác)|huyền thoại|hương (?:vị|thơm)|khánh thành|kim (?:loại|tiêm|cương)|kỳ (?:thi|nghỉ|lạ|này|sau|họp|vọng)|lâm (?:sàng|nghiệp)|",
+        r"liên (?:hệ|quan|đoàn|tục|kết|bang)|linh (?:hoạt|hồn|cảm)|long trọng|lợi (?:nhuận|ích|thế)|mai (?:sau|này|mốt|tôi|anh|em|mình|là)|mạnh mẽ|minh (?:họa|chứng|bạch)|",
+        r"nam (?:giới|sinh|nữ|bệnh|nhân|và)|ngân (?:hàng|sách)|nghĩa (?:vụ|là|trang)|nghị (?:định|quyết|viện)|nguyên (?:nhân|tắc|liệu|đán|lý)|nhân (?:viên|dân|dịp|loại|sự|lực|vật|tiện)|",
+        r"phát (?:hiện|triển|biểu|ngôn)|phong (?:cách|cảnh|trào|tục)|phú quý|phúc lợi|phương (?:pháp|án|tiện|hướng|tây|đông)|quang cảnh|quốc (?:gia|hội|tế|lộ|ca|khánh)|quyết (?:định|tâm)|",
+        r"sang (?:năm|tuần|tháng|thu|xuân|hè|đông)|tâm (?:lý|trạng|sự|trí)|tân (?:binh|sinh)|tấn công|thái độ|thanh (?:niên|toán|tra)|thảo (?:luận|dược)|thiện chí|",
+        r"thu (?:xếp|tiền|hồi|gọn|mua|này|nhập|hoạch|phí|đến|về)|thuận lợi|thủy (?:điện|lợi|sản)|thư (?:viện|ký|từ)|thương (?:mại|hiệu|tích|em)|tiến (?:độ|trình|hành)|tín (?:dụng|hiệu)|",
+        r"trang (?:bị|thiết|phục|web|trại)|trí (?:tuệ|nhớ|thức)|trung (?:bình|tâm|ương|tuần|học)|tuyên (?:bố|truyền)|tuyết rơi|tường nhà|vân tay|việt kiều|",
+        r"vinh (?:quang|dự)|vĩnh viễn|xuân (?:này|về|đến|sang|hè)|yên (?:tâm|tĩnh|bình))(?:$|[^\p{L}])"
+    ));
+    foreign(first) || given.is_match(&first.to_lowercase()) && !other.is_match(&pair)
+}
+
+/// A word a sentence starts with, and so no name; "Anh Tuấn" may be both and counts here too.
+fn opens(word: &str) -> bool {
+    rule!(concat!(
+        r"(?i)^(?:tôi|ta|mình|chúng|họ|nó|anh|chị|em|ông|bà|cô|chú|bác|cậu|dì|thầy|con|cháu|bạn|bố|mẹ|cha|vợ|chồng|ai|mọi|người|nhiều|các|những|mỗi|một|hai|ba|bốn|cả|tất|hôm|ngày|tháng|năm|tuần|tết|thứ|chủ|sáng|trưa|chiều|tối|đêm|",
+        r"nay|giờ|bây|hiện|lúc|khi|hồi|thời|trước|sau|đến|từ|tới|cuối|đầu|gần|mới|vừa|rồi|đã|đang|sẽ|cũng|còn|vẫn|chỉ|được|bị|có|không|chưa|chẳng|đừng|hãy|cần|phải|nên|thì|là|và|nhưng|hoặc|hay|nếu|tuy|dù|mặc|bởi|vì|do|nhờ|để|theo|",
+        r"với|cùng|ở|tại|trong|ngoài|trên|dưới|giữa|bên|qua|về|cho|của|đây|đó|kia|này|ấy|thế|vậy|vâng|dạ|ừ|ôi|à|thưa|xin|mời|chào|cảm|gặp|nghe|nhìn|thấy|biết|đi|ra|vào|lên|xuống|sao|gì|nào|bao|rất|quá|thật|cứ|lại|nơi|chỗ|việc|",
+        r"the|he|she|they|it|we|you|but|and|in|on|at|this|that|there|then|after|when|his|her|my|our|if|so)$"
+    ))
+    .is_match(word)
+}
+
+/// No Vietnamese syllable: "Morgan", "Smith".
+fn foreign(word: &str) -> bool {
+    !rule!(
+        r"(?i)^(?:ngh?|nh|ch|gh|gi|kh|ph|qu|th|tr|[bcdđghklmnpqrstvx])?[aàáảãạăằắẳẵặâầấẩẫậeèéẻẽẹêềếểễệiìíỉĩịoòóỏõọôồốổỗộơờớởỡợuùúủũụưừứửữựyỳýỷỹỵ]{1,3}(?:ch|ng|nh|[cmnpt])?$"
+    )
+    .is_match(word)
+}
+
+/// The word in the capitals of the line around it.
+fn cased(before: &str, after: &str, word: &str) -> String {
+    if capitals_around(before, after) {
+        word.to_uppercase()
+    } else {
+        word.to_string()
     }
 }
 
@@ -1141,6 +1266,14 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_very_long_sentence_of_kings_is_not_searched_for_each() {
+        assert!(kings("Louis XIV, Henry ", ", Louis XIV"));
+        let row = "Louis XIV, ".repeat(4_000);
+        assert!(!kings(&row, ""));
+        assert!(!kings("Louis ", &row));
+    }
+
     /// One line and more for every rule: what the normaliser gets to read.
     #[test]
     fn writes_what_the_normaliser_reads_right() {
@@ -1211,7 +1344,17 @@ mod tests {
             ("I. MỞ ĐẦU", "1. MỞ ĐẦU"),
             ("V. Kết luận", "5. Kết luận"),
             // addresses, years, documents
-            ("Ở Tp. Hồ Chí Minh", "Ở TP. Hồ Chí Minh"),
+            ("Ở Tp. Hồ Chí Minh", "Ở thành phố Hồ Chí Minh"),
+            ("Đi TP.HCM, TP. HCM rồi TP.Huế", "Đi thành phố HCM, thành phố HCM rồi thành phố Huế"),
+            ("Ở TP. Thủ Đức, TP. Bà Rịa, TP. Vinh", "Ở thành phố Thủ Đức, thành phố Bà Rịa, thành phố Vinh"),
+            ("BS.CKI. Lan và ThS. Hoa ở TP. Cần Thơ", "bác sĩ chuyên khoa một Lan và thạc sĩ Hoa ở thành phố Cần Thơ"),
+            ("Gặp TS. Lê Thị Hoa, BS. Minh", "Gặp tiến sĩ Lê Thị Hoa, bác sĩ Minh"),
+            ("PGS. TS. Trần Văn Bình dạy", "phó giáo sư tiến sĩ Trần Văn Bình dạy"),
+            ("PGS.TS. Hà và GS. TSKH. An", "phó giáo sư tiến sĩ Hà và giáo sư tiến sĩ khoa học An"),
+            ("GẶP BS. HÀ Ở TX. SƠN TÂY", "GẶP BÁC SĨ HÀ Ở THỊ XÃ SƠN TÂY"),
+            ("TS. NGUYỄN VĂN AN ĐẾN TP. HUẾ", "TIẾN SĨ NGUYỄN VĂN AN ĐẾN THÀNH PHỐ HUẾ"),
+            ("Nhận bằng ThS. năm 1998", "Nhận bằng thạc sĩ năm 1998"),
+            ("Ngân hàng J.P. Morgan và Mr. Smith", "Ngân hàng J.P Morgan và Mr Smith"),
             ("Ở Q. 3, P. 12", "Ở quận 3, phường 12"),
             ("Ở P. Bến Nghé, Q. Bình Thạnh", "Ở phường Bến Nghé, quận Bình Thạnh"),
             ("X. Tân Phú, H. Đức Trọng, T. Lâm Đồng", "xã Tân Phú, huyện Đức Trọng, tỉnh Lâm Đồng"),
@@ -1223,7 +1366,7 @@ mod tests {
             ("Thế kỷ 2 sau CN", "Thế kỷ 2 sau Công nguyên"),
             ("Đi theo QL1A và TL 8", "Đi theo quốc lộ 1A và tỉnh lộ 8"),
             ("Để lại SĐT nhé", "Để lại số điện thoại nhé"),
-            ("Gặp BS CKII Hà, ThS.BSCKI Lan", "Gặp bác sĩ chuyên khoa hai Hà, ThS.bác sĩ chuyên khoa một Lan"),
+            ("Gặp BS CKII Hà, ThS.BSCKI Lan", "Gặp bác sĩ chuyên khoa hai Hà, thạc sĩ bác sĩ chuyên khoa một Lan"),
             ("Tàu cá QNg 90123", "Tàu cá Quảng Ngãi 90123"),
             ("ĐC: 12 Lê Lợi, ĐT: 0901 234 567", "địa chỉ: 12 Lê Lợi, điện thoại: 0901 234 567"),
             // English words in capitals
@@ -1266,14 +1409,6 @@ mod tests {
             ("Từ thứ 2 - thứ 7", "Từ thứ 2 đến thứ 7"),
             ("Mở cửa T2 - T6", "Mở cửa thứ 2 đến thứ 6"),
             ("Ngày uống 2-3 lần", "Ngày uống 2 đến 3 lần"),
-    #[test]
-    fn a_very_long_sentence_of_kings_is_not_searched_for_each() {
-        assert!(kings("Louis XIV, Henry ", ", Louis XIV"));
-        let row = "Louis XIV, ".repeat(4_000);
-        assert!(!kings(&row, ""));
-        assert!(!kings("Louis ", &row));
-    }
-
             ("Đội nhà thắng 3-1", "Đội nhà thắng 3 1"),
             ("Tỷ số 1 - 0", "Tỷ số 1 0"),
             ("Dẫn trước 2-0, thắng 6-4 và 7-5", "Dẫn trước 2 0, thắng 6 4 và 7 5"),
@@ -1340,7 +1475,18 @@ mod tests {
             "Rock'n'Roll thập niên 80's",
             "Cao 5'11",
             "P. Anh và H. Mai",
-            "Đi TP.HCM",
+            "Năm ngoái anh ấy nhận bằng TS. Hôm sau anh về quê.",
+            "Tôi sống ở TP. Năm ngoái tôi mới về quê.",
+            "Chị ấy lấy bằng ThS. Gia đình rất vui.",
+            "Anh ấy là TS. Công ty cử anh đi học.",
+            "Cháu hỏi BS. Anh Tuấn cũng hỏi.",
+            "Tôi sẽ hỏi BS. Mai tôi trả lời chị.",
+            "Thầy là PGS. Trường mời thầy dạy tiếp.",
+            "Gặp BS. Nhớ mang theo sổ khám bệnh.",
+            "HỎI BS. THUỐC NÀY UỐNG SAO?",
+            "Trưởng phòng TP. Lan duyệt đơn.",
+            "Nhận bằng ThS.\nHoa đến chúc mừng.",
+            "Nạn nhân là N.T. Công an đang điều tra.",
             "Xem trên TV, gửi CV cho CEO",
             "Mã SPX-SALE-01",
             "Vòng 1 V.League",

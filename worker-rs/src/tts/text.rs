@@ -972,6 +972,30 @@ mod tests {
     }
 
     #[test]
+    fn a_short_form_before_a_name_does_not_end_the_sentence() {
+        let norm = norm();
+        let alone = |t: &str| chunks_with_gaps(t, &norm, true).0;
+        for (text, read) in [
+            ("Tôi sống ở TP. HCM từ nhỏ.", "tôi sống ở thành phố hồ chí minh từ nhỏ."),
+            ("Chị Lan sống ở Tp. Thủ Đức.", "chị lan sống ở thành phố thủ đức."),
+            ("Gặp TS. Nguyễn Văn An ở phòng bên.", "gặp tiến sĩ nguyễn văn an ở phòng bên."),
+            ("PGS. TS. Lê Văn Bình dạy lớp này.", "phó giáo sư tiến sĩ lê văn bình dạy lớp này."),
+            ("PGS.TS. Lê Văn Bình dạy lớp này.", "phó giáo sư tiến sĩ lê văn bình dạy lớp này."),
+            ("Mời ThS. Hoa và BS. Minh vào phòng họp.", "mời thạc sĩ hoa và bác sĩ minh vào phòng họp."),
+            ("Nhà tôi ở P. 5, Q. 1 từ lâu rồi.", "nhà tôi ở phường năm, quận một từ lâu rồi."),
+            ("Nhà tôi ở Q. Bình Thạnh từ lâu rồi.", "nhà tôi ở quận bình thạnh từ lâu rồi."),
+        ] {
+            assert_eq!(alone(text), [read], "{text}");
+        }
+        // Initials and the end of a sentence stay what they are.
+        assert_eq!(alone("Hôm đó tôi đã gặp bà P. Sau đó tôi đi về nhà ngay.").len(), 2);
+        assert_eq!(alone("Năm ngoái anh ấy nhận bằng TS. Hôm sau anh về quê.").len(), 2);
+        assert_eq!(alone("Tôi sống ở TP. Năm ngoái tôi mới về quê.").len(), 2);
+        assert_eq!(alone("Năm ngoái anh ấy đã là TS. rồi.").len(), 1);
+        assert_eq!(alone("Cô ấy vừa nhận bằng ThS.\nChúng tôi đến chúc mừng cô ấy.").len(), 2);
+    }
+
+    #[test]
     fn sentences_read_alone_keep_the_words_and_marks_of_a_quick_reading() {
         let norm = norm();
         let alone = |t: &str| chunks_with_gaps(t, &norm, true);
