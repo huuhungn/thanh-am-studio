@@ -23,7 +23,8 @@ fn tools()->Value{
    "shape":{"type":"string","enum":cli::SHAPES,"description":"Only for an .mp4: 9:16 for a phone (the default), 16:9 or 1:1."},
    "author":{"type":"string","maxLength":cover::MAX_AUTHOR,"description":"Only for an .m4b: who wrote it, at most 512 bytes of UTF-8. An .epub or .pdf brings its own."},
    "cover_path":path("Only for an .m4b: absolute path of a .jpg or .png picture. An .epub brings its own."),
-   "voice":{"type":"string","description":"A voice id from list_voices; the default voice without it."},"speed":{"type":"number","minimum":0.5,"maximum":2,"default":1},"overwrite":overwrite}),false),
+   "voice":{"type":"string","description":"A voice id from list_voices; the default voice without it."},"speed":{"type":"number","minimum":0.5,"maximum":2,"default":1},
+   "quick":{"type":"boolean","default":false,"description":"Read every sentence once. Otherwise it is read again until it sounds right, which takes many times as long."},"overwrite":overwrite}),false),
   tool("transcribe_file","Write down what is said in a Vietnamese audio or video file.",json!(["input_path","output_path"]),json!({
    "input_path":path("Absolute path of the recording."),"output_path":path("Absolute path of the file to write: .txt, or .srt or .vtt with times."),
    "speakers":{"type":"boolean","default":false,"description":"Tell the speakers apart; needs the diarization model."},"overwrite":overwrite}),false),
@@ -43,7 +44,7 @@ impl Args{
 fn required<T>(v:Option<T>,name:&str)->Result<T>{v.ok_or_else(||format!("USAGE: {name} is required"))}
 fn call(host:&Host,name:&str,mut a:Args,ctl:&Control)->Result<Value>{match name{
  "speak_to_file"=>{let source=match (a.text("text")?,a.path("input_path")?){(Some(t),None)=>Source::Text(t),(None,Some(p))=>Source::File(p),_=>return Err("USAGE: give either text or input_path".into())};
-  let s=Speak{source,output:required(a.path("output_path")?,"output_path")?,voice:a.text("voice")?,speed:a.take("speed","number",Value::is_number)?.and_then(|v|v.as_f64()).unwrap_or(1.0),shape:a.text("shape")?,author:a.text("author")?,cover:a.path("cover_path")?,force:a.flag("overwrite")?};a.end()?;cli::speak(host,&s,ctl)},
+  let s=Speak{source,output:required(a.path("output_path")?,"output_path")?,voice:a.text("voice")?,speed:a.take("speed","number",Value::is_number)?.and_then(|v|v.as_f64()).unwrap_or(1.0),shape:a.text("shape")?,author:a.text("author")?,cover:a.path("cover_path")?,quick:a.flag("quick")?,force:a.flag("overwrite")?};a.end()?;cli::speak(host,&s,ctl)},
  "transcribe_file"=>{let t=Transcribe{input:required(a.path("input_path")?,"input_path")?,output:required(a.path("output_path")?,"output_path")?,speakers:a.flag("speakers")?,force:a.flag("overwrite")?};a.end()?;cli::transcribe(host,&t,ctl)},
  "list_voices"=>{a.end()?;cli::voices(host)},
  _=>{a.end()?;Ok(cli::status(host))}}}

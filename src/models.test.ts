@@ -75,9 +75,9 @@ describe('STT default',()=>{
 });
 describe('starter models',()=>{
  it('are VieNeu, the recommended Whisper of the machine and the second hearing',()=>{
-  expect(starterIds(7910)).toEqual(['vieneu-v3','whisper-small','zipformer-vi']);
-  expect(starterIds(15760)).toEqual(['vieneu-v3','whisper-turbo','zipformer-vi']);
-  expect(starterIds(null)).toEqual(['vieneu-v3','whisper-small','zipformer-vi']);
-  expect(starterIds(undefined)).toEqual(['vieneu-v3','whisper-small','zipformer-vi']);
+  expect(starterIds(7910)).toEqual(['vieneu-v3','reading-check','whisper-small','zipformer-vi']);
+  expect(starterIds(15760)).toEqual(['vieneu-v3','reading-check','whisper-turbo','zipformer-vi']);
+  expect(starterIds(null)).toEqual(['vieneu-v3','reading-check','whisper-small','zipformer-vi']);
+  expect(starterIds(undefined)).toEqual(['vieneu-v3','reading-check','whisper-small','zipformer-vi']);
  });
 });

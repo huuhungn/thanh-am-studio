@@ -119,7 +119,7 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(worker.voice_kwargs({}), {'batch_size': 1, 'temperature': 0.5})
         with tempfile.TemporaryDirectory() as td:
             ref = Path(td) / 'ref.wav'; ref.write_bytes(b'x')
-            self.assertEqual(worker.voice_kwargs({'reference_path': str(ref), 'voice_id': 'Ngoc'}), {'batch_size': 1, 'ref_audio': str(ref)})
+            self.assertEqual(worker.voice_kwargs({'reference_path': str(ref), 'voice_id': 'Ngoc'}), {'batch_size': 1, 'ref_audio': str(ref), 'temperature': worker.CLONED_TEMPERATURE})
             with self.assertRaises(worker.WorkerError):
                 worker.voice_kwargs({'reference_path': str(Path(td) / 'missing.wav')})
 

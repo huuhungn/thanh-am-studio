@@ -296,6 +296,8 @@ describe('transcript rows',()=>{
   const doubt={tone:'warn',label:'Có thể lặp chữ',detail:'Nghe như có tiếng thừa ở: “Xa xa, xa xa.”.',again:true};
   expect(take({doubtful:['Xa xa, xa xa.']})).toEqual(doubt);expect(take({doubtful:['Xa xa, xa xa.'],check:ok}),'the check heard the right words').toEqual(take({check:ok}));
   const wrong={...ok,heard:'Xa xa xa',mismatches:[{expected:'',heard:'xa',soft:false}]};expect(take({doubtful:['Xa xa.'],check:wrong})?.label).toBe('Giọng lặp lại “xa”: nên tạo lại');
+  expect(take({careful:true})).toBeNull();expect(take({careful:true,misread:['chiếu','ngả','cột']})).toEqual({tone:'warn',label:'Có thể đọc sai “chiếu”, “ngả” +1',detail:'Đã đọc nhiều lần mà chỗ này vẫn nghe chưa rõ.',again:true});
+  expect(take({careful:true,misread:['chiếu'],check:ok}),'the check heard the right words').toEqual(take({check:ok}));expect(take({careful:false})?.label,'the Python worker reads once').toBe('Mới đọc một lần');
   // What whisper-small heard in a 0.6 s take of "Thật sao?".
   const heard='Hãy subscribe cho kênh Ghiền Mì Gõ Để không bỏ lỡ những video hấp dẫn',madeUp={...ok,heard,mismatches:[{expected:'thật sao',heard:heard.toLowerCase(),soft:false}]};
   expect(take({check:madeUp})).toBeNull();expect(take({duration_ms:6000,check:madeUp})?.tone).toBe('warn');expect(take({duration_ms:1000,speed:2,check:madeUp})?.tone,'two seconds of speech before the speed').toBe('warn');

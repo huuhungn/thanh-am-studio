@@ -70,8 +70,11 @@ def number(value, name, low=0, high=86_400_000):
 PEAK_CEILING = 0.98
 # Preset voices sample at 0.5 instead of the engine's 0.8: on 20 sentences x 3 takes, word errors fell from
 # 1.01 % to 0.75 % (Whisper large-v3), 1.41 % to 1.01 % (turbo) and 4.40 % to 3.92 % (wav2vec2) with the same
-# pitch range. Reference-voice cloning keeps the engine default (not measured).
+# pitch range.
 PRESET_TEMPERATURE = 0.5
+# A cloned voice read once: on 115 sentences x 12 takes, errors fell from 22.6 to 20.3 per 100 words (wav2vec2) and from 7.5 to 6.1
+# (ChunkFormer) with the same pitch range and a closer likeness. At 0.3 some takes stop for seconds inside a sentence.
+CLONED_TEMPERATURE = 0.5
 # A new take's leading and trailing silence is left out by its segment's trim (non-destructive, editable): speech runs from the
 # first to the last sample above max(1e-3, 2 % of peak), plus this margin (cit-voice-studio's _trim_edges uses 40 ms). On 162
 # takes, Whisper Small heard the first or last word of short inputs differently more often at 40 ms ("lục" as "lúc", "không" as
@@ -250,6 +253,7 @@ def voice_kwargs(item):
         if not reference.is_file():
             raise WorkerError('INPUT_MISSING', 'Reference voice file is missing.')
         kwargs['ref_audio'] = str(reference)
+        kwargs['temperature'] = CLONED_TEMPERATURE
         return kwargs
     if item.get('voice_id'):
         kwargs['voice'] = item['voice_id']
@@ -925,6 +929,8 @@ def tts(payload, output_dir: Path, progress, emit_item=None):
             result.update(raw_path=str(raw), speed=speed)
         if item.get('check_model_path'):
             result['check'] = check_take(final, item['text'], Path(item['check_model_path']))
+        if item.get('careful'):
+            result['careful'] = False  # only the native worker compares several readings: the take says it was read once
         return result
 
     try:

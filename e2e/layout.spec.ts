@@ -38,8 +38,8 @@ test('the export action stays on screen and the page is the only scroller',async
 test('the segment inspector stays in view next to a segment far down the script',async({page})=>{
  await open(page,1280,800);
  await page.getByRole('textbox',{name:'Nội dung đoạn 12',exact:true}).click();await expect(page.locator('.segment.selected .segment-index')).toHaveText('12');
- const m=await page.evaluate(()=>{const panel=document.querySelector('.inspector>section')!.getBoundingClientRect(),inspector=document.querySelector('.inspector')!.getBoundingClientRect();
-  return {top:panel.top,bottom:inspector.bottom,dock:document.querySelector('.audio-dock')!.getBoundingClientRect().top,height:innerHeight};});
+ const m=await page.evaluate(()=>{const inspector=document.querySelector('.inspector')!.getBoundingClientRect(); // its own scroll position may hide the head of its first group
+  return {top:inspector.top,bottom:inspector.bottom,dock:document.querySelector('.audio-dock')!.getBoundingClientRect().top,height:innerHeight};});
  expect(m.top,'inspector top').toBeGreaterThanOrEqual(0);expect(m.top,'inspector top').toBeLessThan(m.height);expect(m.bottom,'inspector bottom clears the dock').toBeLessThanOrEqual(m.dock);
 });
 test('the selected text is filled, a transcript text box draws the input border while it has the focus, and speaker labels and chips are 24 px targets',async({page})=>{

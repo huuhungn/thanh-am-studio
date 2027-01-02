@@ -131,6 +131,8 @@ fn a_take_is_heard_while_it_is_made_until_it_has_to_begin_again(){
   assert_eq!((late.lock().unwrap().join(","),early.lock().unwrap().join(",")),("a,b,".into(),"a".into()));
  });
  assert_eq!((listen(&e,&id).1,e.calls("rust")[0]["aloud"].clone(),took(&e.store.job(&id).unwrap())),(false,json!("take"),"rust".into()));assert!(e.rt.hear(&e.store,"no such job",Box::new(|_|{})).is_err());
+ // A careful reading is chosen only when it is whole, so nothing of it is heard before the take is stored.
+ let e=setup(json!([item(0),ok(json!({}))]),json!([]));e.rt.keep_reader(60);e.store.enqueue("tts",None,json!({"text":"câu","careful":true})).unwrap();e.rt.run_next(&e.store).unwrap();let call=&e.calls("rust")[0];assert_eq!((&call["aloud"],&call["kept"]),(&Value::Null,&json!(true)));
  // Python reads it from the start: what was heard has no end, and nothing of the new take follows it.
  let e=setup(json!([a,{"do":"exit","code":101}]),json!([item(0),ok(json!({}))]));e.rt.keep_reader(60);let id=job(&e);let heard=listen(&e,&id).0;e.rt.run_next(&e.store).unwrap();
  assert_eq!((heard.lock().unwrap().join(","),took(&e.store.job(&id).unwrap())),("a".into(),"python".into()));

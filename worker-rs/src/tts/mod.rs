@@ -4,9 +4,11 @@
 
 mod audio;
 mod blas;
-#[cfg(any(feature = "ct2", test))]
+#[cfg_attr(not(any(feature = "ct2", test)), allow(dead_code))]
 mod check;
 mod clone;
+#[cfg_attr(not(any(feature = "ct2", test)), allow(dead_code))]
+mod ear;
 mod engine;
 mod exp;
 mod front;
@@ -30,12 +32,17 @@ pub(crate) use blas::OpenBlas;
 pub(crate) use check::SAME_ENDING;
 #[cfg(feature = "ct2")]
 pub(crate) use clone::py_path;
+use ear::Ear;
 #[cfg(feature = "ct2")]
 pub(crate) use engine::cpu_count;
-use engine::{Aloud, Draws, Engine, Paths, Voice, CLONED_TEMPERATURE, PRESET_TEMPERATURE};
+use engine::{
+    Aloud, Care, Draws, Engine, Paths, Voice, Vote, CLONED_CHOICE_TEMPERATURE, CLONED_TEMPERATURE, PRESET_TEMPERATURE,
+};
 pub(crate) use exp::{isa, ucrt_log10f, Isa};
 use serde_json::{json, Map, Value};
 use std::cell::Cell;
+#[cfg(feature = "ct2")]
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -195,6 +202,17 @@ impl Checkers {
     }
 }
 
+/// Loads the two recognisers that compare careful readings, when an item names their folder. The items of a request name one folder.
+#[cfg(feature = "ct2")]
+fn load_listeners(engine: &Engine, items: &[Value]) -> Result<Option<(Ear, RefCell<crate::stt::Checker>)>> {
+    let named = items.iter().filter(|i| asks(i, "careful")).find_map(|i| i["listen_model_path"].as_str());
+    let Some(dir) = named.map(Path::new) else { return Ok(None) };
+    verify_model(dir, Some("reading-check"))?;
+    let (env, options) = engine.sessions();
+    let vote = crate::stt::Checker::load(&dir.join("vote").to_string_lossy())?;
+    Ok(Some((Ear::load(env, options, &dir.join("ear"))?, RefCell::new(vote))))
+}
+
 /// Gets each bit of the sound of a take: its file and how many seconds it lasts.
 type Heard<'a> = &'a dyn Fn(&Path, f64);
 
@@ -203,9 +221,20 @@ fn beside_pause(parts: &[(String, f64)], trailing: f64, i: usize) -> (bool, bool
     (parts[i].1 > 0.0, parts.get(i + 1).map_or(trailing, |p| p.1) > 0.0)
 }
 
+/// The sampling temperature of a voice, `chosen`: the listeners choose among its readings.
+fn temperature(cloned: bool, chosen: bool) -> f64 {
+    match (cloned, chosen) {
+        (false, _) => PRESET_TEMPERATURE,
+        (true, false) => CLONED_TEMPERATURE,
+        (true, true) => CLONED_CHOICE_TEMPERATURE,
+    }
+}
+
 /// `synth(item)`: one take, or the error to report for it.
 /// With `sound`, the take is heard while it is made: it gets a WAV file for each further bit, the last one before the result. `aloud` of
 /// the item says "take" when the take is kept too: then a doubtful reading is read again after it was heard, for the take alone.
+/// `done` hears which part of a careful reading is over.
+#[allow(clippy::too_many_arguments)]
 fn synth(
     engine: &Engine,
     draws: &mut Draws,
@@ -213,6 +242,8 @@ fn synth(
     item: &Value,
     output_dir: &Path,
     sound: Option<Heard>,
+    listeners: Option<(&Ear, &Vote)>,
+    done: &dyn Fn(f64),
 ) -> Result<Value> {
     // voice_kwargs(item): a cloned voice's reference must exist; VieNeu gets it as str(Path(reference_path))
     let reference = match item.get("reference_path").filter(|v| truthy(v)) {
@@ -245,13 +276,14 @@ fn synth(
     let speed = number(Some(&speed_value), "speed", 0.5, 2.0)?;
     let ffmpeg =
         if speed != 1.0 { Some(executable("ffmpeg", item.get("ffmpeg_path").and_then(Value::as_str))?) } else { None };
-    // A cloned voice samples at the engine's default temperature, a preset at the worker's.
-    let (voice, temperature): (&Voice, f64) = match &reference {
-        Some(r) => (clones.voice(engine, r, cache)?, CLONED_TEMPERATURE),
-        None => (engine.voice(item.get("voice_id").filter(|v| truthy(v)))?, PRESET_TEMPERATURE),
+    let careful = asks(item, "careful");
+    let temperature = temperature(reference.is_some(), careful && listeners.is_some());
+    let voice: &Voice = match &reference {
+        Some(r) => clones.voice(engine, r, cache)?,
+        None => engine.voice(item.get("voice_id").filter(|v| truthy(v)))?,
     };
     let (mut pieces, mut unstretched): (Vec<Vec<f32>>, Vec<Vec<f32>>) = (Vec::new(), Vec::new());
-    let (mut call, mut reread, mut doubtful) = (0, 0, Vec::new());
+    let (mut call, mut reread, mut doubtful, mut misread) = (0, 0, Vec::new(), Vec::new());
     let mut bits = 0;
     let mut hear = |more: &[f32]| -> Result<()> {
         if let Some(sound) = sound.filter(|_| !more.is_empty()) {
@@ -267,21 +299,24 @@ fn synth(
     };
     let mut aloud = (sound.is_some() && ffmpeg.is_none() && parts[0].1 <= 0.0)
         .then(|| Aloud::new(&mut hear, item["aloud"] == "take"));
-    for (i, (chunk, before)) in parts.iter().enumerate() {
+    for (at, (chunk, before)) in parts.iter().enumerate() {
         pieces.push(silence(audio::py_round(before * 48000.0)));
         if let Some(aloud) = aloud.as_mut().filter(|_| pieces.len() > 1) {
             aloud.give(pieces[pieces.len() - 1].clone(), true)?;
         }
-        let engine::Reading { audio: reading, reread: again, doubtful: doubts } = engine.infer(
+        let care = Care { listeners, done: &|part| done((at as f64 + part) / parts.len() as f64) };
+        let engine::Reading { audio: reading, reread: again, doubtful: doubts, misread: unclear } = engine.infer(
             chunk,
             voice,
             temperature,
             draws,
             &name,
             &mut call,
-            beside_pause(&parts, trailing, i),
+            beside_pause(&parts, trailing, at),
             &mut aloud,
+            careful.then_some(&care),
         )?;
+        misread.extend(unclear);
         reread += again;
         doubtful.extend(doubts);
         if let Some(ff) = &ffmpeg {
@@ -326,6 +361,12 @@ fn synth(
     }
     if !doubtful.is_empty() {
         result["doubtful"] = json!(doubtful);
+    }
+    if careful {
+        result["careful"] = json!(true);
+    }
+    if !misread.is_empty() {
+        result["misread"] = json!(misread);
     }
     Ok(result)
 }
@@ -377,6 +418,7 @@ impl Kept {
                 &mut 0,
                 (false, false),
                 &mut None,
+                None,
             )?;
         }
         Ok(json!({}))
@@ -500,8 +542,8 @@ pub fn tts(
     let listed = if batch { payload["items"].as_array().map(Vec::as_slice) } else { Some(&single[..]) };
     let ahead = listed.unwrap_or_default().iter().any(|i| asks(i, "aloud")).then(Ahead::new);
     #[cfg(not(feature = "ct2"))]
-    if listed.unwrap_or_default().iter().any(|i| asks(i, "check_model_path")) {
-        return Err(WorkerError::new("WORKER_ERROR", "This build has no engine for take checks."));
+    if listed.unwrap_or_default().iter().any(|i| asks(i, "check_model_path") || asks(i, "listen_model_path")) {
+        return Err(WorkerError::new("WORKER_ERROR", "This build has no engine that listens to takes."));
     }
     let model_dir = match payload.get("model_path") {
         None => String::new(),
@@ -526,12 +568,26 @@ pub fn tts(
     }
     let engine = kept.engine(&model_dir)?;
     #[cfg(feature = "ct2")]
+    let recognisers = load_listeners(engine, items)?;
+    #[cfg(feature = "ct2")]
+    let hearing = recognisers.as_ref().map(|(ear, vote)| {
+        let vote = |wav: &[f32], text: &str| {
+            let heard = vote.borrow_mut().text(&ear::to_16k(wav))?;
+            Ok(check::missed_words(text, &heard, Some(&|t: &str| engine.front().normalizer().normalize(t, false))))
+        };
+        (ear, vote)
+    });
+    #[cfg(feature = "ct2")]
+    let listeners = hearing.as_ref().map(|(ear, vote)| (*ear, vote as &Vote));
+    #[cfg(not(feature = "ct2"))]
+    let listeners: Option<(&Ear, &Vote)> = None;
+    #[cfg(feature = "ct2")]
     let mut checkers =
         Checkers::load(items.iter().zip(&refused).filter(|(_, refused)| !**refused).map(|(item, _)| item))?;
     #[cfg_attr(not(feature = "ct2"), allow(unused_mut))]
-    let mut take = |draws: &mut Draws, clones: &mut Clones, item: &Value, sound: Option<Heard>| {
+    let mut take = |draws: &mut Draws, clones: &mut Clones, item: &Value, sound: Option<Heard>, done: &dyn Fn(f64)| {
         #[cfg_attr(not(feature = "ct2"), allow(unused_mut))]
-        let mut result = synth(engine, draws, clones, item, output_dir, sound)?;
+        let mut result = synth(engine, draws, clones, item, output_dir, sound, listeners, done)?;
         #[cfg(feature = "ct2")]
         if asks(item, "check_model_path") {
             let [path, text, model] =
@@ -546,13 +602,20 @@ pub fn tts(
     let mut clones = Clones { model_dir, io: None, enroller: None, crops: Vec::new(), voices: Vec::new() };
     if !batch {
         progress(0.3, "Synthesizing speech");
-        return take(&mut draws, &mut clones, &items[0], None);
+        let done = |part: f64| progress(0.3 + 0.7 * part, "Synthesizing speech");
+        return take(&mut draws, &mut clones, &items[0], None, &done);
     }
     for (i, item) in items.iter().enumerate() {
         if refused[i] {
             continue;
         }
-        progress(0.1 + 0.9 * i as f64 / items.len() as f64, &format!("Synthesizing {}/{}", i + 1, items.len()));
+        let done = |part: f64| {
+            let all = items.len();
+            progress(0.1 + 0.9 * (i as f64 + part) / all as f64, &format!("Synthesizing {}/{all}", i + 1));
+        };
+        done(0.0);
+        // What is heard early must be what is kept, and a careful reading is chosen only when it is whole.
+        let aloud = asks(item, "aloud") && !asks(item, "careful");
         let heard = Cell::new(false);
         let made = |seconds: f64| ahead.iter().for_each(|a| a.made(seconds));
         let sound = |path: &Path, seconds: f64| {
@@ -560,7 +623,7 @@ pub fn tts(
             emit_item(i, "sound", json!(path.to_string_lossy()));
             made(seconds);
         };
-        match take(&mut draws, &mut clones, item, asks(item, "aloud").then_some(&sound as _)) {
+        match take(&mut draws, &mut clones, item, aloud.then_some(&sound as _), &done) {
             Ok(result) => {
                 if !heard.get() {
                     made(result["duration_ms"].as_f64().unwrap_or(0.0) / 1000.0);
@@ -597,6 +660,15 @@ mod tests {
         assert_eq!(beside("Một. Hai."), [(false, false)]);
         assert_eq!(beside("Chờ. [nghỉ 0.5s] Xong. [nghỉ 1s] Đi."), [(false, true), (true, true), (true, false)]);
         assert_eq!(beside("[nghỉ 1s] Đi. [nghỉ 1s]"), [(true, true)]);
+    }
+
+    #[test]
+    fn a_cloned_voice_read_once_is_cooler_than_one_to_choose_from() {
+        assert!(temperature(true, false) < temperature(true, true));
+        assert_eq!([false, true].map(|chosen| temperature(false, chosen)), [PRESET_TEMPERATURE; 2]);
+        let python = include_str!("../../../worker/main.py"); // the fallback reads once, with the same voice
+        assert!(python.contains(&format!("\nCLONED_TEMPERATURE = {CLONED_TEMPERATURE}")));
+        assert!(python.contains(&format!("\nPRESET_TEMPERATURE = {PRESET_TEMPERATURE}")));
     }
 
     #[cfg(windows)]
@@ -654,7 +726,7 @@ mod tests {
                 let chunks: Vec<Value> = parts
                     .iter()
                     .map(|(part, _)| {
-                        let (chunks, gaps) = text::chunks_with_gaps(part, front.normalizer());
+                        let (chunks, gaps) = text::chunks_with_gaps(part, front.normalizer(), false);
                         let readings: Vec<Value> = chunks.iter().map(|c| read(c)).collect();
                         json!({"chunks": chunks, "gaps": gaps, "readings": readings})
                     })

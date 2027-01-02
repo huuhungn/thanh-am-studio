@@ -14,6 +14,7 @@ Vang on the command line: Vietnamese text to speech and speech to text, offline.
   vang-cli speak - -o OUT            read the UTF-8 text on standard input
       --voice ID                     a voice from `vang-cli voices`; the app's default otherwise
       --speed N                      0.5 to 2, 1 otherwise
+      --quick                        read every sentence once; otherwise it is read again until it sounds right, which takes many times as long
       --author A, --cover F          of an .m4b: who wrote it, and its picture (.jpg or .png); those of an .epub otherwise
       --shape S                      of an .mp4, a video of the words, each lit as it is read: 9:16 (default), 16:9 or 1:1
   vang-cli transcribe AUDIO -o OUT   write what is said in a recording or video to OUT (.txt .srt .vtt)
@@ -154,7 +155,7 @@ fn copy_unless(from:&Path,to:&Path,stopped:&dyn Fn()->bool)->std::io::Result<()>
 
 /// What to read: a text, or a document by its path.
 #[derive(Clone)] pub enum Source{Text(String),File(PathBuf)}
-pub struct Speak{pub source:Source,pub output:PathBuf,pub voice:Option<String>,pub speed:f64,pub shape:Option<String>,pub author:Option<String>,pub cover:Option<PathBuf>,pub force:bool}
+pub struct Speak{pub source:Source,pub output:PathBuf,pub voice:Option<String>,pub speed:f64,pub shape:Option<String>,pub author:Option<String>,pub cover:Option<PathBuf>,pub quick:bool,pub force:bool}
 fn document(path:&Path)->Result<Document>{
  if !["txt","docx","epub","pdf"].contains(&path.extension().and_then(|e|e.to_str()).unwrap_or("").to_lowercase().as_str()){return Err("UNSUPPORTED_TEXT: only .txt, .docx, .epub and .pdf files can be read".into())}
  if !path.is_file(){return Err(format!("INPUT_MISSING: {}",path.display()))}read_text(path.to_string_lossy().into_owned())
@@ -198,7 +199,7 @@ pub fn speak(host:&Host,a:&Speak,ctl:&Control)->Result<Value>{
  // The project gives each job a segment to put its take on, which sets the trim the render uses.
  let mut project=store.create_project("vang-cli")?;let pid=project["id"].as_str().unwrap_or("").to_string();
  project["segments"]=chunks.iter().enumerate().map(|(i,c)|json!({"id":i.to_string(),"text":c.text,"speaker":c.speaker,"voice_id":voice_of(&c.speaker),"gap_ms":gaps[i],"takes":[],"selected_take_id":null,"trim_start_ms":0,"trim_end_ms":null,"fade_in_ms":0,"fade_out_ms":0,"gain_db":0})).collect();store.save_project(project)?;
- let ids=chunks.iter().enumerate().map(|(i,c)|{ctl.go_on()?;session.enqueue("tts",Some(&pid),json!({"segment_id":i.to_string(),"text":script::normalize(&c.text,&dictionary),"voice_id":voice_of(&c.speaker),"speed":a.speed}))}).collect::<Result<Vec<_>>>()?;
+ let ids=chunks.iter().enumerate().map(|(i,c)|{ctl.go_on()?;session.enqueue("tts",Some(&pid),json!({"segment_id":i.to_string(),"text":script::normalize(&c.text,&dictionary),"voice_id":voice_of(&c.speaker),"speed":a.speed,"careful":!a.quick}))}).collect::<Result<Vec<_>>>()?;
  let takes=session.run(&ids,(0.0,0.95),ctl)?;let project=store.load_project(&pid)?;
  let mut render=json!({"segments":project["segments"],"normalize":true,"format":format,"video":a.shape});let mut marks=0;
  if format=="m4b"{if let Some(a)=author.or(written_by){render["author"]=json!(a);}if let Some(p)=picture{render["cover_asset_id"]=store.keep_cover(&p,"cover.jpg")?["id"].clone();}}
@@ -207,13 +208,15 @@ pub fn speak(host:&Host,a:&Speak,ctl:&Control)->Result<Value>{
  save(&a.output,a.force,|part|copy_unless(Path::new(from),part,ctl.stopped)).map_err(|e|ctl.go_on().err().unwrap_or(e))?;
  Ok(json!({"output":a.output,"duration_ms":done["result"]["duration_ms"],"segments":chunks.len(),"chapters":marks,"voices":cast.into_iter().map(|(s,v)|json!({"speaker":s,"voice":v.or_else(||catalog["default_voice"].as_str().map(str::to_string))})).collect::<Vec<_>>(),"warning":doubts(&project["segments"],&takes)}))
 }
-/// Where the engine may have said words too often even after it read the piece again, for a person or an agent to listen to; null when nowhere. Times only: words of a document do not belong in a terminal or in what an agent is told.
+/// Where the engine may have said words too often or wrong even after it read the piece again, for a person or an agent to listen to; null when nowhere. Times only: words of a document do not belong in a terminal or in what an agent is told.
 fn doubts(segments:&Value,jobs:&[Value])->Value{
- let (mut at,mut places)=(0.0,Vec::new());
+ let (mut at,mut twice,mut wrong,mut once)=(0.0,Vec::new(),Vec::new(),false);
  for (s,j) in segments.as_array().into_iter().flatten().zip(jobs){let r=&j["result"];
-  if r["doubtful"].as_array().is_some_and(|d|!d.is_empty()){let s=(at/1000.0) as u64;places.push(format!("{}:{:02}",s/60,s%60));}
+  let t=(at/1000.0) as u64;for (key,places) in [("doubtful",&mut twice),("misread",&mut wrong)]{if r[key].as_array().is_some_and(|d|!d.is_empty()){places.push(format!("{}:{:02}",t/60,t%60));}}once|=r["careful"]==false;
   at+=s["trim_end_ms"].as_f64().or(r["duration_ms"].as_f64()).unwrap_or(0.0)-s["trim_start_ms"].as_f64().unwrap_or(0.0)+s["gap_ms"].as_f64().unwrap_or(0.0);}
- if places.is_empty(){Value::Null}else{json!(format!("words may be repeated in the passage from {}; listen to it, and read it again if so",places.join(", ")))}
+ let mut said:Vec<String>=[("words may be repeated",twice),("a word may be misread",wrong)].into_iter().filter(|(_,places)|!places.is_empty()).map(|(what,places)|format!("{what} in the passage from {}; listen to it, and read it again if so",places.join(", "))).collect();
+ if once{said.push("some passages were read only once: the careful way did not run on this computer".into());}
+ if said.is_empty(){Value::Null}else{json!(said.join(". "))}
 }
 
 pub struct Transcribe{pub input:PathBuf,pub output:PathBuf,pub speakers:bool,pub force:bool}
@@ -280,11 +283,11 @@ fn run(args:&[String])->Result<(Value,String)>{
  let ctl=Control{stopped:&||STOP.load(Ordering::Relaxed),progress:&progress};let output=|o:&HashMap<String,String>|absolute(o.get("--output").ok_or("USAGE: say where to write with -o OUT")?);
  let none=|plain:&[String]|plain.first().map_or(Ok(()),|p|Err(format!("USAGE: unexpected argument {p:?}")));let yes=|b:bool|if b{"ready"}else{"not ready"};
  match args[0].as_str(){
-  "speak"=>{let (plain,o)=options(&args[1..],&["--file","--output","--voice","--speed","--shape","--author","--cover"],&["--force"])?;let output=output(&o)?;
+  "speak"=>{let (plain,o)=options(&args[1..],&["--file","--output","--voice","--speed","--shape","--author","--cover"],&["--quick","--force"])?;let output=output(&o)?;
    check_output(&output,AUDIO,o.contains_key("--force"))?; // before waiting for standard input
    let source=match (plain.as_slice(),o.get("--file")){([],Some(f))=>Source::File(absolute(f)?),([t],None)=>if t=="-"{Source::Text(stdin_text()?)}else{Source::Text(t.clone())},_=>return Err("USAGE: give one TEXT (in quotes), --file F, or - for standard input".into())};
    let speed=o.get("--speed").map_or(Ok(1.0),|s|s.parse().map_err(|_|"USAGE: the speed is a number from 0.5 to 2".to_string()))?;catch_ctrl_c();
-   let r=speak(&host,&Speak{source,output,voice:o.get("--voice").cloned(),speed,shape:o.get("--shape").cloned(),author:o.get("--author").cloned(),cover:o.get("--cover").map(|f|absolute(f)).transpose()?,force:o.contains_key("--force")},&ctl)?;if let Some(w)=r["warning"].as_str(){let _=writeln!(std::io::stderr(),"warning: {w}");}let line=format!("{} ({:.1} s)",r["output"].as_str().unwrap_or(""),r["duration_ms"].as_f64().unwrap_or(0.0)/1000.0);Ok((r,line))},
+   let r=speak(&host,&Speak{source,output,voice:o.get("--voice").cloned(),speed,shape:o.get("--shape").cloned(),author:o.get("--author").cloned(),cover:o.get("--cover").map(|f|absolute(f)).transpose()?,quick:o.contains_key("--quick"),force:o.contains_key("--force")},&ctl)?;if let Some(w)=r["warning"].as_str(){let _=writeln!(std::io::stderr(),"warning: {w}");}let line=format!("{} ({:.1} s)",r["output"].as_str().unwrap_or(""),r["duration_ms"].as_f64().unwrap_or(0.0)/1000.0);Ok((r,line))},
   "transcribe"=>{let (plain,o)=options(&args[1..],&["--output"],&["--speakers","--force"])?;let [input]=plain.as_slice() else{return Err("USAGE: give one recording to transcribe".into())};catch_ctrl_c();
    let r=transcribe(&host,&Transcribe{input:absolute(input)?,output:output(&o)?,speakers:o.contains_key("--speakers"),force:o.contains_key("--force")},&ctl)?;if let Some(w)=r["warning"].as_str(){let _=writeln!(std::io::stderr(),"warning: {w}");}let line=r["output"].as_str().unwrap_or("").to_string();Ok((r,line))},
   "voices"=>{let (plain,_)=options(&args[1..],&[],&[])?;none(&plain)?;let v=voices(&host)?;let lines=v["voices"].as_array().into_iter().flatten().map(|x|format!("{}{}{}",x["id"].as_str().unwrap_or(""),if x["name"]==x["id"]{String::new()}else{format!("  {}",x["name"].as_str().unwrap_or(""))},if x["kind"]=="own"{"  (your own)".into()}else{format!("  {}{}",x["description"].as_str().unwrap_or(""),if x["id"]==v["default"]{"  (default)"}else{""})})).collect::<Vec<_>>().join("\n");Ok((v,lines))},
@@ -321,6 +324,9 @@ pub fn main()->i32{
   let seg=|end:Value|json!({"trim_start_ms":100.0,"trim_end_ms":end,"gap_ms":300});let segments=json!([seg(json!(60_100.0)),seg(Value::Null),seg(Value::Null)]);let job=|d:Value|json!({"result":{"duration_ms":2000,"doubtful":d}});
   assert_eq!(doubts(&segments,&[job(Value::Null),job(Value::Null),job(Value::Null)]),Value::Null);
   assert_eq!(doubts(&segments,&[job(Value::Null),job(json!(["Xin chào."])),job(json!(["Đi, đi."]))]),"words may be repeated in the passage from 1:00, 1:02; listen to it, and read it again if so");
+  let misread=json!({"result":{"duration_ms":2000,"misread":["chiếu"],"careful":true}});
+  assert_eq!(doubts(&segments,&[misread.clone(),job(json!(["Đi, đi."]))]),"words may be repeated in the passage from 1:00; listen to it, and read it again if so. a word may be misread in the passage from 0:00; listen to it, and read it again if so");
+  assert_eq!(doubts(&segments,&[json!({"result":{"duration_ms":2000,"careful":false}})]),"some passages were read only once: the careful way did not run on this computer");
  }
  #[test] fn a_name_that_appears_during_the_work_is_not_replaced(){
   let dir=tempfile::tempdir().unwrap();let out=dir.path().join("a.txt");let left=||fs::read_dir(dir.path()).unwrap().count();
