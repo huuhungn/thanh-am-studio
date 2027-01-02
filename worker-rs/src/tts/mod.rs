@@ -875,7 +875,7 @@ mod tests {
         }
         eprintln!("rows L and P1: {total} lines, {differ} differ; {kept} more read by the worker's own rules");
         // A floor, so that the filter above cannot grow until it compares nothing.
-        assert!(total > 11_000 && differ == 0);
+        assert!(total > 11_400 && differ == 0);
     }
 
     /// The Rust form of `test_clone_preview_matches_what_synthesis_enrolls`: the preview is the denoised clip a cloned `tts`

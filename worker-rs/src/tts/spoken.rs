@@ -676,7 +676,8 @@ fn titles(text: &mut String) {
     );
     // "J.P. Morgan", "T.S. Eliot", but not "nạn nhân N.T. Công an ...".
     swap(text, rule!(r"\b(\p{Lu}\.[ ]?\p{Lu})\.([ ]+)(\p{Lu}\p{Ll}+)"), |c, before, _| {
-        (!before.ends_with('.') && !opens(&c[3]) && foreign(&c[3])).then(|| format!("{}{}{}", &c[1], &c[2], &c[3]))
+        (!before.ends_with('.') && !opens(&c[3]) && (foreign(&c[3]) || matches!(&c[3], "Bach" | "King" | "Van")))
+            .then(|| format!("{}{}{}", &c[1], &c[2], &c[3]))
     });
 }
 
@@ -687,7 +688,7 @@ fn named(title: &str, apart: bool, before: &str, after: &str) -> bool {
     };
     let (first, second) = (&c[1], if c[2].starts_with('.') { "" } else { &c[3] });
     let chain = rule!(r"^(?:PGS|GS|TSKH|TS|Th[Ss]|BS\p{Lu}*|KS|NCS|CK[I12]*)$").is_match(first);
-    if &c[2] == "." && !c[3].is_empty() && !chain {
+    if &c[2] == "." && c[3].starts_with(char::is_lowercase) && !chain {
         return false; // "TS.Lan.docx"
     }
     if first.starts_with(char::is_lowercase) {
@@ -696,13 +697,14 @@ fn named(title: &str, apart: bool, before: &str, after: &str) -> bool {
     let pair = format!("{first} {second}").to_lowercase();
     let full = second.starts_with(char::is_uppercase);
     if matches!(title, "TP" | "Tp") {
-        // The cities of Vietnam, and two foreign words ("TP. New York"); "Hai đứa lên TP. Xe Phương Trang chạy cả đêm" are two sentences.
+        // The cities of Vietnam, those abroad with a Vietnamese name, and two foreign words ("TP. New York"); "Hai đứa lên TP. Xe Phương Trang chạy cả đêm" are two sentences.
         let city = rule!(concat!(
-            r"^(?:(?:hcm|hn|hp|đn|ct|bmt|brvt|huế|vinh|pleiku)(?: |$)|(?:hà nội|hồ chí|sài gòn|đà nẵng|hải phòng|cần thơ|thủ đức|bà rịa|bạc liêu|bảo lộc|bắc giang|bắc kạn|bắc ninh|bến cát|bến tre|biên h(?:òa|oà)|",
-            r"buôn (?:ma|mê)|cà mau|cam ranh|cao bằng|cao lãnh|cẩm phả|châu đốc|chí linh|dĩ an|đà lạt|điện biên|đông hà|đông triều|đồng hới|đồng xoài|gia nghĩa|gò công|hà giang|hà tiên|hà tĩnh|hạ long|hải dương|h(?:òa|oà) bình|hoa lư|",
-            r"hồng ngự|hội an|hưng yên|kon tum|lai châu|lạng sơn|lào cai|long khánh|long xuyên|móng cái|mỹ tho|nam định|ngã bảy|nha trang|ninh bình|phan rang|phan thiết|phổ yên|phú mỹ|phú quốc|phủ lý|phúc yên|quảng ngãi|quy nhơn|",
-            r"rạch giá|sa đéc|sầm sơn|sóc trăng|sông công|sơn la|sơn tây|tam điệp|tam kỳ|tân an|tân uyên|tây ninh|thái bình|thái nguyên|thanh h(?:óa|oá)|thủ dầu|thuận an|trà vinh|tuy h(?:òa|oà)|tuyên quang|từ sơn|uông bí|vị thanh|việt trì|",
-            r"vĩnh long|vĩnh yên|vũng tàu|yên bái)(?:$|[^\p{L}]))"
+            r"^(?:(?:hcm|hn|hp|đn|ct|bmt|brvt|huế|vinh|pleiku)(?: |$)|(?:hà nội|hồ chí|sài gòn|đà nẵng|hải phòng|cần thơ|thủ đức|bà rịa|bạc liêu|bảo lộc|bắc giang|bắc (?:cạn|kạn)|bắc ninh|bến cát|bến tre|biên h(?:òa|oà)|",
+            r"(?:ban|buôn) (?:ma|mê)|cà mau|cam ranh|cao bằng|cao lãnh|cẩm phả|châu đốc|chí linh|dĩ an|đà lạt|điện biên|đông hà|đông triều|đồng hới|đồng xoài|gia nghĩa|gò công|hà giang|hà tiên|hà tĩnh|hạ long|hải dương|h(?:òa|oà) bình|hoa lư|",
+            r"hồng ngự|hội an|hưng yên|kon tum|lai châu|lạng sơn|lào cai|long khánh|long xuyên|móng cái|mỹ tho|nam định|ngã bảy|nha trang|ninh bình|phan rang|phan thiết|phổ yên|phú mỹ|phú quốc|phủ lý|phúc yên|quảng ngãi|qu[iy] nhơn|",
+            r"rạch giá|sa đéc|sầm sơn|sóc trăng|sông công|sơn la|sơn tây|tam điệp|tam kỳ|tân an|tân uyên|tây ninh|thái bình|thái nguyên|thanh h(?:óa|oá)|thủ dầu|thuận an|th(?:ủy|uỷ) nguyên|trà vinh|tuy h(?:òa|oà)|tuyên quang|từ sơn|uông bí|vị thanh|việt trì|",
+            r"vĩnh long|vĩnh yên|vũng tàu|yên bái|",
+            r"bắc kinh|băng cốc|côn minh|đài bắc|hàng châu|nam kinh|nam ninh|quảng châu|thành đô|thâm quyến|thiên tân|thượng hải|trùng khánh|viêng chăn|vũ hán)(?:$|[^\p{L}]))"
         ));
         return city.is_match(&pair) && !rule!(r"^vinh (?:quang|dự|hạnh)").is_match(&pair) || full && foreign(first);
     }
@@ -765,7 +767,7 @@ fn opens(word: &str) -> bool {
     rule!(concat!(
         r"(?i)^(?:tôi|ta|mình|chúng|họ|nó|anh|chị|em|ông|bà|cô|chú|bác|cậu|dì|thầy|con|cháu|bạn|bố|mẹ|cha|vợ|chồng|ai|mọi|người|nhiều|các|những|mỗi|một|hai|ba|bốn|cả|tất|hôm|ngày|tháng|năm|tuần|tết|thứ|chủ|sáng|trưa|chiều|tối|đêm|",
         r"nay|giờ|bây|hiện|lúc|khi|hồi|thời|trước|sau|đến|từ|tới|cuối|đầu|gần|mới|vừa|rồi|đã|đang|sẽ|cũng|còn|vẫn|chỉ|được|bị|có|không|chưa|chẳng|đừng|hãy|cần|phải|nên|thì|là|và|nhưng|hoặc|hay|nếu|tuy|dù|mặc|bởi|vì|do|nhờ|để|theo|",
-        r"với|cùng|ở|tại|trong|ngoài|trên|dưới|giữa|bên|qua|về|cho|của|đây|đó|kia|này|ấy|thế|vậy|vâng|dạ|ừ|ôi|à|thưa|xin|mời|chào|cảm|gặp|nghe|nhìn|thấy|biết|đi|ra|vào|lên|xuống|sao|gì|nào|bao|rất|quá|thật|cứ|lại|nơi|chỗ|việc|xe|tàu|đường|phố|chợ|khán|biển|bãi|sông|cầu|quán|nhà|khách|hàng|mưa|nắng|nhớ|phòng|thuốc|trẻ|",
+        r"với|cùng|ở|tại|trong|ngoài|trên|dưới|giữa|bên|qua|về|cho|của|đây|đó|kia|này|ấy|thế|vậy|vâng|dạ|ừ|ôi|à|thưa|xin|mời|chào|cảm|gặp|nghe|nhìn|thấy|biết|đi|ra|vào|lên|xuống|sao|gì|nào|bao|rất|quá|thật|cứ|lại|nơi|chỗ|việc|xe|tàu|phố|chợ|khán|biển|bãi|sông|cầu|quán|nhà|khách|hàng|mưa|nắng|nhớ|phòng|thuốc|trẻ|",
         r"the|he|she|they|it|we|you|but|and|in|on|at|this|that|there|then|after|when|his|her|my|our|if|so)$"
     ))
     .is_match(word)
@@ -1367,6 +1369,11 @@ mod tests {
             ("TS. NGUYỄN VĂN AN ĐẾN TP. HUẾ", "TIẾN SĨ NGUYỄN VĂN AN ĐẾN THÀNH PHỐ HUẾ"),
             ("Nhận bằng ThS. năm 1998", "Nhận bằng thạc sĩ năm 1998"),
             ("Ngân hàng J.P. Morgan và Mr. Smith", "Ngân hàng J.P Morgan và Mr Smith"),
+            ("Bản nhạc của J.S. Bach", "Bản nhạc của J.S Bach"),
+            ("Nhà ở TP. Thủy Nguyên, TP. Qui Nhơn", "Nhà ở thành phố Thủy Nguyên, thành phố Qui Nhơn"),
+            ("Bay đến TP. Thượng Hải", "Bay đến thành phố Thượng Hải"),
+            ("Sách của GS. Đường Hồng Dật", "Sách của giáo sư Đường Hồng Dật"),
+            ("Gặp TS.KTS.Ngô Viết Nam Sơn", "Gặp tiến sĩ KTS.Ngô Viết Nam Sơn"),
             ("Ở Q. 3, P. 12", "Ở quận 3, phường 12"),
             ("Ở P. Bến Nghé, Q. Bình Thạnh", "Ở phường Bến Nghé, quận Bình Thạnh"),
             ("X. Tân Phú, H. Đức Trọng, T. Lâm Đồng", "xã Tân Phú, huyện Đức Trọng, tỉnh Lâm Đồng"),
