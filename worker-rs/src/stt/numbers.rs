@@ -64,6 +64,19 @@ pub(super) fn goes_on(x: &str, y: &str, by_digit: bool) -> bool {
     }
 }
 
+/// Whether the heard word `x` may begin a number of its own behind `before`: not "ba" in "hai mươi ba", but the one in "hai mươi ba
+/// mươi".
+pub(super) fn begins(before: &str, x: &str, after: &str) -> bool {
+    let first = DIGITS.contains(&x) || matches!(x, "mười" | "hăm" | "bẩy" | "tư");
+    first
+        && match before {
+            "mươi" | "mười" => matches!(x, "mười" | "hăm") || matches!(after, "mươi" | "trăm"),
+            "trăm" => after == "trăm",
+            "nghìn" | "ngàn" | "triệu" | "tỷ" | "tỉ" | "lẻ" | "linh" | "phẩy" => false,
+            _ => true,
+        }
+}
+
 /// Whether a lower-case word can be part of a number.
 pub(super) fn numeral(word: &str) -> bool {
     goes_on(word, "trăm", false)
@@ -82,9 +95,9 @@ fn below_thousand(n: usize, after: bool) -> Vec<Vec<&'static str>> {
         (0, u) if h > 0 || after => vec![vec!["lẻ", DIGITS[u]]],
         (0, u) => vec![vec![DIGITS[u]]],
         (1, 0) => vec![vec!["mười"]],
-        (1, u) => vec![vec!["mười", DIGITS[u]]],
+        (1, u) => vec![vec!["mười", if u == 5 { "lăm" } else { DIGITS[u] }]],
         (t, 0) => vec![vec![DIGITS[t], "mười"]],
-        (t, 5) => vec![vec![DIGITS[t], "mười", "năm"], vec![DIGITS[t], "lăm"]],
+        (t, 5) => vec![vec![DIGITS[t], "mười", "lăm"], vec![DIGITS[t], "lăm"]], // "hai mươi năm" is twenty years
         (t, u) => vec![vec![DIGITS[t], "mười", DIGITS[u]], vec![DIGITS[t], DIGITS[u]]],
     };
     if h > 0 && t > 0 && u == 0 {
@@ -130,7 +143,12 @@ fn sign(text: &str) -> &'static [&'static str] {
         "," => &["phẩy"],
         "/" => &["tháng", "năm", "trên", "phần", "một", "mỗi"],
         "-" | "–" => &["", "đến", "tới", "trừ", "tháng"],
-        ":" | "h" | "g" | "giờ" => &["giờ", "tiếng", "gam", "gờ", ""],
+        " " => &[""],
+        "+" => &["cộng"],
+        "=" => &["bằng"],
+        "×" | "x" => &["nhân"],
+        ":" | "h" | "giờ" => &["giờ", "tiếng"],
+        "g" => &["gam", "gờ", "giờ", "gi"],
         "%" => &["phần trăm"],
         "mm" => &["mi li mét", "mi li", "li", "ly"],
         "cm" => &["xen ti mét", "xăng ti mét", "xen ti", "xăng ti", "phân"],
@@ -142,12 +160,31 @@ fn sign(text: &str) -> &'static [&'static str] {
         "s" => &["giây"],
         "k" => &["nghìn", "ca"],
         "đ" | "₫" => &["đồng"],
-        "$" => &["đô la", "đô", ""],
+        "$" => &["đô la", "đô"],
+        "€" => &["ơ rô", "euro", "âu rô"],
         "°c" => &["độ xê", "độ"],
         "°" => &["độ"],
         _ => &[],
     }
 }
+
+/// A sign that has a meaning of its own and the words that say it. Closing and opening marks are none.
+pub(super) fn says(sign: char) -> &'static [&'static str] {
+    match sign {
+        '+' => &["cộng", "dương"],
+        '-' | '–' | '—' | '−' => &["đến", "tới", "trừ", "âm"],
+        '=' => &["bằng"],
+        '×' => &["nhân"],
+        '°' => &["độ"],
+        '$' => &["đô"],
+        '€' => &["ơ", "euro", "âu"],
+        '₫' => &["đồng"],
+        '%' => &["phần"],
+        _ => &[],
+    }
+}
+
+pub(super) const MONEY: &str = "$€";
 
 /// The letters of a word without any mark, for units: "ki lô mét" and "kilomet" are one.
 fn bare(word: &str) -> String {
@@ -161,15 +198,25 @@ fn bare(word: &str) -> String {
     word.chars().filter(|c| *c != ' ').map(letter).collect()
 }
 
+/// Where the heard words stand behind a name said from `at` on.
+fn names(heard: &[(&str, &str)], at: usize, name: &str) -> Option<usize> {
+    let (want, mut got, mut to) = (bare(name), String::new(), at);
+    while got.len() < want.len() && to < heard.len() {
+        got += &bare(heard[to].0);
+        to += 1;
+    }
+    (got == want).then_some(to)
+}
+
 /// How many of the heard words, from the first one on, say the written number, or None when they say something else. `heard` holds
 /// each word as heard and as it sounds. `row_of_digits`: the number stands beside another one, as in a telephone number.
 pub(super) fn said(token: &str, heard: &[(&str, &str)], row_of_digits: bool) -> Option<usize> {
     let lower = token.to_lowercase();
-    let text: Vec<char> = lower
-        .trim_start_matches(|c: char| !c.is_alphanumeric() && c != '$')
-        .trim_end_matches(|c: char| !c.is_alphanumeric() && !"%°₫$".contains(c))
-        .chars()
-        .collect();
+    let text = lower.trim_start_matches(|c: char| !c.is_alphanumeric() && !MONEY.contains(c));
+    // A minus or a plus right before the number, not the dash before a thing in a list ("- 5 quả").
+    let before = lower[..lower.len() - text.len()].chars().last();
+    let text: Vec<char> =
+        text.trim_end_matches(|c: char| !c.is_alphanumeric() && !"%°₫$€".contains(c)).chars().collect();
     let starts = |at: usize, want: &[&str]| {
         let same = |(w, (raw, sound)): (&&str, &(&str, &str))| match *w {
             "lăm" => matches!(*raw, "lăm" | "nhăm"),
@@ -179,7 +226,12 @@ pub(super) fn said(token: &str, heard: &[(&str, &str)], row_of_digits: bool) -> 
     };
     // reached[i]: where the heard words can stand once the first i characters are read.
     let mut reached = vec![BTreeSet::new(); text.len() + 1];
-    reached[0].insert(0);
+    let is = |words: &[&str]| heard.first().is_some_and(|h| words.contains(&h.0));
+    match before {
+        Some('-' | '–' | '−') => reached[0].extend(is(&["âm", "trừ", "đến", "tới"]).then_some(1)),
+        Some('+') => reached[0].extend([Some(0), is(&["cộng", "dương"]).then_some(1)].into_iter().flatten()),
+        _ => _ = reached[0].insert(0),
+    }
     for i in 0..text.len() {
         let from: Vec<usize> = reached[i].iter().copied().collect();
         let run = |i: usize, f: fn(&char) -> bool| i + text[i..].iter().take_while(|c| f(c)).count();
@@ -219,6 +271,7 @@ pub(super) fn said(token: &str, heard: &[(&str, &str)], row_of_digits: bool) -> 
         let ways: &[&str] = match name.as_str() {
             "m" if text.get(end) == Some(&'2') => &["mét vuông"],
             "." if text[0] == '0' && text[1].is_ascii_digit() => &[""], // a telephone number
+            "$" | "€" if i == 0 => &[""],                               // said behind the number
             name => sign(name),
         };
         let end = end + usize::from(ways == ["mét vuông"]);
@@ -226,18 +279,19 @@ pub(super) fn said(token: &str, heard: &[(&str, &str)], row_of_digits: bool) -> 
         if ".,".contains(&name) && text.get(end) == Some(&'5') && run(end, char::is_ascii_digit) == end + 1 {
             reached[end + 1].extend(from.iter().filter(|&&at| starts(at, &["rưỡi"])).map(|at| at + 1));
         }
-        for &at in &from {
-            for way in ways {
-                let (want, mut got, mut to) = (bare(way), String::new(), at);
-                while got.len() < want.len() && to < heard.len() {
-                    got += &bare(heard[to].0);
-                    to += 1;
-                }
-                if got == want {
-                    reached[end].insert(to);
-                }
-            }
+        let named =
+            from.iter().flat_map(|&at| ways.iter().filter_map(move |way| names(heard, at, way))).collect::<Vec<_>>();
+        // "10:00" is "mười giờ".
+        if name == ":" && text[end..] == ['0', '0'] {
+            reached[text.len()].extend(&named);
         }
+        reached[end].extend(named);
+    }
+    if let Some(money) = text.first().filter(|&&c| MONEY.contains(c)) {
+        let ends: Vec<usize> = reached[text.len()].iter().copied().collect();
+        let ways = sign(if *money == '$' { "$" } else { "€" });
+        reached[text.len()]
+            .extend(ends.iter().flat_map(|&at| ways.iter().filter_map(move |way| names(heard, at, way))));
     }
     let end = *reached[text.len()].last().filter(|&&end| end > 0)?;
     let minutes = lower.contains([':', 'h']) && heard.get(end).is_some_and(|h| h.0 == "phút");
