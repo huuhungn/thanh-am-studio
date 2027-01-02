@@ -23,6 +23,7 @@ export const MODEL_RAM_MB:Record<string,number|null>={
  'whisper-small':1400, // F1 2026-11-25: native STT worker tree peak working set 1,331.3 MiB on a dense 74.5-min talk show (919.6 on the 70.5-min TTS render); STATUS.md "Model RAM measurement (F1)"
  'whisper-turbo':1900, // F1 2026-11-26: native STT worker tree peak working set, max 1,832.7 MiB over 5 valid runs (3 short, 2 long), not measured on dense long speech; STATUS.md "Model RAM measurement (F1)"
  'diarization':600, // F1 2026-11-26: vang-diarize.exe peak working set 523.7 MiB on the 70.5-min file; the tree peak stays at the STT model's; STATUS.md "Model RAM measurement (F1)"
+ 'zipformer-vi':700, // 2027-01-02: vang-diarize.exe (hear) peak working set 644 MiB on a 72-min file, 396 on 6 min; it starts after Whisper is let go, so the tree peak stays at the STT model's
  'htdemucs':1400, // F1 2026-11-26: separation job tree (pack Python + FFmpeg) peak working set, max 1,381.4 MiB over 5 valid runs; STATUS.md "Model RAM measurement (F1)"
  'separation-runtime':null, // the htdemucs figure covers the job this pack runs
 };
