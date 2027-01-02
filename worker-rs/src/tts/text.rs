@@ -7,7 +7,7 @@
 use super::pyuni::{self, is_space};
 use crate::error::{Result, WorkerError};
 use regex::Regex;
-use sea_g2p_rs::lang::vi::resources::{BRAND_NAMES_VI, CURRENCY_KEY, MEASUREMENT_KEY_VI};
+use sea_g2p_rs::lang::vi::resources::{BRAND_NAMES_VI, CURRENCY_KEY, MEASUREMENT_KEY_VI, VI_ABBREV};
 use sea_g2p_rs::lang::vi::Normalizer;
 use sea_g2p_rs::punc::apply_punc_norm;
 use std::borrow::Cow;
@@ -308,26 +308,55 @@ fn sentence_rule() -> &'static Regex {
     P.get_or_init(|| Regex::new(r"(?s).+?(?:[.!?…][^\p{L}\p{N}\s]*(?:\s+|$)|\n+|$)").unwrap())
 }
 
-/// Since 0.13 the "_" of an emphasis is stripped, and a word in capitals beside it is spelled out ("_SALE_ mua ngay"); 0.10 read the word. Not
-/// in a line in capitals, whose words are read anyway, and not without a vowel ("__CTKM THÁNG 5__"), where spelling is right.
+/// Whether the normaliser may take a line for an English one.
+fn is_english(line: &str) -> bool {
+    line.contains(char::is_lowercase) && !line.contains(|c: char| c.is_alphabetic() && !c.is_ascii())
+}
+
+/// Since 0.13 the "_" of an emphasis is stripped, and its words count like any other: one in capitals is spelled out ("_SALE_ 50%"), and one
+/// without an accent can make the line an English one, numbers included ("_Hotline_: 1900 1234 mua ngay"). Behind a "_" of its own a word is
+/// read as in 0.10. Not a word in capitals without a vowel ("__CTKM THÁNG 5__"), where spelling is right, not a file name, and
+/// not an abbreviation ("_UBND_") or a brand that gets a Vietnamese reading.
 fn keep_words(text: &str) -> Cow<'_, str> {
-    static P: OnceLock<Regex> = OnceLock::new();
+    static P: OnceLock<[Regex; 4]> = OnceLock::new();
     if !text.contains('_') {
         return Cow::Borrowed(text);
     }
-    let word = P.get_or_init(|| Regex::new(r"\b(?:_+\p{Lu}{2,}_*|\p{Lu}{2,}_+)\b").unwrap());
-    sentence_rule().replace_all(text, |s: &regex::Captures| {
-        let lower = |w: &regex::Captures| {
-            if w[0].contains(['A', 'E', 'I', 'O', 'U', 'Y']) {
-                w[0].to_lowercase()
-            } else {
-                w[0].to_string()
-            }
+    let [emphasis, file, first, last] = P.get_or_init(|| {
+        [
+            r"(?is)<en>.*?</en>|\b_{1,3}([^\s_](?:[^_\n]*?[^\s_])?)_{1,3}\b",
+            r"^[.@/\\][A-Za-z0-9]",                                // "__init__.py"
+            r"^[A-Za-z][A-Za-z-]*[A-Za-z](?:\.?(?:\s|$)|[:,;!?])", // not "_shop@a.vn_"
+            r"\s[A-Za-z][A-Za-z-]*[A-Za-z]$",
+        ]
+        .map(|rule| Regex::new(rule).unwrap())
+    });
+    emphasis.replace_all(text, |c: &regex::Captures| {
+        let Some(body) = c.get(1).map(|m| m.as_str()) else {
+            return c[0].to_string();
         };
-        if s[0].contains(char::is_lowercase) {
-            word.replace_all(&s[0], lower).into_owned()
+        let brand = |name: &str| BRAND_NAMES_VI.contains_key(&name.to_lowercase());
+        let mark = |w: &regex::Captures| {
+            let word = w[0].trim_matches(|c: char| !c.is_ascii_alphabetic());
+            let at = c.get(0).unwrap().start();
+            let line = || sentence_rule().find_iter(text).find(|s| s.end() > at).map_or("", |s| s.as_str());
+            if !word.contains(|c: char| c.is_ascii_lowercase() || "AEIOUY".contains(c))
+                || VI_ABBREV.replacement(word).is_some()
+                || (brand(word) || brand(body)) && !is_english(line())
+            {
+                return w[0].to_string();
+            }
+            let marked = match word.rsplit_once('-') {
+                Some((start, end)) => format!("_{start}-_{end}"), // "_PRE-ORDER_"
+                None => format!("_{word}"),
+            };
+            w[0].replacen(word, &marked, 1)
+        };
+        let words = last.replace(&first.replace(body, mark), mark).into_owned();
+        if words == body || file.is_match(&text[c.get(0).unwrap().end()..]) {
+            c[0].to_string()
         } else {
-            s[0].to_string()
+            words
         }
     })
 }
@@ -386,7 +415,7 @@ fn keep_english(text: &str, line: String) -> String {
         ]
         .map(|rule| Regex::new(rule).unwrap())
     });
-    let english = text.contains(char::is_lowercase) && !text.contains(|c: char| c.is_alphabetic() && !c.is_ascii());
+    let english = is_english(text);
     let capitals = |word: &str| !word.contains(char::is_lowercase);
     let articles: Vec<_> = written
         .captures_iter(text)
@@ -886,6 +915,15 @@ mod tests {
             ("\"FLASH SALE ZALOPAY… Mua ngay hôm nay.\"", "flash sale da lô pay. mua ngay hôm nay"),
             ("_SALE_ mua ngay", "sale mua ngay"),
             ("__CTKM THÁNG 5__ mua ngay", "xê tê ca mờ tháng năm mua ngay"),
+            // an emphasis neither spells a word out nor makes the numbers English
+            ("_SALE_ 50%", "sale năm mươi phần trăm"),
+            ("_SALE_ 50% mua ngay", "sale năm mươi phần trăm mua ngay"),
+            ("_Flash sale_ 50% mua ngay", "flash sale năm mươi phần trăm mua ngay"),
+            ("_BEST-SELLER_ 50% mua ngay", "best seller năm mươi phần trăm mua ngay"),
+            ("_Zalo_ 50% mua ngay", "<en>zalo</en> năm mươi phần trăm mua ngay"),
+            ("Khuyến mãi _ZALOPAY_ mua ngay", "khuyến mãi da lô pay mua ngay"),
+            ("_UBND_ quận 1 thông báo", "uỷ ban nhân dân quận một thông báo"),
+            ("__init__.py là tệp đầu tiên", "init chấm phê y là tệp đầu tiên"),
             ("THE VIETTEL APP IS FAST", "<en>the</en> việt theo app is fast"),
             ("Dịch câu: I use the Zalo app", "dịch câu, i use <en>the</en> da lô app"),
             ("Làm the TPBank miễn phí", "làm the tê phê bank miễn phí"),
