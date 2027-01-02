@@ -56,6 +56,7 @@ test('with the voice pack saving asks nothing: it makes a new take of the change
 });
 test('takes read before their voice changed are read again together, and every new one is taken into use',async({page})=>{
  await open(page,true,['r1','r1']);const note=page.locator('.older-voice'),save=page.getByRole('button',{name:'Lưu âm thanh',exact:true});await expect(note).toContainText('Có đoạn đọc bằng giọng trước khi thay đổi.');await expect(badge(page),'its words are right').toHaveCount(0);
+ await expect(page.locator('[aria-live=polite].sr-only'),'said by the region that is always there').toHaveText('Có đoạn đọc bằng giọng trước khi thay đổi.');await expect(note.getByRole('status')).toHaveCount(0);
  const readings=()=>page.evaluate(()=>(window as any).__calls.filter((x:any)=>x.cmd==='enqueue_job'&&x.args.kind==='tts').map((x:any)=>[x.args.payload.segment_id,x.args.payload.voice_id])),used=()=>page.evaluate(()=>(window as any).__project().segments.map((s:any)=>s.selected_take_id)),finish=(s:string)=>page.evaluate(s=>(window as any).__finish(s),s);
  expect(await readings(),'nothing is read again by itself').toEqual([]);
  await note.getByRole('button',{name:'Đọc lại 2 đoạn'}).click();await expect.poll(readings).toEqual([['s1','me'],['s2','me']]);

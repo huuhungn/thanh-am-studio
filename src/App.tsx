@@ -73,6 +73,7 @@ const baseName=(path:string)=>path.split(/[\\/]/).pop()!.replace(/\.[^.]+$/,'');
 const blank=(s:Segment)=>!hasWords(s.text)&&!s.takes.length&&!s.chapter; // a row without words left in the script: reading and saving pass it by
 let sayingTick:string|null=null;
 let errorTick:string|null=null;
+const OLDER='Có đoạn đọc bằng giọng trước khi thay đổi.';
 const say=(text:string)=>{sayingTick=sayingTick===null?text:`${sayingTick}${/[.!?…]$/.test(sayingTick)?' ':'. '}${text}`;const joined=sayingTick;return (d:Saying|null):Saying=>({text:joined,n:(d?.n??0)+1});}; // the one live region holds one line: announcements made before the render that shows them (one effect pass of one poll) are joined as sentences so none is lost to the overwrite; the layout effect below ends that pass before any announcement effect of the next commit runs, so a later action replaces the line. n makes it a new element, so it is read again
 // A panel control's name: its aria-label, or the text of the label around it (the number fields and the take select have no aria-label), or its own text (the summary).
 const controlLabel=(c:HTMLElement)=>c.getAttribute('aria-label')??c.closest('label')?.firstChild?.textContent??c.textContent??'';
@@ -426,6 +427,8 @@ export default function App(){
  // Takes read with a voice of the user's own as it was before. They stay; the user hears of them and can have them read again, but not while the voice is being made or waits for it.
  const older=useMemo(()=>project?.segments.filter(s=>hasWords(s.text)&&olderVoice(s,made,voices))??[],[project?.segments,made,voices]),inWork=voicesInWork(jobs),outdone=older.filter(s=>!inWork.has(s.voice_id!)&&!voices.find(v=>v.id===s.voice_id)?.fit_due);
  const inQueue=new Set(jobs.flatMap(j=>j.kind==='tts'&&live(j)&&j.project_id===project?.id?[j.payload.segment_id]:[])),toReread=outdone.filter(s=>!inQueue.has(s.id)),onReread=useRef(false);
+ // A reader does not speak a status that comes with its text, so the note is said by the region that is always there: once for a project, not with each take.
+ const hasOlder=outdone.length>0;useEffect(()=>{if(hasOlder)setSaying(say(OLDER));},[hasOlder,project?.id]);
  // The button goes with the last of them; whoever stood on it goes on from the play button.
  useEffect(()=>{if(outdone.length||!onReread.current)return;onReread.current=false;if(document.activeElement===document.body||!document.activeElement)document.querySelector<HTMLElement>('.play-button')?.focus();},[outdone.length]);
  const exportStale=async(segments:Segment[])=>{const all=projectRef.current?.segments??[],n=segments.filter(isStale).map(s=>all.findIndex(x=>x.id===s.id)+1);return !n.length||await ask(`Đoạn ${n.slice(0,5).join(', ')}${n.length>5?` và ${n.length-5} đoạn khác`:''}: bản đọc đang dùng khác với chữ, giọng hoặc tốc độ hiện tại nên có thể không khớp phụ đề.\nVẫn lưu?`);};
@@ -602,7 +605,7 @@ export default function App(){
      demo={desktop&&!voiceReady?'Mở bài mẫu':'Nghe bài mẫu'} onRead={async chunks=>{let ok=false;await run(async()=>{await readChunks(chunks);ok=true;});if(!ok)throw Error('not read');}} onFile={()=>void run(()=>importScript())} onTranscribe={()=>setPage('stt')} onDemo={()=>void run(()=>openDemo(true))} onOpen={openPicked}/></>}
    {hasDock&&<>{needPack('vieneu-v3','Giọng đọc','Đọc được',needModel)}
     <div className={`studio-grid${panel?' with-panel':''}`}><section className="script-panel" aria-label="Bài đọc">
-     <div className={outdone.length?'hint older-voice':undefined}><span role="status">{outdone.length>0&&'Có đoạn đọc bằng giọng trước khi thay đổi.'}</span>{outdone.length>0&&<ReasonButton className="quiet" blocked={ttsBlock??(toReread.length?null:'Chờ đọc xong')} onFocus={()=>{onReread.current=true;}} onBlur={e=>{if(e.relatedTarget)onReread.current=false;}} onClick={()=>{if(!busy)void run(()=>readOlder(toReread));}}><RefreshCw size={14}/>{toReread.length?`Đọc lại ${toReread.length} đoạn`:`Đang đọc lại ${outdone.length} đoạn`}</ReasonButton>}</div>
+     {outdone.length>0&&<div className="hint older-voice"><span>{OLDER}</span><ReasonButton className="quiet" blocked={ttsBlock??(toReread.length?null:'Chờ đọc xong')} onFocus={()=>{onReread.current=true;}} onBlur={e=>{if(e.relatedTarget)onReread.current=false;}} onClick={()=>{if(!busy)void run(()=>readOlder(toReread));}}><RefreshCw size={14}/>{toReread.length?`Đọc lại ${toReread.length} đoạn`:`Đang đọc lại ${outdone.length} đoạn`}</ReasonButton></div>}
      {chapterKey&&<ChapterMap spec={chapterKey} select={setSelected}/>}
      <div className={`segment-list${cast.length>1?' many-speakers':''}`}>{segmentList}</div>
      <div className="script-footer"><button className="quiet" onClick={()=>void run(addSegment)}><Plus size={15}/>Thêm đoạn</button><button className="quiet" onClick={()=>setShowImport(true)}>Dán nhiều đoạn</button><button className="quiet" onClick={()=>void run(()=>importScript())}>Mở tệp chữ</button><span>{totalChars.toLocaleString('vi-VN')} ký tự</span></div>
