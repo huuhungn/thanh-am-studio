@@ -33,7 +33,7 @@ const fitOf=(jobs:Job[],voice:string)=>jobs.find(j=>j.kind==='voice_fit'&&j.payl
 const recordingsOf=(v:Voice)=>[v.reference_asset_id!,...v.more_asset_ids??[]];
 /** Recordings just added to a voice that is there already are not dropped without a question. */
 export const mayDrop=async(d:VoiceDraft|null,voices:Voice[],ask:(text:string)=>Promise<boolean>)=>{const was=voices.find(v=>v.id===d?.id);
- return !was||d!.samples.every(s=>recordingsOf(was).includes(s.id))||ask(`Phần nâng cấp giọng ${was.name} chưa được lưu và sẽ bị bỏ. Tiếp tục?`);};
+ return !was||d!.samples.every(s=>recordingsOf(was).includes(s.id))||await ask(`Phần nâng cấp giọng ${was.name} chưa được lưu và sẽ bị bỏ. Tiếp tục?`);};
 const isPreview=(j:Job,asset:string)=>j.kind==='clone_preview'&&j.payload.asset_id===asset&&j.payload.version===version;
 const running=(j?:Job|null)=>j?.status==='queued'||j?.status==='running';
 const message=(e:unknown)=>String(e instanceof Error?e.message:e);
