@@ -1,0 +1,12 @@
+reviewed f00efdee4952e224cb9075f8b609ce44ba051792
+src-tauri/src/lib.rs 2cdc984761a5b8a7b355a7f37261632960c19c58
+src-tauri/src/store.rs aa583ef1feb61d8457193e9a35704f5d1bfff9e8
+src-tauri/src/update.rs 3d44285e21bf9e6fc2325c8d4234cbb16e9fe2c3
+worker-rs/Cargo.toml cbb2b30c5913bce4c2ee00d162b0b498a4d1125d
+worker-rs/src/main.rs b791f9b1c352ed0cc26d16664161aec8bde8d530
+worker-rs/src/protocol.rs 37209d742893449763a85e5159603b640cfda6d5
+worker-rs/src/tts/audio.rs aac8dec33f8c3567ac92dbe93616dcf3e8818deb
+worker-rs/src/tts/clone.rs 0985e6eded67cfa867c2ecc04ce7d93405cc1931
+worker-rs/src/tts/engine.rs dd0c2ffb0fbf23a1eda154cbc01d0b8f8f107ce5
+worker-rs/src/tts/mod.rs 49f69a8ef4cd3adbf6e154380d26943890324531
+worker-rs/tests/exit.rs 1b9b648f69fdac4ab7133e64da220cac9371455a
