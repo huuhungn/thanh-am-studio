@@ -649,8 +649,8 @@ fn once(words: &mut [Joined]) {
         let (first, last) = (text.chars().next().unwrap_or(' '), text.chars().last().unwrap_or(' '));
         let rest = (i + 1..words.len()).take_while(|&k| k == i + 1 || numeral(&word(k - 1))).any(|k| said(first, k));
         let opening =
-            says(first).len() > 0 && (said(first, i) || i > 0 && said(first, i - 1) || MONEY.contains(first) && rest);
-        let closing = says(last).len() > 0 && text.chars().count() > 1 && said(last, i + 1);
+            !says(first).is_empty() && (said(first, i) || i > 0 && said(first, i - 1) || MONEY.contains(first) && rest);
+        let closing = !says(last).is_empty() && text.chars().count() > 1 && said(last, i + 1);
         let text = if opening { text[first.len_utf8()..].trim_start() } else { text };
         let text = if closing { text[..text.len() - last.len_utf8()].trim_end() } else { text };
         words[i].word.text = text.to_string();
