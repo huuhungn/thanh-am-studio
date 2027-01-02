@@ -721,6 +721,8 @@ const QUIET_DB: f32 = -50.0;
 const CLIPPED: f32 = 0.05;
 /// A channel this far (in dB) under the mean of all is not the one the voice is on.
 const UNUSED_DB: f32 = 10.0;
+/// What the denoiser takes out of a recording, against all of it: more is noise.
+const NOISY_DB: f64 = -13.0;
 /// Less speech than this is too little for a voice.
 const SHORT_SECONDS: f64 = 3.0;
 
@@ -780,6 +782,15 @@ impl Crop {
     }
 }
 
+/// Whether the denoiser takes so much out of the sound a voice is cloned from that it must have been noisy; `left` is what it left of `wav`.
+/// Measured on 69 people the limit was not set with: 97 % of the recordings with noise 5 or 10 dB under the speech are over it, and none of 75
+/// with quiet pauses (echo and a telephone among them); only short sounds such as a bird call are missed.
+fn noisy(wav: &[f32], left: &[f32]) -> bool {
+    let power = |x: &mut dyn Iterator<Item = f32>| x.map(|v| f64::from(v * v)).sum::<f64>();
+    let taken = power(&mut wav.iter().zip(left).map(|(w, l)| w - l));
+    taken > power(&mut wav.iter().take(left.len()).copied()) * 10f64.powf(NOISY_DB / 10.0)
+}
+
 /// The recording most like all the others together, the first one of equals, among those `fit` to lead. `like[i][j]` is the cosine of recordings
 /// i and j; an unreadable one has no row. Of recordings of unequal quality it is the clearest: noise, echo and clipping each move an embedding
 /// their own way.
@@ -808,9 +819,10 @@ fn odd_ones(like: &[Option<Vec<f32>>], lead: Option<usize>) -> Vec<bool> {
 }
 
 /// `voice_match`: whether the recordings of one voice are good enough (`Crop::problem`) and sound like one person, by the speaker embedding of the
-/// seconds each would be enrolled with. Without the denoiser, which takes most of an enrollment: measured, the comparison is no worse without it.
-/// One recording alone is compared with nothing and needs no model.
-/// `{"recordings": [{"odd": bool, "error": null | str, "problem": null | "quiet" | "clipped" | "short"}], "best": index | null, "similarity": [[cosine]]}`,
+/// seconds each would be enrolled with. Without the denoiser: measured, the comparison is no worse without it. What it would take out only tells
+/// whether a recording without another problem is `noisy`.
+/// One recording alone is compared with nothing and needs no model; without the voice pack nothing is said of noise.
+/// `{"recordings": [{"odd": bool, "error": null | str, "problem": null | "quiet" | "clipped" | "short" | "noisy"}], "best": index | null, "similarity": [[cosine]]}`,
 /// in the order of `reference_paths`; `best` is the `leader`.
 pub fn voice_match(payload: &Map<String, Json>, progress: &dyn Fn(f64, &str), site_packages: &Path) -> Result<Json> {
     let model_dir = PathBuf::from(payload.get("model_path").and_then(Json::as_str).unwrap_or_default());
@@ -819,14 +831,14 @@ pub fn voice_match(payload: &Map<String, Json>, progress: &dyn Fn(f64, &str), si
     if paths.len() != listed.len() || !(1..=MAX_RECORDINGS).contains(&paths.len()) {
         return Err(WorkerError::new("INVALID_REQUEST", "reference_paths must list 1..20 recordings."));
     }
-    let encoder = if paths.len() > 1 {
+    let models = || -> Result<(Session, Denoiser, Env)> {
         crate::download::verify_model(&model_dir, Some("vieneu-v3"))?;
         let env = Env::load(&crate::health::ort_dll_path(), "vang-clone")?;
-        let file = model_dir.join("backbone").join("speaker_encoder.onnx");
-        Some((Session::from_file(&env, &file, &SessionOptions::new(&env)?)?, env))
-    } else {
-        None
+        let (backbone, options) = (model_dir.join("backbone"), SessionOptions::new(&env)?);
+        let speaker = Session::from_file(&env, &backbone.join("speaker_encoder.onnx"), &options)?;
+        Ok((speaker, Denoiser::new(&env, &backbone.join("denoiser.onnx"), &options)?, env))
     };
+    let models = if paths.len() > 1 { Some(models()?) } else { models().ok() };
     let io = Io::load(site_packages, None)?;
     let trace = Trace(None);
     let (problems, heard): (Vec<Option<&str>>, Vec<Result<Vec<f32>>>) = paths
@@ -835,19 +847,33 @@ pub fn voice_match(payload: &Map<String, Json>, progress: &dyn Fn(f64, &str), si
         .map(|(i, path)| {
             progress(0.1 + 0.9 * i as f64 / paths.len() as f64, "Comparing the recordings");
             let crop = io.crop(&py_path(path), &trace);
-            let voice = || {
+            let problem = crop.problem();
+            let voice = || -> Result<(Vec<f32>, bool)> {
                 let (mut wav, sr) = io.cleaned(&crop, &trace)?;
                 wav.truncate((CLONE_SECONDS * f64::from(sr)) as usize);
                 // Silence would be a person of its own, and lead a voice of two recordings.
                 if wav.iter().all(|v| v.abs() < 1e-3) {
                     return Err(WorkerError::new("INVALID_AUDIO", "The recording is silent."));
                 }
-                let Some((speaker, env)) = &encoder else { return Ok(vec![1.0]) };
+                let Some((speaker, denoiser, env)) = &models else { return Ok((vec![1.0], false)) };
+                // At 16 kHz, as the limit was measured. A sound that cannot be looked at gets no word.
+                let noise = || -> Result<bool> {
+                    let wav = io.resample(&wav, sr, FBANK_RATE, &trace)?;
+                    let clean = denoiser.denoise(&io, &wav, FBANK_RATE, &trace)?;
+                    Ok(noisy(&wav, &io.resample(&clean, WAV_RATE, FBANK_RATE, &trace)?))
+                };
+                let noise = problem.is_none() && noise().unwrap_or(false);
+                if paths.len() == 1 {
+                    return Ok((vec![1.0], noise));
+                }
                 let emb = embed(env, speaker, &io, &wav, sr, &trace)?;
                 let norm = emb.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-9);
-                Ok(emb.iter().map(|v| v / norm).collect())
+                Ok((emb.iter().map(|v| v / norm).collect(), noise))
             };
-            (crop.problem(), voice())
+            match voice() {
+                Ok((emb, noise)) => (if noise { Some("noisy") } else { problem }, Ok(emb)),
+                Err(e) => (problem, Err(e)),
+            }
         })
         .unzip();
     let cosine =
@@ -883,6 +909,45 @@ mod tests {
         let mut audio = vec![0.0f32; 16000 * 4];
         audio.extend((0..16000 * 10).map(|i| (i as f32 * 0.05).sin() * 0.5));
         assert_eq!(clone_window(&audio, 16000), (64000 - 640, 64000 - 640 + 128000));
+    }
+
+    #[test]
+    fn a_recording_the_denoiser_takes_much_out_of_is_noisy() {
+        let speech: Vec<f32> = (0..16000).map(|i| (i as f32 * 0.05).sin() * 0.5).collect();
+        let with = |db: f32| -> Vec<f32> {
+            let level = 10f32.powf(db / 20.0);
+            speech.iter().enumerate().map(|(i, v)| v + (i as f32 * 1.3).sin() * 0.5 * level).collect()
+        };
+        assert!(noisy(&with(-10.0), &speech));
+        assert!(!noisy(&with(-16.0), &speech));
+        assert!(!noisy(&speech, &speech) && !noisy(&[], &[]));
+        // the resampler may leave a few samples less
+        assert!(noisy(&with(-10.0), &speech[..15990]) && !noisy(&speech, &speech[..15990]));
+    }
+
+    /// `VANG_MODEL_DIR` the voice pack, `VANG_NOISE_LIST` lines of `{"wav", "noisy"}`; prints what does not agree.
+    #[test]
+    #[ignore = "needs the voice pack (VANG_MODEL_DIR)"]
+    fn names_the_noisy_recordings() {
+        let var = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("{k}"));
+        // Without the pack, or `models.json` and ONNX Runtime beside this program, nothing would be said of noise.
+        crate::download::verify_model(Path::new(&var("VANG_MODEL_DIR")), Some("vieneu-v3")).unwrap();
+        Env::load(&crate::health::ort_dll_path(), "noise").unwrap();
+        let (mut right, mut all) = (0, 0);
+        for line in std::fs::read_to_string(var("VANG_NOISE_LIST")).unwrap().lines() {
+            let item: Json = serde_json::from_str(line).unwrap();
+            let payload = json!({"model_path": var("VANG_MODEL_DIR"), "reference_paths": [item["wav"]]});
+            let found = voice_match(payload.as_object().unwrap(), &|_, _| {}, &super::super::site_packages()).unwrap();
+            let problem = &found["recordings"][0]["problem"];
+            all += 1;
+            if (problem == "noisy") == item["noisy"] {
+                right += 1;
+            } else {
+                println!("{} -> {problem}", item["wav"]);
+            }
+        }
+        println!("{right} of {all}");
+        assert!(right * 10 >= all * 9);
     }
 
     #[test]

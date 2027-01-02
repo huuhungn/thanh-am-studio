@@ -177,7 +177,7 @@ test('several files picked at once are the recordings of one voice, and the clea
  await expect.poll(async()=>(await calls(page,'enqueue_job')).map((a:any)=>[a.kind,a.payload.asset_id])).toEqual([['clone_preview','a4']]);
 });
 
-const QUIET='Bản thu này rất nhỏ, hãy nói gần micrô hơn rồi thu lại hoặc chọn tệp khác.',CLIPPED='Bản thu này bị rè vì tiếng quá to, hãy giảm âm lượng micrô rồi thu lại hoặc chọn tệp khác.',SHORT='Bản thu này có dưới 3 giây tiếng nói, hãy dùng bản từ 5 giây trở lên.',SILENT='Không nghe thấy tiếng nói trong bản thu này, hãy thu lại hoặc chọn tệp khác.';
+const QUIET='Bản thu này rất nhỏ, hãy nói gần micrô hơn rồi thu lại hoặc chọn tệp khác.',NOISY='Bản thu này có nhiều tiếng ồn, hãy thu lại ở nơi yên tĩnh hơn hoặc chọn tệp khác.',CLIPPED='Bản thu này bị rè vì tiếng quá to, hãy giảm âm lượng micrô rồi thu lại hoặc chọn tệp khác.',SHORT='Bản thu này có dưới 3 giây tiếng nói, hãy dùng bản từ 5 giây trở lên.',SILENT='Không nghe thấy tiếng nói trong bản thu này, hãy thu lại hoặc chọn tệp khác.';
 /** What is wrong with the one recording has a status element of its own, which is there before it says something. */
 const said=(page:Page)=>page.locator('.sample-row [role=status]').nth(1);
 for(const pack of [true,false])test(`one bad file is named beside it, ${pack?'with':'without'} the voice pack, and can be saved all the same`,async({page})=>{
@@ -221,8 +221,9 @@ test('a recording from the microphone is checked without another press',async({p
 test('of several recordings the bad ones are named, in the list and in the line that is read out',async({page})=>{
  await open(page);await two(page);const line=page.locator('.recordings [role=status]');
  await answer(page,[],1,[],['clipped']);await expect(rows(page).nth(0)).toContainText(CLIPPED);await expect(line).toHaveText('1 bản thu bị rè.');
+ await add(page,3);await answer(page,[],2,[],[null,'noisy',null]);await expect(rows(page).nth(1)).toContainText(NOISY);await expect(line).toHaveText('1 bản thu có nhiều tiếng ồn.');
  await expect(said(page),'once is enough').toHaveText('');
- await add(page,3);await answer(page,[1],0,[],['quiet','quiet',null]);
+ await add(page,4);await answer(page,[1],0,[],['quiet','quiet',null,null]);
  await expect(rows(page).nth(0),'the one it reads from can be a bad one').toContainText(QUIET);
  await expect(rows(page).nth(1)).toContainText('Nghe không giống');await expect(rows(page).nth(1)).toContainText(QUIET);await expect(line).toHaveText('1 bản thu nghe không giống các bản kia. 2 bản thu rất nhỏ.');
 });

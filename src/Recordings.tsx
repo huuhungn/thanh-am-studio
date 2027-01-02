@@ -11,7 +11,8 @@ export type Match={recordings:{odd:boolean;error:string|null;problem:string|null
 const PROBLEMS:Record<string,[string,string]>={
  quiet:['Bản thu này rất nhỏ, hãy nói gần micrô hơn rồi thu lại hoặc chọn tệp khác.','rất nhỏ'],
  clipped:['Bản thu này bị rè vì tiếng quá to, hãy giảm âm lượng micrô rồi thu lại hoặc chọn tệp khác.','bị rè'],
- short:['Bản thu này có dưới 3 giây tiếng nói, hãy dùng bản từ 5 giây trở lên.','quá ngắn']};
+ short:['Bản thu này có dưới 3 giây tiếng nói, hãy dùng bản từ 5 giây trở lên.','quá ngắn'],
+ noisy:['Bản thu này có nhiều tiếng ồn, hãy thu lại ở nơi yên tĩnh hơn hoặc chọn tệp khác.','có nhiều tiếng ồn']};
 export const problemText=(match:Match|null,i:number)=>PROBLEMS[match?.recordings[i]?.problem??'']?.[0]??'';
 /** The same for a voice of one recording. A silent one has an error as well as a problem; one that cannot be read has only the error, which the cleaning tells. */
 export const aloneText=(match:Match|null)=>{const row=match?.recordings[0];return row?.error&&row.problem?'Không nghe thấy tiếng nói trong bản thu này, hãy thu lại hoặc chọn tệp khác.':problemText(match,0);};
