@@ -1,5 +1,6 @@
 r"""tts_op.py: rows P-op, P3, P4, P5 and K-cond. The seeded Python worker and the seeded Rust worker run the same `tts` request on this
-machine, and everything must be identical: exit code, every event (paths compared by file name), the bytes of every WAV and raw WAV,
+machine, and everything must be identical, but for the few takes the native worker reads again, which Python keeps (at most a tenth):
+exit code, every event (paths compared by file name), the bytes of every WAV and raw WAV,
 the files left in the output folder, per engine call the phonemes, token ids (P1), audio-head logits (P3), codes (P4) and decoded
 PCM (P5), and for cloned voices every step of reference enrollment (K-cond, VANG_CLONE_TRACE).
 
@@ -163,7 +164,7 @@ def compare(py, rs, py_dir, rs_dir, py_trace, rs_trace):
     files_rs = sorted(p.name for p in rs_dir.iterdir())
     if files_py != files_rs:
         diffs.append(f'files: python {files_py}, rust {files_rs}')
-    wavs = [n for n in files_py if n in files_rs and n not in again.values()]
+    wavs = [n for n in files_py if n in files_rs and n.replace('.raw.wav', '.wav') not in again.values()]
     same_wavs = [n for n in wavs if sha(py_dir / n) == sha(rs_dir / n)]
     diffs += [f'bytes differ: {n}' for n in wavs if n not in same_wavs]
     items = [e for e in pe if e.get('event') == 'item']
