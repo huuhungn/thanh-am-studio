@@ -2,15 +2,13 @@
 //! `fitted: {from: [asset ids], data: hex, recordings: [{id, used, why}]}`. `from` are the recordings it comes from, `recordings` all that were looked at, `data` is the worker's kept enrolment, sealed with the model pack it
 //! was made with. An older version ignores the field and reads from `reference_asset_id`.
 
+use crate::store::recordings;
 use serde_json::{json,Value};
 use sha2::{Digest,Sha256};
 use std::{fs,path::{Path,PathBuf}};
 
 /// A made voice is 16 KB at most: 192 numbers and 125 frames of 16 codes.
 const MOST:usize=32*1024;
-
-/// The recordings of a voice, the one it reads from first.
-pub fn recordings(voice:&Value)->Vec<String>{std::iter::once(&voice["reference_asset_id"]).chain(voice["more_asset_ids"].as_array().into_iter().flatten()).filter_map(|a|a.as_str().map(str::to_string)).collect()}
 
 fn bytes(fitted:&Value)->Option<Vec<u8>>{
  let hex=fitted["data"].as_str().filter(|h|h.is_ascii()&&h.len()%2==0&&(72..=2*MOST).contains(&h.len()))?;

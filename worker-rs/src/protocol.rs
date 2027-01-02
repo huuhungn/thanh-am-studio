@@ -8,13 +8,65 @@ use serde_json::{json, Map, Value};
 use std::io::{BufRead, Read, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// A request line longer than this many characters is refused.
 const MAX_REQUEST_CHARS: usize = 4 * 1024 * 1024;
 
-const OPERATIONS: &[&str] =
-    &["health", "probe", "tts", "stt", "render", "download", "clone_preview", "voice_match", "voice_fit", "separate"];
+const OPERATIONS: &[&str] = &[
+    "health",
+    "probe",
+    "tts",
+    "stt",
+    "render",
+    "download",
+    "clone_preview",
+    "voice_match",
+    "voice_fit",
+    "warm",
+    "separate",
+];
+
+/// How many requests the kept reader has been sent, which of them it works on and which was last called off (counted from 1).
+static SENT: AtomicUsize = AtomicUsize::new(0);
+static SERVED: AtomicUsize = AtomicUsize::new(0);
+static DONE: AtomicUsize = AtomicUsize::new(0);
+static UNWANTED: AtomicUsize = AtomicUsize::new(0);
+
+/// A line for the kept reader: `cancel` calls off the newest request, whether or not it has begun; anything else is a request to serve.
+pub fn arrived(line: &str) -> bool {
+    if line.trim() == "cancel" {
+        UNWANTED.store(SENT.load(Ordering::SeqCst), Ordering::SeqCst);
+        return false;
+    }
+    SENT.fetch_add(1, Ordering::SeqCst);
+    true
+}
+
+/// The kept reader takes up the next request.
+pub fn begin() {
+    SERVED.fetch_add(1, Ordering::SeqCst);
+}
+
+/// The kept reader has answered the request it began.
+pub fn done() {
+    DONE.fetch_add(1, Ordering::SeqCst);
+}
+
+/// Whether a request that has arrived still waits for its answer.
+pub fn busy() -> bool {
+    DONE.load(Ordering::SeqCst) < SENT.load(Ordering::SeqCst)
+}
+
+/// `Err(CANCELLED)` once the desktop has called off the request being served; always `Ok` in a worker that serves one request.
+pub fn wanted() -> Result<()> {
+    let served = SERVED.load(Ordering::SeqCst);
+    if served > 0 && served == UNWANTED.load(Ordering::SeqCst) {
+        return Err(WorkerError::new("CANCELLED", "The desktop called the request off."));
+    }
+    Ok(())
+}
 
 /// Writes events as JSON lines; the request id is known only after the request is read.
 pub struct Emitter {
@@ -133,6 +185,7 @@ pub fn run(
     out: &Arc<Emitter>,
     serve: &dyn Fn(&Request, &Arc<Emitter>) -> Result<Value>,
 ) -> i32 {
+    out.set_id(json!("unknown"));
     let outcome = catch_unwind(AssertUnwindSafe(|| -> Result<Value> {
         let request = read_request(input)?;
         if let Some(id) = request.as_object().map(|o| o.get("id").cloned().unwrap_or_else(|| json!("unknown"))) {

@@ -1,6 +1,6 @@
 [package]
 name = "vang"
-version = "2.6.0"
+version = "2.7.0"
 description = "Local-first Vietnamese speech studio"
 edition = "2021"
 license = "Apache-2.0"
@@ -27,6 +27,8 @@ chrono = { version = "0.4", features = ["serde"] }
 miniz_oxide = "0.8.9"
 quick-xml = { version = "0.42.0", features = ["escape-html"] }
 tauri-plugin-updater = "2"
+# The one the updater brings along on Windows, as it is: no compression, which a voice file does not use either.
+zip = { version = "9", default-features = false }
 reqwest = { version = "0.13", default-features = false }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 regress = "0.12"

@@ -1141,7 +1141,7 @@ fn what_was_made_of_the_recordings_stays_with_the_voice_until_one_of_them_is_tak
     std::fs::write(pack.join("installed.json"), "pack 1").unwrap();
     // one it comes from taken out: that may have been somebody else
     assert!(save(0, &[3], "Mẹ")["fitted"].is_null());
-    assert!(file().is_none());
+    assert!(file().is_none() && !path.exists(), "and nothing of it stays");
     assert!(s.set_fitted("v", fitted.clone()).unwrap_err().starts_with("VOICE_CHANGED"));
     assert_eq!(s.set_fitted("nobody", fitted.clone()).unwrap_err(), "VOICE_NOT_FOUND");
     assert!(vang::fitted::record(&t.path().join("0.wav"), &json!([{"used":true}])).is_err());
@@ -1152,11 +1152,19 @@ fn what_was_made_of_the_recordings_stays_with_the_voice_until_one_of_them_is_tak
     let job = s.enqueue("clone_preview", None, json!({"asset_id": ids[3]})).unwrap();
     assert_eq!(s.save_voice(json!({"id":"v","name":"Mẹ","kind":"reference","reference_asset_id":ids[0],"consent":true})).unwrap_err(), "VOICE_BUSY");
     s.cancel(job["id"].as_str().unwrap()).unwrap();
+    let job = s.enqueue("voice_fit", None, json!({"voice_id":"v","name":"Mẹ"})).unwrap();
+    assert_eq!(s.save_voice(json!({"id":"v","name":"Mẹ","kind":"reference","reference_asset_id":ids[0],"consent":true})).unwrap_err(), "VOICE_BUSY");
+    s.cancel(job["id"].as_str().unwrap()).unwrap();
     save(0, &[], "Mẹ");
     assert!(there(0) && !there(3));
 
     let rows = json!([{"id":ids[0],"used":true,"why":null}]);
     s.set_fitted("v", vang::fitted::record(&made, &rows).unwrap()).unwrap();
+    let path = file().unwrap();
+    // made again, with another result
+    std::fs::write(&made, [&Sha256::new().chain_update("pack 1").chain_update([8u8; 40]).finalize()[..], &[8u8; 40]].concat()).unwrap();
+    s.set_fitted("v", vang::fitted::record(&made, &rows).unwrap()).unwrap();
+    assert!(!path.exists(), "the one before leaves nothing");
     let path = file().unwrap();
     s.delete_voice("v").unwrap();
     assert!(!path.exists(), "a deleted voice leaves nothing to read with");

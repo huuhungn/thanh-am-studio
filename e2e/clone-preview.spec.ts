@@ -41,7 +41,7 @@ test('a picked file is cleaned at once, heard on request, and makes a voice that
  await expect(page.getByRole('heading',{name:'Giọng kể',level:2})).toBeVisible();await expect(page.getByText('Đã thêm giọng Giọng kể.')).toBeVisible();await expect(page.locator('.stage-actions .sound')).toBeFocused();
  const [{voice}]=await calls(page,'save_voice');expect(voice).toMatchObject({name:'Giọng kể',kind:'reference',reference_asset_id:'a1',consent:true});
  expect(await calls(page,'read_speak')).toEqual([{texts:['Xin chào, đây là giọng của tôi. Bạn cứ đưa chữ, tôi sẽ đọc.'],voiceId:voice.id}]);await expect.poll(async()=>(await played(page)).at(-1)).toMatch(/^blob:/);
- expect(await calls(page,'enqueue_job')).toHaveLength(1);
+ await expect.poll(async()=>(await calls(page,'enqueue_job')).map((a:any)=>[a.kind,a.payload.voice_id])).toEqual([['clone_preview',undefined],['voice_fit',voice.id]]);
  await page.getByRole('button',{name:/^Tạo giọng/}).click();await expect(name).toHaveValue('');await expect(button(page,'Chọn tệp có sẵn')).toBeVisible(); // the next one starts empty
 });
 
@@ -75,7 +75,7 @@ test('a sample that cannot be used says so beside it: one with no sound wants an
  const trouble=page.locator('.sample').getByRole('alert');await expect(trouble).toContainText('Không đọc được tiếng trong tệp mẫu');await expect(trouble.getByRole('button')).toHaveCount(0);await expect(button(page,'Thêm giọng')).toHaveAccessibleDescription('Hãy chọn một tệp khác');
  await setJob(page,{error:'WORKER_CRASHED'});await expect(trouble.getByRole('button',{name:'Thử lại'})).toBeVisible();await trouble.getByRole('button',{name:'Thử lại'}).click();
  await expect.poll(async()=>(await calls(page,'enqueue_job')).length).toBe(2);await setJob(page,{...CLEANED,result:{...CLEANED.result,duration_ms:1900}});
- await expect(page.getByText('Mẫu chỉ có 1,9 giây tiếng nói nên giọng có thể không giống. Nên dùng mẫu từ 5 giây.')).toBeVisible(); // a warning, not a refusal
+ await expect(page.getByText('Đã làm sạch · 1,9 giây dùng làm mẫu')).toBeVisible();await expect(trouble).toHaveCount(0);
 });
 
 test('a half-made voice waits while the user looks around',async({page})=>{

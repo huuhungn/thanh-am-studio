@@ -2575,6 +2575,17 @@
     }
    },
    "cmd": "save_voice"
+  },
+  {
+   "args": {
+    "kind": "voice_fit",
+    "payload": {
+     "name": "Giọng phỏng vấn",
+     "voice_id": "<uuid 1>"
+    },
+    "projectId": null
+   },
+   "cmd": "enqueue_job"
   }
  ],
  "models: the app dictionary gets two entries, then generate all": [

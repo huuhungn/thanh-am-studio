@@ -117,7 +117,10 @@ pub fn show_main(app:&AppHandle){if let Some(w)=app.get_webview_window("main"){l
   // The first look at the queue makes it; before that nothing can be posted to this thread.
   let mut m:MSG=std::mem::zeroed();PeekMessageW(&mut m,std::ptr::null_mut(),0,0,PM_NOREMOVE);let _=ready.send(GetCurrentThreadId());
   while GetMessageW(&mut m,std::ptr::null_mut(),0,0)>0{match m.message{
-   WM_HOTKEY=>{let reader=app.state::<Reader>();let reading=reader.text.lock().unwrap().is_some();let taken=crate::selection::selected_text(reading);reader.kept.store(taken.is_err(),Ordering::Relaxed);pressed(&app,taken.unwrap_or(None));}
+   WM_HOTKEY=>{let reader=app.state::<Reader>();let reading=reader.text.lock().unwrap().is_some();
+    // Meanwhile the voice is loaded, where it does not stay in memory.
+    if !reading{let app=app.clone();std::thread::spawn(move||{let s=app.state::<AppState>();s.runtime.warm(&s.store);});}
+    let taken=crate::selection::selected_text(reading);reader.kept.store(taken.is_err(),Ordering::Relaxed);pressed(&app,taken.unwrap_or(None));}
    WM_APP=>while let Ok((key,reply))=rx.try_recv(){UnregisterHotKey(std::ptr::null_mut(),1);let _=reply.send(key.is_some_and(|(mods,vk)|RegisterHotKey(std::ptr::null_mut(),1,mods|MOD_NOREPEAT,vk)!=0));},
    _=>{DispatchMessageW(&m);}}}
  });
@@ -150,11 +153,12 @@ pub fn window_gone(app:&AppHandle,label:&str){
 }
 /// The text to read; None when nothing was selected, `CLIPBOARD_KEPT` when the clipboard kept Vang from looking.
 #[tauri::command(async)] pub fn read_take(r:State<Reader>)->Result<Option<String>>{let text=r.text.lock().unwrap().clone();if text.is_none()&&r.kept.load(Ordering::Relaxed){return Err("CLIPBOARD_KEPT".into())}Ok(text)}
-/// Reads `texts` one after another: `on_audio` gets one WAV each, in order, an empty one for a text without anything to say.
+/// Reads `texts` one after another: `on_audio` gets one WAV each, in order, an empty one for a text without anything to say. The window of the
+/// key gets each text in as many WAVs as it is made in, and an empty one after it.
 #[tauri::command] pub async fn read_speak(texts:Vec<String>,voice_id:Option<String>,on_audio:Channel<Response>,window:tauri::WebviewWindow,s:State<'_,AppState>,r:State<'_,Reader>)->Result<()>{
  // A newer reading ends the older one of its own window only: a trial sentence in the main window does not cut off what the key reads.
- let run=if window.label()==WINDOW{&r.run}else{&r.trial}.clone();let mine=run.fetch_add(1,Ordering::Relaxed)+1;let (store,runtime)=(s.store.clone(),s.runtime.clone());
- tauri::async_runtime::spawn_blocking(move||runtime.speak(&store,&texts,voice_id.as_deref(),&||run.load(Ordering::Relaxed)!=mine,&mut|wav|{let _=on_audio.send(Response::new(wav));})).await.map_err(|e|e.to_string())?
+ let aloud=window.label()==WINDOW;let run=if aloud{&r.run}else{&r.trial}.clone();let mine=run.fetch_add(1,Ordering::Relaxed)+1;let (store,runtime)=(s.store.clone(),s.runtime.clone());
+ tauri::async_runtime::spawn_blocking(move||runtime.speak(&store,&texts,voice_id.as_deref(),aloud,&||run.load(Ordering::Relaxed)!=mine,&mut|wav|{let _=on_audio.send(Response::new(wav));})).await.map_err(|e|e.to_string())?
 }
 /// Sizes the window for `scale` (device pixels per CSS pixel, text size included) and, the first time, shows it above the taskbar of the
 /// screen the pointer is on.

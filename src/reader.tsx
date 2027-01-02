@@ -10,22 +10,25 @@ import type {AppSettings,Voice} from './types';
 import {DEFAULT_VOICE} from './voices';
 import './styles.css';
 const pref=(key:string)=>{try{return localStorage.getItem(key);}catch{return null;}};
-/** Seconds left to hear when the next batch is asked for: long enough to load the voice engine, and a long text is not synthesized long before anyone hears it. */
+/** Seconds left to hear when the next batch is asked for: long enough to load the voice engine where it does not stay in memory, and a long text is not synthesized long before anyone hears it. */
 const AHEAD=20;
 /** Seconds of quiet between two parts. */
 const GAP=.25;
 type View={line:string;state:'wait'|'read'|'note';needsVoice?:boolean};
 /** One reading: asks for the audio in batches and plays it without gaps. `onView` gets what to show, `onEnd` is called when the last word was said. */
 function read(parts:string[],voice:string|null,settings:AppSettings,onView:(v:View)=>void,onEnd:()=>void){
- const ctx=new AudioContext(),plan:{at:number;line:string}[]=[],codeSwitch=pref('thanh-am-codeswitch')==='1';
- let live=true,asked=0,got=0,busy=false,end=0,shown='',decoding=Promise.resolve();
+ // The rate of the voice: a sound that is played in bits would click between them if each were resampled by itself.
+ const ctx=new AudioContext({sampleRate:48000}),plan:{at:number;line:string}[]=[],codeSwitch=pref('thanh-am-codeswitch')==='1';
+ let live=true,asked=0,got=0,said=-1,busy=false,end=0,shown='',decoding=Promise.resolve();
  const stop=()=>{live=false;clearInterval(timer);void ctx.close();};
  const fail=(e:unknown)=>{if(!live)return;stop();const missing=String(e).startsWith('MODEL_MISSING');onView({state:'note',needsVoice:missing,line:missing?'Cần tải gói giọng đọc trước. Bấm phím lại để mở Vang.':'Chưa đọc được đoạn này. Bấm phím lại để thử lần nữa.'});};
  const fetchBatch=()=>{
   const texts=parts.slice(asked,batchEnd(parts,asked));asked+=texts.length;busy=true;
-  const onAudio=new Channel<ArrayBuffer>(wav=>{const i=got++;decoding=decoding.then(async()=>{
-   if(!live||!wav.byteLength)return;const sound=await ctx.decodeAudioData(wav);if(!live)return;
-   const source=ctx.createBufferSource();source.buffer=sound;source.connect(ctx.destination);const at=Math.max(ctx.currentTime+.02,end);source.start(at);end=at+sound.duration+GAP;plan.push({at,line:parts[i]});}).catch(fail);});
+  // A part comes in any number of sounds, each as soon as it is made, and ends with an empty one.
+  const onAudio=new Channel<ArrayBuffer>(wav=>{const i=got;if(!wav.byteLength)got++;decoding=decoding.then(async()=>{
+   if(!live)return;if(!wav.byteLength){if(said===i)end+=GAP;return;}
+   const sound=await ctx.decodeAudioData(wav);if(!live)return;
+   const source=ctx.createBufferSource();source.buffer=sound;source.connect(ctx.destination);const at=Math.max(ctx.currentTime+.02,end);source.start(at);end=at+sound.duration;if(said!==i){said=i;plan.push({at,line:parts[i]});}}).catch(fail);});
   invoke('read_speak',{texts:texts.map(t=>spoken(t,settings.dictionary,codeSwitch)),voiceId:voice,onAudio}).then(()=>decoding).then(()=>{busy=false;},fail); // `end` is right only once all of it is decoded
  };
  const timer=setInterval(()=>{

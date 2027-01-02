@@ -45,7 +45,7 @@ intel-onemkl-prebuild = { version = "=0.2.2", features = ["system", "openmp"], o
 ct2 = ["dep:ct2rs-sys", "dep:intel-onemkl-prebuild"]
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_Pipes", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 
 [build-dependencies]
 cc = "1"

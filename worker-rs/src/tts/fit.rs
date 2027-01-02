@@ -1,5 +1,5 @@
-//! `voice_fit`: one voice made of all the recordings of a person. Every recording is enrolled as a cloned `tts` would enroll it; the
-//! speaker embedding of the voice is the mean of those that agree, and the reference codes come from one of them.
+//! `voice_fit`: one voice made of all the recordings of a person. Each is heard in stretches as long as the one a cloned `tts` would
+//! enroll; the speaker embedding of the voice is the mean of those that agree, and the reference codes come from one of them.
 
 use super::clone::{self, py_path, Enroller, Io, Trace, MAX_RECORDINGS};
 use crate::error::{Result, WorkerError};
@@ -8,10 +8,17 @@ use ortffi::{Env, SessionOptions};
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
-/// What was made of one recording.
+/// The stretches of sound a voice is made of at most, all recordings together: one long recording counts as many short ones.
+const MOST: usize = 50;
+
+/// What was made of one stretch of a recording.
 struct Part {
+    recording: usize,
     emb: Vec<f32>,
-    codes: Vec<i64>,
+    /// The sound without noise, from which the codes are made should it lead.
+    clean: Vec<f32>,
+    /// Where it stands in the choice of the one that leads: without a problem first, then those that are only quiet.
+    rank: u8,
 }
 
 fn norm(v: &[f32]) -> f32 {
@@ -70,6 +77,23 @@ fn centre(all: &[Vec<f32>]) -> (Vec<f32>, Vec<bool>) {
     (mean(&used), used)
 }
 
+/// The `centre` of the person the recordings are of, and the parts it is the mean of. Who that is, each recording says with one voice, so that a
+/// long one of somebody else does not outvote the others; then every part counts.
+fn person(parts: &[Part]) -> (Vec<f32>, Vec<bool>) {
+    let mut each: Vec<(usize, Vec<f32>)> = Vec::new();
+    for part in parts {
+        match each.last_mut() {
+            Some((i, sum)) if *i == part.recording => sum.iter_mut().zip(&part.emb).for_each(|(s, x)| *s += x),
+            _ => each.push((part.recording, part.emb.clone())),
+        }
+    }
+    let (_, same) = centre(&each.iter().map(|(_, sum)| unit(sum)).collect::<Vec<_>>());
+    let of_them = |p: &Part| each.iter().zip(&same).any(|((i, _), same)| *i == p.recording && *same);
+    let (middle, near) = centre(&parts.iter().filter(|p| of_them(p)).map(|p| p.emb.clone()).collect::<Vec<_>>());
+    let mut near = near.into_iter();
+    (middle, parts.iter().map(|p| of_them(p) && near.next() == Some(true)).collect())
+}
+
 /// `voice_fit(payload, output_dir, progress)`: `{"path", "recordings": [{"id", "used", "why"}]}`, `why` a recording is left out being
 /// `unreadable`, `silent` or `other` (not like the rest). The file is a kept enrollment (`clone::remember`) a `tts` reads as `voice_cache`.
 pub fn voice_fit(
@@ -91,42 +115,48 @@ pub fn voice_fit(
     let env = Env::load(&crate::health::ort_dll_path(), "vang-clone")?;
     let enroller = Enroller::load(&env, &SessionOptions::new(&env)?, &model_dir)?;
     let trace = Trace::from_env();
-    let (mut parts, mut whys) = (Vec::new(), Vec::new());
+    let mut lengths = Vec::new();
+    let (mut parts, mut whys): (Vec<Part>, Vec<Option<&str>>) = (Vec::new(), Vec::new());
     for (i, (_, recording)) in all.iter().enumerate() {
-        progress(0.05 + 0.9 * i as f64 / all.len() as f64, "Listening to the recordings");
-        let part = enroller.clean(&io, &io.crop(&py_path(recording), &trace), &trace).and_then(|clean| {
+        let crops = io.crops(&py_path(recording), (MOST / all.len()).max(1), &trace);
+        let (count, mut why) = (crops.len(), Some("unreadable"));
+        for (j, crop) in crops.iter().enumerate() {
+            let at = (i as f64 + j as f64 / count as f64) / all.len() as f64;
+            progress(0.05 + 0.9 * at, "Listening to the recordings");
+            let Ok(clean) = enroller.clean(&io, crop, &trace) else { continue };
             // Silence has an embedding of its own, and would pull the voice towards it.
             if clean.iter().all(|v| v.abs() < 1e-3) {
-                return Ok(None);
+                why = why.and(Some("silent"));
+                continue;
             }
-            Ok(Some(Part {
-                emb: enroller.embedding(&io, &clean, &trace)?,
-                codes: enroller.codes(&io, &clean, &trace)?,
-            }))
-        });
-        whys.push(match &part {
-            Ok(Some(_)) => None,
-            Ok(None) => Some("silent"),
-            Err(_) => Some("unreadable"),
-        });
-        if let Ok(Some(part)) = part {
-            parts.push((i, part));
+            let Ok(emb) = enroller.embedding(&io, &clean, &trace) else { continue };
+            let rank = match crop.problem() {
+                None => 0,
+                Some("quiet") => 1,
+                _ => 2,
+            };
+            why = None;
+            parts.push(Part { recording: i, emb: unit(&emb), clean, rank });
+            lengths.push(norm(&emb));
         }
+        whys.push(why);
     }
     if parts.is_empty() {
         return Err(WorkerError::new("INVALID_AUDIO", "No recording of this voice can be read."));
     }
-    let units: Vec<Vec<f32>> = parts.iter().map(|(_, p)| unit(&p.emb)).collect();
-    let (middle, used) = centre(&units);
-    for ((i, _), _) in parts.iter().zip(&used).filter(|(_, used)| !**used) {
-        whys[*i] = Some("other");
+    let (middle, used) = person(&parts);
+    for (i, why) in whys.iter_mut().enumerate().filter(|(_, why)| why.is_none()) {
+        if !parts.iter().zip(&used).any(|(p, used)| p.recording == i && *used) {
+            *why = Some("other");
+        }
     }
     let kept: Vec<usize> = (0..parts.len()).filter(|&i| used[i]).collect();
-    let best = kept.iter().copied().max_by(|&a, &b| dot(&units[a], &middle).total_cmp(&dot(&units[b], &middle)));
-    let best = &parts[best.expect("the centre keeps one")].1;
-    let length = median(kept.iter().map(|&i| norm(&parts[i].1.emb)).collect());
+    let nearer = |a: &Part, b: &Part| b.rank.cmp(&a.rank).then(dot(&a.emb, &middle).total_cmp(&dot(&b.emb, &middle)));
+    let best = kept.iter().map(|&i| &parts[i]).max_by(|a, b| nearer(a, b)).expect("the centre keeps one");
+    let codes = enroller.codes(&io, &best.clean, &trace)?;
+    let length = median(kept.iter().map(|&i| lengths[i]).collect());
     let emb: Vec<f32> = middle.iter().map(|x| x * length).collect();
-    clone::remember(&path, &model_dir, &emb, &best.codes).map_err(|e| WorkerError::py("OSError", e))?;
+    clone::remember(&path, &model_dir, &emb, &codes).map_err(|e| WorkerError::py("OSError", e))?;
     let recordings: Vec<Value> =
         all.iter().zip(&whys).map(|((id, _), why)| json!({"id": id, "used": why.is_none(), "why": why})).collect();
     Ok(json!({"path": path.to_string_lossy(), "recordings": recordings}))
@@ -167,6 +197,19 @@ mod tests {
             assert!(dot(&alone, &list[0]) > 0.999_99);
         }
         assert_eq!(centre(&person[..2]).1, [true, true]);
+    }
+
+    #[test]
+    fn a_long_recording_of_somebody_else_does_not_outvote_the_others() {
+        let part = |recording, emb| Part { recording, emb, clean: Vec::new(), rank: 0 };
+        let mut parts: Vec<Part> = (1..4).map(|i| part(i, at(25.0, i))).collect();
+        // ten stretches of a stranger first, and one of the person in which a door slams
+        parts.splice(0..0, (0..10).map(|_| part(0, at(100.0, 7))));
+        parts.extend([part(4, at(25.0, 4)), part(4, at(85.0, 5)), part(4, at(25.0, 6))]);
+        let (middle, used) = person(&parts);
+        let expected: Vec<bool> = (0..16).map(|i| i >= 10 && i != 14).collect();
+        assert_eq!(used, expected);
+        assert!(dot(&middle, &at(0.0, 1)) > 0.97);
     }
 
     #[test]
