@@ -66,6 +66,13 @@ test('an unfinished upgrade of a voice is not what the making of a new voice ope
  await page.getByRole('navigation').getByRole('button',{name:'Đọc'}).click();await button(page,'Tất cả giọng').click();await page.getByRole('button',{name:/^Thêm giọng|^Tạo giọng/}).click();
  await expect(page.locator('#maker-title')).toBeFocused();await expect(page.getByRole('heading',{name:'Nâng cấp giọng'})).toHaveCount(0);await expect(rows(page)).toHaveCount(0);
 });
+test('going back to all the voices asks before it drops recordings added to one',async({page})=>{
+ await page.addInitScript(()=>{(window as any).__voices=[{id:'me',name:'Mẹ',kind:'reference',reference_asset_id:'a8',consent:true,engine_voice_id:null}];});
+ await page.addInitScript(mock);await page.goto('/');await button(page,'Giọng').click();await page.getByRole('button',{name:/Mẹ/}).first().click();await button(page,'Nâng cấp giọng').click();await add(page,2);
+ const asked:string[]=[],back=async(yes:boolean)=>{page.once('dialog',d=>{asked.push(d.message());void(yes?d.accept():d.dismiss());});await button(page,'Tất cả giọng').click();};
+ await back(false);await expect.poll(()=>asked.length).toBe(1);await expect(rows(page),'both are still there').toHaveCount(2);
+ await back(true);await expect(page.locator('#voices-title')).toBeVisible();expect(asked).toEqual(Array(2).fill('Phần nâng cấp giọng Mẹ chưa được lưu và sẽ bị bỏ. Tiếp tục?'));
+});
 test('recordings added to a voice are not left behind for a new voice without a question',async({page})=>{
  await page.addInitScript(()=>{(window as any).__voices=[{id:'me',name:'Mẹ',kind:'reference',reference_asset_id:'a8',consent:true,engine_voice_id:null}];});
  await page.addInitScript(mock);await page.goto('/');await button(page,'Giọng').click();await page.getByRole('button',{name:/Mẹ/}).first().click();await button(page,'Nâng cấp giọng').click();await add(page,2);

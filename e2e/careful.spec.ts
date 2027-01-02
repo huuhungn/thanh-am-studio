@@ -52,6 +52,10 @@ test('listening to a text that is read the careful way says how long the first p
  const time=page.getByText(/^Đang đọc kỹ đoạn này, khoảng \d+ phút…$/).first();await page.evaluate(()=>{for(const j of (window as any).__jobs)j.status='running';});await expect(time).toBeVisible();
  await choice(page).selectOption({label:'Đọc nhanh'});await expect(choice(page)).toHaveAccessibleDescription('Mỗi câu chỉ đọc một lần.');await expect(time,'this passage was asked for the careful way').toBeVisible();
 });
+test('the Python engine is not offered the pack it has no use for',async({page})=>{
+ await page.addInitScript(()=>{(window as any).__engines={tts:'python'};});await open(page,false);await expect(choice(page)).toHaveAccessibleDescription(/^Bộ đọc Python chỉ đọc mỗi câu một lần\./);
+ await expect(page.locator('.inspector').getByRole('region',{name:'Nghe so bản đọc'})).toHaveCount(0);
+});
 test('the Python engine, which reads a sentence once, promises no careful reading',async({page})=>{
  await page.addInitScript(()=>{(window as any).__engines={tts:'python'};});await open(page);await expect(choice(page)).toHaveAccessibleDescription(/^Bộ đọc Python chỉ đọc mỗi câu một lần\./);
  await page.evaluate(()=>{(window as any).__jobs=[];});await page.locator('.play-button').click();await expect(page.getByText('Đang tạo giọng…',{exact:true}).first()).toBeVisible();

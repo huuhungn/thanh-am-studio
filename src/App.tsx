@@ -39,7 +39,7 @@ import {Dock} from './Dock';
 import {Queue} from './Queue';
 import {NeedModel,Start} from './Start';
 import {VoicePicker,VoiceRail} from './VoicePicker';
-import {NEW_VOICE,VoicesPage,withSamples} from './VoicesPage';
+import {NEW_VOICE,VoicesPage,mayDrop,withSamples} from './VoicesPage';
 import {RECORDINGS} from './Recordings';
 import type {VoiceDraft} from './VoicesPage';
 import {DictionaryEditor} from './Dictionary';
@@ -111,8 +111,7 @@ export default function App(){
  const markTtsLoaded=(signature:string)=>{completedTtsRef.current=signature;}; // the finished tts jobs whose takes the shown project has
  const [showTuning,setShowTuning]=useState(false); // "Chỉnh âm" stays open or closed for the session, like "Văn bản sau chuẩn hóa"
  const keepLast=(id:string)=>{setLastVoice(id);setPref('thanh-am-voice',id);}; // the voice a new reading starts with
- const makeVoice=()=>void run(async()=>{const d=draftNow.current,was=voices.find(v=>v.id===d?.id),saved=was&&[was.reference_asset_id,...was.more_asset_ids??[]];
-  if(saved&&d!.samples.some(s=>!saved.includes(s.id))&&!await ask(`Phần nâng cấp giọng ${was!.name} chưa được lưu và sẽ bị bỏ. Tiếp tục?`))return;
+ const makeVoice=()=>void run(async()=>{if(!await mayDrop(draftNow.current,voices,ask))return;
   setDraft(now=>now&&!now.id?now:keptVoice.current);focusNext.current='#maker-title';setPage('voices');});
  const sttModelSetRef=useRef(false);useEffect(()=>{if(!models.length)return;const first=!sttModelSetRef.current;sttModelSetRef.current=true;if(first||!models.some(m=>m.id===model&&m.installed)&&!jobs.some(j=>j.kind==='model_download'&&j.payload.model_id===model&&(j.status==='queued'||j.status==='running')))setModel(sttDefault(models.filter(m=>m.installed).map(m=>m.id),runtime?.total_memory_mb));},[models]); // the STT model follows what is installed: set on the first load or when the selected one is not installed, never over an installed choice or one that is downloading
  const dlSeen=useRef(new Map<string,{status:string;installed:boolean}>());
@@ -624,9 +623,9 @@ export default function App(){
      {cast.length>1&&<section><h3>Phân vai</h3>{cast.map(speaker=>{const ids=voicesOf(speaker),name=speaker||'nhân vật chưa đặt tên',voice=ids.size>1?null:voiceName([...ids][0]||null,voices),id=[...ids][0]||null,on=!!voice&&voicePlaying===(id??DEFAULT_VOICE);return <div className="cast-row" key={speaker}><VoiceMark name={voice??''} size={36} ready={on}/><label className="field"><span className="speaker-tag" style={speakerVars(castColors.get(speaker)??0)}>{speaker||'(Chưa đặt tên)'}</span><select aria-label={`Giọng của ${name}`} value={ids.size>1?'__mixed':id??''} onChange={e=>setCastVoice(speaker,e.target.value||null)}>{ids.size>1&&<option value="__mixed" disabled>Nhiều giọng khác nhau</option>}<option value="">Mặc định ({voiceName(null,voices)})</option>{voiceOptions}</select></label><IconButton icon={on?Square:Play} label={`${on?'Dừng':'Nghe'} giọng của ${name}`} blocked={ids.size>1?'Các đoạn của nhân vật này đang dùng nhiều giọng khác nhau.':voiceSample(id,voices,jobs,version)?null:'Giọng này chưa có mẫu để nghe'} onClick={()=>void playVoice(id)}/></div>;})}</section>}
      <section><h3>Cách đọc</h3>
       <label className="field">Độ kỹ<select value={careful?'1':'0'} aria-describedby="careful-hint" onChange={e=>{setCareful(e.target.value==='1');setPref('vang-careful',e.target.value);}}><option value="1">Đọc kỹ</option><option value="0">Đọc nhanh</option></select></label>
-      <p className="hint" id="careful-hint">{compares?'Mỗi câu được đọc lại đến khi nghe ổn. Lâu hơn nhiều lần, và đọc xong mới nghe được.':careful?earReady?'Bộ đọc Python chỉ đọc mỗi câu một lần. Trong Cài đặt, chọn bộ khác cho phần Đọc để đọc kỹ.':'Chưa có gói “Nghe so bản đọc” nên mỗi câu vẫn chỉ đọc một lần. Tải gói ở dưới để đọc kỹ.':'Mỗi câu chỉ đọc một lần.'}</p>
+      <p className="hint" id="careful-hint">{compares?'Mỗi câu được đọc lại đến khi nghe ổn. Lâu hơn nhiều lần, và đọc xong mới nghe được.':careful?engines.tts==='python'?'Bộ đọc Python chỉ đọc mỗi câu một lần. Trong Cài đặt, chọn bộ khác cho phần Đọc để đọc kỹ.':'Chưa có gói “Nghe so bản đọc” nên mỗi câu vẫn chỉ đọc một lần. Tải gói ở dưới để đọc kỹ.':'Mỗi câu chỉ đọc một lần.'}</p>
       {compares&&onceRead>0&&<p className="hint">{onceRead} đoạn mới đọc một lần, vì lúc đó máy chưa so được các bản đọc. Tạo bản đọc mới nếu bạn muốn đọc kỹ.</p>}
-      {careful&&needPack('reading-check','Nghe so bản đọc','Bắt được cả chữ đọc sai, sai dấu')}
+      {careful&&engines.tts!=='python'&&needPack('reading-check','Nghe so bản đọc','Bắt được cả chữ đọc sai, sai dấu')}
       <label className="check" title="Từ tiếng Anh xen trong câu (ví dụ “do it”) được đọc theo cách đọc tiếng Anh. Chữ viết tắt như UBND vẫn đọc như cũ; muốn đọc khác, thêm vào từ điển phát âm."><input type="checkbox" checked={codeSwitch} onChange={e=>{setCodeSwitch(e.target.checked);setPref('thanh-am-codeswitch',e.target.checked?'1':'0');}}/>Đọc từ tiếng Anh</label>
       <label className="check" title={whisperReady?`Tạo xong, ${packName('whisper-small')} nghe lại từng bản đọc và đánh dấu chỗ có thể đọc sai. Chậm hơn khoảng 30 %.`:`Cần gói ${packName('whisper-small')}: tải trong Cài đặt`}><input type="checkbox" checked={autoCheck&&whisperReady} disabled={!whisperReady} onChange={e=>{setAutoCheck(e.target.checked);setPref('thanh-am-check',e.target.checked?'1':'0');}}/>Tự nghe kiểm</label>
       <ReasonButton className="outlined" blocked={allBlock} disabled={busy} onClick={()=>void run(()=>generate(unread))}><WandSparkles size={16}/>Tạo giọng tất cả</ReasonButton>

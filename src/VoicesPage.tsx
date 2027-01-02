@@ -31,6 +31,9 @@ let sentence=INTRO; // the trial sentence outlives the page, not the window
 /** The newest job that makes a voice of all its recordings. */
 const fitOf=(jobs:Job[],voice:string)=>jobs.find(j=>j.kind==='voice_fit'&&j.payload.voice_id===voice);
 const recordingsOf=(v:Voice)=>[v.reference_asset_id!,...v.more_asset_ids??[]];
+/** Recordings just added to a voice that is there already are not dropped without a question. */
+export const mayDrop=async(d:VoiceDraft|null,voices:Voice[],ask:(text:string)=>Promise<boolean>)=>{const was=voices.find(v=>v.id===d?.id);
+ return !was||d!.samples.every(s=>recordingsOf(was).includes(s.id))||ask(`Phần nâng cấp giọng ${was.name} chưa được lưu và sẽ bị bỏ. Tiếp tục?`);};
 const isPreview=(j:Job,asset:string)=>j.kind==='clone_preview'&&j.payload.asset_id===asset&&j.payload.version===version;
 const running=(j?:Job|null)=>j?.status==='queued'||j?.status==='running';
 const message=(e:unknown)=>String(e instanceof Error?e.message:e);
@@ -87,7 +90,7 @@ export function VoicesPage({chosen,draft,setDraft,kept,uses,dictionary,codeSwitc
     {own&&voice&&<Fitted voice={voice} job={fitOf(jobs,id)} blocked={ready?null:missing} busy={busy} onImprove={improve} onCancel={()=>void run(()=>stopFit(id))}/>}
     {voice&&<Trial blocked={ready?null:missing} making={making} speaking={playing===TRIAL} trouble={trouble} onTry={text=>void tryOut(id,text)} onQuiet={quiet} onStop={giveUp}/>}</>}
   </section>
-  {draft?<Maker {...shared} sample={lead} match={match} comparing={comparing} checking={checking} draft={draft} setDraft={setDraft} onPickSample={onPickSample} onMic={onMic} mayLose={async v=>{const n=losing(v).length;return !n||await ask(`Bỏ ${n} bản thu khỏi giọng “${v.name}”? Bản ghi âm đó cũng bị xóa khỏi Vang và không lấy lại được, trừ khi một dự án hay bản chép lời còn dùng.`);}} onSaved={saved} onBack={()=>{quiet();if(!draft.id)kept.current=draft;setDraft(null);}}/>
+  {draft?<Maker {...shared} sample={lead} match={match} comparing={comparing} checking={checking} draft={draft} setDraft={setDraft} onPickSample={onPickSample} onMic={onMic} mayLose={async v=>{const n=losing(v).length;return !n||await ask(`Bỏ ${n} bản thu khỏi giọng “${v.name}”? Bản ghi âm đó cũng bị xóa khỏi Vang và không lấy lại được, trừ khi một dự án hay bản chép lời còn dùng.`);}} onSaved={saved} onBack={()=>void mayDrop(draft,voices,ask).then(yes=>{if(!yes)return;quiet();if(!draft.id)kept.current=draft;setDraft(null);})}/>
   :<section className="voice-library" aria-labelledby="voices-title"><div className="voices-head"><h1 id="voices-title" className="page-title">Giọng</h1>{desktop&&<button type="button" className="quiet" disabled={busy} onClick={onOpenVoice}><FolderOpen size={16}/>Mở tệp giọng</button>}</div>{pack}
    {desktop||voices.length?<Library voices={voices} current={id} playing={playing===TRIAL?id:playing} onPick={choose} onNew={()=>setDraft(kept.current)}/>:<p className="hint">Các giọng chỉ có trong bản cài trên Windows.</p>}</section>}
  </div>;
