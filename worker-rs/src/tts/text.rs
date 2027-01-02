@@ -968,7 +968,7 @@ mod tests {
         };
         assert!(missed("Bản PDF này dài 15 trang.", Some(&speak)).is_empty());
         assert!(!missed("Bản PDF này dài 15 trang.", None).is_empty(), "as written they differ");
-        assert_eq!(missed("Bản PDF này dài 15 chang.", Some(&speak)), ["trang"]);
+        assert_eq!(missed("Bản PDF này dài 15 bang.", Some(&speak)), ["trang"]);
     }
 
     #[test]
