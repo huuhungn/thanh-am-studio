@@ -1,6 +1,7 @@
-//! `vang-diarize hear <audio.npy> <words.json> <JSON [model_dir, [[start, end], ...]]>`: what the Vietnamese zipformer (a sherpa-onnx
-//! transducer) hears in each piece (sample range) of a float32 16 kHz `.npy`, as `[[{"start", "text", "p"}, ...], ...]`: one list per
-//! piece, each word with its start in seconds from the beginning of the audio and the lowest probability of its tokens.
+//! `vang-diarize hear <audio.npy> <words.json> <pieces.json>`: what the Vietnamese zipformer (a sherpa-onnx transducer) hears in each
+//! piece (sample range) of a float32 16 kHz `.npy`, as `[[{"start", "text", "p"}, ...], ...]`: one list per piece, each word with its
+//! start in seconds from the beginning of the audio and the lowest probability of its tokens. `pieces.json` holds
+//! `[model_dir, [[start, end], ...]]`.
 
 use super::{c_path, export, load_dll, read_npy, sherpa_dir, Fail, Handle, SAMPLE_RATE};
 use serde_json::{json, Value};
@@ -53,6 +54,9 @@ struct Heard {
     durations: *const f32,
     ys_log_probs: *const f32,
 }
+
+/// A shorter piece has no frame for the encoder, which then ends the process. Nobody says a word in it.
+const LEAST: usize = SAMPLE_RATE as usize / 10;
 
 struct Recognizer {
     create: unsafe extern "C" fn(*const RecognizerCfg) -> Handle,
@@ -117,7 +121,8 @@ pub fn run(args: &[OsString]) -> Result<(), Fail> {
         return Err(Fail::new("IndexError", "list index out of range"));
     };
     let audio = read_npy(Path::new(audio))?;
-    let (model_dir, pieces) = parse_spec(&spec.to_string_lossy(), audio.len())?;
+    let spec = std::fs::read_to_string(spec).map_err(|e| Fail::new("OSError", e))?;
+    let (model_dir, pieces) = parse_spec(&spec, audio.len())?;
     let api = load(&sherpa_dir())?;
     let file = |name: &str| c_path(&model_dir.join(name));
     let (encoder, decoder, joiner, tokens) =
@@ -137,6 +142,10 @@ pub fn run(args: &[OsString]) -> Result<(), Fail> {
     let mut out = Vec::new();
     for (a, b) in pieces {
         let samples = &audio[a..b];
+        if samples.len() < LEAST {
+            out.push(json!([]));
+            continue;
+        }
         // SAFETY: the recogniser is live; the stream and its result are used and destroyed once here; arrays are read within `count`.
         let heard: Vec<(String, f32, f32)> = unsafe {
             let stream = (api.stream)(recognizer);
