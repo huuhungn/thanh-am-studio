@@ -16,6 +16,8 @@ const MOST: usize = 20;
 struct Part {
     recording: usize,
     emb: Vec<f32>,
+    /// That of the embedding before it was made a unit vector.
+    length: f32,
     /// The sound without noise, from which the codes are made should it lead.
     clean: Vec<f32>,
     /// Where it stands in the choice of the one that leads: without a problem first, then those that are only quiet.
@@ -99,7 +101,7 @@ fn person(parts: &[Part]) -> (Vec<f32>, Vec<bool>) {
     (middle, parts.iter().map(|p| of_them(p) && near.next() == Some(true)).collect())
 }
 
-/// What the stretches of one recording give to the voice, each with the length of its embedding, or why they give nothing. Only what is the
+/// What the stretches of one recording give to the voice, or why they give nothing. Only what is the
 /// recording's own fault leaves it out; any other error would come with every recording and ends the job.
 fn listen(
     recording: usize,
@@ -107,7 +109,7 @@ fn listen(
     clean: impl Fn(&Crop) -> Result<Vec<f32>>,
     embedding: impl Fn(&[f32]) -> Result<Vec<f32>>,
     step: impl Fn(usize),
-) -> Result<(Vec<(Part, f32)>, Option<&'static str>)> {
+) -> Result<(Vec<Part>, Option<&'static str>)> {
     let (mut parts, mut why) = (Vec::new(), Some("unreadable"));
     for (j, crop) in crops.iter().enumerate() {
         step(j);
@@ -132,7 +134,7 @@ fn listen(
             _ => 2,
         };
         why = None;
-        parts.push((Part { recording, emb: unit(&emb), clean: sound, rank }, norm(&emb)));
+        parts.push(Part { recording, emb: unit(&emb), length: norm(&emb), clean: sound, rank });
     }
     Ok((parts, why))
 }
@@ -158,7 +160,6 @@ pub fn voice_fit(
     let env = Env::load(&crate::health::ort_dll_path(), "vang-clone")?;
     let enroller = Enroller::load(&env, &SessionOptions::new(&env)?, &model_dir)?;
     let trace = Trace::from_env();
-    let mut lengths = Vec::new();
     let (mut parts, mut whys): (Vec<Part>, Vec<Option<&str>>) = (Vec::new(), Vec::new());
     for (i, (_, recording)) in all.iter().enumerate() {
         let crops = io.crops(&py_path(recording), (MOST / all.len()).max(1), &trace);
@@ -175,10 +176,7 @@ pub fn voice_fit(
                 )
             },
         )?;
-        for (part, length) in heard {
-            parts.push(part);
-            lengths.push(length);
-        }
+        parts.extend(heard);
         whys.push(why);
     }
     if parts.is_empty() {
@@ -194,7 +192,7 @@ pub fn voice_fit(
     let nearer = |a: &Part, b: &Part| b.rank.cmp(&a.rank).then(dot(&a.emb, &middle).total_cmp(&dot(&b.emb, &middle)));
     let best = kept.iter().map(|&i| &parts[i]).max_by(|a, b| nearer(a, b)).expect("the centre keeps one");
     let codes = enroller.codes(&io, &best.clean, &trace)?;
-    let length = median(kept.iter().map(|&i| lengths[i]).collect());
+    let length = median(kept.iter().map(|&i| parts[i].length).collect());
     let emb: Vec<f32> = middle.iter().map(|x| x * length).collect();
     clone::remember(&path, &model_dir, &emb, &codes).map_err(|e| WorkerError::py("OSError", e))?;
     let recordings: Vec<Value> =
@@ -213,7 +211,7 @@ mod tests {
         let full = || WorkerError::py("OSError", "no space left");
         let emb = |_: &[f32]| Ok(vec![3.0, 4.0]);
         let (parts, why) = listen(7, &crops, |_| Ok(sound.clone()), emb, |_| ()).unwrap();
-        assert_eq!((parts.len(), parts[0].0.recording, parts[0].1, why), (2, 7, 5.0, None));
+        assert_eq!((parts.len(), parts[0].recording, parts[0].length, why), (2, 7, 5.0, None));
         let (parts, why) = listen(0, &crops, |_| Err(short()), emb, |_| ()).unwrap();
         assert_eq!((parts.len(), why), (0, Some("unreadable")));
         let (parts, why) = listen(0, &crops, |_| Ok(vec![0.0; 4]), emb, |_| ()).unwrap();
@@ -297,7 +295,7 @@ mod tests {
 
     #[test]
     fn a_long_recording_of_somebody_else_does_not_outvote_the_others() {
-        let part = |recording, emb| Part { recording, emb, clean: Vec::new(), rank: 0 };
+        let part = |recording, emb| Part { recording, emb, length: 1.0, clean: Vec::new(), rank: 0 };
         let mut parts: Vec<Part> = (1..4).map(|i| part(i, at(25.0, i))).collect();
         // ten stretches of a stranger first, and one of the person in which a door slams
         parts.splice(0..0, (0..10).map(|_| part(0, at(100.0, 7))));
